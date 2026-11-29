@@ -1,10 +1,16 @@
 import { z } from 'zod';
 import type { Card } from './cards.ts';
-import { applicationFormSchema } from './application-form.ts';
+import { applicationFormSchema, formHasQuestion } from './application-form.ts';
 import type { PacketReviewSummary } from './packets.ts';
 export const missingPersonalAnswers = (context: ApplicationContext) => {
   return context.requirements.filter((r) => r.required && r.personal && !r.answer.trim());
 };
+/** True when the confirmed brief has a personal requirement or unique assessed form field to attach an answer to. */
+export const hasAttachableFormQuestions = (context: ApplicationContext) =>
+  context.requirements.some((r) => r.personal) ||
+  (context.form?.status === 'inspected' &&
+    context.form.fields.some((field) => formHasQuestion(context.form, field.label)));
+
 /** Allowlisted application reference data; never include flagged excerpts or source descriptions. */
 export const draftingCard = (card: Card, purpose = 'application-review'): Card => {
   const context = card.applicationContext;

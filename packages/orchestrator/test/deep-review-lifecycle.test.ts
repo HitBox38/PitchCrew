@@ -142,10 +142,20 @@ it('waits for missing information and resumes the same report using only review-
   const original = adapters.demo.run.bind(adapters.demo);
   let asked = false;
   let sawAnswer = false;
+  let packetAnswers: RunContext['userAnswers'];
   vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
     if (context.role.workflow === 'writer' && !asked) {
       asked = true;
-      await daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', {
+      const token = context.mcp.env.PITCHCREW_RUN_TOKEN!;
+      await expect(
+        daemon.service.agentCall(token, 'ask_user', {
+          input: {
+            question: 'Which supported experience should the draft emphasize?',
+            personalApplicationAnswer: true,
+          },
+        }),
+      ).rejects.toThrow('ordinary isolated drafting or review');
+      await daemon.service.agentCall(token, 'ask_user', {
         input: {
           question: 'Which supported experience should the draft emphasize?',
           continuationNotes: 'Wait for the requested emphasis.',
@@ -154,6 +164,7 @@ it('waits for missing information and resumes the same report using only review-
       throw new Error('Question ends the fixture turn.');
     }
     if (context.role.workflow === 'writer') {
+      packetAnswers = context.userAnswers;
       sawAnswer =
         context.deepReview?.clarifications?.some(
           (answer) => answer.answer === 'React interfaces',
@@ -180,6 +191,8 @@ it('waits for missing information and resumes the same report using only review-
     () => daemon.service.board.list<DeepReview>('deep_review')[0]?.status === 'completed',
   );
   expect(sawAnswer).toBe(true);
+  expect(packetAnswers).toEqual([]);
+  expect(question.applicationContextRevision).toBeUndefined();
   expect(daemon.service.board.list<DeepReview>('deep_review').map((r) => r.id)).toEqual([reviewId]);
   expect(daemon.service.board.get<UserInputRequest>('user_input', question.id).status).toBe(
     'answered',
