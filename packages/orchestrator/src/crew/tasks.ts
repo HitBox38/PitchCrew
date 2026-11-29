@@ -1,4 +1,5 @@
-import { workflowContextProblem } from './queue/workflow-context.ts';
+import { extractApplicationContext } from './application-context/extraction.ts';
+import { needsFirstDraftBrief, workflowContextProblem } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
 import { findEntity } from './queue/queries.ts';
@@ -25,6 +26,8 @@ import { startTaskRun } from './task-start.ts';
 import {
   runLifecycle,
   defaultCapabilities,
+  workflowSeat,
+  type Card,
   type AgentTask,
   type Role,
   type RoleId,
@@ -130,7 +133,11 @@ export const finishTask = (context: CrewContext, run: Run): void => {
     );
     if (task.roundId) refreshRound(context, task.roundId);
   }
-  if (run.mode === 'workflow' && finished.status !== 'waiting')
+  if (
+    run.mode === 'workflow' &&
+    run.purpose !== 'source-extraction' &&
+    finished.status !== 'waiting'
+  )
     context.addMessage(
       run.threadId ?? 'crew',
       run.roleId,
@@ -210,13 +217,12 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         })
       )
         continue;
-      const prerequisite =
+      const card =
         task.mode === 'workflow' && task.cardId
-          ? workflowContextProblem(
-              taskRole,
-              context.board.get<import('@pitchcrew/core').Card>('card', task.cardId),
-            )
-          : '';
+          ? context.board.get<Card>('card', task.cardId)
+          : undefined;
+      const prepare = card && workflowSeat(taskRole) === 'writer' && needsFirstDraftBrief(card);
+      const prerequisite = card ? workflowContextProblem(taskRole, card, prepare) : '';
       if (prerequisite) {
         context.queueChains.delete(taskLane(context, task));
         if (task.error !== prerequisite)
@@ -234,6 +240,14 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       if (queued.status !== 'queued') continue;
       try {
         const launch = task.roundPart === 'collection' ? collectionTask(context, queued) : queued;
+        if (prepare) {
+          await extractApplicationContext(context, launch.cardId!, launch.roleId, {
+            threadId: launch.threadId,
+            rootRunId: launch.rootRunId,
+            taskId: launch.id,
+          });
+          continue;
+        }
         const run =
           launch.mode === 'workflow'
             ? await context.startRun(launch.cardId!, launch.roleId, launch)

@@ -1,15 +1,16 @@
 import { sourceArguments } from '../../process.ts';
-import { drainConversationQueue } from '../conversation-queue.ts';
-import { reserveLaunch } from '../queue/admission.ts';
+import { QueueBusyError, reserveLaunch } from '../queue/admission.ts';
 import { relatedConversation } from '../conversations.ts';
-import { ensureQueue } from '../queue/state.ts';
+import { ensureQueue, saveRequest } from '../queue/state.ts';
 import { adapters } from '@pitchcrew/adapters';
 import { jobSourceRevision, saveApplicationContext } from '@pitchcrew/board';
 import {
   customCapabilities,
   extractedJobSchema,
   inspectedApplicationForm,
+  type AgentTask,
   type Card,
+  type ChatRequest,
   type Role,
   type Run,
 } from '@pitchcrew/core';
@@ -21,11 +22,19 @@ import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from './runtime.ts';
 import { applicationSource } from './source.ts';
 import { beginAiRun } from '../../telemetry/ai.ts';
+import { needsFirstDraftBrief } from '../queue/workflow-context.ts';
+import { finishDelivery } from '../queue/deliveries.ts';
+
+type DraftPreparation = { threadId: string; rootRunId: string } & (
+  | { taskId: string; requestId?: never }
+  | { requestId: string; taskId?: never }
+);
 
 const extractApplicationContextPrepared = async (
   context: CrewContext,
   cardId: string,
   roleId: string,
+  preparation?: DraftPreparation,
 ): Promise<Run> => {
   if (context.closing) throw new Error('The daemon is stopping.');
   const role = requireRole(context, roleId);
@@ -35,6 +44,22 @@ const extractApplicationContextPrepared = async (
   const card = context.board.get<Card>('card', cardId);
   if (card.deletedAt || context.board.hasActiveRun(cardId) || context.configuring.has(roleId))
     throw new Error('Wait for active work to finish before extracting this job.');
+  const pendingRequest = preparation?.requestId
+    ? context.board.get<ChatRequest>('chat_request', preparation.requestId)
+    : undefined;
+  const delivery = pendingRequest?.deliveries.find((item) => item.roleId === roleId);
+  const pendingTask = preparation?.taskId
+    ? context.board.get<AgentTask>('task', preparation.taskId)
+    : undefined;
+  if (
+    preparation &&
+    (!needsFirstDraftBrief(card) ||
+      ensureQueue(context, preparation.threadId, preparation.rootRunId).paused ||
+      (pendingRequest && delivery?.status !== 'running') ||
+      (pendingTask &&
+        (pendingTask.status !== 'queued' || !context.taskPermissionsAllow(pendingTask))))
+  )
+    throw new QueueBusyError('The draft or its brief changed. Checking its current prerequisites.');
   const sourceRevision = jobSourceRevision(card);
   const previousRevision = card.applicationContext?.revision ?? null;
   const source = applicationSource(card);
@@ -46,14 +71,19 @@ const extractApplicationContextPrepared = async (
     runtime: role.runtime,
     purpose: 'source-extraction',
     mode: 'workflow',
-    threadId: relatedConversation(
-      context,
-      'application',
-      cardId,
-      roleId,
-      cardId,
-      `${card.company}: Application work`,
-    ).id,
+    threadId:
+      preparation?.threadId ??
+      relatedConversation(
+        context,
+        'application',
+        cardId,
+        roleId,
+        cardId,
+        `${card.company}: Application work`,
+      ).id,
+    ...(preparation ? { rootRunId: preparation.rootRunId } : {}),
+    ...(preparation?.taskId ? { taskId: preparation.taskId } : {}),
+    ...(preparation?.requestId ? { requestId: preparation.requestId } : {}),
     status: 'running',
     message: 'Extracting job brief for your review…',
     startedAt: new Date().toISOString(),
@@ -64,6 +94,17 @@ const extractApplicationContextPrepared = async (
   context.controllers.set(run.id, controller);
   context.capabilities.set(token, { runId: run.id, cardId, roleId });
   context.board.record('run', run, 'orchestrator', 'Started restricted source extraction');
+  if (pendingTask)
+    context.board.record(
+      'task',
+      { ...pendingTask, runId: run.id, error: '' },
+      'orchestrator',
+      'Started brief preparation for queued draft',
+    );
+  if (pendingRequest && delivery) {
+    delivery.runId = run.id;
+    saveRequest(context, pendingRequest);
+  }
   const isolatedRole: Role = {
     ...role,
     workflow: 'chat',
@@ -135,25 +176,27 @@ const extractApplicationContextPrepared = async (
         return prior ? { ...requirement, answer: prior.answer } : requirement;
       });
     }
-    context.board.record(
-      'run',
-      {
-        ...run,
-        status: 'completed',
-        message: 'Job brief needs your confirmation',
-        finishedAt: new Date().toISOString(),
-      },
-      'orchestrator',
-      'Finished restricted source extraction',
-    );
-    saveApplicationContext(
-      context.board,
-      cardId,
-      sourceRevision,
-      previousRevision,
-      extracted,
-      false,
-    );
+    context.board.db.transaction(() => {
+      context.board.record(
+        'run',
+        {
+          ...run,
+          status: 'completed',
+          message: 'Job brief needs your confirmation',
+          finishedAt: new Date().toISOString(),
+        },
+        'orchestrator',
+        'Finished restricted source extraction',
+      );
+      saveApplicationContext(
+        context.board,
+        cardId,
+        sourceRevision,
+        previousRevision,
+        extracted,
+        false,
+      );
+    })();
   })()
     .catch((error) => {
       ai.fail(error);
@@ -178,7 +221,24 @@ const extractApplicationContextPrepared = async (
       finishChatActivity(context, run.id);
       context.controllers.delete(run.id);
       context.capabilities.delete(token);
-      void drainConversationQueue(context);
+      if (preparation) {
+        if (run.taskId) {
+          const task = context.board.get<AgentTask>('task', run.taskId);
+          if (task.status === 'queued' && task.runId === run.id) {
+            if (outcome === 'completed')
+              context.board.record(
+                'task',
+                { ...task, runId: null },
+                'orchestrator',
+                'Prepared brief for queued draft',
+              );
+            else context.finishTask(run);
+          }
+        }
+        finishDelivery(context, run);
+        void context.drainTasks();
+      }
+      void context.drainConversationQueue();
     });
   return run;
 };
@@ -187,23 +247,29 @@ export const extractApplicationContext = async (
   context: CrewContext,
   cardId: string,
   roleId: string,
+  preparation?: DraftPreparation,
 ): Promise<Run> => {
-  await context.runtimeMaintenance.refreshOnRetry(requireRole(context, roleId));
-  const threadId = relatedConversation(
+  if (!preparation) await context.runtimeMaintenance.refreshOnRetry(requireRole(context, roleId));
+  const threadId =
+    preparation?.threadId ??
+    relatedConversation(
+      context,
+      'application',
+      cardId,
+      roleId,
+      cardId,
+      `${context.board.get<Card>('card', cardId).company}: Application work`,
+    ).id;
+  ensureQueue(context, threadId, preparation?.rootRunId);
+  return reserveLaunch(
     context,
-    'application',
-    cardId,
-    roleId,
-    cardId,
-    `${context.board.get<Card>('card', cardId).company}: Application work`,
-  ).id;
-  ensureQueue(context, threadId);
-  return reserveLaunch(context, { cardId, threadId, roleId, isolated: true }, () =>
-    context.runtimeMaintenance.guard(
-      requireRole(context, roleId),
-      () => extractApplicationContextPrepared(context, cardId, roleId),
-      false,
-      () => requireRole(context, roleId),
-    ),
+    { cardId, threadId, roleId, isolated: true, rootRunId: preparation?.rootRunId },
+    () =>
+      context.runtimeMaintenance.guard(
+        requireRole(context, roleId),
+        () => extractApplicationContextPrepared(context, cardId, roleId, preparation),
+        false,
+        () => requireRole(context, roleId),
+      ),
   );
 };
