@@ -14,6 +14,8 @@ A follow-up checks whether its card is busy on each scheduler pass. The query fi
 
 The partial `entities_run_admission` index contains the parent run ID, status and role needed to check a follow-up. `entities_pending_participant` contains the source conversation and role of each pending question. Membership checks read the requested conversation by primary key and honor deletion tombstones. These lookups use current committed data on each pass. See the [Windows latency measurements](ui-latency-investigation.md).
 
+Each SQLite connection prepares four fixed scheduler reads on first use and reuses them until the connection closes. They select an entity by kind and ID, a parent's admission fields, a pending participant question, and the active tasks on a card. Every execution binds its current arguments, including the current controller IDs, and reads rows visible to its transaction.
+
 ## Reproducing the comparison
 
 To reproduce the historical Node comparison, use the repository's supported Node version and installed dependencies. The regression-test package script still uses Node Vitest:

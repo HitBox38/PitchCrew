@@ -11,6 +11,7 @@ import {
   pageGroups,
   rangeLabel,
   selectionFacts,
+  tablePage,
   tableRows,
   tableView,
   togglePage,
@@ -32,8 +33,8 @@ export const usePipelineTable = ({ data, query, closed, view: wanted }: Pipeline
     [data, items, now],
   );
   const rows = useMemo(
-    () => tableRows(data, items, stories, closed, now),
-    [data, items, stories, closed, now],
+    () => tableRows(data, items, stories, closed),
+    [data, items, stories, closed],
   );
   const view = closed ? null : tableView(wanted);
   const counts = useMemo(() => viewCounts(rows, query), [rows, query]);
@@ -43,7 +44,10 @@ export const usePipelineTable = ({ data, query, closed, view: wanted }: Pipeline
   const [position, setPosition] = useState({ page: 0, key });
   if (position.key !== key) setPosition({ page: 0, key });
   const range = pageRange(visible.length, position.key === key ? position.page : 0, pageSize);
-  const pageRows = visible.slice(range.start, range.end);
+  const pageRows = useMemo(
+    () => tablePage(visible, range.start, range.end, now),
+    [visible, range.start, range.end, now],
+  );
   const [picked, setPicked] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
   const known = new Set(data.cards.map((card) => card.id));

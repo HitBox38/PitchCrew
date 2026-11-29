@@ -2,6 +2,8 @@
 
 On 2026-11-29, navigating from Home to Chat in the installed Windows app left Home visible for more than 85 seconds. The daemon checked its blocked queue every second, repeatedly decoding run history. On a matched fictional workspace, the released build reproduced the wait twice. The patched build showed the requested chat transcript in 1.89–1.94 seconds, down from 80.8–83.4 seconds. The installed app ran Pitchcrew 0.28.0. The release comparison used commit `d71298e01a7ddd8231fa2c6361e308c3b50932cc`. [Implementation and verification](#verification-of-the-implementation)
 
+The [second implementation and its measurements](#verification-of-the-second-implementation) cover the time to complete UI actions after the first patch.
+
 ## Installed app
 
 Computer Use and Electron DevTools captured interactions in the running app. It began in Settings → Accounts with a role panel open and was returned there afterward. The UI showed 45 jobs and zero active slots. A read-only board query counted 68 queued tasks.
@@ -139,3 +141,52 @@ On a 50-message settled transcript, Streamdown 2.7.0 updated caret state after m
 All 11 client-rendered mode-transition cases matched across the original and guarded library, including text appended while streaming and an unfinished fenced code block. A narrow fix can keep the streaming caret behavior and avoid retaining past message bodies in a cache. [App Markdown component](../packages/ui/src/ChatReferences/components/ReferenceMessage.tsx)
 
 The Pipeline Table formats Updated dates before pagination. In the documented 2,500-job scale fixture, 2,000 matching closed jobs triggered 2,000 date formats for a 40-row page. Formatting the displayed page reduced the median Closed Board → Table click from 562 to 171 ms. The first two pages had identical visible dates and job IDs. Two clicks after restoration took 542 and 544 ms. An idle 30-second clock update also spent 348 ms formatting the unchanged dates, with a 385 ms frame gap in that observation. On the 45-job fixture, the 36 open jobs took about 7 ms to format. The archive measurement applies to large boards. [Table row model](../packages/ui/src/PipelineTable/helpers.ts) · [Board list scale fixture](board-list-performance.md)
+
+## Verification of the second implementation
+
+The control for this comparison was the first patched app at `b734b0bb`. Its production code is the same as `e6349239`. The new build reuses prepared SQLite statements on each connection and checks the full credential fingerprint whenever a fresh missing-authentication result could hold a task. It groups pending chat requests once per workspace projection, trims the copies of large records in recent workspace activity, skips the redundant caret update in settled Chat messages, and formats Pipeline dates after pagination.
+
+### Time to usable content with the scheduler active
+
+Each block started a new Node 24.20 daemon and a fresh headless Chromium profile with the production UI. The same fictional board contained 45 jobs, 1,782 historical runs, 256 conversations and 68 blocked tasks. Provider launches and authentication probes were disabled. Once Home was visible, the ordinary one-second scheduler ran alongside the UI's normal two-second polling. Navigation ended on the frame after the requested content appeared. A weight save ended when the newly selected value was visible and all other choices were enabled again. Each save also had to produce a successful write and an unconditional workspace response containing the new value.
+
+Six blocks ran in first, second, second, first, first, second patch order. The first pair overlapped separate renderer profiling. The four subsequent blocks provide the comparison below. Each build contributed two first visits and six warm clicks per navigation, plus 12 measured saves after two practice saves in each block.
+
+| Interaction                     | First patch, first visits | Second patch, first visits | First patch, warm median | Second patch, warm median |
+| ------------------------------- | ------------------------: | -------------------------: | -----------------------: | ------------------------: |
+| Home → existing chat transcript |            1,481–1,877 ms |             1,130–1,276 ms |                   611 ms |                    417 ms |
+| Open older chat messages        |                347–583 ms |          278 ms both times |                   453 ms |                    243 ms |
+| Chat → Pipeline cards           |                437–503 ms |                 525–576 ms |                   348 ms |                    341 ms |
+| Switch Board → Table            |                234–291 ms |                 255–278 ms |                   209 ms |                    206 ms |
+| Switch Table → Board            |                205–271 ms |                 220–232 ms |                   218 ms |                    212 ms |
+| Pipeline → Home                 |                155–175 ms |                 166–201 ms |                   151 ms |                    140 ms |
+| Change a job's weight           |                         — |                          — |                 1,736 ms |                  1,339 ms |
+
+The workspace refresh after a save reached its first byte in 667 ms median on the first patch and 354 ms on the second. The weight update itself took 20 and 3 ms respectively to first byte. Each block appended exactly eight weight events, restored the original value, kept all 68 tasks queued with zero active, and closed normally. A save still took about 1.3 seconds, and the first visit to Pipeline was slower in both new-build blocks.
+
+Across the four blocks, health p95 fell from 440 to 59 ms (331 and 461 requests), with maxima of 577 and 174 ms. The unchanged workspace request fell from 367 to 76 ms at p95 (121 and 142 HTTP 304s), with maxima of 436 and 133 ms. The excluded overlapping pair recorded a 35.8-second first visit to Chat on the first patch. Comparisons use the two independent, quieter first-patch visits above. All timings are host-local. The measured second-patch bundle matched the worktree's production assets. This verification used disposable boards.
+
+### Work measured independently of the renderer
+
+On the fictional board with 68 blocked tasks and zero running agents, the same scheduler was measured before the change, after it and with the control restored. The health probe ran for 12 seconds per build. Host load varied between the two control runs.
+
+| Measurement                      | First patch | Second patch | First patch restored |
+| -------------------------------- | ----------: | -----------: | -------------------: |
+| Median scheduler tick            |      683 ms |       126 ms |               547 ms |
+| Median process CPU per tick      |      266 ms |        62 ms |               251 ms |
+| SQL statements prepared per tick |         731 |           14 |                  731 |
+| Health p95                       |      886 ms |        32 ms |               379 ms |
+| Longest health request           |    1,934 ms |        91 ms |               793 ms |
+| Completed health requests        |          52 |          214 |                  135 |
+
+The scheduler wrote zero events in every arm. On a separate fixture with 45 eligible queues, workspace refreshes scanned pending requests once, down from 45 times, and returned identical queue contents and order. With 12 recently imported jobs and 36 copies of their source in the event window, the HTTP response was 6,479,318 bytes before the change, 1,464,428 bytes after it and 6,479,318 bytes on restoration. A configured run in the same window produced 6,523,070, 1,464,468 and 6,523,070 bytes respectively. Full job details and stored event histories retained their original contents.
+
+### Renderer measurements
+
+Separate production-bundle runs held the scheduler to isolate the rendering changes. Across four Closed Board → Table clicks per build with 2,000 closed jobs, median time to usable rows fell from 773 to 280 ms. Time spent formatting dates fell from 462 to 9 ms, with 40 dates formatted per page. The first two pages retained the same job IDs, date labels and page controls. On the ordinary 36-open-job board, both builds formatted 36 dates and Table took 340 and 332 ms respectively.
+
+On every one of eight interactions per build with a 50-message Chat page, Markdown parses fell from 100 to 50. All rendered message HTML matched. Clicks through to the latest page fell from 349 to 278 ms median, while opening the older page took 265 and 280 ms respectively. The parse count was repeatable even when a particular navigation showed little timing benefit.
+
+The combined checks passed 75 unit and API tests and 17 Chromium tests across Chat references and Pipeline Table. They cover credential and environment changes, cross-connection reads, queue admission, full and compact snapshots, the Markdown caret when streaming starts or stops, and board selection and pagination.
+
+The production Bun contract passed its SQLite, HTTP, snapshot, SSE, bounded Node worker and MCP checks. The longer `bun run test:bun` command reached its Vite development-server check and timed out in Fastify on this Windows host (`AVV_ERR_READY_TIMEOUT`). The first-patch control reproduced the same error. Instrumentation on that control showed the development daemon had become ready and entered shutdown while Vite was optimizing dependencies. The click measurements above used built production assets.

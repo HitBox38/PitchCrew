@@ -233,8 +233,6 @@ it('selects runs and tasks through indexes, in projection order, without full-ta
   expect(ids(runsForDeepReview(board, 'review-1'))).toEqual(['a']);
   expect(findRun(board, 'c')?.configuration?.revision).toBe('r');
   expect(findRun(board, 'missing')).toBeUndefined();
-  expect(findRunAdmission(board, 'c')).toEqual({ id: 'c', status: 'completed', roleId: 'writer' });
-  expect(findRunAdmission(board, 'missing')).toBeUndefined();
   const headers = runHeaders(board, ['c', 'c', 'missing']);
   expect([...headers.keys()]).toEqual(['c']);
   expect(headers.get('c')).toMatchObject({ rootRunId: 'b' });
@@ -256,6 +254,8 @@ it('selects runs and tasks through indexes, in projection order, without full-ta
   );
   expect(planOf(() => runsForCard(board, 'x'), 'x')).toContain('USING INDEX entities_run_card');
   expect(planOf(() => findRunAdmission(board, 'c'), 'c')).toContain('entities_run_admission');
+  expect(findRunAdmission(board, 'c')).toEqual({ id: 'c', status: 'completed', roleId: 'writer' });
+  expect(findRunAdmission(board, 'missing')).toBeUndefined();
   expect(planOf(() => runsForThread(board, 'x'), 'x')).toContain('USING INDEX entities_thread');
   expect(planOf(() => runsForDeepReview(board, 'x'), 'x')).toContain(
     'USING INDEX entities_run_review',

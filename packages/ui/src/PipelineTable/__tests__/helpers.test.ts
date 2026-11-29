@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Snapshot } from '@pitchcrew/core';
 import { attentionCounts, attentionItems } from '@/lib/attention.ts';
 import { liveRunIndex } from '@/lib/live-runs.ts';
@@ -30,6 +30,7 @@ import {
   pageGroups,
   rangeLabel,
   selectionFacts,
+  tablePage,
   tableRows,
   tableView,
   togglePage,
@@ -132,7 +133,7 @@ const build = (snapshotData: Snapshot, closed = false) => {
   const data = installed(snapshotData);
   const items = attentionItems(data);
   const stories = queueStories(data, items, liveRunIndex(data), now);
-  return { items, rows: tableRows(data, items, stories, closed, now) };
+  return { items, rows: tableRows(data, items, stories, closed) };
 };
 const ids = (rows: readonly { card: { id: string } }[]) => rows.map((row) => row.card.id);
 
@@ -232,7 +233,27 @@ describe('pipeline table helpers', () => {
       new Date(ago(3 * 1440)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
     );
     const { rows } = build(workspace());
-    expect(rows.find((row) => row.card.id === 'north')?.updated).toBe('1m ago');
+    expect(
+      tablePage(rows, 0, rows.length, now).find((row) => row.card.id === 'north')?.updated,
+    ).toBe('1m ago');
+  });
+
+  it('formats dates for the displayed page after sorting all closed jobs', () => {
+    const data = workspace();
+    data.cards = Array.from({ length: 85 }, (_, index) =>
+      card(`closed-${index}`, { state: 'rejected', updatedAt: ago((index + 1) * 1440) }),
+    );
+    const format = vi.spyOn(Date.prototype, 'toLocaleDateString');
+    try {
+      const { rows } = build(data, true);
+      expect(format).toHaveBeenCalledTimes(0);
+      const page = tablePage(rows, 40, 80, now);
+      expect(format).toHaveBeenCalledTimes(40);
+      expect(page.map(({ card }) => card.id)).toEqual(data.cards.slice(40, 80).map(({ id }) => id));
+      expect(page[0].updated).toBe(updatedLabel(data.cards[40].updatedAt, now));
+    } finally {
+      format.mockRestore();
+    }
   });
 
   it('lists closed jobs newest first in the Closed view', () => {

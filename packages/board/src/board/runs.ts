@@ -1,5 +1,6 @@
 import type { AgentTask, Run } from '@pitchcrew/core';
 import type Database from 'better-sqlite3';
+import { fixedRead } from './fixed-read.ts';
 
 /**
  * Indexed run and task lookups. Every historical run row carries its frozen role and skill
@@ -70,17 +71,16 @@ export const findRun = (board: Queryable, id: string): Run | undefined => {
     | undefined;
   return row ? (JSON.parse(row.json) as Run) : undefined;
 };
+const runAdmissionById = fixedRead(
+  `SELECT id, json_extract(json,'$.status') AS status, json_extract(json,'$.roleId') AS roleId
+   FROM entities INDEXED BY entities_run_admission WHERE kind='run' AND id=?`,
+);
 /** Read a follow-up's parent status and authority from the index, without opening its run body. */
 export const findRunAdmission = (
   board: Queryable,
   id: string,
 ): Pick<Run, 'id' | 'status' | 'roleId'> | undefined =>
-  board.db
-    .prepare(
-      `SELECT id, json_extract(json,'$.status') AS status, json_extract(json,'$.roleId') AS roleId
-       FROM entities INDEXED BY entities_run_admission WHERE kind='run' AND id=?`,
-    )
-    .get(id) as Pick<Run, 'id' | 'status' | 'roleId'> | undefined;
+  runAdmissionById(board.db).get(id) as Pick<Run, 'id' | 'status' | 'roleId'> | undefined;
 /**
  * Runs by ID without their configuration snapshot and activity, for checks that read only
  * identity, status and chain fields. Missing IDs are absent from the map.

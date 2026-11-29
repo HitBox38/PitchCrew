@@ -1,4 +1,5 @@
 import { deliveryLifecycle, type AgentTask, type ChatRequest, type Run } from '@pitchcrew/core';
+import { findStoredEntity, fixedRead } from '@pitchcrew/board';
 import type { CrewContext } from '../types.ts';
 
 // Look up persisted running rows by status and live controllers by primary key. IN also
@@ -6,6 +7,10 @@ import type { CrewContext } from '../types.ts';
 const activeRunPositions = `SELECT rowid FROM entities
     WHERE kind='run' AND json_extract(json,'$.status')='running'
   UNION ALL SELECT rowid FROM entities WHERE kind='run' AND id IN (SELECT value FROM json_each(?))`;
+const activeCardTasks = fixedRead(
+  `SELECT json_extract(json,'$.taskId') AS taskId FROM entities
+   WHERE rowid IN (${activeRunPositions}) AND json_extract(json,'$.cardId')=?`,
+);
 
 export const activeRuns = (context: CrewContext): Run[] => {
   const rows = context.board.db
@@ -38,21 +43,16 @@ export const findEntity = <T>(
   id: string | undefined,
 ): T | undefined => {
   if (!id) return undefined;
-  const row = context.board.db
-    .prepare('SELECT json FROM entities WHERE kind=? AND id=?')
-    .get(kind, id) as { json: string } | undefined;
-  return row ? (JSON.parse(row.json) as T) : undefined;
+  return findStoredEntity<T>(context.board, kind, id);
 };
 
 /** Only sibling delegates may share this card. Runs without an associated task also block. */
 export const cardBusyFor = (context: CrewContext, task: AgentTask): boolean => {
   if (!task.cardId) return false;
-  const active = context.board.db
-    .prepare(
-      `SELECT json_extract(json,'$.taskId') AS taskId FROM entities
-       WHERE rowid IN (${activeRunPositions}) AND json_extract(json,'$.cardId')=?`,
-    )
-    .all(JSON.stringify([...context.controllers.keys()]), task.cardId) as {
+  const active = activeCardTasks(context.board.db).all(
+    JSON.stringify([...context.controllers.keys()]),
+    task.cardId,
+  ) as {
     taskId: string | null;
   }[];
   return active.some(({ taskId }) => {

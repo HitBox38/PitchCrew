@@ -3,6 +3,7 @@ import { adapters, type RuntimeInstallation } from '@pitchcrew/adapters';
 import type { RuntimeAuthentication, RuntimeMaintenanceState, Snapshot } from '@pitchcrew/core';
 import { RuntimeHeldError } from '../src/runtime-maintenance/availability.ts';
 import { RuntimeMaintenance } from '../src/runtime-maintenance/index.ts';
+import { RuntimeConnectionStore } from '../src/runtime-connections/store.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 const fixture = async () => {
   const test = await setup();
@@ -171,6 +172,50 @@ it('refuses stale installation ownership and refuses a false-success installer',
   await expect(manager.guard({ runtime: 'codex', model: '' }, async () => true)).resolves.toBe(
     true,
   );
+});
+
+it('reads the live credentials revision only for a possible fresh authentication hold', async () => {
+  const { manager } = await fixture();
+  const context = manager.context();
+  const revision = vi.spyOn(context.runtimeConnections, 'revision');
+  const config = { runtime: 'codex' as const, model: 'one' };
+  expect(manager.held(config)).toBe(false);
+  expect(revision).not.toHaveBeenCalled();
+  await manager.authenticate(config, true);
+  revision.mockClear();
+  expect(manager.held(config)).toBe(false);
+  expect(revision).not.toHaveBeenCalled();
+
+  const now = Date.now();
+  vi.spyOn(manager.host, 'now').mockReturnValue(now);
+  vi.mocked(manager.host.authenticate).mockResolvedValue({
+    status: 'missing',
+    checkedAt: new Date(now).toISOString(),
+    detail: 'Fixture missing',
+    instructions: '',
+  });
+  await manager.authenticate(config, true);
+  revision.mockClear();
+  expect(manager.held({ ...config, model: 'other' })).toBe(false);
+  expect(revision).not.toHaveBeenCalled();
+  expect(manager.held(config)).toBe(true);
+  expect(revision).toHaveBeenCalledTimes(1);
+  vi.stubEnv('PITCHCREW_TEST_AUTH_SCOPE', 'changed-environment');
+  try {
+    expect(manager.held(config)).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect(manager.held(config)).toBe(true);
+  revision.mockClear();
+  // Simulate a separate settings writer; the manager's old missing result is still cached.
+  const other = new RuntimeConnectionStore(context.directory);
+  other.save('codex', { CODEX_API_KEY: 'fictional-value' }, other.current('codex').revision);
+  expect(manager.held(config)).toBe(false);
+  expect(revision).toHaveBeenCalledTimes(1);
+  vi.mocked(manager.host.now).mockReturnValue(now + 300_000);
+  expect(manager.held(config)).toBe(false);
+  expect(revision).toHaveBeenCalledTimes(1);
 });
 
 it('holds known missing authentication by configuration, refreshes on retry and expires cache', async () => {

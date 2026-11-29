@@ -1,18 +1,17 @@
 import { deliveryLifecycle } from '@pitchcrew/core';
 import type { AgentTask, ChatRequest, DeepReview, Run, UserInputRequest } from '@pitchcrew/core';
-import { runHeaders } from '@pitchcrew/board';
+import { fixedRead, runHeaders } from '@pitchcrew/board';
 import type { CrewContext } from '../types.ts';
 
 export const questionForRun = (context: CrewContext, runId: string) => {
   return context.board.list<UserInputRequest>('user_input').find((q) => q.runId === runId);
 };
+const pendingQuestion = fixedRead(
+  `SELECT 1 FROM entities WHERE kind='user_input' AND json_extract(json,'$.status')='pending'
+   AND json_extract(json,'$.sourceThreadId')=? AND json_extract(json,'$.roleId')=? LIMIT 1`,
+);
 export const waitingOnUser = (context: CrewContext, threadId: string, roleId: string) => {
-  return !!context.board.db
-    .prepare(
-      `SELECT 1 FROM entities WHERE kind='user_input' AND json_extract(json,'$.status')='pending'
-       AND json_extract(json,'$.sourceThreadId')=? AND json_extract(json,'$.roleId')=? LIMIT 1`,
-    )
-    .get(threadId, roleId);
+  return !!pendingQuestion(context.board.db).get(threadId, roleId);
 };
 export const endQuestionTurn = (
   context: CrewContext,
