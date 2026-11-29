@@ -1,4 +1,5 @@
-import type { Conversation, Role, WorkQueue } from '@pitchcrew/core';
+import { workflowContextProblem } from './workflow-context.ts';
+import type { Card, Conversation, Role, WorkQueue } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 import { requestProblem } from './requests.ts';
 import { activeQueues, queueRequests, queueWaiting, taskLane } from './state.ts';
@@ -31,6 +32,12 @@ export const queueMayStart = async (
     const readyFollowUp = tasks.some((task) => {
       const role = roles.find((r) => r.id === task.roleId);
       if (!role || !context.taskPermissionsAllow(task)) return false;
+      if (
+        task.mode === 'workflow' &&
+        task.cardId &&
+        workflowContextProblem(role, context.board.get<Card>('card', task.cardId))
+      )
+        return false;
       const thread = context.board
         .list<Conversation>('conversation')
         .find((c) => c.id === task.threadId);

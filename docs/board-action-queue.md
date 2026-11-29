@@ -86,6 +86,8 @@ When a slot opens, eligible visible queued work takes priority over routine occu
 
 Users may explicitly add a later-stage action before its prerequisites exist. For example, Review packet can be queued behind Draft application before a packet exists. The review waits for a successful draft, and its prerequisites are checked again before execution.
 
+Agent-invoked workflow follow-ups and workflow conversation requests also recheck the current extracted or confirmed brief before launch. Missing, unconfirmed or source-invalidated briefs hold the queued work with an actionable reason and release its slot; they do not become failed tasks. Confirmation lets pending work proceed through the ordinary dispatch checks.
+
 Required user confirmations and existing approval gates remain in force. If a prerequisite is missing at dispatch, including after a skipped failure or a subsequent job change, only that job's queue pauses and releases its slot. Keep the pending actions and show an actionable explanation, such as **Confirm updated brief**. The queue waits until the prerequisite is resolved.
 
 Reordering must preserve a valid sequence of prerequisites. If no packet exists and a queued Draft application supplies it, dragging Review packet above that draft is rejected: the row animates back to its previous position and the saved order remains unchanged. Explain the unmet prerequisite. Validation accounts for prerequisites that earlier queued actions are expected to produce, allowing the explicitly supported Draft → Review sequence.

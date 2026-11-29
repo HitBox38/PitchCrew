@@ -1,3 +1,4 @@
+import { workflowContextProblem } from './workflow-context.ts';
 import { assertReviewedContext, digestPacket } from '@pitchcrew/board';
 import type { Approval } from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
@@ -105,6 +106,10 @@ export const requestProblem = async (
       } catch (error) {
         return error instanceof Error ? error.message : 'Choose an isolated application runtime.';
       }
+    }
+    if (request.mode === 'workflow' && !request.boardAction && thread.cardId) {
+      const problem = workflowContextProblem(role, context.board.get<Card>('card', thread.cardId));
+      if (problem) return problem;
     }
     if (context.configuring.has(role.id)) return 'Agent settings are being updated.';
     if (context.runtimeMaintenance.held(config))

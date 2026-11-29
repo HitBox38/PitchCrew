@@ -1,3 +1,4 @@
+import { workflowContextProblem } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
 import { findEntity } from './queue/queries.ts';
@@ -209,10 +210,25 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         })
       )
         continue;
+      const prerequisite =
+        task.mode === 'workflow' && task.cardId
+          ? workflowContextProblem(
+              taskRole,
+              context.board.get<import('@pitchcrew/core').Card>('card', task.cardId),
+            )
+          : '';
+      if (prerequisite) {
+        const lane = taskLane(context, task);
+        context.queueChains.delete(lane);
+        if (!lane.startsWith('routine:')) patchQueue(context, lane, { reason: prerequisite });
+        continue;
+      }
       if (!(await queueMayStart(context, taskLane(context, task), task.rootRunId))) continue;
       // Admission awaited: Stop, deletion or retirement may have cancelled this follow-up.
       const queued = context.board.get<AgentTask>('task', task.id);
       if (queued.status !== 'queued') continue;
+      if (!taskLane(context, task).startsWith('routine:'))
+        patchQueue(context, taskLane(context, task), { reason: '' });
       try {
         const launch = task.roundPart === 'collection' ? collectionTask(context, queued) : queued;
         const run =
