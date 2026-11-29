@@ -39,7 +39,7 @@ export const QueueCardHeading = ({
             variant="ghost"
             size="sm"
             disabled={working}
-            title={`Retry queued work using ${runtimeLabels[hold.runtime]}`}
+            title={`Clear the ${runtimeLabels[hold.runtime]} hold across all queues`}
             onClick={() =>
               act(`/runtimes/${hold.runtime}/limit/clear`, 'POST', {}, 'Runtime limit cleared')
             }
