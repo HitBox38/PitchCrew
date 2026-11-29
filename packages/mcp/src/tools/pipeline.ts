@@ -1,18 +1,21 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   pipelineQuery,
   pipelineReviewInput,
   pipelineFollowupInput,
   roleChanges,
+  type AgentCapabilities,
 } from '@pitchcrew/core';
 import { z } from 'zod';
 import type { AgentCall } from './client.ts';
 import { readOnly } from './constants.ts';
 
-export const registerPipelineTools = async (server: McpServer, call: AgentCall) => {
-  const access = await call('pipeline_access');
-  const permissions = access.structuredContent;
-  if (permissions?.reviewPipeline !== true) return;
+export const registerPipelineTools = (
+  server: McpServer,
+  call: AgentCall,
+  permissions: AgentCapabilities,
+) => {
+  if (permissions.reviewPipeline !== true) return;
   server.registerTool(
     'pitchcrew_read_pipeline',
     {

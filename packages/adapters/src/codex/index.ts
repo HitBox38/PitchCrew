@@ -1,4 +1,5 @@
 import type { ChatContext, RunContext, RuntimeAdapter } from '@pitchcrew/core';
+import { runtimeTimeLimit } from '@pitchcrew/core/run-limits';
 import { chatCli, detectCli, promptFor, runCli } from '../process.ts';
 import { codexModelArgs, readCodexModels } from './models.ts';
 
@@ -54,6 +55,45 @@ const extract = (event: Record<string, unknown>): string | null => {
     return item.text;
   return null;
 };
+
+const pitchcrewHandshakeTimeout =
+  /^Fatal error: Failed to initialize session: required MCP servers failed to initialize: pitchcrew: timed out handshaking with MCP server after \d+(?:\.\d+)?s: deadline has elapsed \(code -32603\)$/m;
+
+const withMcpStartupRetry = async <Context extends RunContext | ChatContext, Result>(
+  context: Context,
+  launch: (
+    context: Context,
+    extract: (event: Record<string, unknown>) => string | null,
+  ) => Promise<Result>,
+  read = extract,
+): Promise<Result> => {
+  const deadline = context.deadline ?? { expiresAt: Date.now() + runtimeTimeLimit };
+  const attemptContext = { ...context, deadline };
+  let sawEvent = false;
+  try {
+    return await launch(attemptContext, (event) => {
+      sawEvent = true;
+      return read(event);
+    });
+  } catch (error) {
+    // Only the native pre-session fatal exit is safe to retry. A turn that ran could have acted.
+    if (
+      sawEvent ||
+      context.signal.aborted ||
+      Date.now() >= deadline.expiresAt ||
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      error.code !== 'PITCHCREW_RUNTIME_EXIT' ||
+      !('signal' in error) ||
+      error.signal !== null ||
+      !pitchcrewHandshakeTimeout.test(error.message)
+    )
+      throw error;
+    context.onMessage('Pitchcrew MCP startup timed out. Retrying once.');
+    return launch(attemptContext, read);
+  }
+};
+
 export const codex: RuntimeAdapter = {
   applicationIsolation: true,
   customReasoning: true,
@@ -107,15 +147,22 @@ export const codex: RuntimeAdapter = {
   ],
   detect: () => detectCli('codex', 'codex'),
   listModels: (signal) => readCodexModels('codex', codexModelArgs, signal),
-  run: (context) => runCli('codex', argsFor(context), context, promptFor(context), extract),
+  run: (context) =>
+    withMcpStartupRetry(context, (attempt, read) =>
+      runCli('codex', argsFor(attempt), attempt, promptFor(attempt), read),
+    ),
   chat: (context) =>
-    chatCli('codex', argsFor(context), context, (event) => {
-      if (
-        !context.purpose &&
-        event.type === 'thread.started' &&
-        typeof event.thread_id === 'string'
-      )
-        context.onSession?.(event.thread_id);
-      return extract(event);
-    }),
+    withMcpStartupRetry(
+      context,
+      (attempt, read) => chatCli('codex', argsFor(attempt), attempt, read),
+      (event) => {
+        if (
+          !context.purpose &&
+          event.type === 'thread.started' &&
+          typeof event.thread_id === 'string'
+        )
+          context.onSession?.(event.thread_id);
+        return extract(event);
+      },
+    ),
 };

@@ -1,19 +1,23 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   browserActionSchema,
   browserModeLabels,
   browserWaitSchema,
   browserTabsSchema,
   formAssessmentInput,
+  type AgentCapabilities,
 } from '@pitchcrew/core';
 import { z } from 'zod';
 import type { AgentCall } from './client.ts';
 import { readOnly } from './constants.ts';
 
-export const registerComputerTools = async (server: McpServer, call: AgentCall) => {
-  const computerAccess = await call('computer_access');
-  if ('structuredContent' in computerAccess && computerAccess.structuredContent?.enabled === true) {
-    if (computerAccess.structuredContent?.assessForms === true)
+export const registerComputerTools = (
+  server: McpServer,
+  call: AgentCall,
+  permissions: AgentCapabilities,
+) => {
+  if (permissions.computerUse === true) {
+    if (permissions.assessForms === true)
       server.registerTool(
         'pitchcrew_assess_form',
         {
@@ -24,7 +28,7 @@ export const registerComputerTools = async (server: McpServer, call: AgentCall) 
         },
         (input) => call('assess_form', input),
       );
-    if (computerAccess.structuredContent?.recordSubmissions === true)
+    if (permissions.recordSubmissions === true)
       server.registerTool(
         'pitchcrew_capture_submission',
         {

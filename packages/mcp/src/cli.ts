@@ -17,7 +17,7 @@ import { registerApplicationInputTools } from './tools/application-input.ts';
 import { registerLinkedInTools } from './tools/linkedin.ts';
 import { registerDiagnosticTools } from './tools/diagnostics.ts';
 import { registerSkillTools } from './tools/skills.ts';
-import type { Run } from '@pitchcrew/core';
+import { rolePatch, type Run } from '@pitchcrew/core';
 
 const url = process.env.PITCHCREW_DAEMON_URL;
 const token = process.env.PITCHCREW_RUN_TOKEN;
@@ -66,14 +66,16 @@ if (purpose === 'source-extraction') {
     registerRoutineTools(server, call);
     registerProfileTools(server, call);
     registerTrackingTools(server, call);
-    await registerPipelineTools(server, call);
-    await registerJobSourceTools(server, call);
-
-    // Browser tools are exposed only to enabled roles; the daemon rechecks every call.
-    await registerComputerTools(server, call);
-
-    // Discover permissions using only the scoped capability, never connector credentials.
-    await registerConnectorsTools(server, call);
+    const permissions = rolePatch.shape.capabilities
+      .unwrap()
+      .nullable()
+      .parse(execution.structuredContent.toolPermissions);
+    if (permissions) {
+      registerPipelineTools(server, call, permissions);
+      registerJobSourceTools(server, call, permissions);
+      registerComputerTools(server, call, permissions);
+      registerConnectorsTools(server, call, permissions);
+    }
   }
 }
 
