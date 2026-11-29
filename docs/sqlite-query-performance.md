@@ -8,6 +8,12 @@ These indexes are installed with `CREATE INDEX IF NOT EXISTS` when a board opens
 
 The additional partial `entities_thread` index covers message/run lookups by kind and conversation ID, excluding job source documents and other entity kinds. Conversation history reads position metadata through this index and parses only the selected page's bodies. Full ordered lists retain `entities_kind`. See [workspace synchronization](workspace-synchronization.md).
 
+## Follow-up scheduling
+
+A follow-up checks whether its card is busy on each scheduler pass. The query finds running rows through `entities_queue_status` and adds runs still owned by a controller using their IDs. A terminal run counts as busy until cleanup releases it. Only the matching card's active task IDs are needed to decide whether sibling delegates can share a card.
+
+The partial `entities_run_admission` index contains the parent run ID, status and role needed to check a follow-up. `entities_pending_participant` contains the source conversation and role of each pending question. Membership checks read the requested conversation by primary key and honor deletion tombstones. These lookups use current committed data on each pass. See the [Windows latency measurements](ui-latency-investigation.md).
+
 ## Reproducing the comparison
 
 To reproduce the historical Node comparison, use the repository's supported Node version and installed dependencies. The regression-test package script still uses Node Vitest:

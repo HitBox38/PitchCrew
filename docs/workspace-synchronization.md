@@ -20,6 +20,8 @@ The validator combines SQLite's connection-local `total_changes()` and cross-con
 
 A matching poll skips snapshot construction, projection/history reads, JSON serialization, response parsing and workspace replacement. Changed workspaces and action reloads receive the current workspace projection. The response is labeled with the revision read before asynchronous snapshot construction: an intervening mutation forces another refresh rather than labeling old content as current. Concurrent workspace requests carrying the same revision share only an in-flight projection build. Its entry is removed on success or failure; different revisions never join it, and completed snapshots are not cached.
 
+Even an unchanged poll can wait for the daemon's main thread. See the [Windows UI latency investigation](ui-latency-investigation.md) for an installed-app trace and a replay of the scheduler work competing with HTTP.
+
 Live chat state continues to overlay streaming replies and activity. A newer persisted message revision supersedes older stream history, so externally appended messages can recover through polling. Stream disconnection clears the validator for an authoritative fallback; a generation check prevents an earlier in-flight poll from restoring it.
 
 Regression coverage includes snapshot polling, workspace store/stream merging, full/compact HTTP contracts, session enforcement, notification eligibility, complete history traversal, timestamp ties, anchored pages, Unicode/attachment search and terminal run handoff. Native verification checks the actual hidden renderer, history navigation/search, job source loading and existing composer/approval interactions.

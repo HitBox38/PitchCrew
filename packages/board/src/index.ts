@@ -76,6 +76,7 @@ export {
   runsForThread,
   runsForDeepReview,
   findRun,
+  findRunAdmission,
   runHeaders,
 } from './board/runs.ts';
 export class Board {

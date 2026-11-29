@@ -7,7 +7,6 @@ import { StatusDropTarget } from '@/BoardPage/components/StatusDropTarget.tsx';
 import { ColumnHeading } from '@/BoardPage/components/ColumnHeading.tsx';
 import { ColumnEmpty } from '@/BoardPage/components/ColumnEmpty.tsx';
 import { JobPages } from '@/BoardPage/components/JobPages.tsx';
-import type { JobMenuActions } from '@/BoardPage/components/JobActionsMenu/types.ts';
 import { useColumnSort } from '@/BoardPage/hooks/useColumnSort.ts';
 import { useJobPage, type JobReveal } from '@/BoardPage/hooks/useJobPage.ts';
 import { sortBoardCards } from '@/BoardPage/sorting.ts';
@@ -28,7 +27,6 @@ type ClayColumnProps = {
   data: Snapshot;
   working: boolean;
   onOpen: (id: string) => void;
-  menuActions: JobMenuActions;
 };
 
 /** One stage: sorted and paged after searching, with exact status targets while dragging. */

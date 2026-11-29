@@ -4,18 +4,16 @@ import { copyText } from '@/lib/clipboard.ts';
 import { cancelJobRun, startJobWork } from '../../../api.ts';
 import { canDragJob } from '../../../helpers.ts';
 import { crewShortcut } from '../helpers.ts';
-import type { JobActionsMenuProps } from '../types.ts';
-import { useRef } from 'react';
+import type { JobActionsMenuProps, JobMenuFocus } from '../types.ts';
 
-export const useJobActionsMenu = (props: JobActionsMenuProps) => {
+export const useJobActionsMenu = (props: JobActionsMenuProps, focus: JobMenuFocus) => {
   const action = useWorkspaceStore((state) => state.action);
   const navigation = useWorkspaceNavigation();
   const { card, data, disabled, openCard, moveJob } = props;
   const shortcut = crewShortcut(card, data);
   const mutable = canDragJob(card, data) && !disabled;
-  const managesFocus = useRef(false);
   const openDetails = () => {
-    managesFocus.current = true;
+    focus.handOff();
     openCard(card.id);
   };
   const performCrew = () => {
@@ -31,7 +29,7 @@ export const useJobActionsMenu = (props: JobActionsMenuProps) => {
       return;
     }
     if (shortcut.needsBrief) {
-      managesFocus.current = true;
+      focus.handOff();
       useWorkspaceStore.getState().openCard(card.id, 'application');
       useWorkspaceStore
         .getState()
@@ -49,17 +47,14 @@ export const useJobActionsMenu = (props: JobActionsMenuProps) => {
     shortcut,
     mutable,
     performCrew,
-    menuOpenChange: (open: boolean) => {
-      if (open) managesFocus.current = false;
-    },
-    finalFocus: () => !managesFocus.current,
+    finalFocus: focus.restore,
     openDetails,
     requestDelete: () => {
-      managesFocus.current = true;
+      focus.handOff();
       props.requestDelete(card.id);
     },
     move: (state: Parameters<typeof moveJob>[1]) => {
-      managesFocus.current = true;
+      focus.handOff();
       void moveJob(card.id, state);
     },
     copyLink: () => copyText(card.url, 'Job posting link copied'),

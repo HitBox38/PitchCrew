@@ -1,25 +1,17 @@
 import { deliveryLifecycle, type AgentTask, type ChatRequest, type Run } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 
-/** Terminal runs remain active while their controller owns asynchronous cleanup. */
+// Look up persisted running rows by status and live controllers by primary key. IN also
+// coalesces a running row whose controller owns it, keeping terminal cleanup in the active set.
+const activeRunPositions = `SELECT rowid FROM entities
+    WHERE kind='run' AND json_extract(json,'$.status')='running'
+  UNION ALL SELECT rowid FROM entities WHERE kind='run' AND id IN (SELECT value FROM json_each(?))`;
+
 export const activeRuns = (context: CrewContext): Run[] => {
   const rows = context.board.db
-    .prepare(
-      `SELECT rowid AS position,json FROM entities
-        WHERE kind='run' AND json_extract(json,'$.status')='running'`,
-    )
-    .all() as { position: number; json: string }[];
-  const selected = new Map(rows.map((row) => [row.position, row]));
-  const owned = context.board.db.prepare(
-    "SELECT rowid AS position,json FROM entities WHERE kind='run' AND id=?",
-  );
-  for (const id of context.controllers.keys()) {
-    const row = owned.get(id) as { position: number; json: string } | undefined;
-    if (row) selected.set(row.position, row);
-  }
-  return [...selected.values()]
-    .sort((a, b) => a.position - b.position)
-    .map((row) => JSON.parse(row.json) as Run);
+    .prepare(`SELECT json FROM entities WHERE rowid IN (${activeRunPositions}) ORDER BY rowid`)
+    .all(JSON.stringify([...context.controllers.keys()])) as { json: string }[];
+  return rows.map((row) => JSON.parse(row.json) as Run);
 };
 
 /** Select lifecycle states in SQLite before deserializing potentially large historical payloads. */
@@ -50,6 +42,24 @@ export const findEntity = <T>(
     .prepare('SELECT json FROM entities WHERE kind=? AND id=?')
     .get(kind, id) as { json: string } | undefined;
   return row ? (JSON.parse(row.json) as T) : undefined;
+};
+
+/** Only sibling delegates may share this card. Runs without an associated task also block. */
+export const cardBusyFor = (context: CrewContext, task: AgentTask): boolean => {
+  if (!task.cardId) return false;
+  const active = context.board.db
+    .prepare(
+      `SELECT json_extract(json,'$.taskId') AS taskId FROM entities
+       WHERE rowid IN (${activeRunPositions}) AND json_extract(json,'$.cardId')=?`,
+    )
+    .all(JSON.stringify([...context.controllers.keys()]), task.cardId) as {
+    taskId: string | null;
+  }[];
+  return active.some(({ taskId }) => {
+    if (task.roundPart !== 'delegate' || !taskId) return true;
+    const sibling = findEntity<AgentTask>(context, 'task', taskId);
+    return !sibling || sibling.roundId !== task.roundId || sibling.roundPart !== 'delegate';
+  });
 };
 
 const requestsWithDelivery = (

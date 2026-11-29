@@ -16,7 +16,7 @@ import {
   queueRequests,
   saveRequest,
 } from './queue/state.ts';
-import { requestProblem, requestIsHead } from './queue/requests.ts';
+import { requestProblem } from './queue/requests.ts';
 import { moveQueueRequest } from './queue/commands.ts';
 import { RuntimeHeldError } from '../runtime-maintenance/availability.ts';
 import { messageRecipients, resolveChatReferences } from './chat-references.ts';
@@ -38,7 +38,7 @@ import {
 } from '@pitchcrew/core';
 import { z } from 'zod';
 import { saveAttachments, removeAttachments } from './attachments/storage.ts';
-import { conversation, conversations, canReadConversation } from './conversations.ts';
+import { conversation, canReadConversation } from './conversations.ts';
 import { startRound } from './start-delegation-round.ts';
 import { stopConversationWork } from './queue/stop.ts';
 import { userDelegationInput } from '@pitchcrew/core';
@@ -259,6 +259,11 @@ const sendConversationPrepared = async (
     throw error;
   }
 };
+const openConversation = (context: CrewContext, id: string): Conversation | undefined => {
+  const item = findEntity<Conversation>(context, 'conversation', id);
+  return item?.deletedAt == null ? item : undefined;
+};
+
 export const drainConversationQueue = async (context: CrewContext): Promise<void> => {
   if (context.closing || context.initializing || context.profileWriting) return;
   if (draining.has(context)) {
@@ -267,9 +272,8 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
   }
   draining.add(context);
   try {
-    const open = new Set(conversations(context).map((c) => c.id));
     for (const request of queuedChatRequests(context)
-      .filter((r) => open.has(r.threadId))
+      .filter((request) => openConversation(context, request.threadId))
       .sort(
         (a, b) =>
           ensureQueue(context, a.threadId, a.rootRunId).order -
@@ -278,12 +282,12 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
       if (context.closing) break;
       for (const queued of request.deliveries.filter((delivery) => delivery.status === 'queued')) {
         // Another turn may delete a later queued conversation while setup awaits.
-        if (!conversations(context).some((item) => item.id === request.threadId)) continue;
+        const item = openConversation(context, request.threadId);
+        if (!item) continue;
         const current = context.board.get<ChatRequest>('chat_request', request.id);
         // An edit can replace the recipients while an earlier request in this pass was starting.
         const delivery = current.deliveries.find((entry) => entry.roleId === queued.roleId);
         if (!delivery || delivery.status !== 'queued') continue;
-        const item = conversation(context, request.threadId);
         if (!current.deepReviewRequest && !item.participants.includes(delivery.roleId)) {
           delivery.status = 'cancelled';
           saveRequest(context, current);
@@ -308,9 +312,10 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           continuationPurpose = origin.purpose;
         }
         const queue = ensureQueue(context, current.threadId, current.rootRunId);
-        if (!requestIsHead(context, current)) {
-          const head = queueRequests(context, queue.id)[0];
-          if (head && !queue.paused) pauseForUnfinishedHead(context, head);
+        if (queue.paused) continue;
+        const head = queueRequests(context, queue.id)[0];
+        if (head?.id !== current.id) {
+          if (head) pauseForUnfinishedHead(context, head);
           continue;
         }
         // Avoid reading Profile files for every queued action while its lane or all slots are busy.
@@ -379,7 +384,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
         if (!(await queueMayStart(context, queue.id, current.rootRunId ?? current.id))) continue;
         // Setup awaited: a Remove, Edit, Stop or deletion may have been saved meanwhile.
         // Launch only the request as it is saved now; a changed one gets a fresh pass.
-        if (!conversations(context).some((entry) => entry.id === request.threadId)) continue;
+        if (!openConversation(context, request.threadId)) continue;
         if (
           JSON.stringify(context.board.get<ChatRequest>('chat_request', request.id)) !==
           JSON.stringify(current)

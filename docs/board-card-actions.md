@@ -16,6 +16,8 @@ Manual status changes record local bookkeeping. They do not start agents, export
 
 ## Common actions
 
+Open and Closed each share a context menu and a three-dot menu among their visible cards. Opening a menu resolves the selected card's current actions. The three-dot button stays on each card so it can receive keyboard focus and anchor its menu.
+
 - **Open details**.
 - **Move to…**.
 - **Copy job posting link**, available when the job has a URL.

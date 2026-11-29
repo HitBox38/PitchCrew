@@ -7,6 +7,7 @@ import {
   Board,
   deleteJob,
   findRun,
+  findRunAdmission,
   runHeaders,
   runsForCard,
   runsForDeepReview,
@@ -112,7 +113,8 @@ it('preserves surviving card order after updates and tombstones, including rebui
 it('upgrades an existing schema without changing events, rowids or append-only enforcement', async () => {
   const path = await filename();
   let board = open(path);
-  board.db.exec('DROP INDEX entities_kind; DROP INDEX events_entity_id;');
+  board.db.exec(`DROP INDEX entities_kind; DROP INDEX events_entity_id;
+    DROP INDEX entities_run_admission; DROP INDEX entities_pending_participant;`);
   for (const id of ['z', 'a']) board.record('message', message(id), 'user', 'Legacy fixture');
   const events = board.db.prepare('SELECT id,json FROM events ORDER BY id').all();
   const entities = board.db.prepare('SELECT rowid,* FROM entities ORDER BY rowid').all();
@@ -120,6 +122,13 @@ it('upgrades an existing schema without changing events, rowids or append-only e
   board = open(path);
   expect(board.db.prepare('SELECT id,json FROM events ORDER BY id').all()).toEqual(events);
   expect(board.db.prepare('SELECT rowid,* FROM entities ORDER BY rowid').all()).toEqual(entities);
+  expect(
+    board.db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name IN ('entities_run_admission','entities_pending_participant')",
+      )
+      .all(),
+  ).toHaveLength(2);
   expect(plansFor(board, () => board.list('message'))[0].details).toContain(
     'USING INDEX entities_kind',
   );
@@ -224,6 +233,8 @@ it('selects runs and tasks through indexes, in projection order, without full-ta
   expect(ids(runsForDeepReview(board, 'review-1'))).toEqual(['a']);
   expect(findRun(board, 'c')?.configuration?.revision).toBe('r');
   expect(findRun(board, 'missing')).toBeUndefined();
+  expect(findRunAdmission(board, 'c')).toEqual({ id: 'c', status: 'completed', roleId: 'writer' });
+  expect(findRunAdmission(board, 'missing')).toBeUndefined();
   const headers = runHeaders(board, ['c', 'c', 'missing']);
   expect([...headers.keys()]).toEqual(['c']);
   expect(headers.get('c')).toMatchObject({ rootRunId: 'b' });
@@ -244,6 +255,7 @@ it('selects runs and tasks through indexes, in projection order, without full-ta
     'USING INDEX entities_queue_status',
   );
   expect(planOf(() => runsForCard(board, 'x'), 'x')).toContain('USING INDEX entities_run_card');
+  expect(planOf(() => findRunAdmission(board, 'c'), 'c')).toContain('entities_run_admission');
   expect(planOf(() => runsForThread(board, 'x'), 'x')).toContain('USING INDEX entities_thread');
   expect(planOf(() => runsForDeepReview(board, 'x'), 'x')).toContain(
     'USING INDEX entities_run_review',

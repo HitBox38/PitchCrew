@@ -15,6 +15,7 @@ import { drainTasks } from '../src/crew/tasks.ts';
 import { startTaskRun } from '../src/crew/task-start.ts';
 import { addMessage } from '../src/crew/chat.ts';
 import { queueMayStart } from '../src/crew/queue/dispatch.ts';
+import * as queueState from '../src/crew/queue/state.ts';
 
 vi.mock('../src/crew/queue/dispatch.ts', async (original) => {
   const actual = await original<typeof import('../src/crew/queue/dispatch.ts')>();
@@ -69,11 +70,11 @@ const gateOf = () => {
   return { gate, release };
 };
 const time = '2026-11-11T00:00:00.000Z';
-const seedFollowUp = (context: CrewContext) => {
+const seedFollowUp = (context: CrewContext, cardId: string | null = null) => {
   createConversation(context, { title: 'Origin', participants: ['scout'] });
   const parent: Run = {
     id: 'parent',
-    cardId: null,
+    cardId,
     roleId: 'scout',
     runtime: 'codex',
     status: 'completed',
@@ -89,7 +90,7 @@ const seedFollowUp = (context: CrewContext) => {
     parentRunId: 'parent',
     rootRunId: 'parent',
     roleId: 'writer',
-    cardId: null,
+    cardId,
     mode: 'chat',
     trigger: 'message',
     threadId: 'writer',
@@ -154,6 +155,50 @@ it('does not launch a chat request removed while admission was awaited', async (
   );
 });
 
+it('cancels removed participants on a paused lane without reading its head', async () => {
+  const context = await fixture();
+  const group = createConversation(context, { title: 'Pair', participants: ['scout', 'writer'] });
+  const saved = await sendConversation(context, group.id, { content: '@scout Wait here.' });
+  const revoked = await sendConversation(context, group.id, { content: '@writer Wait here.' });
+  queueState.patchQueue(context, queueState.laneId(context, group.id), { paused: true });
+  context.board.record('conversation', { ...group, participants: ['scout'] }, 'user', 'Left');
+  const heads = vi.spyOn(queueState, 'queueRequests');
+  const list = vi.spyOn(context.board, 'list');
+  context.closing = false;
+  await drainConversationQueue(context);
+  context.closing = true;
+  expect(heads).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalledWith('conversation');
+  expect(context.board.get<ChatRequest>('chat_request', saved.id).deliveries[0]?.status).toBe(
+    'queued',
+  );
+  expect(context.board.get<ChatRequest>('chat_request', revoked.id).deliveries[0]?.status).toBe(
+    'cancelled',
+  );
+  expect(context.startChatRun).not.toHaveBeenCalled();
+});
+
+it('rechecks a conversation tombstone after queue admission', async () => {
+  const context = await fixture();
+  const group = createConversation(context, { title: 'Will close', participants: ['scout'] });
+  await sendConversation(context, group.id, { content: 'Wait here.' });
+  const entered = gateOf();
+  const admission = gateOf();
+  vi.mocked(queueMayStart).mockImplementationOnce(async () => {
+    entered.release();
+    await admission.gate;
+    return true;
+  });
+  context.closing = false;
+  const drain = drainConversationQueue(context);
+  await entered.gate;
+  context.board.record('conversation', { ...group, deletedAt: time }, 'user', 'Deleted');
+  admission.release();
+  await drain;
+  context.closing = true;
+  expect(context.startChatRun).not.toHaveBeenCalled();
+});
+
 it('leaves a crew follow-up cancelled when Stop lands while admission is awaited', async () => {
   const context = await fixture();
   seedFollowUp(context);
@@ -171,6 +216,28 @@ it('leaves a crew follow-up cancelled when Stop lands while admission is awaited
   context.closing = true;
   expect(context.startChatRun).not.toHaveBeenCalled();
   expect(storedTask(context).status).toBe('cancelled');
+});
+
+it('rechecks card ownership acquired while queue admission was awaited', async () => {
+  const context = await fixture();
+  const task = seedFollowUp(context, 'job');
+  const entered = gateOf();
+  const admission = gateOf();
+  vi.mocked(queueMayStart).mockImplementationOnce(async () => {
+    entered.release();
+    await admission.gate;
+    return true;
+  });
+  context.closing = false;
+  const drain = drainTasks(context);
+  await entered.gate;
+  // Cleanup still owns the completed parent; no database write announces this change.
+  context.controllers.set(task.parentRunId, new AbortController());
+  admission.release();
+  await drain;
+  context.closing = true;
+  expect(context.startChatRun).not.toHaveBeenCalled();
+  expect(storedTask(context).status).toBe('queued');
 });
 
 it('ends a run that started for a crew follow-up cancelled during launch', async () => {

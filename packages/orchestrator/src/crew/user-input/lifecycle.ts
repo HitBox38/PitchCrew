@@ -7,9 +7,12 @@ export const questionForRun = (context: CrewContext, runId: string) => {
   return context.board.list<UserInputRequest>('user_input').find((q) => q.runId === runId);
 };
 export const waitingOnUser = (context: CrewContext, threadId: string, roleId: string) => {
-  return context.board
-    .list<UserInputRequest>('user_input')
-    .some((q) => q.sourceThreadId === threadId && q.roleId === roleId && q.status === 'pending');
+  return !!context.board.db
+    .prepare(
+      `SELECT 1 FROM entities WHERE kind='user_input' AND json_extract(json,'$.status')='pending'
+       AND json_extract(json,'$.sourceThreadId')=? AND json_extract(json,'$.roleId')=? LIMIT 1`,
+    )
+    .get(threadId, roleId);
 };
 export const endQuestionTurn = (
   context: CrewContext,
