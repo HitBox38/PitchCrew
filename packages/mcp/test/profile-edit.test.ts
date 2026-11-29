@@ -338,9 +338,14 @@ describe('direct profile editing', () => {
     );
   });
 
-  it.each(['user', 'external', 'crew', 'routine'] as const)(
-    'validates the original request behind a question continuation: %s',
-    async (origin) => {
+  it.each([
+    ['user', 200],
+    ['external', 200],
+    ['crew', 200],
+    ['routine', 400],
+  ] as const)(
+    'authorizes a profile edit after an in-app answer when the original request was %s',
+    async (origin, status) => {
       const f = await setup();
       const run = active(f);
       const board = f.daemon.service.board;
@@ -402,9 +407,9 @@ describe('direct profile editing', () => {
         baseline: null,
         content: original,
       });
-      expect(result.response.status).toBe(origin === 'user' ? 200 : 400);
+      expect(result.response.status).toBe(status);
       expect(await readProfile(f.directory)).toEqual(
-        origin === 'user' ? [{ name: 'background.md', content: original }] : [],
+        status === 200 ? [{ name: 'background.md', content: original }] : [],
       );
     },
   );

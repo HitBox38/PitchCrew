@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatRequest, Role, Run } from '@pitchcrew/core';
+import type { ChatMessage, ChatRequest, Role, Run, UserInputRequest } from '@pitchcrew/core';
 import { readProfile } from '@pitchcrew/packet';
 import { z } from 'zod';
 import { checkBaseline, trashProfileNote, writeProfileNote } from '../../profile-notes/index.ts';
@@ -8,7 +8,44 @@ import type { CrewContext, RunCapability } from '../types.ts';
 import { questionTaskOrigin } from '../user-input/context.ts';
 import { profileEditTarget, syncProfileEdit } from './profile-sync.ts';
 
-/** Direct user turns may edit; scheduled checks and agent handoffs still propose changes. */
+const externalAgentPrefix = '[External MCP agent]\n';
+const isExternalAgentMessage = (message: ChatMessage) =>
+  message.content.startsWith(externalAgentPrefix);
+
+const runningDelivery = (request: ChatRequest | undefined, roleId: string, runId: string) =>
+  Boolean(
+    request?.deliveries.some(
+      (delivery) =>
+        delivery.roleId === roleId && delivery.runId === runId && delivery.status === 'running',
+    ),
+  );
+
+/** True when the user answered this agent's question in the official Pitchcrew UI. */
+const inAppUserAnswer = (
+  context: CrewContext,
+  run: Run,
+  roleId: string,
+  request: ChatRequest | undefined,
+  origin: Run,
+) => {
+  if (!request?.userInputId || origin.roleId !== roleId || origin.routineId || request.routine)
+    return false;
+  const question = context.board.get<UserInputRequest>('user_input', request.userInputId);
+  const message = context.board.get<ChatMessage>('message', request.messageId);
+  return (
+    question.status === 'answered' &&
+    question.roleId === roleId &&
+    question.answerMessageId === message.id &&
+    request.threadId === run.threadId &&
+    !request.summarize &&
+    !request.boardAction &&
+    !request.deepReviewRequest &&
+    message.from === 'user' &&
+    !isExternalAgentMessage(message)
+  );
+};
+
+/** Direct user turns and in-app answers may edit; scheduled checks still propose changes. */
 export const authorizeProfileEdit = (
   context: CrewContext,
   capability: RunCapability,
@@ -37,6 +74,15 @@ export const authorizeProfileEdit = (
     ? context.board.get<ChatRequest>('chat_request', run.requestId)
     : undefined;
   const origin = questionTaskOrigin(context, run);
+  const denied = () => {
+    throw new Error(
+      'Only a direct user request authorizes profile edits; other turns must propose updates.',
+    );
+  };
+  if (inAppUserAnswer(context, run, role.id, request, origin)) {
+    if (!runningDelivery(request, role.id, run.id)) denied();
+    return { role, signal };
+  }
   if (
     origin.taskId ||
     origin.routineId ||
@@ -45,9 +91,7 @@ export const authorizeProfileEdit = (
     origin.deepReviewId ||
     origin.roleId !== role.id
   )
-    throw new Error(
-      'Only a direct user request authorizes profile edits; other turns must propose updates.',
-    );
+    denied();
   const requests = [
     request,
     origin.requestId ? context.board.get<ChatRequest>('chat_request', origin.requestId) : undefined,
@@ -61,7 +105,7 @@ export const authorizeProfileEdit = (
             message.from === 'user' &&
             message.to === role.id &&
             message.threadId === origin.threadId &&
-            !message.content.startsWith('[External MCP agent]\n'),
+            !isExternalAgentMessage(message),
         )
     : undefined;
   if (
@@ -79,18 +123,12 @@ export const authorizeProfileEdit = (
         item.mode === 'workflow' ||
         message.from !== 'user' ||
         message.threadId !== run.threadId ||
-        message.content.startsWith('[External MCP agent]\n')
+        isExternalAgentMessage(message)
       );
     }) ||
-    (request &&
-      !request.deliveries.some(
-        (delivery) =>
-          delivery.roleId === role.id && delivery.runId === run.id && delivery.status === 'running',
-      ))
+    (request && !runningDelivery(request, role.id, run.id))
   )
-    throw new Error(
-      'Only a direct user request authorizes profile edits; other turns must propose updates.',
-    );
+    denied();
   return { role, signal };
 };
 

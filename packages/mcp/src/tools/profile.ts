@@ -10,7 +10,7 @@ export const registerProfileTools = (server: McpServer, call: AgentCall) => {
     {
       title: 'Read profile edit sources and baselines',
       description:
-        'Requires editProfile and a direct user chat request. Read local note SHA-256 baselines and connected profile import mappings. Use pitchcrew_read_profile for content. Project watches are excluded. No account credentials are returned.',
+        'Requires editProfile and a direct user chat request, or an in-app answer from the user to your question. Read local note SHA-256 baselines and connected profile import mappings. Use pitchcrew_read_profile for content. Project watches are excluded. No account credentials are returned.',
       inputSchema: {},
       annotations: readOnly,
     },
@@ -21,7 +21,7 @@ export const registerProfileTools = (server: McpServer, call: AgentCall) => {
     {
       title: 'Update profile and its connected GitHub source',
       description:
-        'Only carry out profile changes the user directly requested in this chat. Requires editProfile. Save creates/edits a Markdown note; delete moves it to recoverable trash. Supply the current baseline from pitchcrew_list_profile_edit_sources (null for a new note). Attached GitHub notes sync to their saved path with the connected source account; a new note can choose sourceId/path, otherwise the sole GitHub import is used. Multiple imports require a choice. Sync checks the remote blob revision. Local changes are kept if sync fails: report unsynced and inspect GitHub before any retry. Scheduled/crew turns must use proposals. Never infer personal facts from code.',
+        'Only carry out profile changes the user directly requested in this chat, or authorized by answering your question in the app. Requires editProfile. Save creates/edits a Markdown note; delete moves it to recoverable trash. Supply the current baseline from pitchcrew_list_profile_edit_sources (null for a new note). Attached GitHub notes sync to their saved path with the connected source account; a new note can choose sourceId/path, otherwise the sole GitHub import is used. Multiple imports require a choice. Sync checks the remote blob revision. Local changes are kept if sync fails: report unsynced and inspect GitHub before any retry. Scheduled/crew turns must use proposals. Never infer personal facts from code.',
       inputSchema: {
         action: z.enum(['save', 'delete']),
         name: z.string().min(1).max(maxEditedProfileFilenameLength),
