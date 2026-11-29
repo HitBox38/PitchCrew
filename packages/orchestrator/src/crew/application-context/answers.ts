@@ -1,5 +1,6 @@
 import {
   formHasQuestion,
+  hasAttachableFormQuestions,
   type Card,
   type ChatMessage,
   type Run,
@@ -40,7 +41,16 @@ export const applicationUserAnswers = (
       );
       if (question.applicationRequirementId)
         return packetOrigin && (packetWork || question.roleId === roleId);
-      if (packetWork) return packetOrigin && isFormQuestion(question);
+      if (packetWork) {
+        if (isFormQuestion(question)) return packetOrigin;
+        // When the brief lists no form questions, recover isolated answers so Reviewer
+        // can credit them instead of asking again.
+        if (!application || hasAttachableFormQuestions(application) || !packetOrigin) return false;
+        return (
+          !question.applicationContextRevision ||
+          question.applicationContextRevision === application.revision
+        );
+      }
       return (
         assessment &&
         question.roleId === roleId &&

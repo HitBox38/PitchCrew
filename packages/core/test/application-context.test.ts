@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { draftingCard } from '../src/application-context.ts';
+import { draftingCard, hasAttachableFormQuestions } from '../src/application-context.ts';
 import { cardInput, type Card } from '../src/cards.ts';
 import { inspectedApplicationForm, formHasQuestion } from '../src/application-form.ts';
 import { formAssessment } from '../../board/test/fixtures/form.ts';
@@ -88,4 +88,26 @@ it('binds personal questions only to unique visible assessed fields and excludes
   for (const patch of [{ visible: false }, { disabled: true }, { assessed: false }])
     expect(formHasQuestion({ ...form, fields: [{ ...field, ...patch }] }, field.label)).toBe(false);
   expect(formHasQuestion({ ...form, fields: [field, field] }, field.label)).toBe(false);
+});
+
+it('reports when the confirmed brief has no form questions to attach personal answers to', () => {
+  const empty = card.applicationContext!;
+  expect(hasAttachableFormQuestions(empty)).toBe(false);
+  expect(
+    hasAttachableFormQuestions({
+      ...empty,
+      requirements: [
+        {
+          id: 'location',
+          question: 'Where are you currently located?',
+          required: true,
+          personal: true,
+          answer: '',
+        },
+      ],
+    }),
+  ).toBe(true);
+  const form = inspectedApplicationForm({ formAssessments: [formAssessment(card.id)] })!;
+  expect(hasAttachableFormQuestions({ ...empty, form })).toBe(true);
+  expect(hasAttachableFormQuestions({ ...empty, form: { status: 'manual' } })).toBe(false);
 });

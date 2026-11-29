@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   userQuestionInput,
   formHasQuestion,
+  hasAttachableFormQuestions,
   type Card,
   type Run,
   type UserInputRequest,
@@ -41,7 +42,9 @@ export const askUser = (
     if (job.revision !== run.contextRevision)
       throw new Error('The application requirement changed.');
     if (formHasQuestion(job.form, input.question)) applicationContextRevision = job.revision;
-    // Ordinary isolated continuations cannot recover unbound answers from chat history.
+    else if (!hasAttachableFormQuestions(job)) applicationContextRevision = job.revision;
+    // Ordinary isolated continuations cannot recover paraphrased answers when the brief
+    // already has form questions to attach them to.
     else if (!run.deepReviewId)
       throw new Error(
         'Use applicationRequirementId for a confirmed personal requirement, or use the exact unique assessed form field label as question. If the prompt appears only on the page or in an annotation, ask the user to add it under Brief and requirements, select “Needs my personal answer” and confirm the brief. No question was saved.',

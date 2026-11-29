@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import {
   userAnswerInput,
   formHasQuestion,
+  hasAttachableFormQuestions,
   type ChatRequest,
   type Run,
   type UserInputRequest,
@@ -52,7 +53,7 @@ export const answerUserQuestion = (
     const current = assertConfirmedContext(context.board.get<Card>('card', question.cardId!));
     if (
       current.revision !== question.applicationContextRevision ||
-      !formHasQuestion(current.form, question.question)
+      !(formHasQuestion(current.form, question.question) || !hasAttachableFormQuestions(current))
     )
       throw new Error('The application form changed. Answer its current questions instead.');
   }
