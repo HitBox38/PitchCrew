@@ -1,14 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type {
-  AgentTask,
-  ChatRequest,
-  Conversation,
-  Snapshot,
-  WorkQueueView,
-} from '@pitchcrew/core';
-import { queueRuntimeOverride } from '../helpers.ts';
+import type { Conversation, Snapshot } from '@pitchcrew/core';
 
 const { action } = vi.hoisted(() => ({ action: vi.fn(async () => undefined) }));
 vi.mock('@/WorkspaceStore/index.ts', () => ({
@@ -43,40 +36,6 @@ const data = {
     { id: 'demo', available: true },
   ],
 } as Snapshot;
-const queue = (requests: ChatRequest[], tasks: AgentTask[] = []) =>
-  ({ limitRoleId: 'writer', requests, tasks }) as WorkQueueView;
-const request = {
-  threadId: 'thread',
-  deliveries: [{ roleId: 'writer', status: 'queued' }],
-} as ChatRequest;
-
-it('targets the conversation override for an ordinary chat, including crew follow-ups', () => {
-  expect(queueRuntimeOverride(queue([request]), data)).toBe(thread);
-  expect(
-    queueRuntimeOverride(
-      queue(
-        [],
-        [{ threadId: 'thread', roleId: 'writer', status: 'queued', mode: 'chat' } as AgentTask],
-      ),
-      data,
-    ),
-  ).toBe(thread);
-});
-it('uses role settings for workflows, routines, and chats that inherit runtime', () => {
-  expect(queueRuntimeOverride(queue([{ ...request, mode: 'workflow' }]), data)).toBeUndefined();
-  expect(
-    queueRuntimeOverride(
-      queue([{ ...request, routine: { routineId: 'r', scheduledFor: '' } }]),
-      data,
-    ),
-  ).toBeUndefined();
-  expect(
-    queueRuntimeOverride(queue([request]), {
-      ...data,
-      conversations: [{ ...thread, configurations: {} }],
-    }),
-  ).toBeUndefined();
-});
 it('switches only the chat runtime, preserving browser permission and resetting incompatible model settings', async () => {
   let state!: ReturnType<typeof useQueueRuntimeSwitch>;
   const Probe = ({ capture }: { capture: (value: typeof state) => void }) => {
@@ -97,10 +56,4 @@ it('switches only the chat runtime, preserving browser permission and resetting 
       writer: { runtime: 'demo', browserMode: 'supervised', model: '', reasoning: null },
     },
   });
-});
-
-it('edits the held run conversation when another pending chat also pins a runtime', () => {
-  const later = { ...thread, id: 'later' };
-  const held = { ...queue([{ ...request, threadId: 'later' }, request]), limitThreadId: 'thread' };
-  expect(queueRuntimeOverride(held, { ...data, conversations: [later, thread] })).toBe(thread);
 });

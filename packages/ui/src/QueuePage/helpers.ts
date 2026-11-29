@@ -1,4 +1,4 @@
-import type { Snapshot, WorkQueueView } from '@pitchcrew/core';
+import type { WorkQueueView } from '@pitchcrew/core';
 import type { Action } from '@/WorkspaceStore/index.ts';
 import type { QueueMoves } from './types.ts';
 
@@ -42,30 +42,3 @@ export const queueMoves = <T extends { id: string }>(
  */
 export const queueMove = (action: Action) => (id: string, beforeId: string | null) =>
   action(`/queue/${encodeURIComponent(id)}`, 'PUT', { action: 'move', beforeId });
-
-/** Workflow/routine assignments use role defaults; ordinary chats may pin a runtime. */
-export const queueRuntimeOverride = (queue: WorkQueueView, data: Snapshot) => {
-  const roleId = queue.limitRoleId;
-  if (!roleId) return undefined;
-  const threads = [
-    ...queue.tasks
-      .filter((task) => task.roleId === roleId && task.status === 'queued' && task.mode === 'chat')
-      .map((task) => task.threadId),
-    ...queue.requests
-      .filter(
-        (request) =>
-          !request.boardAction &&
-          !request.routine &&
-          request.mode !== 'workflow' &&
-          request.deliveries.some(
-            (delivery) => delivery.roleId === roleId && delivery.status === 'queued',
-          ),
-      )
-      .map((request) => request.threadId),
-  ];
-  const target = queue.limitThreadId ?? threads[0];
-  if (!target || !threads.includes(target)) return undefined;
-  return data.conversations?.find(
-    (thread) => thread.id === target && thread.configurations[roleId]?.runtime,
-  );
-};

@@ -64,6 +64,11 @@ export interface QueueSettings {
 export interface WorkQueueView extends WorkQueue {
   title: string;
   state: 'running' | 'waiting' | 'paused' | 'blocked' | 'ready';
+  runtimeHold?: {
+    runtime: import('./states.ts').RuntimeId;
+    roleId: string;
+    conversationOverrideId?: string;
+  };
   requests: ChatRequest[];
   runs: Run[];
   tasks: AgentTask[];

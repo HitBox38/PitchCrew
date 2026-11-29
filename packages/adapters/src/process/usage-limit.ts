@@ -15,6 +15,6 @@ export const runtimeUsageLimit = (runtime: RuntimeId, message: string, now = Dat
   return new RuntimeLimitError({
     runtime,
     resetAt,
-    detail: `${message.slice(0, 1000)}${resetAt ? ` Resume after ${resetAt}.` : ' Reset time unavailable.'} Use Retry now in Settings > Runtimes after resolving the limit, or switch runtimes.`,
+    detail: `${message.slice(0, 1000)}${resetAt ? ` Resume after ${resetAt}.` : ' Reset time unavailable.'} Use Retry now after resolving the limit, or switch runtimes.`,
   });
 };

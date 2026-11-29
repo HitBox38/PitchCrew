@@ -77,6 +77,7 @@ it('holds a fake-CLI failed follow-up queued, rejects repeated Resume, and relea
   const queue = held.queue!.queues.find((q) => q.pauseKind === 'limit')!;
   expect(queue.tasks).toHaveLength(1);
   expect(queue.limitThreadId).toBe(queue.tasks[0].threadId);
+  expect(queue.runtimeHold).toEqual({ runtime: 'claude-code', roleId: 'writer' });
   expect(queue.tasks[0]).toMatchObject({ status: 'queued', runId: null });
   expect(queue.reason).toContain(resetAt);
   context.board.rebuild();
@@ -265,13 +266,30 @@ it('keeps a pinned chat held after a role-default switch and releases after its 
     'queued',
   );
   expect(launch).toHaveBeenCalledTimes(1);
+  const queue = () => daemon.service.queue().queues.find((lane) => lane.threadId === thread.id);
+  expect(queue()?.runtimeHold).toEqual({
+    runtime: 'claude-code',
+    roleId: 'writer',
+    conversationOverrideId: thread.id,
+  });
+  context.runtimeMaintenance.holdLimit({
+    runtime: 'demo',
+    resetAt: null,
+    detail: 'Second fixture runtime is limited',
+  });
   await daemon.service.updateConversation(thread.id, {
     configurations: { writer: { runtime: 'demo', model: '', reasoning: null } },
   });
-  await daemon.service.tickRoutines();
+  expect(queue()).toMatchObject({
+    pauseKind: 'limit',
+    reason: 'Second fixture runtime is limited',
+    runtimeHold: { runtime: 'demo', roleId: 'writer', conversationOverrideId: thread.id },
+  });
+  expect((await request('/runtimes/demo/limit/clear', 'POST', {})).response.status).toBe(200);
   await waitForSnapshot(
     request,
     (s) => s.chatRequests?.find((r) => r.id === sent.id)?.deliveries[0].status === 'completed',
   );
+  expect(context.runtimeMaintenance.limit('claude-code')).toBeDefined();
   expect(context.board.list<ChatRequest>('chat_request')).toHaveLength(1);
 });

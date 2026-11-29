@@ -9,6 +9,7 @@ import {
 import type { CrewContext } from '../types.ts';
 import { activeRuns, tasksWithStatus } from './queries.ts';
 import { taskAwaitsRecovery } from '../delegation-rounds.ts';
+import { queueRuntimeHold } from './runtime-limits.ts';
 import {
   activeQueues,
   concurrency,
@@ -53,7 +54,12 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
       );
       if (!requests.length && !relatedRuns.length && !relatedTasks.length) return [];
       const waiting = queueWaiting(context, queue.id);
+      const hold =
+        queue.pauseKind === 'limit'
+          ? queueRuntimeHold(context, queue, { requests, tasks: relatedTasks })
+          : undefined;
       const reason =
+        hold?.limit.detail ||
         queue.reason ||
         relatedTasks.find((task) => task.status === 'queued' && task.error)?.error ||
         '';
@@ -69,6 +75,13 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
       return [
         {
           ...queue,
+          ...(hold && {
+            runtimeHold: {
+              runtime: hold.limit.runtime,
+              roleId: hold.roleId,
+              conversationOverrideId: hold.conversationOverrideId,
+            },
+          }),
           reason,
           title: queue.cardId
             ? `${cards.find((c) => c.id === queue.cardId)!.company}: ${cards.find((c) => c.id === queue.cardId)!.title}`
