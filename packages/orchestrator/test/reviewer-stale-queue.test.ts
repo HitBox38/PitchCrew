@@ -1,6 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { adapters } from '@pitchcrew/adapters';
-import type { AgentTask, Card, ChatContext, ChatResult, Role, RunContext } from '@pitchcrew/core';
+import type {
+  AgentTask,
+  Card,
+  ChatContext,
+  ChatRequest,
+  ChatResult,
+  DeepReview,
+  Role,
+  RunContext,
+} from '@pitchcrew/core';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { cleanup, confirmFixtureApplication, setup, waitForSnapshot } from './helpers/daemon.ts';
 
@@ -43,6 +52,57 @@ const queueIsOpen = (snapshot: { queue?: { queues: { paused: boolean }[] } | nul
   (snapshot.queue?.queues ?? []).every((queue) => !queue.paused);
 
 afterEach(cleanup);
+
+it.each(['board', 'chat'])(
+  'completes a deep review queued from %s on a card with changes requested',
+  async (source) => {
+    const { daemon, request, card } = await draftedCard();
+    const { board } = daemon.service;
+    board.move(card.id, 'changes_requested', 'reviewer');
+    const thread = daemon.service.createConversation({
+      title: 'Application work',
+      participants: ['reviewer'],
+      cardId: card.id,
+    });
+    const { response, result } =
+      source === 'board'
+        ? await request<ChatRequest>('/queue/actions', 'POST', {
+            cardId: card.id,
+            action: 'deep-review',
+          })
+        : await request<ChatRequest>(`/conversations/${thread.id}/messages`, 'POST', {
+            content: '/hiring-panel',
+          });
+    expect(response.status).toBe(202);
+    await expect
+      .poll(() => board.get<ChatRequest>('chat_request', result.id).deliveries[0]?.status, {
+        timeout: 10_000,
+      })
+      .toBe('completed');
+    expect(board.list<DeepReview>('deep_review')).toMatchObject([
+      { cardId: card.id, status: 'completed' },
+    ]);
+  },
+  20_000,
+);
+
+it('runs a draft assigned to the Reviewer-seat agent when changes are requested', async () => {
+  const { daemon, request, card } = await draftedCard();
+  const { board } = daemon.service;
+  board.move(card.id, 'changes_requested', 'reviewer');
+  const run = vi.spyOn(adapters.demo, 'run').mockResolvedValue({ role: 'writer', packet });
+  const { response, result } = await request<ChatRequest>('/queue/actions', 'POST', {
+    cardId: card.id,
+    action: 'draft',
+    roleId: 'reviewer',
+  });
+  expect(response.status).toBe(202);
+  await expect
+    .poll(() => board.get<ChatRequest>('chat_request', result.id).deliveries[0]?.status)
+    .toBe('completed');
+  expect(run).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'application-draft' }));
+  expect(board.get<Card>('card', card.id).state).toBe('in_review');
+});
 
 it('skips a Reviewer workflow on a card already in changes_requested without enqueueing or pausing', async () => {
   const { daemon, request, card } = await draftedCard();

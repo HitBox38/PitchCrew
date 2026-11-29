@@ -25,6 +25,7 @@ import {
   runLifecycle,
   defaultCapabilities,
   type AgentTask,
+  type Card,
   type Role,
   type RoleId,
   type Run,
@@ -217,7 +218,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       if (queued.mode === 'workflow' && queued.cardId) {
         const skip = workflowStateSkip(
           requireRole(context, queued.roleId),
-          context.board.get<import('@pitchcrew/core').Card>('card', queued.cardId),
+          context.board.get<Card>('card', queued.cardId),
         );
         if (skip) {
           skipStaleWorkflowTask(context, queued, skip);

@@ -236,6 +236,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           continue;
         }
         if (waitingOnUser(context, request.threadId, delivery.roleId)) continue;
+        let continuationPurpose: Run['purpose'];
         if (current.userInputId) {
           const question = context.board.get<import('@pitchcrew/core').UserInputRequest>(
             'user_input',
@@ -250,6 +251,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             );
             continue;
           }
+          continuationPurpose = origin.purpose;
         }
         const queue = ensureQueue(context, current.threadId, current.rootRunId);
         if (!requestIsHead(context, current)) {
@@ -268,7 +270,19 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           })
         )
           continue;
+        const deepRequest =
+          current.deepReviewRequest ??
+          (current.boardAction === 'deep-review' ? { cardId: item.cardId! } : undefined);
+        const applicationDraft =
+          current.boardAction === 'draft' || continuationPurpose === 'application-draft';
+        const packetEvaluation =
+          current.boardAction === 'reevaluate' || continuationPurpose === 'packet-evaluation';
+        const mayReview = current.boardAction
+          ? current.boardAction === 'review'
+          : current.mode === 'workflow' && !applicationDraft && !packetEvaluation;
         if (
+          !deepRequest &&
+          mayReview &&
           skipStaleWorkflowDelivery(
             context,
             current,
@@ -324,9 +338,6 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
         delivery.status = 'running';
         saveRequest(context, current);
         try {
-          const deepRequest =
-            current.deepReviewRequest ??
-            (current.boardAction === 'deep-review' ? { cardId: item.cardId! } : undefined);
           const savedReview = deepRequest?.resumeId
             ? context.board.get<import('@pitchcrew/core').DeepReview>(
                 'deep_review',
@@ -352,26 +363,8 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
                     rootRunId: current.rootRunId ?? current.id,
                     content: current.content,
                   },
-                  current.boardAction === 'draft' ||
-                    (current.userInputId
-                      ? context.board.get<Run>(
-                          'run',
-                          context.board.get<import('@pitchcrew/core').UserInputRequest>(
-                            'user_input',
-                            current.userInputId,
-                          ).runId,
-                        ).purpose === 'application-draft'
-                      : false),
-                  current.boardAction === 'reevaluate' ||
-                    (current.userInputId
-                      ? context.board.get<Run>(
-                          'run',
-                          context.board.get<import('@pitchcrew/core').UserInputRequest>(
-                            'user_input',
-                            current.userInputId,
-                          ).runId,
-                        ).purpose === 'packet-evaluation'
-                      : false),
+                  applicationDraft,
+                  packetEvaluation,
                 )
               : await context.startChatRun(
                   role.id,
@@ -467,7 +460,6 @@ const skipStaleWorkflowDelivery = (
 ): boolean => {
   const role = context.board.list<Role>('role').find((item) => item.id === roleId);
   if (!role || !card) return false;
-  if (!(request.mode === 'workflow' || request.boardAction === 'review')) return false;
   const skip = message ?? workflowStateSkip(role, card);
   if (!skip) return false;
   const latest = context.board.get<ChatRequest>('chat_request', request.id);
