@@ -217,8 +217,8 @@ export const lookupJobLink = async (
   };
 };
 
-/** Includes provider spacing and Ashby's single transient retry. */
-export const lookupDeadlineMs = 15_000;
+/** Allow time for an in-flight scan, provider spacing and the lookup's own requests. */
+export const lookupDeadlineMs = 60_000;
 
 /**
  * Fixed official single-posting endpoints. Only the validated board name and job ID vary.

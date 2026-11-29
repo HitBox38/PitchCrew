@@ -42,6 +42,41 @@ const found = (result: JobLookupResult) => {
   return result;
 };
 
+it('prefills Add job after waiting for a scan and a slow provider response', async () => {
+  const context = await createContext();
+  const { fetcher, calls } = recordedPostings();
+  vi.useFakeTimers();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  try {
+    const scan = context.limiter.schedule(
+      'lever',
+      () => new Promise((resolve) => setTimeout(resolve, 18_000)),
+    );
+    const lookup = lookupPublicJobLink(
+      { url: postingLinks.lever.link },
+      {
+        ...context.dependencies,
+        fetch: async (url, init) => {
+          await new Promise((resolve) => setTimeout(resolve, 17_000));
+          return fetcher(url, init);
+        },
+      },
+    );
+    await vi.advanceTimersByTimeAsync(36_000);
+    await scan;
+    expect(found(await lookup).prefill.title).toBe('Backend Engineer');
+    expect(calls.map((call) => call.url)).toEqual([postingLinks.lever.endpoint]);
+  } finally {
+    timeout.mockRestore();
+    vi.useRealTimers();
+    await context.close();
+  }
+});
+
 it.each(['hosted', 'company'])('reads a %s Comeet posting without a saved source', async (kind) => {
   const context = await createContext();
   const url =

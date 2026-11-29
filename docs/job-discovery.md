@@ -141,7 +141,7 @@ The daemon is the only part that calls the providers. It uses five fixed endpoin
 - Only the validated board name, or the Comeet company UID and token, change. The daemon rebuilds the URL and rejects it unless the origin, path and query match the template exactly.
 - Workable also has a newer jobs API, but it uses POST. Pitchcrew keeps to the GET widget API.
 
-A supported-provider link lookup makes one request. Greenhouse and Lever have a single-posting endpoint. For Ashby, Comeet and Workable, Pitchcrew reads the board endpoint above, built the same way as for a scan, and picks the posting by ID.
+Greenhouse and Lever have a single-posting endpoint. For Ashby, Comeet and Workable, Pitchcrew reads the board endpoint above, built the same way as for a scan, and picks the posting by ID.
 
 | Provider        | Request                                                                         |
 | --------------- | ------------------------------------------------------------------------------- |
@@ -149,10 +149,11 @@ A supported-provider link lookup makes one request. Greenhouse and Lever have a 
 | Lever           | `GET https://api.lever.co/v0/postings/{board}/{id}?mode=json`                   |
 | SmartRecruiters | `GET https://api.smartrecruiters.com/v1/companies/{company}/postings/{id}`      |
 
-- For a lookup, only the validated board name, job ID and, for Comeet, token change. Greenhouse job IDs are digits; Ashby and Lever job IDs are UUIDs. The same exact template check applies. Fixed API requests never follow response-controlled endpoints. Comeet token discovery reads the pasted page through the DNS-pinned public reader. SmartRecruiters validates its company identifier and numeric posting ID and caps the JSON response at 400 KB. Other public-page lookups use the DNS-pinned reader and redirect checks described above, with a 15-second overall lookup deadline including queued work. Hosted Comeet pages without a saved token also use that bounded reader to discover public JSON configuration. Ashby uses its public posting API with a five-second request budget and one retry for network errors, timeouts or HTTP 5xx responses; retries share the overall deadline.
+- For a lookup, only the validated board name, job ID and, for Comeet, token change. Greenhouse job IDs are digits; Ashby and Lever job IDs are UUIDs. The same exact template check applies. Fixed API requests never follow response-controlled endpoints. SmartRecruiters validates its company identifier and numeric posting ID and caps the JSON response at 400 KB. Public-page lookups use the DNS-pinned reader and redirect checks described above, including for Comeet token discovery.
+- Add job lookups have a 60-second overall deadline, including time queued behind a scan and any provider retry. External MCP `create_job` caps its lookup at 15 seconds. Ashby uses its public posting API with a five-second timeout per attempt and one retry for network errors, timeouts or HTTP 5xx responses.
 - Requests are GET only, without credentials or cookies, and do not follow redirects.
 - Each request sends the user agent `Pitchcrew/0.1.0 (local job discovery; read-only; +https://github.com/HitBox38/PitchCrew)`.
-- Each request has a 20-second timeout. A whole scan stops after three minutes and reports the remaining sources as failed.
+- Board requests have a 20-second timeout by default. A whole scan stops after three minutes and reports the remaining sources as failed.
 - Responses must be JSON and at most 8 MB. Pitchcrew reads the first 2,000 postings per board.
 - Requests to the same provider start at least one second apart. Different providers run in parallel. Queued requests stop immediately when the scan is cancelled or reaches its deadline.
 - Link lookups share the same limits and spacing as scans. A lookup stops after one minute, including time spent waiting behind a running scan, or when you close the form.
