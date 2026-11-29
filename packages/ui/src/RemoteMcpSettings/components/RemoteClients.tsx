@@ -28,7 +28,7 @@ export const RemoteClients = ({
           <div>
             <h5>{client.name}</h5>
             <p className="quiet">
-              {client.write ? 'Job changes and crew messages' : 'Read-only'} · Authorized{' '}
+              {client.write ? 'Jobs, Profile sync and crew messages' : 'Read-only'} · Authorized{' '}
               {settingsTime(client.createdAt)}
             </p>
             <p className="quiet">

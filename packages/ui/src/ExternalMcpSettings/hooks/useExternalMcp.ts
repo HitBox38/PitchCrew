@@ -66,7 +66,7 @@ export const useExternalMcp = () => {
       setInfo(await configureExternalMcp(enabled, write));
       setSaved(
         enabled
-          ? `Access saved: ${write ? 'job changes and crew messages' : 'read-only'}. Reconnect your apps.`
+          ? `Access saved: ${write ? 'job changes, Profile sync and crew messages' : 'read-only'}. Reconnect your apps.`
           : 'Access off. New calls are blocked. Work already queued can continue.',
       );
       setRevision((value) => value + 1);

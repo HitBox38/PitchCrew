@@ -46,7 +46,8 @@ export const ConnectionRequest = ({
           <span>
             <span id={`remote-write-label-${request.id}`}>Allow changes and crew messages</span>
             <span id={`remote-write-description-${request.id}`} className="quiet block">
-              Can change jobs and start crew work that spends runtime credits.
+              Can change jobs, sync Profile notes from GitHub, and start crew work that spends
+              runtime credits.
             </span>
           </span>
         </label>

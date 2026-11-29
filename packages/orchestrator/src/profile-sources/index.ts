@@ -1,7 +1,9 @@
 import type {
   ImportedProfileFile,
   ProfileFile,
+  ProfileImportFile,
   ProfileSource,
+  ProfileSourceInput,
   ProfileSourcePreview,
   ProfileMaintenanceProposal,
 } from '@pitchcrew/core';
@@ -45,6 +47,7 @@ interface Staged {
   preview: ProfileSourcePreview;
   before: Map<string, string | null>;
   sourcesDigest: string;
+  commit?: string;
 }
 export class ProfileSourceManager {
   private previews = new Map<string, Staged>();
@@ -161,22 +164,79 @@ export class ProfileSourceManager {
     runSignal?: AbortSignal,
     allowEmpty = false,
   ): Promise<ProfileSourcePreview> => {
-    if (this.previewing) throw new Error('Wait for the current source preview to finish.');
     const input = sourceInput.parse(value);
+    const sources = await this.list();
+    const id = sourceId(input);
+    const staged = await this.stage(input, sources, id, { runSignal, allowEmpty });
+    for (const [token, cached] of this.previews)
+      if (Date.parse(cached.preview.expiresAt) <= Date.now()) this.previews.delete(token);
+    if (this.previews.size >= 3) this.previews.delete(this.previews.keys().next().value!);
+    this.previews.set(staged.preview.token, staged);
+    return staged.preview;
+  };
+
+  prepareGithubSync = async (id?: string) => {
+    const sources = await this.list();
+    const imports = sources.flatMap(({ id, input, mode, label }) =>
+      !mode && input.provider === 'github' ? [{ id, input, label }] : [],
+    );
+    if (!id && imports.length > 1) {
+      const choices = imports.map(
+        ({ id, input, label }) => `${label} [${input.ref ?? 'default branch'}] (${id})`,
+      );
+      throw new Error(
+        `Multiple GitHub Profile imports. Pass a sourceId from: ${choices.join(', ')}.`,
+      );
+    }
+    const source = id ? imports.find((entry) => entry.id === id) : imports[0];
+    if (!source) throw new Error('Choose an existing GitHub Profile import in Profile > Sources.');
+
+    const staged = await this.stage(source.input, sources, source.id, { allowEmpty: true });
+    const { commit, preview } = staged;
+    if (!commit) throw new Error('Could not resolve the repository revision.');
+    const selected = preview.files.filter(
+      (file) => file.status === 'new' || file.status === 'changed',
+    );
+    const conflicts = preview.files
+      .filter((file) => file.status === 'conflict')
+      .map((file) => file.path);
+    const { missing, skipped } = preview;
+    const status =
+      conflicts.length || missing.length || skipped.length
+        ? 'needs_review'
+        : selected.length
+          ? 'synced'
+          : 'up_to_date';
+    return {
+      result: {
+        sourceId: source.id,
+        commit,
+        status,
+        updated: selected.length,
+        conflicts,
+        missing,
+        skipped,
+      },
+      apply: selected.length ? () => this.applyImport(staged, selected) : undefined,
+    };
+  };
+
+  private stage = async (
+    input: ProfileSourceInput,
+    sources: ProfileSource[],
+    id: string,
+    { runSignal, allowEmpty }: { runSignal?: AbortSignal; allowEmpty: boolean },
+  ): Promise<Staged> => {
+    if (this.previewing) throw new Error('Wait for the current source preview to finish.');
     this.previewing = true;
     try {
-      for (const [token, staged] of this.previews)
-        if (Date.parse(staged.preview.expiresAt) <= Date.now()) this.previews.delete(token);
-      if (this.previews.size >= 3) this.previews.delete(this.previews.keys().next().value!);
-      const sources = await this.list();
-      const id = sourceId(input);
       const previous = sources.find((source) => source.id === id);
       const timeout = AbortSignal.timeout(120000);
       const signal = runSignal ? AbortSignal.any([timeout, runSignal]) : timeout;
       const remote =
         input.provider === 'github'
           ? await readGithubSource(this.connectors, input, signal)
-          : await readDriveSource(this.connectors, input, signal);
+          : { ...(await readDriveSource(this.connectors, input, signal)), commit: undefined };
       const checked = checkFiles(
         remote.files,
         remote.skipped,
@@ -225,12 +285,12 @@ export class ProfileSourceManager {
         skipped: checked.skipped,
         expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
       };
-      this.previews.set(preview.token, {
+      return {
         preview,
         before,
         sourcesDigest: digest(JSON.stringify(sources)),
-      });
-      return preview;
+        commit: remote.commit,
+      };
     } finally {
       this.previewing = false;
     }
@@ -246,6 +306,12 @@ export class ProfileSourceManager {
     const selected = staged.preview.files.filter((file) => names.includes(file.name));
     if (selected.length !== new Set(names).size)
       throw new Error('Select only files from this preview.');
+    await this.applyImport(staged, selected);
+    this.previews.delete(token);
+    return readProfile(this.directory);
+  };
+
+  private applyImport = async (staged: Staged, selected: ProfileImportFile[]) => {
     const sources = await this.list();
     if (digest(JSON.stringify(sources)) !== staged.sourcesDigest)
       throw new Error('Profile sources changed. Load a fresh preview.');
@@ -289,8 +355,6 @@ export class ProfileSourceManager {
       }
       throw error;
     }
-    this.previews.delete(token);
-    return readProfile(this.directory);
   };
   commitMaintenance = async (
     proposal: ProfileMaintenanceProposal,

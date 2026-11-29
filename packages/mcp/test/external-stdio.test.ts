@@ -73,12 +73,17 @@ it('connects from another working directory, advertises read-only tools and revo
       })
     ).isError,
   ).toBe(true);
-  const forbiddenWrite = await fetch(`${daemon.url}/api/external-mcp`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${access.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'create_job', input: { company: 'Acme', title: 'Engineer' } }),
-  });
-  expect(forbiddenWrite.status).toBe(403);
+  for (const [action, input] of [
+    ['create_job', { company: 'Acme', title: 'Engineer' }],
+    ['sync_profile_from_repo', {}],
+  ]) {
+    const forbiddenWrite = await fetch(`${daemon.url}/api/external-mcp`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${access.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ action, input }),
+    });
+    expect(forbiddenWrite.status).toBe(403);
+  }
   await command(directory, 'disable');
   expect((await client.callTool({ name: 'pitchcrew_status', arguments: {} })).isError).toBe(true);
   expect(daemon.service.board.list('card')).toHaveLength(0);
@@ -154,6 +159,7 @@ it('keeps host/origin, run, user and external credentials separate and rejects u
     'connector_call',
     'browser_action',
     'save_profile',
+    'update_profile',
     'save_skill',
   ])
     expect(
