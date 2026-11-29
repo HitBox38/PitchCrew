@@ -33,6 +33,15 @@ describe('composer recipient', () => {
   it('names the only agent in a direct conversation', () => {
     expect(recipientLabel(messageTargets('hi', ['writer']), ['writer'], name)).toBe('Writer');
   });
+  it('previews only the leading addressee when another agent is mentioned for later', () => {
+    expect(
+      recipientLabel(
+        messageTargets('@writer Revise. After saving, @reviewer should check.', crew),
+        crew,
+        name,
+      ),
+    ).toBe('Writer');
+  });
 });
 
 describe('composer send note', () => {
