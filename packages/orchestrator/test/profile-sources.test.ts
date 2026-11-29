@@ -118,6 +118,46 @@ describe('external GitHub Profile sync', () => {
     expect(daemon.service.board.list('run')).toEqual([]);
   });
 
+  it('reports locally deleted notes as conflicts while applying genuinely new notes', async () => {
+    const { daemon, request } = await setup();
+    const { documents } = githubFixture(daemon);
+    const { result: original } = await request<ProfileSourcePreview>(
+      '/profile/sources/preview',
+      'POST',
+      input,
+    );
+    expect(
+      (
+        await request('/profile/sources/import', 'POST', {
+          token: original.token,
+          names: original.files.map((file) => file.name),
+        })
+      ).response.status,
+    ).toBe(200);
+    const deleted = original.files[0];
+    expect((await request(`/profile/${deleted.name}`, 'DELETE')).response.status).toBe(200);
+    const newNote = '# New fictional note';
+    documents.set('about-me/New.md', newNote);
+
+    const sync = () => daemon.service.externalCall('sync_profile_from_repo', {});
+    const conflict = { status: 'needs_review', conflicts: [deleted.path], missing: [] };
+    expect(await sync()).toMatchObject({ ...conflict, updated: 1 });
+    expect(await sync()).toMatchObject({ ...conflict, updated: 0 });
+    const { result: snapshot } = await request<Snapshot>('/snapshot');
+    expect(snapshot.profile.map((file) => file.name)).not.toContain(deleted.name);
+    expect(snapshot.profile.map((file) => file.content)).toContain(newNote);
+
+    const { result: review } = await request<ProfileSourcePreview>(
+      '/profile/sources/preview',
+      'POST',
+      input,
+    );
+    expect(review.files.find((file) => file.name === deleted.name)).toMatchObject({
+      status: 'new',
+      before: null,
+    });
+  });
+
   it('requires an existing GitHub import and only fetches the chosen saved source', async () => {
     const { daemon, request } = await setup();
     const { documents, spy } = githubFixture(daemon);

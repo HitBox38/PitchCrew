@@ -39,7 +39,7 @@ export const externalTools = {
   },
   sync_profile_from_repo: {
     description:
-      'Requires write access. Refresh local Profile notes from an existing GitHub Profile import using its saved repository, folder and ref. Omit sourceId if there is only one GitHub import. Pulls one committed snapshot and returns its commit, status and updated count. Conflicting edits and notes removed upstream are kept. Review reported conflicts in Pitchcrew. Does not push to GitHub or start crew work.',
+      'Requires write access. Refresh local Profile notes from an existing GitHub Profile import using its saved repository, folder and ref. Omit sourceId if there is only one GitHub import. Pulls one committed snapshot and returns its commit, status and updated count. Preserves local deletions, conflicting edits, and local copies of notes removed upstream. Review reported conflicts in Pitchcrew. Does not push to GitHub or start crew work.',
     schema: z
       .object({
         sourceId: z

@@ -177,8 +177,8 @@ export class ProfileSourceManager {
 
   prepareGithubSync = async (id?: string) => {
     const sources = await this.list();
-    const imports = sources.flatMap(({ id, input, mode, label }) =>
-      !mode && input.provider === 'github' ? [{ id, input, label }] : [],
+    const imports = sources.flatMap(({ id, input, mode, label, files }) =>
+      !mode && input.provider === 'github' ? [{ id, input, label, files }] : [],
     );
     if (!id && imports.length > 1) {
       const choices = imports.map(
@@ -194,12 +194,14 @@ export class ProfileSourceManager {
     const staged = await this.stage(source.input, sources, source.id, { allowEmpty: true });
     const { commit, preview } = staged;
     if (!commit) throw new Error('Could not resolve the repository revision.');
-    const selected = preview.files.filter(
-      (file) => file.status === 'new' || file.status === 'changed',
-    );
-    const conflicts = preview.files
-      .filter((file) => file.status === 'conflict')
-      .map((file) => file.path);
+    const importedKeys = new Set(source.files.map((file) => file.key));
+    const selected: ProfileImportFile[] = [];
+    const conflicts: string[] = [];
+    for (const file of preview.files) {
+      const deletedLocally = file.status === 'new' && importedKeys.has(file.key);
+      if (file.status === 'conflict' || deletedLocally) conflicts.push(file.path);
+      else if (file.status === 'new' || file.status === 'changed') selected.push(file);
+    }
     const { missing, skipped } = preview;
     const status =
       conflicts.length || missing.length || skipped.length
