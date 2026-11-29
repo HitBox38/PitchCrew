@@ -3,6 +3,7 @@ import { cardLifecycle } from '@pitchcrew/core/lifecycles';
 import { formChoiceIsCurrent } from '@pitchcrew/core/form-requirements';
 import { briefRevisionConfirmed } from '../lib/job-step.ts';
 import { browserNeedsAction, packetNeedsAction } from '../lib/inbox.ts';
+import { questionPreview } from '../lib/question-preview.ts';
 import { executingRuns } from '../lib/work-queue.ts';
 import {
   packetDetails,
@@ -81,7 +82,7 @@ export const decisions = (data: Snapshot): Decision[] =>
         cardId: input.cardId,
         roleId: input.roleId,
         threadId: input.threadId,
-        detail: input.question,
+        detail: questionPreview(input),
         createdAt: input.createdAt,
       })),
     ...data.cards.filter(needsBrief).map((card) => ({

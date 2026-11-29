@@ -18,6 +18,7 @@ import {
 import { snapshotStepFacts } from './job-step.ts';
 import { stateLabels } from './labels.ts';
 import type { PacketStage } from './packet-stage.ts';
+import { questionPreview } from './question-preview.ts';
 import { requestLabel, roleName } from './run-labels.ts';
 import { wordCut } from './text.ts';
 
@@ -201,7 +202,7 @@ const asks: Record<AttentionKind, Words> = {
   connection: (item) => `“${item.name ?? 'An app'}” wants to connect`,
   'profile-recovery': profileAsk,
   question: (item, data) =>
-    data.userInputs?.find((input) => input.id === item.entityId)?.question ?? 'A question for you',
+    questionPreview(data.userInputs?.find((input) => input.id === item.entityId)),
   failure: failureAsk,
   verify: (item, data) => verifyTitle(cardOf(item, data)),
   blocked: (item) => item.reason || 'On hold',

@@ -1,4 +1,5 @@
 import { runtimeLabels, stateLabels } from '@/lib/labels.ts';
+import { questionPreview } from '@/lib/question-preview.ts';
 import { turnPreview } from './helpers.ts';
 import type { JobNextAction, JobNowKind } from './next-action.ts';
 import type { CardDetailsModel } from './types.ts';
@@ -115,7 +116,9 @@ export const jobDock = (model: CardDetailsModel, next: JobNextAction): JobDock =
     return {
       ...base,
       tone: 'ochre',
-      line: question ? `${name} asks: “${question.question}”` : `${name} is waiting for you`,
+      line: question
+        ? `${name} asks: “${questionPreview(question)}”`
+        : `${name} is waiting for you`,
       // Only a question promises a continuation; other waits are explained in the chat.
       detail: question
         ? `${name} continues after you answer.`

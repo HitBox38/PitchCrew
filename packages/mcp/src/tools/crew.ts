@@ -40,7 +40,7 @@ export const registerCrewTools = (
     {
       title: 'Ask the user a question',
       description:
-        'Ask for information needed to continue your current task. Saves an inline question, optional choices and a custom answer field. Include short continuationNotes describing completed work and next steps so the next execution can pick up; do not include private reasoning. This ends your execution turn and holds dependent work until the user answers. Do not call more tools or invent an answer afterward. Pitchcrew automatically continues only your task after the answer. Questions never grant approval; use the existing approval tools for restricted actions.',
+        'Ask for information needed to continue your current task. Lead with the specific question, put background in reason, and use short Markdown paragraphs or lists for several items. Offer choices when the user can pick from concrete answers. Include short continuationNotes describing completed work and next steps so the next execution can pick up; do not include private reasoning. This ends your execution turn and holds dependent work until the user answers. Do not call more tools or invent an answer afterward. Pitchcrew automatically continues only your task after the answer. Questions never grant approval; use the existing approval tools for restricted actions.',
       inputSchema: userQuestionInput,
       annotations: { ...readOnly, readOnlyHint: false, idempotentHint: false },
     },

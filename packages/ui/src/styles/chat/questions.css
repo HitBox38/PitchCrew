@@ -93,9 +93,6 @@
 .pending-question-preview::before {
   content: ': ';
 }
-.pending-question-trigger[data-panel-open] .pending-question-preview {
-  display: none;
-}
 .pending-question-trigger > .role-avatar {
   flex: 0 0 22px;
 }
@@ -111,7 +108,7 @@
 }
 .user-question-form {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   padding: 0 12px 10px;
   font-size: 14px;
   line-height: 20px;
@@ -130,7 +127,8 @@
 }
 .user-question-fields-content {
   display: grid;
-  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 .user-question-fields:focus-visible {
   outline: 2px solid var(--primary);
@@ -154,12 +152,48 @@
     inset 0 -8px 8px -8px var(--ink-soft),
     inset 0 8px 8px -8px var(--ink-soft);
 }
-.user-question-title {
-  font-size: 14px;
-  font-weight: 600;
+.user-question-title,
+.user-question-reason {
+  width: 100%;
+  max-width: 76ch;
   overflow-wrap: anywhere;
 }
-.user-question-reason,
+.user-question-title {
+  color: var(--ink);
+  font-size: var(--text-body);
+  line-height: 1.55;
+}
+.user-question-reason {
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--border-strong);
+  color: var(--ink-soft);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+.user-question-markdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55em;
+  line-height: inherit;
+}
+/* Streamdown's unlayered utilities give full replies more space than an inline question. */
+.user-question-markdown > * {
+  margin-block: 0 !important;
+}
+.user-question-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.125em !important;
+  line-height: 1.35 !important;
+}
+.user-question-markdown :is(ol, ul) {
+  padding-inline-start: 1.5em !important;
+  list-style-position: outside !important;
+}
+.user-question-markdown li {
+  padding-block: 0 !important;
+}
+.user-question-markdown li + li {
+  margin-block-start: 0.2em;
+}
 .user-question-fields-content > small {
   color: var(--muted);
   font-size: 12px;
@@ -351,11 +385,10 @@
   gap: 8px;
   padding: 15px;
 }
-.user-question-message p {
-  white-space: pre-wrap;
-}
-.user-question-message small {
+.user-question-message > small {
   color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.45;
 }
 .user-question-record {
   display: flex;
