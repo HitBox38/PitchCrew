@@ -23,6 +23,16 @@ import { findEntity } from './queries.ts';
 import { ensureQueue, laneId, queueRequests, queueWaiting, saveRequest } from './state.ts';
 import { workflowStateSkip } from '../workflow-state.ts';
 export const queueBoardAction = (context: CrewContext, data: unknown): ChatRequest => {
+  const request = enqueueBoardAction(context, data);
+  void context.drainConversationQueue();
+  return request;
+};
+
+export const enqueueBoardAction = (
+  context: CrewContext,
+  data: unknown,
+  external?: true,
+): ChatRequest => {
   const input = queueBoardInput.parse(data);
   const card = context.board.get<Card>('card', input.cardId);
   const seat = ['fit', 'reevaluate'].includes(input.action)
@@ -54,6 +64,7 @@ export const queueBoardAction = (context: CrewContext, data: unknown): ChatReque
   const existing = queueRequests(context, queue.id).find((r) => r.boardAction === input.action);
   if (existing && !input.repeat) return existing;
   const request: ChatRequest = {
+    ...(external ? { external } : {}),
     id: randomUUID(),
     threadId: thread.id,
     messageId: randomUUID(),
@@ -74,14 +85,13 @@ export const queueBoardAction = (context: CrewContext, data: unknown): ChatReque
       thread.id,
       'user',
       role.id,
-      request.content,
+      external ? `[External MCP agent]\n${request.content}` : request.content,
       card.id,
       null,
       request.messageId,
     );
     saveRequest(context, request);
   })();
-  void context.drainConversationQueue();
   return request;
 };
 export const requestProblem = async (

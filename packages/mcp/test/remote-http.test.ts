@@ -205,7 +205,7 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
 it('exposes the write allowlist, including Profile sync, after explicit write consent', async () => {
   const client = await connect(await grant(true));
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(16);
+  expect(tools).toHaveLength(19);
   expect(tools.find((tool) => tool.name === 'pitchcrew_sync_profile_from_repo')).toMatchObject({
     annotations: { readOnlyHint: false, openWorldHint: true },
   });

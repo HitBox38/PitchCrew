@@ -17,6 +17,13 @@ import { chatSubmissionIdentity } from '../crew/chat-submissions.ts';
 import { workspaceQueue } from '../crew/queue/projection.ts';
 import { assertProfileReady, changeProfile } from '../profile-sources/mutation.ts';
 import { createExternalJob } from './jobs.ts';
+import {
+  confirmApplicationBrief,
+  evaluateJobFit,
+  externalBrief,
+  fitStatus,
+  prepareApplicationBrief,
+} from './application-brief.ts';
 
 const actor = 'external-mcp';
 const page = <T>(items: T[], offset: number, limit: number) => ({
@@ -126,8 +133,24 @@ export const externalCall = async (
     case 'read_job': {
       const { cardId } = externalTools.read_job.schema.parse(data);
       const { sourceHtml: _sourceHtml, ...card } = context.board.get<Card>('card', cardId);
-      return { card };
+      return {
+        card,
+        briefDecision: externalBrief(card).briefDecision,
+        fitStatus: fitStatus(context, card),
+      };
     }
+    case 'prepare_application_brief':
+      return prepareApplicationBrief(
+        context,
+        externalTools.prepare_application_brief.schema.parse(data),
+      );
+    case 'confirm_application_brief':
+      return confirmApplicationBrief(
+        context,
+        externalTools.confirm_application_brief.schema.parse(data),
+      );
+    case 'evaluate_job_fit':
+      return evaluateJobFit(context, externalTools.evaluate_job_fit.schema.parse(data));
     case 'read_profile':
       externalTools.read_profile.schema.parse(data);
       return { files: await readProfile(context.directory) };

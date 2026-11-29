@@ -1,6 +1,14 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import type { Card, ChatMessage, ChatRequest, Conversation, Run } from '@pitchcrew/core';
+import { saveApplicationContext } from '@pitchcrew/board';
+import type {
+  Card,
+  ChatMessage,
+  ChatRequest,
+  Conversation,
+  ExtractedJob,
+  Run,
+} from '@pitchcrew/core';
 import { execFile } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -76,6 +84,9 @@ it('connects from another working directory, advertises read-only tools and revo
   for (const [action, input] of [
     ['create_job', { company: 'Acme', title: 'Engineer' }],
     ['sync_profile_from_repo', {}],
+    ['prepare_application_brief', {}],
+    ['confirm_application_brief', {}],
+    ['evaluate_job_fit', {}],
   ]) {
     const forbiddenWrite = await fetch(`${daemon.url}/api/external-mcp`, {
       method: 'POST',
@@ -194,7 +205,7 @@ it('manages jobs, preserves busy checks and delegates visible crew work through 
   await command(directory, 'enable', '--write');
   const client = await connect(directory, Number(new URL(daemon.url).port));
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(16);
+  expect(tools).toHaveLength(19);
   expect(tools.map((tool) => tool.name)).toContain('pitchcrew_sync_profile_from_repo');
   const call = async <T>(name: string, input: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: `pitchcrew_${name}`, arguments: input });
@@ -532,3 +543,124 @@ it('keeps one-use Comeet tokens out of failed-fetch results and fallback cards',
   expect(JSON.stringify(saved)).not.toContain(token);
   expect(JSON.stringify(daemon.service.board.events())).not.toContain(token);
 });
+it('prepares a brief through stdio and only confirms the current user-authorized decision', async () => {
+  const { daemon, directory, port, request } = await setup();
+  await enableExternalAccess(directory, true);
+  const client = await connect(directory, port);
+  const call = (name: string, args: Record<string, unknown>) =>
+    client.callTool({ name: `pitchcrew_${name}`, arguments: args });
+  const card = daemon.service.createCard({
+    company: 'Fictional Studio',
+    title: 'Interface Engineer',
+    description: 'Build accessible interfaces with React and TypeScript.',
+    url: 'https://studio.example/jobs/interfaces',
+  });
+  const cardId = card.id;
+  await request('/profile', 'PUT', {
+    name: 'profile.md',
+    content: '# Candidate\n- Built accessible interfaces with React and TypeScript.',
+  });
+  expect((await call('evaluate_job_fit', { cardId })).isError).toBe(true);
+  const prepared = await call('prepare_application_brief', { cardId, roleId: 'writer' });
+  expect(prepared.isError).not.toBe(true);
+  const { runId, threadId } = prepared.structuredContent as { runId: string; threadId: string };
+  await finish(request, runId);
+
+  type Decision = { decisionId: string; authorizationMessage: string; context: ExtractedJob };
+  const readJob = async () =>
+    (await call('read_job', { cardId })).structuredContent as { briefDecision: Decision };
+  const job = await readJob();
+  expect(job).toMatchObject({
+    card: { applicationContext: { brief: { responsibilities: expect.any(Array) } } },
+    fitStatus: { score: null, latestRequest: null },
+    briefDecision: { context: { form: { status: 'manual' } } },
+  });
+  const decision = job.briefDecision;
+  expect((await call('prepare_application_brief', { cardId })).structuredContent).toMatchObject({
+    runId: null,
+    briefDecision: decision,
+  });
+
+  const sent = await call('send_message', {
+    conversationId: threadId,
+    content: decision.authorizationMessage,
+  });
+  const external = (sent.structuredContent as { request: ChatRequest }).request;
+  const confirm = (authorized_by: string, decisionId = decision.decisionId) =>
+    call('confirm_application_brief', { cardId, decisionId, authorized_by });
+  expect((await confirm(external.messageId)).isError).toBe(true);
+  const authorize = (content: string) =>
+    request<ChatRequest>(`/conversations/${threadId}/messages`, 'POST', { content });
+  const { result: approval, response } = await authorize(decision.authorizationMessage);
+  expect(response.status).toBe(202);
+  expect(approval.deliveries).toEqual([]);
+  await expect
+    .poll(
+      () =>
+        daemon.service.board.get<ChatRequest>('chat_request', external.id).deliveries[0]?.status,
+    )
+    .toBe('completed');
+
+  const saved = daemon.service.board.get<Card>('card', cardId).applicationContext!;
+  saveApplicationContext(
+    daemon.service.board,
+    cardId,
+    saved.sourceRevision,
+    saved.revision,
+    {
+      ...decision.context,
+      brief: { ...decision.context.brief, qualifications: ['Updated qualifications.'] },
+    },
+    false,
+  );
+  const fresh = (await readJob()).briefDecision;
+  expect(fresh.decisionId).not.toBe(decision.decisionId);
+  expect((await confirm(approval.messageId)).isError).toBe(true);
+  expect((await confirm(approval.messageId, fresh.decisionId)).isError).toBe(true);
+  const { result: freshApproval } = await authorize(fresh.authorizationMessage);
+  const confirmed = await confirm(freshApproval.messageId, fresh.decisionId);
+  expect(confirmed.isError).not.toBe(true);
+  expect(confirmed.structuredContent).toMatchObject({
+    applicationContext: {
+      confirmedAt: expect.any(String),
+      provenance: 'user',
+      form: { status: 'manual' },
+    },
+    briefDecision: null,
+    request: { boardAction: 'fit', external: true },
+  });
+  expect((await confirm(freshApproval.messageId, fresh.decisionId)).isError).toBe(true);
+  await expect
+    .poll(async () => (await call('read_job', { cardId })).structuredContent)
+    .toMatchObject({
+      briefDecision: null,
+      fitStatus: {
+        score: expect.any(Number),
+        latestRequest: { delivery: { status: 'completed' } },
+      },
+    });
+}, 30000);
+
+it('queues the same fit workflow for an extracted lead before its brief is confirmed', async () => {
+  const { daemon, directory, port, request } = await setup();
+  await enableExternalAccess(directory, true);
+  const client = await connect(directory, port);
+  const cardId = daemon.service.createCard({
+    company: 'Fictional Workshop',
+    title: 'Engineer',
+    description: 'Build tools.',
+  }).id;
+  await request('/profile', 'PUT', { name: 'profile.md', content: '# Candidate\n- Built tools.' });
+  const run = await daemon.service.extractApplicationContext(cardId, 'writer');
+  await finish(request, run.id);
+  const fit = await client.callTool({ name: 'pitchcrew_evaluate_job_fit', arguments: { cardId } });
+  expect(fit.structuredContent).toMatchObject({
+    request: { boardAction: 'fit', external: true },
+  });
+  await expect
+    .poll(() => daemon.service.board.get<Card>('card', cardId).fit)
+    .toEqual(expect.any(Number));
+  expect(
+    daemon.service.board.get<Card>('card', cardId).applicationContext?.confirmedAt,
+  ).toBeUndefined();
+}, 30000);
