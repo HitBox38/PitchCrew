@@ -1,3 +1,4 @@
+import { preparesDraftBrief, workflowContextProblem } from './workflow-context.ts';
 import { assertReviewedContext, digestPacket } from '@pitchcrew/board';
 import type { Approval } from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +19,9 @@ import {
 import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
 import { relatedConversation } from '../conversations.ts';
+import { findEntity } from './queries.ts';
 import { ensureQueue, laneId, queueRequests, queueWaiting, saveRequest } from './state.ts';
+import { workflowStateSkip } from '../workflow-state.ts';
 export const queueBoardAction = (context: CrewContext, data: unknown): ChatRequest => {
   const input = queueBoardInput.parse(data);
   const card = context.board.get<Card>('card', input.cardId);
@@ -46,6 +49,8 @@ export const queueBoardAction = (context: CrewContext, data: unknown): ChatReque
     `${card.company}: Application work`,
   );
   const queue = ensureQueue(context, thread.id);
+  const skip = input.action === 'review' ? workflowStateSkip(role, card) : undefined;
+  if (skip) throw new Error(skip);
   const existing = queueRequests(context, queue.id).find((r) => r.boardAction === input.action);
   if (existing && !input.repeat) return existing;
   const request: ChatRequest = {
@@ -90,6 +95,11 @@ export const requestProblem = async (
   const queue = ensureQueue(context, thread.id, request.rootRunId);
   if (queue.paused) return queue.reason || 'Queue paused.';
   if (queueWaiting(context, queue.id)) return 'Waiting for your answer.';
+  const card =
+    request.boardAction || request.mode === 'workflow'
+      ? findEntity<Card>(context, 'card', thread.cardId ?? undefined)
+      : undefined;
+  let preparingBrief = false;
   for (const delivery of request.deliveries.filter((d) => d.status === 'queued')) {
     const role = context.board.list<Role>('role').find((r) => r.id === delivery.roleId);
     if (!role || role.retiredAt || !role.enabled) return 'Enable the assigned agent in Crew.';
@@ -99,12 +109,18 @@ export const requestProblem = async (
         : { ...role, ...thread.configurations[role.id] };
     if (!context.runtimes.some((r) => r.id === config.runtime && r.available))
       return 'Install the assigned runtime in Settings.';
-    if (request.boardAction) {
+    const prepare = card && preparesDraftBrief(request, role, card);
+    preparingBrief ||= !!prepare;
+    if (request.boardAction || prepare) {
       try {
         assertApplicationRuntime(role);
       } catch (error) {
         return error instanceof Error ? error.message : 'Choose an isolated application runtime.';
       }
+    }
+    if (request.mode === 'workflow' && !request.boardAction && card && !prepare) {
+      const problem = workflowContextProblem(role, card);
+      if (problem) return problem;
     }
     if (context.configuring.has(role.id)) return 'Agent settings are being updated.';
     if (context.runtimeMaintenance.held(config))
@@ -136,15 +152,16 @@ export const requestProblem = async (
       return error instanceof Error ? error.message : 'The submission context is unavailable.';
     }
   }
-  if (!request.boardAction) return '';
-  const card = context.board.list<Card>('card').find((c) => c.id === thread.cardId);
-  if (!card) return 'This job was deleted.';
+  if (!request.boardAction || preparingBrief) return '';
+  if (!card || card.deletedAt) return 'This job was deleted.';
   const action = request.boardAction;
   if (action === 'reevaluate' && !card.packet) return 'Draft a packet before reevaluating.';
   if (action === 'fit' && card.state !== 'lead') return 'Evaluate fit needs a job in Leads.';
   if (action === 'draft' && !cardLifecycle.is('draftable', card.state))
     return 'Shortlist this job or request changes before drafting.';
   if (action === 'review' && !card.packet) return 'Needs a draft before review.';
+  if (action === 'review' && workflowStateSkip({ id: 'reviewer', workflow: 'reviewer' }, card))
+    return '';
   if (action === 'review' && !cardLifecycle.is('reviewable', card.state))
     return 'Draft this application before reviewing.';
   if (action === 'deep-review' && !cardLifecycle.is('deepReviewable', card.state))

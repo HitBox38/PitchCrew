@@ -1,3 +1,4 @@
+import { browserReadDeadline } from './read-deadline.ts';
 import { randomUUID } from 'node:crypto';
 import { browserViewportSchema, type BrowserSnapshot } from '@pitchcrew/core';
 import type { Browser, BrowserContext, Page, Dialog } from 'playwright';
@@ -222,6 +223,7 @@ const contextDriver = async (
       tabIds.delete(current);
       policies.delete(current);
       if (page === current) {
+        references.clear();
         page = [...owned].filter((tab) => !tab.isClosed()).at(-1) ?? current;
         previous = undefined;
         pendingDialog = undefined;
@@ -235,6 +237,7 @@ const contextDriver = async (
       const opener = await popup.opener();
       if (opener ? !owned.has(opener) : browserUsers.get(context) !== 1) return;
       if (!native) {
+        references.clear();
         page = popup;
         previous = undefined;
         frames.reset();
@@ -306,7 +309,10 @@ const contextDriver = async (
     },
     matches: async (condition) => {
       if (condition.urlIncludes && !page.url().includes(condition.urlIncludes)) return false;
-      if (condition.text && !(await inspectControls(page)).text.includes(condition.text))
+      if (
+        condition.text &&
+        !(await browserReadDeadline()(() => inspectControls(page))).text.includes(condition.text)
+      )
         return false;
       if (condition.selector) {
         const target = await references.target(page, condition.selector, condition.frame);
@@ -437,41 +443,52 @@ const contextDriver = async (
         }
         const current = page;
         await sizePage(current);
+        const read = browserReadDeadline();
         const snapshotViewport = current.viewportSize()!;
         const screenshot =
           options.includeImage === false
             ? ''
             : (
-                await current.screenshot({
-                  type: 'jpeg',
-                  quality: 40,
-                  mask: current.frames().map((frame) => frame.locator(credentialSelector)),
-                })
+                await read(() =>
+                  current.screenshot({
+                    type: 'jpeg',
+                    quality: 40,
+                    mask: current.frames().map((frame) => frame.locator(credentialSelector)),
+                  }),
+                )
               ).toString('base64');
-        const state = await current.evaluate(
-          (credentials) => ({
-            html: document.documentElement.outerHTML,
-            rendering: { width: innerWidth, height: innerHeight, pixelRatio: devicePixelRatio },
-            fields: Array.from(document.querySelectorAll('input,textarea,select')).map(
-              (element) => {
-                const field = element as HTMLInputElement;
-                return {
-                  tag: field.tagName,
-                  id: field.id,
-                  name: field.name,
-                  type: field.matches(credentials) ? 'password' : field.type,
-                  value: field.value,
-                  checked: field.checked,
-                };
-              },
-            ),
-          }),
-          credentialSelector,
+        const state = await read(() =>
+          current.evaluate(
+            (credentials) => ({
+              html: document.documentElement.outerHTML,
+              rendering: { width: innerWidth, height: innerHeight, pixelRatio: devicePixelRatio },
+              fields: Array.from(document.querySelectorAll('input,textarea,select')).map(
+                (element) => {
+                  const field = element as HTMLInputElement;
+                  return {
+                    tag: field.tagName,
+                    id: field.id,
+                    name: field.name,
+                    type: field.matches(credentials) ? 'password' : field.type,
+                    value: field.value,
+                    checked: field.checked,
+                  };
+                },
+              ),
+            }),
+            credentialSelector,
+          ),
         );
-        const evidence = await inspectControls(current);
+        const evidence = await read(() => inspectControls(current));
         const url = current.url();
+        const title = await read(() => current.title());
+        const elements = options.references ? await references.capture(current, read) : undefined;
+        const referenceNote =
+          options.references && !elements
+            ? 'Element reference collection timed out. Use the current form controls or CSS selectors.\n'
+            : '';
         const text =
-          `${evidence.text}\nForm controls (use CSS selectors by id or name):\n${JSON.stringify(state.fields.map((field) => (field.type === 'password' ? { ...field, value: '[hidden]' } : field)))}`.slice(
+          `${referenceNote}${evidence.text}\nForm controls (use CSS selectors by id or name):\n${JSON.stringify(state.fields.map((field) => (field.type === 'password' ? { ...field, value: '[hidden]' } : field)))}`.slice(
             0,
             30000,
           );
@@ -479,12 +496,12 @@ const contextDriver = async (
           diagnostics: diagnostics.read(current),
           viewport: snapshotViewport,
           url,
-          title: await current.title(),
+          title,
           text: guard.blocked
             ? `${text}\nPreparation blocked a website request. Do not claim the upload or autosave succeeded. Request the exact action again; it will require user approval.`
             : text,
           screenshot,
-          ...(options.references ? { elements: await references.capture(current) } : {}),
+          ...(elements ? { elements } : {}),
           controls: evidence.controls,
           uninspected: evidence.uninspected,
           digest: hash({

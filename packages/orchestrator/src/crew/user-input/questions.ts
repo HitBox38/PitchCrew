@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
-  userQuestionInput,
+  applicationUserQuestionInput,
   formHasQuestion,
+  hasAttachableFormQuestions,
   type Card,
   type Run,
   type UserInputRequest,
@@ -15,37 +16,46 @@ export const askUser = (
   capability: RunCapability,
   data: unknown,
   effect: (action: () => void) => void = (action) => action(),
+  profileEditConfirmation?: UserInputRequest['profileEditConfirmation'],
 ) => {
-  const input = userQuestionInput.parse(data);
+  const input = applicationUserQuestionInput.parse(data);
   const run = context.board.get<Run>('run', capability.runId);
   if (run.status !== 'running') throw new Error('This execution is no longer active.');
-  let applicationContextRevision: string | undefined;
-  if (input.applicationRequirementId) {
-    if (!run.cardId || !['application-draft', 'application-review'].includes(run.purpose ?? ''))
-      throw new Error('Application answers require an isolated application run.');
-    const job = assertConfirmedContext(context.board.get<Card>('card', run.cardId));
-    const requirement = job.requirements.find(
-      (r) => r.id === input.applicationRequirementId && r.personal,
-    );
-    if (!requirement || job.revision !== run.contextRevision)
-      throw new Error('The application requirement changed.');
-    applicationContextRevision = job.revision;
-    input.question = requirement.question;
-  }
+  const packetRun = run.purpose === 'application-draft' || run.purpose === 'application-review';
   if (
-    !input.applicationRequirementId &&
-    run.cardId &&
-    ['application-draft', 'application-review'].includes(run.purpose ?? '')
-  ) {
+    (input.applicationRequirementId || input.personalApplicationAnswer) &&
+    (!run.cardId || !packetRun)
+  )
+    throw new Error('Application answers require an isolated application run.');
+  if (input.personalApplicationAnswer && (run.deepReviewId || input.applicationRequirementId))
+    throw new Error(
+      'Use personalApplicationAnswer only in ordinary isolated drafting or review without a requirement ID.',
+    );
+  let applicationContextRevision: string | undefined;
+  if (run.cardId && packetRun) {
     const job = assertConfirmedContext(context.board.get<Card>('card', run.cardId));
     if (job.revision !== run.contextRevision)
       throw new Error('The application requirement changed.');
-    if (formHasQuestion(job.form, input.question)) applicationContextRevision = job.revision;
-    // Ordinary isolated continuations cannot recover unbound answers from chat history.
-    else if (!run.deepReviewId)
-      throw new Error(
-        'Use applicationRequirementId for a confirmed personal requirement, or use the exact unique assessed form field label as question. If the prompt appears only on the page or in an annotation, ask the user to add it under Brief and requirements, select “Needs my personal answer” and confirm the brief. No question was saved.',
+    if (input.applicationRequirementId) {
+      const requirement = job.requirements.find(
+        (r) => r.id === input.applicationRequirementId && r.personal,
       );
+      if (!requirement) throw new Error('The application requirement changed.');
+      input.question = requirement.question;
+      applicationContextRevision = job.revision;
+    } else if (!input.personalApplicationAnswer && formHasQuestion(job.form, input.question)) {
+      applicationContextRevision = job.revision;
+    } else if (!run.deepReviewId) {
+      if (hasAttachableFormQuestions(job))
+        throw new Error(
+          'Use applicationRequirementId for a confirmed personal requirement, or use the exact unique assessed form field label as question. If the prompt appears only on the page or in an annotation, ask the user to add it under Brief and requirements, select “Needs my personal answer” and confirm the brief. No question was saved.',
+        );
+      if (!input.personalApplicationAnswer)
+        throw new Error(
+          'Use personalApplicationAnswer: true for a missing personal fact needed in the application.',
+        );
+      applicationContextRevision = job.revision;
+    }
   }
   if (context.board.list<UserInputRequest>('user_input').some((q) => q.runId === run.id))
     throw new Error('This turn already asked a question. Finish the turn and wait for its answer.');
@@ -76,6 +86,7 @@ export const askUser = (
   const question: UserInputRequest = {
     ...input,
     ...(applicationContextRevision ? { applicationContextRevision } : {}),
+    ...(profileEditConfirmation ? { profileEditConfirmation } : {}),
     id: randomUUID(),
     threadId: target.id,
     sourceThreadId,

@@ -66,7 +66,7 @@ Delegates of one [delegation round](delegation-rounds.md) run concurrently withi
 
 A failed request pauses only its own job or standalone conversation queue and releases its workspace slot. The remaining requests stay saved. Other queues continue independently.
 
-The failed entry offers **Retry** or **Skip and continue**. Failures are not automatically retried. Continuing after a skip does not waive the remaining requests' prerequisites or existing approval gates.
+The failed entry offers **Retry** or **Skip and continue**. Codex gets one additional launch within the same run if the required Pitchcrew MCP handshake times out before the CLI emits any session or turn events. If that attempt fails, the queue pauses as usual. Continuing after a skip still checks the remaining requests' prerequisites and approval gates.
 
 ## Stop and resume
 
@@ -85,6 +85,10 @@ When a slot opens, eligible visible queued work takes priority over routine occu
 ## Successive stages and prerequisites
 
 Users may explicitly add a later-stage action before its prerequisites exist. For example, Review packet can be queued behind Draft application before a packet exists. The review waits for a successful draft, and its prerequisites are checked again before execution.
+
+Agent-invoked workflow follow-ups and workflow conversation requests also recheck the current extracted or confirmed brief before launch. Missing, unconfirmed or source-invalidated briefs hold the queued work with an actionable reason and release its slot; they do not become failed tasks. A held follow-up carries its own explanation so restarting it does not clear a separate queue reason. After the user confirms the brief, the scheduler reevaluates pending work through the ordinary dispatch checks.
+
+When a queued first draft has no current extracted brief, the assigned agent first runs restricted source extraction within that request or follow-up. Successful extraction leaves the draft queued for the user to confirm the brief and shortlist the lead. A genuine extraction failure uses explicit Retry or Skip.
 
 Required user confirmations and existing approval gates remain in force. If a prerequisite is missing at dispatch, including after a skipped failure or a subsequent job change, only that job's queue pauses and releases its slot. Keep the pending actions and show an actionable explanation, such as **Confirm updated brief**. The queue waits until the prerequisite is resolved.
 

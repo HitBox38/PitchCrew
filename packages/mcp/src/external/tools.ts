@@ -37,6 +37,19 @@ export const externalTools = {
       'Read local Profile Markdown for source-backed work. These files contain private career information.',
     schema: z.object({}).strict(),
   },
+  sync_profile_from_repo: {
+    description:
+      'Requires write access. Refresh local Profile notes from an existing GitHub Profile import using its saved repository, folder and ref. Omit sourceId if there is only one GitHub import. Pulls one committed snapshot and returns its commit, status and updated count. Preserves local deletions, conflicting edits, and local copies of notes removed upstream. Review reported conflicts in Pitchcrew. Does not push to GitHub or start crew work.',
+    schema: z
+      .object({
+        sourceId: z
+          .string()
+          .regex(/^[a-f0-9]{24}$/)
+          .optional(),
+      })
+      .strict(),
+    write: true,
+  },
   list_conversations: {
     description:
       'List named crew conversations and agent DMs with offset pagination. Archived conversations are excluded by default. DMs and legacy crew history are read-only.',
@@ -99,7 +112,7 @@ export const externalTools = {
   },
   send_message: {
     description:
-      'Requires write access. Queue a visibly attributed external-agent message to a crew conversation. Can start paid CLI work using existing agent capabilities. Use @agent mentions to target group members. Generate a clientRequestId UUID before sending and retain it with the exact content and conversation. Identical retries with that ID replay acceptance without creating more work; changed content with the same ID is rejected. After an uncertain result use read_message_receipt first; null may mean the original send is still pending. Never retry without the original ID and unchanged payload. Without an ID, inspect the conversation before considering another send. Returns a request with delivery/run IDs; read_queue or read_conversation tracks progress. User questions and approvals remain in Pitchcrew, and runs started this way browse in Supervised mode. External messages always take the ordinary queue: asking for a deep resume review queues an ordinary turn and does not start a deep review.',
+      'Requires write access. Queue a visibly attributed external-agent message to a crew conversation. Can start paid CLI work using existing agent capabilities. Put immediate @agent recipients at the start. With leading addresses, later mentions are references only and do not queue future work; send a separate message after the prerequisite completes. Without leading addresses, inline mentions target group members. Generate a clientRequestId UUID before sending and retain it with the exact content and conversation. Identical retries with that ID replay acceptance without creating more work; changed content with the same ID is rejected. After an uncertain result use read_message_receipt first; null may mean the original send is still pending. Never retry without the original ID and unchanged payload. Without an ID, inspect the conversation before considering another send. Returns a request with delivery/run IDs; read_queue or read_conversation tracks progress. User questions and approvals remain in Pitchcrew, and runs started this way browse in Supervised mode. External messages always take the ordinary queue: asking for a deep resume review queues an ordinary turn and does not start a deep review.',
     schema: z
       .object({
         conversationId,

@@ -13,6 +13,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applicationSource } from '../src/crew/application-context/source.ts';
 import { cleanup, finish, setup, waitForSnapshot } from './helpers/daemon.ts';
+import { reviewSummary } from './helpers/review-summary.ts';
 
 afterEach(cleanup);
 const brief = (): ExtractedJob => ({
@@ -505,5 +506,131 @@ describe('application source boundary', () => {
     const snapshot = (await request<Snapshot>('/snapshot')).result;
     expect(snapshot.profile[0]!.content).not.toContain('admire');
     expect(snapshot.cards.find((item) => item.id === card.id)!.packet).toEqual(packet);
+  });
+
+  it('lets Writer attach personal answers and shows them to Reviewer when the brief lists no form questions', async () => {
+    const { daemon, request } = await setup();
+    await request('/profile', 'PUT', {
+      name: 'profile.md',
+      content: '# Candidate\n- Built a React interface.',
+    });
+    const card = daemon.service.createCard({ company: 'Wispr Flow', title: 'Engineer' });
+    daemon.service.moveCard(card.id, 'shortlisted');
+    const source = (
+      await request<{ sourceRevision: string }>(`/cards/${card.id}/application-context`)
+    ).result;
+    const context = {
+      brief: {
+        companyContext: 'Voice tooling company.',
+        responsibilities: ['Build product features.'],
+        qualifications: ['TypeScript experience.'],
+        constraints: ['State current location.', 'Disclose US work authorization.'],
+      },
+      requirements: [],
+      flagged: [],
+      form: { status: 'manual' as const },
+    };
+    expect(
+      (
+        await request(`/cards/${card.id}/application-context/confirm`, 'POST', {
+          sourceRevision: source.sourceRevision,
+          expectedRevision: null,
+          context,
+        })
+      ).response.status,
+    ).toBe(200);
+    const formAnswers = 'Current location: Ramat Gan, Israel.\nUS work authorization: No.';
+    let writerTurns = 0;
+    let reviewerSawAnswers = false;
+    vi.spyOn(adapters.demo, 'run').mockImplementation(async (runContext) => {
+      if (runContext.purpose === 'application-draft') {
+        writerTurns += 1;
+        if (writerTurns === 1) {
+          expect(runContext.userAnswers).toEqual([]);
+          const token = runContext.mcp.env.PITCHCREW_RUN_TOKEN!;
+          await expect(
+            daemon.service.agentCall(token, 'ask_user', {
+              input: { question: 'Which technology should the resume emphasize?' },
+            }),
+          ).rejects.toThrow('personalApplicationAnswer');
+          await daemon.service.agentCall(token, 'ask_user', {
+            input: {
+              question: 'Where are you currently located?',
+              personalApplicationAnswer: true,
+            },
+          });
+          throw new Error('End question turn');
+        }
+        expect(runContext.userAnswers).toEqual([
+          expect.objectContaining({
+            question: 'Where are you currently located?',
+            answer: 'Ramat Gan, Israel',
+          }),
+        ]);
+        return {
+          role: 'writer',
+          changeSummary: 'Recorded the saved location and work-authorization answers.',
+          packet: {
+            resume: '# Candidate\n\nBuilt a React interface.',
+            coverLetter: 'Built a React interface.',
+            formAnswers,
+            note: 'The confirmed brief lists no form questions; answers are in the packet.',
+            claims: [
+              {
+                claim: 'Built a React interface.',
+                quote: 'Built a React interface.',
+                source: 'profile.md',
+              },
+            ],
+          },
+        };
+      }
+      expect(runContext.purpose).toBe('application-review');
+      expect(runContext.card.packet?.formAnswers).toBe(formAnswers);
+      expect(runContext.userAnswers).toEqual([
+        expect.objectContaining({
+          question: 'Where are you currently located?',
+          answer: 'Ramat Gan, Israel',
+        }),
+      ]);
+      reviewerSawAnswers = true;
+      return {
+        role: 'reviewer',
+        changeSummary: 'Credited the saved personal answers already in the packet.',
+        passed: true,
+        feedback: [],
+        summary: reviewSummary(),
+      };
+    });
+    const started = await request<Run>(`/cards/${card.id}/draft`, 'POST', { roleId: 'writer' });
+    expect(started.response.status).toBe(200);
+    const waiting = await waitForSnapshot(request, (snapshot) =>
+      snapshot.runs.some((run) => run.id === started.result.id && run.status === 'waiting'),
+    );
+    const question = waiting.userInputs!.find((entry) => entry.runId === started.result.id)!;
+    expect(question.question).toBe('Where are you currently located?');
+    expect(question.applicationRequirementId).toBeUndefined();
+    expect(question.personalApplicationAnswer).toBe(true);
+    expect(question.applicationContextRevision).toBe(started.result.contextRevision);
+    expect(
+      (
+        await request(`/user-input/${question.id}/answer`, 'POST', {
+          text: 'Ramat Gan, Israel',
+        })
+      ).response.status,
+    ).toBe(202);
+    await waitForSnapshot(
+      request,
+      (snapshot) =>
+        snapshot.runs.filter((run) => run.purpose === 'application-draft').length === 2 &&
+        snapshot.runs.every((run) => run.status !== 'running'),
+    );
+    expect(daemon.service.board.get<Card>('card', card.id).packet?.formAnswers).toBe(formAnswers);
+    const reviewing = (await request<Run>(`/cards/${card.id}/run`, 'POST', { roleId: 'reviewer' }))
+      .result;
+    await finish(request, reviewing.id);
+    expect(reviewerSawAnswers).toBe(true);
+    expect(daemon.service.board.get<Card>('card', card.id).state).toBe('agreed');
+    await vi.waitFor(() => expect(daemon.service.controllers.size).toBe(0));
   });
 });

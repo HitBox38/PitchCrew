@@ -1,17 +1,16 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { AgentCapabilities } from '@pitchcrew/core';
 import { connectorTools } from '../connectors/tools.ts';
 import type { AgentCall } from './client.ts';
 import { readOnly } from './constants.ts';
 
-export const registerConnectorsTools = async (server: McpServer, call: AgentCall) => {
-  const access = await call('connector_access');
-  const allowed = new Set(
-    'structuredContent' in access && Array.isArray(access.structuredContent?.tools)
-      ? (access.structuredContent.tools as string[])
-      : [],
-  );
+export const registerConnectorsTools = (
+  server: McpServer,
+  call: AgentCall,
+  permissions: Partial<AgentCapabilities>,
+) => {
   for (const [name, tool] of Object.entries(connectorTools)) {
-    if (!allowed.has(name)) continue;
+    if (permissions[tool.permission] !== true) continue;
     server.registerTool(
       name,
       {

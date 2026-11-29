@@ -1,7 +1,8 @@
 import { conversationMessages } from '../conversation-context.ts';
 import { conversation, canReadConversation } from '../conversations.ts';
-import type { AgentCapabilities } from '@pitchcrew/core';
+import type { AgentCapabilities, Card, Role } from '@pitchcrew/core';
 import { delegationRoundInput, messagePageQuery, roleIdSchema, type Run } from '@pitchcrew/core';
+import { workflowStateSkip } from '../workflow-state.ts';
 import { messagePage } from './message-page.ts';
 import { startRound } from '../start-delegation-round.ts';
 import { z } from 'zod';
@@ -59,6 +60,13 @@ export const queueMessage = async (
       throw new Error('Choose a shared conversation with the same job scope.');
   }
   const mode = action === 'message' ? 'chat' : input.mode;
+  if (mode === 'workflow' && capability.cardId) {
+    const skip = workflowStateSkip(
+      context.board.get<Role>('role', input.roleId),
+      context.board.get<Card>('card', capability.cardId),
+    );
+    if (skip) return { skipped: true, delivered: false, note: skip };
+  }
   const task = context.enqueue(
     capability,
     input.roleId,

@@ -6,6 +6,7 @@ import { lintPacket } from '@pitchcrew/packet';
 import { ProfileSourceManager } from '../src/profile-sources/index.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 const githubFixture = (daemon: Awaited<ReturnType<typeof setup>>['daemon']) => {
+  const remote = { commit: sha };
   const documents = new Map([
     [
       'about-me/LinkedIn-About.md',
@@ -19,9 +20,9 @@ const githubFixture = (daemon: Awaited<ReturnType<typeof setup>>['daemon']) => {
   ]);
   const spy = vi.spyOn(daemon.service.connectors, 'call').mockImplementation(async (name, raw) => {
     const request = raw as { path: string; ref: string };
-    if (name === 'github_get_revision') return { sha };
+    if (name === 'github_get_revision') return { sha: remote.commit };
     expect(name).toBe('github_read_file');
-    expect(request.ref).toBe(sha);
+    expect(request.ref).toBe(remote.commit);
     if (documents.has(request.path))
       return { text: documents.get(request.path), sha: 'b'.repeat(40) };
     const prefix = request.path + '/';
@@ -39,12 +40,179 @@ const githubFixture = (daemon: Awaited<ReturnType<typeof setup>>['daemon']) => {
     }
     return { entries: [...entries.values()] };
   });
-  return { documents, spy };
+  return { documents, remote, spy };
 };
 
 afterEach(cleanup);
 const input = { provider: 'github', repository: 'fictional/resumes', path: 'about-me' };
 const sha = 'a'.repeat(40);
+
+describe('external GitHub Profile sync', () => {
+  it('imports committed changes, reports no change on a repeat, and preserves conflicts and upstream removals', async () => {
+    const { daemon, request } = await setup();
+    const { documents, remote, spy } = githubFixture(daemon);
+    const original = (
+      await request<ProfileSourcePreview>('/profile/sources/preview', 'POST', input)
+    ).result;
+    await request('/profile/sources/import', 'POST', {
+      token: original.token,
+      names: original.files.map((file) => file.name),
+    });
+    const sync = () => daemon.service.externalCall('sync_profile_from_repo', {});
+    const about = original.files.find((file) => file.path.includes('LinkedIn'))!;
+    const project = original.files.find((file) => file.path.includes('Projects'))!;
+    const removed = original.files.find((file) => file.path.includes('Work Experience'))!;
+    const newPath = 'about-me/Skills.md';
+    const updated = '# Updated profile at the new commit.';
+    remote.commit = 'c'.repeat(40);
+    documents.set(about.path, updated);
+    documents.set(newPath, '# Fictional skills');
+
+    daemon.service.controllers.set('fixture-active-run', new AbortController());
+    try {
+      await expect(sync()).rejects.toThrow('active runs');
+      expect((await request<Snapshot>('/snapshot')).result.profile).toHaveLength(3);
+    } finally {
+      daemon.service.controllers.delete('fixture-active-run');
+    }
+    expect(await sync()).toEqual({
+      sourceId: original.source.id,
+      commit: remote.commit,
+      status: 'synced',
+      updated: 2,
+      conflicts: [],
+      missing: [],
+      skipped: [],
+    });
+    expect(await sync()).toMatchObject({ status: 'up_to_date', updated: 0, commit: remote.commit });
+    const sources = (await request<ProfileSource[]>('/profile/sources')).result;
+    expect(sources[0].files.find((file) => file.path === about.path)?.url).toContain(
+      `/blob/${remote.commit}/`,
+    );
+
+    await request('/profile', 'PUT', { name: project.name, content: 'My local edit' });
+    remote.commit = 'd'.repeat(40);
+    documents.set(project.path, 'Conflicting upstream edit');
+    documents.delete(removed.path);
+    documents.set(about.path, '# Another committed change');
+    documents.set('about-me/Long.md', 'a'.repeat(50001));
+    expect(await sync()).toMatchObject({
+      status: 'needs_review',
+      commit: remote.commit,
+      updated: 1,
+      conflicts: [project.path],
+      missing: [removed.path],
+      skipped: [{ path: 'about-me/Long.md', reason: 'too_large' }],
+    });
+    expect((await request<Snapshot>('/snapshot')).result.profile).toEqual(
+      expect.arrayContaining([
+        { name: project.name, content: 'My local edit' },
+        { name: removed.name, content: removed.content },
+        { name: about.name, content: '# Another committed change' },
+        expect.objectContaining({ content: '# Fictional skills' }),
+      ]),
+    );
+    expect(
+      spy.mock.calls.every(([name]) => ['github_get_revision', 'github_read_file'].includes(name)),
+    ).toBe(true);
+    expect(daemon.service.board.list('run')).toEqual([]);
+  });
+
+  it('reports locally deleted notes as conflicts while applying genuinely new notes', async () => {
+    const { daemon, request } = await setup();
+    const { documents } = githubFixture(daemon);
+    const { result: original } = await request<ProfileSourcePreview>(
+      '/profile/sources/preview',
+      'POST',
+      input,
+    );
+    expect(
+      (
+        await request('/profile/sources/import', 'POST', {
+          token: original.token,
+          names: original.files.map((file) => file.name),
+        })
+      ).response.status,
+    ).toBe(200);
+    const deleted = original.files[0];
+    expect((await request(`/profile/${deleted.name}`, 'DELETE')).response.status).toBe(200);
+    const newNote = '# New fictional note';
+    documents.set('about-me/New.md', newNote);
+
+    const sync = () => daemon.service.externalCall('sync_profile_from_repo', {});
+    const conflict = { status: 'needs_review', conflicts: [deleted.path], missing: [] };
+    expect(await sync()).toMatchObject({ ...conflict, updated: 1 });
+    expect(await sync()).toMatchObject({ ...conflict, updated: 0 });
+    const { result: snapshot } = await request<Snapshot>('/snapshot');
+    expect(snapshot.profile.map((file) => file.name)).not.toContain(deleted.name);
+    expect(snapshot.profile.map((file) => file.content)).toContain(newNote);
+
+    const { result: review } = await request<ProfileSourcePreview>(
+      '/profile/sources/preview',
+      'POST',
+      input,
+    );
+    expect(review.files.find((file) => file.name === deleted.name)).toMatchObject({
+      status: 'new',
+      before: null,
+    });
+  });
+
+  it('requires an existing GitHub import and only fetches the chosen saved source', async () => {
+    const { daemon, request } = await setup();
+    const { documents, spy } = githubFixture(daemon);
+    const sync = (args = {}) => daemon.service.externalCall('sync_profile_from_repo', args);
+    const project = (
+      await request<ProfileSource[]>('/profile/sources/project', 'POST', {
+        ...input,
+        repository: 'fictional/project',
+      })
+    ).result[0];
+    spy.mockClear();
+    await expect(sync()).rejects.toThrow('existing GitHub Profile import');
+    await expect(sync({ sourceId: project.id })).rejects.toThrow('existing GitHub Profile import');
+    await expect(sync({ ...input, content: 'Injected content' })).rejects.toThrow();
+    expect(spy).not.toHaveBeenCalled();
+
+    const imports: string[] = [];
+    for (const ref of ['main', 'dev']) {
+      const { result: preview } = await request<ProfileSourcePreview>(
+        '/profile/sources/preview',
+        'POST',
+        { ...input, ref },
+      );
+      await request('/profile/sources/import', 'POST', {
+        token: preview.token,
+        names: preview.files.map((file) => file.name),
+      });
+      imports.push(preview.source.id);
+    }
+    spy.mockClear();
+    await expect(sync()).rejects.toThrow(`(${imports[0]})`);
+    expect(spy).not.toHaveBeenCalled();
+    expect(await sync({ sourceId: imports[1] })).toMatchObject({
+      sourceId: imports[1],
+      status: 'up_to_date',
+      commit: sha,
+    });
+    expect(spy.mock.calls[0].slice(0, 2)).toEqual([
+      'github_get_revision',
+      { owner: 'fictional', repo: 'resumes', ref: 'dev' },
+    ]);
+
+    const newContent = 'This note appeared while the source was being unlinked.';
+    documents.set('about-me/Unlinked.md', newContent);
+    spy.mockImplementationOnce(async () => {
+      expect((await request(`/profile/sources/${imports[1]}`, 'DELETE')).response.status).toBe(200);
+      return { sha };
+    });
+    await expect(sync({ sourceId: imports[1] })).rejects.toThrow('Profile sources changed');
+    expect(
+      (await request<Snapshot>('/snapshot')).result.profile.map(({ content }) => content),
+    ).not.toContain(newContent);
+  });
+});
+
 describe('reviewed profile sources', () => {
   it('imports only selected exact reviewed files, pins nested reads, persists provenance and consumes previews', async () => {
     const { daemon, directory, request } = await setup();

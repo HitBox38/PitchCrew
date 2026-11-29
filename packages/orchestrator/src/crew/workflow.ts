@@ -53,6 +53,7 @@ import { assertApplicationRuntime } from './application-context/runtime.ts';
 import { applicationUserAnswers } from './application-context/answers.ts';
 import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
+import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
 
 const startRunPrepared = async (
   crewContext: CrewContext,
@@ -116,8 +117,11 @@ const startRunPrepared = async (
     writer: cardLifecycle.is('draftable', card.state),
     reviewer: cardLifecycle.is('reviewable', card.state),
   };
-  if (!packetEvaluation && !allowed[seat])
+  if (!packetEvaluation && !allowed[seat]) {
+    const skip = workflowStateSkip(role, card);
+    if (skip) throw new StaleWorkflowError(skip);
     throw new Error(`The ${roleId} cannot run on a card in ${card.state}.`);
+  }
   const sourceThread =
     task?.threadId ??
     (delivery

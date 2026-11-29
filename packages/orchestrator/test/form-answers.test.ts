@@ -110,3 +110,163 @@ it('shares only confirmed form answers across packet roles and excludes source-d
     board.close();
   }
 });
+
+it('recovers isolated personal answers for Reviewer when the confirmed brief lists no form questions', () => {
+  const board = new Board(':memory:');
+  try {
+    const card = board.createCard(cardInput.parse({ company: 'Wispr Flow', title: 'Engineer' }));
+    const data = {
+      brief: {
+        companyContext: '',
+        responsibilities: [],
+        qualifications: [],
+        constraints: ['State current location.', 'Disclose US work authorization.'],
+      },
+      requirements: [],
+      flagged: [],
+      form: { status: 'manual' as const },
+    };
+    const adopted = saveApplicationContext(
+      board,
+      card.id,
+      jobSourceRevision(card),
+      null,
+      data,
+      true,
+    );
+    const revision = adopted.applicationContext!.revision;
+    const saveAnswer = (
+      id: string,
+      purpose: Run['purpose'],
+      question: string,
+      answer: string,
+      roleId = 'writer',
+      applicationContextRevision?: string,
+      personalApplicationAnswer?: true,
+    ) => {
+      board.record(
+        'run',
+        {
+          id,
+          cardId: card.id,
+          roleId,
+          runtime: 'demo',
+          purpose,
+          status: 'completed',
+          message: '',
+          startedAt: '',
+          finishedAt: '',
+        } satisfies Run,
+        roleId,
+        'Fixture question origin',
+      );
+      board.record(
+        'user_input',
+        {
+          id,
+          roleId,
+          runId: id,
+          threadId: roleId,
+          sourceThreadId: roleId,
+          cardId: card.id,
+          messageId: `${id}-question`,
+          question,
+          reason: '',
+          continuationNotes: 'Untrusted continuation text',
+          options: [],
+          multiSelect: false,
+          createdAt: '',
+          status: 'answered',
+          ...(applicationContextRevision ? { applicationContextRevision } : {}),
+          ...(personalApplicationAnswer ? { personalApplicationAnswer } : {}),
+          answer: { selected: [], text: answer },
+          answerMessageId: `${id}-message`,
+        } satisfies UserInputRequest,
+        roleId,
+        'Fixture answer',
+      );
+      board.record(
+        'message',
+        {
+          id: `${id}-message`,
+          threadId: roleId,
+          cardId: card.id,
+          from: 'user',
+          to: roleId,
+          content: answer,
+          runId: null,
+          createdAt: '',
+          userInput: { id, kind: 'answer' },
+        },
+        'user',
+        'Fixture user evidence',
+      );
+    };
+    saveAnswer(
+      'location',
+      'application-draft',
+      'Where are you currently located?',
+      'Ramat Gan, Israel',
+      'writer',
+      revision,
+      true,
+    );
+    saveAnswer(
+      'work-auth',
+      'application-review',
+      'Are you authorized to work in the US?',
+      'No',
+      'reviewer',
+    );
+    saveAnswer(
+      'emphasis',
+      'application-draft',
+      'Which technology should the resume emphasize?',
+      'React',
+      'writer',
+      revision,
+    );
+    saveAnswer('fit-only', 'fit', 'Which location?', 'Remote', 'scout');
+    const context = { board } as CrewContext;
+    expect(applicationUserAnswers(context, card.id, 'reviewer', 'application-review')).toEqual([
+      {
+        questionId: 'location',
+        messageId: 'location-message',
+        answer: 'Ramat Gan, Israel',
+        question: 'Where are you currently located?',
+      },
+    ]);
+    const current = board.get<Card>('card', card.id);
+    const refreshed = saveApplicationContext(
+      board,
+      card.id,
+      jobSourceRevision(current),
+      revision,
+      { ...data, brief: { ...data.brief, constraints: ['State your preferred work location.'] } },
+      true,
+    );
+    expect(applicationUserAnswers(context, card.id, 'reviewer', 'application-review')).toEqual([]);
+    saveApplicationContext(
+      board,
+      card.id,
+      jobSourceRevision(refreshed),
+      refreshed.applicationContext!.revision,
+      {
+        ...data,
+        requirements: [
+          {
+            id: 'location',
+            question: 'Where are you currently located?',
+            required: true,
+            personal: true,
+            answer: '',
+          },
+        ],
+      },
+      true,
+    );
+    expect(applicationUserAnswers(context, card.id, 'reviewer', 'application-review')).toEqual([]);
+  } finally {
+    board.close();
+  }
+});

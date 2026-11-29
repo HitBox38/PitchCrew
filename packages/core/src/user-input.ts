@@ -27,6 +27,9 @@ export const userQuestionInput = unboundUserQuestionInput.extend({
     .regex(/^[a-z0-9-]{1,80}$/)
     .optional(),
 });
+export const applicationUserQuestionInput = userQuestionInput.extend({
+  personalApplicationAnswer: z.literal(true).optional(),
+});
 export const userAnswerInput = z
   .object({
     selected: z.array(z.string().max(80)).max(20).default([]),
@@ -36,8 +39,20 @@ export const userAnswerInput = z
     (input) => input.selected.length > 0 || !!input.text,
     'Choose an option or write an answer.',
   );
-export interface UserInputRequest extends z.infer<typeof userQuestionInput> {
+export interface UserInputRequest extends z.infer<typeof applicationUserQuestionInput> {
   applicationContextRevision?: string;
+  profileEditConfirmation?: {
+    digest: string;
+    edit: {
+      action: 'save' | 'delete';
+      name: string;
+      baseline: string | null;
+      content?: string;
+      sourceId?: string;
+      path?: string;
+    };
+    consumed?: true;
+  };
   id: string;
   threadId: string;
   sourceThreadId: string;

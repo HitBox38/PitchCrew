@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { browserModeLabels, browserModeOrder } from '@pitchcrew/core';
+import { browserModeLabels, browserModeOrder, defaultCapabilities } from '@pitchcrew/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createExternalMcpServer } from '../src/external/server.ts';
 import { registerComputerTools } from '../src/tools/computer.ts';
@@ -22,10 +22,7 @@ const connect = async (server: McpServer) => {
 
 it('tells agents what each browser mode approves and what asks in every mode', async () => {
   const server = new McpServer({ name: 'fixture', version: '1.0.0' });
-  await registerComputerTools(
-    server,
-    vi.fn().mockResolvedValue({ content: [], structuredContent: { enabled: true } }),
-  );
+  registerComputerTools(server, vi.fn(), { ...defaultCapabilities, computerUse: true });
   const { tools } = await (await connect(server)).listTools();
   const description = (name: string) => tools.find((tool) => tool.name === name)?.description;
   const request = description('pitchcrew_computer_request') ?? '';

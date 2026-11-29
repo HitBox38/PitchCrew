@@ -63,7 +63,9 @@ export const decodeEvent = (raw: string): BoardEvent => {
     event.version !== 37 &&
     event.version !== 38 &&
     event.version !== 39 &&
-    event.version !== 40
+    event.version !== 40 &&
+    event.version !== 41 &&
+    event.version !== 42
   )
     throw new Error(`Unsupported event version: ${event.version}`);
   return event;
@@ -111,7 +113,9 @@ export interface BoardEvent {
     | 37
     | 38
     | 39
-    | 40;
+    | 40
+    | 41
+    | 42;
   kind:
     | 'writing_guide'
     | 'writing_correction'
@@ -182,8 +186,10 @@ export interface BoardEvent {
   createdAt: string;
 }
 /**
+ * Version 42 adds the optional personal application answer marker to user input requests.
+ * Version 41 adds optional exact profile-edit confirmation data to saved user questions.
  * Version 40 adds optional tool kind, public detail and failure reason to run activity entries.
  * Version 39 adds the Accept edits, Auto and Full access browser modes and the mode that approved an
- * automatic browser action. Versions 1-39 remain readable.
+ * automatic browser action. Versions 1-41 remain readable.
  */
-export const currentEventVersion = 40 as const;
+export const currentEventVersion = 42 as const;

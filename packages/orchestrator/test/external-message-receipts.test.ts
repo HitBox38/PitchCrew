@@ -87,6 +87,31 @@ it('coalesces external sends by client ID, preserves attribution and returns onl
   ).rejects.toThrow();
   await externalCall(context, 'send_message', { conversationId: 'scout', content: input.content });
   expect(board.list<ChatRequest>('chat_request')).toHaveLength(2);
+  const group = await externalCall(context, 'create_conversation', {
+    title: 'Fictional revision',
+    participants: ['writer', 'reviewer'],
+  });
+  const conversationId = (group.conversation as { id: string }).id;
+  const revision = {
+    conversationId,
+    content:
+      '@writer Revise first. Do not queue Reviewer yet. After saving, @reviewer should independently re-review.',
+    clientRequestId: randomUUID(),
+  };
+  const accepted = await externalCall(context, 'send_message', revision);
+  const request = accepted.request as ChatRequest;
+  expect(request.deliveries.map((d) => d.roleId)).toEqual(['writer']);
+  expect(request.external).toBe(true);
+  expect(request.content).toBe(`[External MCP agent]\n${revision.content}`);
+  expect(request.references?.filter((ref) => ref.kind === 'agent').map((ref) => ref.id)).toEqual([
+    'writer',
+    'reviewer',
+  ]);
+  expect(await externalCall(context, 'send_message', revision)).toEqual(accepted);
+  board.rebuild();
+  expect(
+    board.get<ChatRequest>('chat_request', request.id).deliveries.map((d) => d.roleId),
+  ).toEqual(['writer']);
   expect(board.list('run')).toEqual([]);
 });
 

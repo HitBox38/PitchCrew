@@ -108,7 +108,7 @@ export const installNativeFixtureSite = (session: Session, directory: string) =>
           : path === '/frame'
             ? "<!doctype html><title>Fictional iframe</title><label>Frame answer<input id=\"frame-answer\"></label><button id=\"frame-go\" onclick=\"this.textContent='Frame interaction received'\">Frame continue</button><script>for(const type of ['mousedown','mouseup','click','keydown'])document.addEventListener(type,event=>parent.postMessage({fixtureFrameInput:{type,x:event.clientX,y:event.clientY,target:event.target.id,trusted:event.isTrusted}},'*'),true)</script>"
             : path === '/popup'
-              ? '<!doctype html><title>Fictional sign in</title><button id="complete" onclick="opener.postMessage(\'fictional-popup-complete\',\'*\');window.close()">Complete fictional sign in</button>'
+              ? '<!doctype html><title>Fictional sign in</title><button id="complete" onclick="opener.postMessage(\'fictional-popup-complete\',\'*\')">Complete fictional sign in</button>'
               : `<!doctype html><title>Fictional next page</title><h1>Fictional next page</h1><a href="${nativeFixturePath}/form">Application</a><script>window.fixtureLoadedAt=performance.timeOrigin</script>`;
     return new Response(body, { headers: { 'Content-Type': 'text/html' } });
   });

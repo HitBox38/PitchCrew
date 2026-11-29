@@ -1,31 +1,19 @@
-import { watchRuntimeDeadline } from './deadline.ts';
+import { runtimeTimeoutError, watchRuntimeDeadline } from './deadline.ts';
+import { watchRuntimeClose } from './termination.ts';
 import type { ChatContext, RunContext, RunResult } from '@pitchcrew/core';
 import { chatResultSchema } from '@pitchcrew/core';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { chatEventStream } from '../streaming.ts';
 import { environmentSecrets, runtimeDirectory } from '../activity/native-tools.ts';
-import { runtimeEnvironment, runtimeTimeLimit } from './environment.ts';
+import { runtimeEnvironment } from './environment.ts';
 import { chatPromptFor } from './prompts.ts';
 import { cleanResult, parseWorkflowResult } from './results.ts';
 import { runtimeCommand } from './executable.ts';
 import { terminalRedactor } from './sign-in-terminal-redaction.ts';
 import { redactRuntimeConnectionSecrets } from './runtime-connection.ts';
 
-export const terminateCli = (child: ChildProcess) => {
-  if (process.platform === 'win32' && child.pid)
-    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-  else {
-    child.kill('SIGTERM');
-    const force = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    }, 1000);
-    force.unref();
-    child.once('close', () => clearTimeout(force));
-  }
-};
+export { terminateCli } from './termination.ts';
+
 export const chatCli = async (
   command: string,
   args: string[],
@@ -87,18 +75,18 @@ export const runCliText = async (
       }
     };
     let timedOut = false;
-    const kill = () => terminateCli(child);
-    const clearDeadline = watchRuntimeDeadline(context, () => {
-      timedOut = true;
-      kill();
-    });
-    context.signal.addEventListener('abort', kill, { once: true });
+    let settled = false;
+    const shutdown = watchRuntimeClose(child, (code, signal) => finish(code, signal));
+    const stop = shutdown.stop;
+    let clearDeadline: () => void;
+    context.signal.addEventListener('abort', stop, { once: true });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
+      if (settled || timedOut || context.signal.aborted) return;
       bytes += Buffer.byteLength(chunk);
       if (bytes > 4_000_000) {
         error = 'Runtime output exceeded its limit.';
-        kill();
+        stop();
         return;
       }
       buffer += chunk;
@@ -117,15 +105,20 @@ export const runCliText = async (
       error = (error + redactStderr(chunk.toString())).slice(-3000);
     });
     child.on('error', (err) => {
+      if (settled || timedOut || context.signal.aborted) return;
+      settled = true;
+      shutdown.clear();
       clearDeadline();
-      context.signal.removeEventListener('abort', kill);
+      context.signal.removeEventListener('abort', stop);
       err.message = redactRuntimeConnectionSecrets(err.message);
       if (err.stack) err.stack = redactRuntimeConnectionSecrets(err.stack);
       reject(err);
     });
-    child.on('close', (code, signal) => {
+    const finish = (code: number | null, signal: NodeJS.Signals | null) => {
+      if (settled) return;
+      settled = true;
       // A last event without a trailing newline still counts, including a reported failure.
-      if (buffer.trim()) {
+      if (!timedOut && !context.signal.aborted && buffer.trim()) {
         try {
           read(JSON.parse(buffer) as Record<string, unknown>);
         } catch {
@@ -135,20 +128,13 @@ export const runCliText = async (
       error = (error + redactStderr('', true)).slice(-3000);
       stream.finish();
       clearDeadline();
-      context.signal.removeEventListener('abort', kill);
+      context.signal.removeEventListener('abort', stop);
       if (context.signal.aborted) {
         reject(new Error('Run cancelled.'));
         return;
       }
       if (timedOut) {
-        reject(
-          Object.assign(
-            new Error(
-              `Pitchcrew stopped the runtime after its ${runtimeTimeLimit / 60000}-minute limit.`,
-            ),
-            { code: 'ETIMEDOUT' },
-          ),
-        );
+        reject(runtimeTimeoutError());
         return;
       }
       if (code !== 0) {
@@ -169,10 +155,16 @@ export const runCliText = async (
         return;
       }
       resolve(result);
-    });
+    };
     child.stdin.on('error', () => {
       /* Process startup errors are handled above. */
     });
+    clearDeadline = watchRuntimeDeadline(context, () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      timedOut = true;
+      stop();
+    });
+    if (timedOut) return;
     child.stdin.end(prompt);
     context.onMessage('Agent started. Preparing a reply…');
   });

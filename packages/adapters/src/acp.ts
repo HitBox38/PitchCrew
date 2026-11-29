@@ -1,6 +1,8 @@
 import type { ChatContext, RunContext } from '@pitchcrew/core';
 import { spawn } from 'node:child_process';
-import { runtimeEnvironment, runtimeTimeLimit, terminateCli } from './process.ts';
+import { runtimeEnvironment } from './process/environment.ts';
+import { runtimeTimeoutError, watchRuntimeDeadline } from './process/deadline.ts';
+import { watchRuntimeClose } from './process/termination.ts';
 import { activityStream, showsActivity } from './activity/index.ts';
 import { acpTools } from './activity/acp-tools.ts';
 import { environmentSecrets } from './activity/native-tools.ts';
@@ -47,28 +49,18 @@ export const runAcpText = async (
       if (!settled && !child.stdin.destroyed)
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
     };
+    const shutdown = watchRuntimeClose(child, (code, signal) => finish(code, signal));
     const stop = (error?: Error, result?: string) => {
       if (settled || failure || completed) return;
       failure = error;
       completed = result;
-      terminateCli(child);
+      shutdown.stop();
     };
     const abort = () => {
       if (sessionId) send({ method: 'session/cancel', params: { sessionId } });
       stop(new Error('Run cancelled.'));
     };
-    const timer = setTimeout(
-      () =>
-        stop(
-          Object.assign(
-            new Error(
-              `Pitchcrew stopped the runtime after its ${runtimeTimeLimit / 60000}-minute limit.`,
-            ),
-            { code: 'ETIMEDOUT' },
-          ),
-        ),
-      runtimeTimeLimit,
-    );
+    let clearDeadline: () => void;
     context.signal.addEventListener('abort', abort, { once: true });
     const receive = (event: Record<string, unknown>) => {
       if (failure || completed || event.jsonrpc !== '2.0') return;
@@ -169,6 +161,7 @@ export const runAcpText = async (
     };
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
+      if (settled || failure || completed) return;
       bytes += Buffer.byteLength(chunk);
       if (bytes > 4_000_000) {
         stop(new Error('Runtime output exceeded its limit.'));
@@ -194,17 +187,19 @@ export const runAcpText = async (
       /* Startup and premature exits are handled below. */
     });
     child.on('error', (error) => {
+      if (settled || failure || completed) return;
       settled = true;
-      clearTimeout(timer);
+      shutdown.clear();
+      clearDeadline();
       context.signal.removeEventListener('abort', abort);
       error.message = redactRuntimeConnectionSecrets(error.message);
       if (error.stack) error.stack = redactRuntimeConnectionSecrets(error.stack);
       reject(error);
     });
-    child.on('close', (code, signal) => {
+    const finish = (code: number | null, signal: NodeJS.Signals | null) => {
+      if (settled) return;
       stderr = (stderr + redactStderr('', true)).slice(-3000);
       activity.boundary();
-      if (settled) return;
       if (!failure && !completed && buffer.trim()) {
         try {
           receive(JSON.parse(buffer) as Record<string, unknown>);
@@ -213,7 +208,7 @@ export const runAcpText = async (
         }
       }
       settled = true;
-      clearTimeout(timer);
+      clearDeadline();
       context.signal.removeEventListener('abort', abort);
       if (context.signal.aborted) reject(new Error('Run cancelled.'));
       else if (failure) reject(failure);
@@ -225,7 +220,11 @@ export const runAcpText = async (
             { code: 'PITCHCREW_RUNTIME_EXIT', exitCode: code, signal },
           ),
         );
+    };
+    clearDeadline = watchRuntimeDeadline(context, () => {
+      if (child.exitCode === null && child.signalCode === null) stop(runtimeTimeoutError());
     });
+    if (failure) return;
     send({
       id: 1,
       method: 'initialize',

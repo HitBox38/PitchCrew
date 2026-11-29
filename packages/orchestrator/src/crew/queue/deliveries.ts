@@ -42,8 +42,11 @@ export const finishDelivery = (context: CrewContext, run: Run): void => {
   const delivery = request.deliveries.find((entry) => entry.roleId === run.roleId);
   const finished = context.board.get<Run>('run', run.id);
   if (delivery?.status === 'running') {
-    delivery.status =
-      finished.status === 'waiting'
+    const prepared = finished.status === 'completed' && run.purpose === 'source-extraction';
+    if (prepared) delivery.runId = null;
+    delivery.status = prepared
+      ? 'queued'
+      : finished.status === 'waiting'
         ? 'waiting'
         : finished.status === 'completed'
           ? 'completed'

@@ -26,7 +26,9 @@ import {
   toolFailureDescriptions,
   type Approval,
   type Card,
+  type ChatRequest,
   type Role,
+  type Run,
   type ToolFailureReason,
 } from '@pitchcrew/core';
 import { readProfile } from '@pitchcrew/packet';
@@ -45,7 +47,7 @@ import { routineAction } from './gateway/routines.ts';
 import { trackingAction } from './gateway/tracking.ts';
 import { insightsAction } from './gateway/insights.ts';
 import { jobSourceAction } from './gateway/job-sources.ts';
-import type { CrewContext } from './types.ts';
+import type { CrewContext, RunCapability } from './types.ts';
 import { beginMcpToolCall } from '../telemetry/mcp.ts';
 import { recordGatewayFailure } from '../telemetry/tool-failures.ts';
 import { reportTechnicalProblem } from './gateway/diagnostics.ts';
@@ -102,6 +104,32 @@ const callFailure = (
 const toolInput = (data: Record<string, unknown>) =>
   (data.input ?? data) as Record<string, unknown>;
 
+const conversationRestriction = (
+  context: CrewContext,
+  capability: RunCapability,
+  run: Run | undefined,
+  action: string,
+) => {
+  if (run?.threadId && !canReadConversation(context, capability.roleId, run.threadId))
+    return 'Conversation access was removed.';
+  if (
+    [
+      'messages',
+      'conversation_messages',
+      'conversations',
+      'roles',
+      'profile',
+      'chat_attachment',
+      'recall_memory',
+    ].includes(action)
+  )
+    return;
+  if (run?.requestId && context.board.get<ChatRequest>('chat_request', run.requestId).summarize)
+    return 'Summarization turns can only read their permitted context.';
+  if (questionForRun(context, capability.runId))
+    return 'This turn is waiting for user input. End the turn now.';
+};
+
 const dispatchAgentCall = async (
   context: CrewContext,
   token: string,
@@ -115,12 +143,25 @@ const dispatchAgentCall = async (
   if (!role.enabled) throw new Error('This role is paused.');
   const permissions = role.capabilities ?? defaultCapabilities;
   const activeRun = findRun(context.board, capability.runId);
+  const isolated =
+    activeRun?.purpose === 'application-draft' ||
+    activeRun?.purpose === 'application-review' ||
+    activeRun?.purpose === 'fit' ||
+    activeRun?.purpose === 'packet-evaluation';
   if (action === 'execution_access') {
     if (!activeRun || activeRun.status !== 'running')
       throw new Error('Run capability is invalid or expired.');
     return {
       purpose: activeRun.purpose ?? null,
       delegate: runIsDelegate(context, activeRun),
+      // Read discovery grants once. Individual tool calls still check the live role and run.
+      toolPermissions:
+        isolated ||
+        activeRun.purpose === 'source-extraction' ||
+        activeRun.reviewBudgetRequest ||
+        conversationRestriction(context, capability, activeRun, action)
+          ? null
+          : permissions,
       readSkills:
         activeRun.roleId === capability.roleId &&
         activeRun.cardId === capability.cardId &&
@@ -162,11 +203,6 @@ const dispatchAgentCall = async (
       throw new Error('Conversation access was removed.');
     return reportTechnicalProblem(context, capability, data.input ?? data);
   }
-  const isolated =
-    activeRun?.purpose === 'application-draft' ||
-    activeRun?.purpose === 'application-review' ||
-    activeRun?.purpose === 'fit' ||
-    activeRun?.purpose === 'packet-evaluation';
   if (
     activeRun?.reviewBudgetRequest &&
     !['card', 'profile', 'packet_rules', 'lint', 'notify_user', 'extend_review_deadline'].includes(
@@ -198,36 +234,8 @@ const dispatchAgentCall = async (
     if (card.applicationContext?.revision !== activeRun.contextRevision)
       throw new Error('Application context changed during this run.');
   }
-  if (activeRun?.threadId && !canReadConversation(context, capability.roleId, activeRun.threadId))
-    throw new Error('Conversation access was removed.');
-  if (
-    activeRun?.requestId &&
-    context.board.get<import('@pitchcrew/core').ChatRequest>('chat_request', activeRun.requestId)
-      .summarize &&
-    ![
-      'messages',
-      'conversation_messages',
-      'conversations',
-      'roles',
-      'profile',
-      'chat_attachment',
-      'recall_memory',
-    ].includes(action)
-  )
-    throw new Error('Summarization turns can only read their permitted context.');
-  if (
-    questionForRun(context, capability.runId) &&
-    ![
-      'messages',
-      'conversation_messages',
-      'conversations',
-      'roles',
-      'profile',
-      'chat_attachment',
-      'recall_memory',
-    ].includes(action)
-  )
-    throw new Error('This turn is waiting for user input. End the turn now.');
+  const restriction = conversationRestriction(context, capability, activeRun, action);
+  if (restriction) throw new Error(restriction);
   if (action === 'read_skill') return readRunSkill(context, capability, activeRun, data.input);
   if (action === 'check_linkedin_draft') {
     if (activeRun?.mode !== 'chat' || activeRun.status !== 'running')

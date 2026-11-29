@@ -1,4 +1,11 @@
-import type { Conversation, Role, WorkQueue } from '@pitchcrew/core';
+import { needsFirstDraftBrief, workflowContextProblem } from './workflow-context.ts';
+import {
+  workflowSeat,
+  type Card,
+  type Conversation,
+  type Role,
+  type WorkQueue,
+} from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 import { requestProblem } from './requests.ts';
 import { activeQueues, queueRequests, queueWaiting, taskLane } from './state.ts';
@@ -36,7 +43,7 @@ export const queueMayStart = async (
         .find((c) => c.id === task.threadId);
       const config =
         task.mode === 'workflow' ? role : { ...role, ...thread?.configurations[task.roleId] };
-      return (
+      const ready =
         task.status === 'queued' &&
         taskLane(context, task) === queue.id &&
         taskParentReady(context, task) &&
@@ -44,8 +51,12 @@ export const queueMayStart = async (
         !role.retiredAt &&
         !context.configuring.has(role.id) &&
         !context.runtimeMaintenance.held(config) &&
-        context.runtimes.some((r) => r.id === config?.runtime && r.available)
-      );
+        context.runtimes.some((r) => r.id === config?.runtime && r.available);
+      if (!ready) return false;
+      if (task.mode !== 'workflow' || !task.cardId) return true;
+      const card = context.board.get<Card>('card', task.cardId);
+      const prepare = workflowSeat(role) === 'writer' && needsFirstDraftBrief(card);
+      return !workflowContextProblem(role, card, prepare);
     });
     if (readyRequest || readyFollowUp) return queue.id === id;
   }
