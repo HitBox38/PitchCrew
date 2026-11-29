@@ -31,8 +31,8 @@ export const ExternalAccess = ({
       title="Allow changes and crew messages"
       description={
         info.enabled
-          ? 'Manage jobs and start crew work, which may spend runtime credits. Approvals stay in Pitchcrew.'
-          : 'Enable external agents first. Then allow job changes and crew work, which may spend runtime credits. Approvals stay in Pitchcrew.'
+          ? 'Manage jobs, sync Profile notes from GitHub, and start crew work that may spend runtime credits. Approvals stay in Pitchcrew.'
+          : 'Enable external agents first. Then allow job changes, Profile sync from GitHub, and crew work that may spend runtime credits. Approvals stay in Pitchcrew.'
       }
     >
       <Switch

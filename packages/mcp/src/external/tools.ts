@@ -37,6 +37,19 @@ export const externalTools = {
       'Read local Profile Markdown for source-backed work. These files contain private career information.',
     schema: z.object({}).strict(),
   },
+  sync_profile_from_repo: {
+    description:
+      'Requires write access. Refresh local Profile notes from an existing GitHub Profile import using its saved repository, folder and ref. Omit sourceId if there is only one GitHub import. Pulls one committed snapshot and returns its commit, status and updated count. Preserves local deletions, conflicting edits, and local copies of notes removed upstream. Review reported conflicts in Pitchcrew. Does not push to GitHub or start crew work.',
+    schema: z
+      .object({
+        sourceId: z
+          .string()
+          .regex(/^[a-f0-9]{24}$/)
+          .optional(),
+      })
+      .strict(),
+    write: true,
+  },
   list_conversations: {
     description:
       'List named crew conversations and agent DMs with offset pagination. Archived conversations are excluded by default. DMs and legacy crew history are read-only.',

@@ -73,12 +73,17 @@ it('connects from another working directory, advertises read-only tools and revo
       })
     ).isError,
   ).toBe(true);
-  const forbiddenWrite = await fetch(`${daemon.url}/api/external-mcp`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${access.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'create_job', input: { company: 'Acme', title: 'Engineer' } }),
-  });
-  expect(forbiddenWrite.status).toBe(403);
+  for (const [action, input] of [
+    ['create_job', { company: 'Acme', title: 'Engineer' }],
+    ['sync_profile_from_repo', {}],
+  ]) {
+    const forbiddenWrite = await fetch(`${daemon.url}/api/external-mcp`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${access.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ action, input }),
+    });
+    expect(forbiddenWrite.status).toBe(403);
+  }
   await command(directory, 'disable');
   expect((await client.callTool({ name: 'pitchcrew_status', arguments: {} })).isError).toBe(true);
   expect(daemon.service.board.list('card')).toHaveLength(0);
@@ -154,6 +159,7 @@ it('keeps host/origin, run, user and external credentials separate and rejects u
     'connector_call',
     'browser_action',
     'save_profile',
+    'update_profile',
     'save_skill',
   ])
     expect(
@@ -187,7 +193,9 @@ it('manages jobs, preserves busy checks and delegates visible crew work through 
   const { daemon, directory, request } = await setup();
   await command(directory, 'enable', '--write');
   const client = await connect(directory, Number(new URL(daemon.url).port));
-  expect((await client.listTools()).tools).toHaveLength(15);
+  const { tools } = await client.listTools();
+  expect(tools).toHaveLength(16);
+  expect(tools.map((tool) => tool.name)).toContain('pitchcrew_sync_profile_from_repo');
   const call = async <T>(name: string, input: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: `pitchcrew_${name}`, arguments: input });
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true);

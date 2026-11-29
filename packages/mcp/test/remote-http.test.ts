@@ -173,6 +173,7 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
   const tools = (await client.listTools()).tools;
   expect(tools).toHaveLength(9);
   expect(tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true);
+  expect(tools.map((tool) => tool.name)).not.toContain('pitchcrew_sync_profile_from_repo');
   const results = await Promise.all(
     Array.from({ length: 4 }, () => client.callTool({ name: 'pitchcrew_status', arguments: {} })),
   );
@@ -190,6 +191,9 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
       })
     ).isError,
   ).toBe(true);
+  expect(
+    (await client.callTool({ name: 'pitchcrew_sync_profile_from_repo', arguments: {} })).isError,
+  ).toBe(true);
   expect(call).toHaveBeenCalledTimes(4);
   expect(
     (await fetch(origin + '/mcp', { headers: { authorization: `Bearer ${token}` } })).status,
@@ -198,9 +202,13 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
   await expect(client.callTool({ name: 'pitchcrew_status', arguments: {} })).rejects.toThrow();
 });
 
-it('exposes only the existing write allowlist after explicit write consent', async () => {
+it('exposes the write allowlist, including Profile sync, after explicit write consent', async () => {
   const client = await connect(await grant(true));
-  expect((await client.listTools()).tools).toHaveLength(15);
+  const { tools } = await client.listTools();
+  expect(tools).toHaveLength(16);
+  expect(tools.find((tool) => tool.name === 'pitchcrew_sync_profile_from_repo')).toMatchObject({
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  });
   expect(
     (
       await client.callTool({
@@ -210,8 +218,12 @@ it('exposes only the existing write allowlist after explicit write consent', asy
     ).isError,
   ).not.toBe(true);
   expect(call).toHaveBeenCalledWith('create_job', expect.objectContaining({ company: 'Acme' }));
+  expect(
+    (await client.callTool({ name: 'pitchcrew_sync_profile_from_repo', arguments: {} })).isError,
+  ).not.toBe(true);
+  expect(call).toHaveBeenCalledWith('sync_profile_from_repo', {});
   expect((await client.callTool({ name: 'pitchcrew_approve', arguments: {} })).isError).toBe(true);
-  expect(call).toHaveBeenCalledTimes(1);
+  expect(call).toHaveBeenCalledTimes(2);
 });
 
 it('renders matching-code expiry and expired links in the same protected page shell', async () => {

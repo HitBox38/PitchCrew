@@ -25,7 +25,7 @@ export const ConnectionEvidence = ({ info }: { info: ExternalMcpInfo }) => {
       <p className="quiet">
         {problem
           ? problem.outcome === 'read-only'
-            ? 'Enable changes above if you want this app to change jobs or message your crew, then reconnect it.'
+            ? 'Enable changes above if you want this app to change jobs, sync Profile notes from GitHub, or message your crew. Then reconnect it.'
             : 'Read the error in your app. Check a timed-out write’s result before retrying it.'
           : info.lastRequest
             ? 'The request reached Pitchcrew successfully.'

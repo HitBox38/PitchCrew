@@ -36,7 +36,10 @@ export const createExternalMcpServer = (call: ExternalCall, write: boolean) => {
           readOnlyHint: !mutation,
           idempotentHint: !mutation,
           destructiveHint: 'destructive' in tool && tool.destructive,
-          openWorldHint: action === 'send_message' || action === 'create_job',
+          openWorldHint:
+            action === 'send_message' ||
+            action === 'create_job' ||
+            action === 'sync_profile_from_repo',
         },
       },
       (input: Record<string, unknown>) => call(action as ExternalAction, input),

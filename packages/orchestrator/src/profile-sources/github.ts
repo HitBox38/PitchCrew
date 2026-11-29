@@ -6,7 +6,12 @@ export const readGithubSource = async (
   manager: ConnectorManager,
   input: Extract<ProfileSourceInput, { provider: 'github' }>,
   signal: AbortSignal,
-): Promise<{ label: string; files: RemoteFile[]; skipped: ProfileSkippedFile[] }> => {
+): Promise<{
+  label: string;
+  files: RemoteFile[];
+  skipped: ProfileSkippedFile[];
+  commit: string;
+}> => {
   const [owner, repo] = input.repository.split('/');
   const resolved = await manager.call(
     'github_get_revision',
@@ -70,5 +75,5 @@ export const readGithubSource = async (
       }
     }
   }
-  return { label: `${input.repository}/${input.path || ''}`, files, skipped };
+  return { label: `${input.repository}/${input.path || ''}`, files, skipped, commit: ref };
 };

@@ -15,6 +15,7 @@ import { createConversation } from '../crew/conversations.ts';
 import { sendConversation } from '../crew/conversation-queue.ts';
 import { chatSubmissionIdentity } from '../crew/chat-submissions.ts';
 import { workspaceQueue } from '../crew/queue/projection.ts';
+import { assertProfileReady, changeProfile } from '../profile-sources/mutation.ts';
 import { createExternalJob } from './jobs.ts';
 
 const actor = 'external-mcp';
@@ -130,6 +131,13 @@ export const externalCall = async (
     case 'read_profile':
       externalTools.read_profile.schema.parse(data);
       return { files: await readProfile(context.directory) };
+    case 'sync_profile_from_repo': {
+      const { sourceId } = externalTools.sync_profile_from_repo.schema.parse(data);
+      assertProfileReady(context);
+      const { result, apply } = await context.profileSources.prepareGithubSync(sourceId);
+      if (apply) await changeProfile(context, apply);
+      return result;
+    }
     case 'list_conversations': {
       const input = externalTools.list_conversations.schema.parse(data);
       return page(
