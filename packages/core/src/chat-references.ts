@@ -65,7 +65,7 @@ export const mentionedParticipants = (content: string, participants: string[]): 
   const addresses: ChatToken[] = [];
   for (const token of tokens) {
     const gap = content.slice(addresses.at(-1)?.end ?? 0, token.start);
-    if (!(addresses.length ? /^\s*(?:,\s*|and\s+)?$/ : /^\s*$/).test(gap)) break;
+    if (!(addresses.length ? /^\s*(?:,\s*|(?:and|&)\s+)?$/i : /^\s*$/).test(gap)) break;
     addresses.push(token);
   }
   // Preserve inline-only addressing for existing callers without a leading address list.
