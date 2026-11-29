@@ -26,6 +26,16 @@ const update = z.object({
     .optional(),
 });
 const schema = z.object({
+  limits: z
+    .record(
+      z.string(),
+      z.object({
+        runtime: z.enum(runtimeIds),
+        resetAt: z.iso.datetime().nullable(),
+        detail: z.string().max(1500),
+      }),
+    )
+    .default({}),
   version: z.literal(1),
   automatic: z.boolean(),
   nextCheckAt: z.iso.datetime().nullable(),
@@ -36,6 +46,7 @@ const schema = z.object({
 export class RuntimeMaintenanceStore {
   readonly path: string;
   state: z.infer<typeof schema> = {
+    limits: {},
     version: 1,
     automatic: true,
     nextCheckAt: null,

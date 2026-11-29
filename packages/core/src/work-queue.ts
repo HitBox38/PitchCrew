@@ -51,7 +51,8 @@ export interface WorkQueue {
   threadId: string;
   order: number;
   paused: boolean;
-  pauseKind?: 'user' | 'failed' | 'interrupted';
+  pauseKind?: 'user' | 'failed' | 'interrupted' | 'limit';
+  limitRoleId?: string;
   reason: string;
   updatedAt: string;
 }

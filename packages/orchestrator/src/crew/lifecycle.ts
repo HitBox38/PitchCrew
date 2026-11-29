@@ -258,7 +258,10 @@ export const snapshot = async (
     profileProposals: context.board.list('profile_proposal'),
     profile,
     profileOrganization: context.profileOrganization.get(),
-    runtimes: context.runtimes,
+    runtimes: context.runtimes.map((runtime) => ({
+      ...runtime,
+      usageLimit: context.runtimeMaintenance.limit(runtime.id),
+    })),
     runtimeMaintenance: context.runtimeMaintenance.current(),
     dataDirectory: context.directory,
     demoAvailable: context.dev && !context.board.list<Card>('card').some((c) => c.sample),

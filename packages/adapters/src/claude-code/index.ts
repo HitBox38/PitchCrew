@@ -42,8 +42,17 @@ const withClaudeMcpConfig = <T>(
   use: (path: string) => Promise<T>,
 ) => withMcpConfigFile(context.directory, { mcpServers: { pitchcrew: context.mcp } }, use);
 const extract = (event: Record<string, unknown>): string | null => {
-  if (event.type === 'result' && typeof event.result === 'string') return event.result;
+  if (event.type === 'result' && event.is_error !== true && typeof event.result === 'string')
+    return event.result;
   return null;
+};
+const failure = (event: Record<string, unknown>): string | null => {
+  if (event.type !== 'result' || event.is_error !== true) return null;
+  if (typeof event.result === 'string' && event.result.trim()) return event.result;
+  const errors = Array.isArray(event.errors)
+    ? event.errors.filter((value): value is string => typeof value === 'string').join('\n')
+    : '';
+  return errors || 'Claude Code reported a failed turn.';
 };
 export const claudeCode: RuntimeAdapter = {
   applicationIsolation: true,
@@ -80,10 +89,10 @@ export const claudeCode: RuntimeAdapter = {
   detect: () => detectCli('claude-code', 'claude'),
   run: (context) =>
     withClaudeMcpConfig(context, (path) =>
-      runCli('claude', argsFor(context, path), context, promptFor(context), extract),
+      runCli('claude', argsFor(context, path), context, promptFor(context), extract, {}, failure),
     ),
   chat: (context) =>
     withClaudeMcpConfig(context, (path) =>
-      chatCli('claude', argsFor(context, path), context, extract),
+      chatCli('claude', argsFor(context, path), context, extract, failure),
     ),
 };

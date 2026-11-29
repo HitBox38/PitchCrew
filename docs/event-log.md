@@ -43,3 +43,5 @@ The crew's `pitchcrew_get_history` reads an 8 KiB page of event IDs, actors, tim
 - Version 4 added managed skills and version 3 added optional connector capabilities.
 
 Every card, role, skill, skill proposal, run, approval, computer approval, message, role proposal, task and routine update appends a versioned event and changes its projection atomically. Rebuild replays events in order.
+
+Version 43 adds optional `runtimeLimit` metadata to runs and the `limit` queue pause kind with `limitRoleId`. Versions 1-42 remain decodable; stored events are never rewritten.

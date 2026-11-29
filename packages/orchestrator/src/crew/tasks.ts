@@ -1,3 +1,5 @@
+import { holdLimitedRun, releaseRuntimeLimits } from './queue/runtime-limits.ts';
+import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { extractApplicationContext } from './application-context/extraction.ts';
 import { needsFirstDraftBrief, workflowContextProblem } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
@@ -107,20 +109,26 @@ export const finishTask = (context: CrewContext, run: Run): void => {
       `Routine ${finished.status}: ${routine.name}`,
     );
   }
+  if (finished.runtimeLimit) holdLimitedRun(context, finished);
   if (run.taskId) {
     const task = context.board.get<AgentTask>('task', run.taskId);
     context.board.record(
       'task',
       {
         ...task,
+        ...(finished.runtimeLimit ? { runId: null } : {}),
         status:
-          finished.status === 'waiting'
-            ? 'waiting'
-            : finished.status === 'completed'
-              ? 'completed'
-              : finished.status === 'cancelled'
-                ? 'cancelled'
-                : 'failed',
+          task.status === 'cancelled'
+            ? 'cancelled'
+            : finished.runtimeLimit
+              ? 'queued'
+              : finished.status === 'waiting'
+                ? 'waiting'
+                : finished.status === 'completed'
+                  ? 'completed'
+                  : finished.status === 'cancelled'
+                    ? 'cancelled'
+                    : 'failed',
         error: ['completed', 'waiting'].includes(finished.status) ? '' : finished.message,
       },
       run.roleId,
@@ -164,6 +172,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
   }
   context.draining = true;
   try {
+    releaseRuntimeLimits(context);
     for (const task of tasksWithStatus(context.board, ['queued'])) {
       if (context.closing) break;
       const parent = findRunAdmission(context.board, task.parentRunId);
@@ -270,7 +279,12 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         if (context.board.get<AgentTask>('task', task.id).status === 'cancelled')
           context.controllers.get(run.id)?.abort();
       } catch (error) {
-        if (error instanceof RuntimeHeldError || error instanceof QueueBusyError) continue;
+        if (
+          error instanceof RuntimeHeldError ||
+          error instanceof RuntimeLimitError ||
+          error instanceof QueueBusyError
+        )
+          continue;
         const latest = context.board.get<AgentTask>('task', task.id);
         if (latest.status === 'cancelled') continue;
         if (error instanceof StaleWorkflowError) {

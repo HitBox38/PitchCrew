@@ -56,6 +56,17 @@ const extract = (event: Record<string, unknown>): string | null => {
   return null;
 };
 
+const failure = (event: Record<string, unknown>): string | null => {
+  if (event.type === 'turn.completed') return '';
+  if (event.type !== 'turn.failed' && event.type !== 'error') return null;
+  const error = event.error as { message?: unknown; code?: unknown } | undefined;
+  return (
+    [error?.code, error?.message, event.message]
+      .filter((value) => typeof value === 'string')
+      .join(': ') || 'Codex reported a failed turn.'
+  );
+};
+
 const pitchcrewHandshakeTimeout =
   /^Fatal error: Failed to initialize session: required MCP servers failed to initialize: pitchcrew: timed out handshaking with MCP server after \d+(?:\.\d+)?s: deadline has elapsed \(code -32603\)$/m;
 
@@ -159,12 +170,12 @@ export const codex: RuntimeAdapter = {
   listModels: (signal) => readCodexModels('codex', codexModelArgs, signal),
   run: (context) =>
     withMcpStartupRetry(context, (attempt, read) =>
-      runCli('codex', argsFor(attempt), attempt, promptFor(attempt), read),
+      runCli('codex', argsFor(attempt), attempt, promptFor(attempt), read, {}, failure),
     ),
   chat: (context) =>
     withMcpStartupRetry(
       context,
-      (attempt, read) => chatCli('codex', argsFor(attempt), attempt, read),
+      (attempt, read) => chatCli('codex', argsFor(attempt), attempt, read, failure),
       (event) => {
         if (
           !context.purpose &&

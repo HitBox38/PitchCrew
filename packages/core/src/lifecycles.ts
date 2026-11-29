@@ -136,7 +136,7 @@ export const taskLifecycle = defineLifecycle('Crew task', {
   initial: ['queued'],
   graph: {
     queued: ['running', 'failed', 'cancelled'],
-    running: ['waiting', 'completed', 'failed', 'cancelled'],
+    running: ['queued', 'waiting', 'completed', 'failed', 'cancelled'],
     waiting: ['completed', 'cancelled'],
     // Retry requeues a failed follow-up; Skip cancels it.
     failed: ['queued', 'cancelled'],

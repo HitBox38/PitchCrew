@@ -1,3 +1,4 @@
+import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { extractApplicationContext } from './application-context/extraction.ts';
 import { briefDecision, isBriefAuthorization } from './application-context/decision.ts';
 import { preparesDraftBrief } from './queue/workflow-context.ts';
@@ -468,7 +469,11 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           saveRequest(context, latest);
         } catch (error) {
           if (context.closing) return;
-          if (error instanceof RuntimeHeldError || error instanceof QueueBusyError) {
+          if (
+            error instanceof RuntimeHeldError ||
+            error instanceof RuntimeLimitError ||
+            error instanceof QueueBusyError
+          ) {
             const latest = context.board.get<ChatRequest>('chat_request', current.id);
             const entry = latest.deliveries.find((entry) => entry.roleId === role.id)!;
             if (entry.status === 'running') {

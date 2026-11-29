@@ -1,3 +1,4 @@
+import { assertQueueRuntimeReady } from './runtime-limits.ts';
 import { deliveryLifecycle } from '@pitchcrew/core';
 import type { ChatRequest, AgentTask } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
@@ -15,6 +16,7 @@ import {
 /** Retry one reviewed head request, then continue messages that have never started. */
 export const resumeHeadRequest = (context: CrewContext, request: ChatRequest) => {
   const queue = ensureQueue(context, request.threadId, request.rootRunId);
+  assertQueueRuntimeReady(context, queue);
   const pending = queueRequests(context, queue.id);
   if (pending[0]?.id !== request.id)
     throw new Error('Resume the earlier message first, or choose Send now and resume queue.');

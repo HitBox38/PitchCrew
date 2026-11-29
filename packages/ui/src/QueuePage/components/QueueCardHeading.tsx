@@ -1,3 +1,4 @@
+import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import type { ReactNode } from 'react';
 import type { Snapshot, WorkQueueView } from '@pitchcrew/core';
 import { Button } from '@pitchcrew/design-system/button';
@@ -19,6 +20,7 @@ export const QueueCardHeading = ({
   answerThreadId?: string;
   data: Snapshot;
 }) => {
+  const setRoleId = useWorkspaceStore((state) => state.setRoleId);
   const { open, command, working, resumeBlocked } = useQueueActions(queue, answerThreadId);
   return (
     <div className="queue-card-heading">
@@ -29,10 +31,16 @@ export const QueueCardHeading = ({
           variant="ghost"
           size="sm"
           disabled={working || resumeBlocked}
+          title={queue.pauseKind === 'limit' ? queue.reason : undefined}
           onClick={() => command(queue.paused ? 'resume' : 'pause')}
         >
           {queue.paused ? 'Resume' : 'Pause'}
         </Button>
+        {queue.pauseKind === 'limit' && queue.limitRoleId ? (
+          <Button variant="outline" size="sm" onClick={() => setRoleId(queue.limitRoleId!)}>
+            Switch runtime
+          </Button>
+        ) : null}
         <Button variant="outline" size="sm" onClick={open}>
           {queue.state === 'waiting' ? 'Answer' : 'Open'}
         </Button>

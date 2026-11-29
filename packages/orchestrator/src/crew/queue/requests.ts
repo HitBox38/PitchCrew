@@ -134,7 +134,10 @@ export const requestProblem = async (
     }
     if (context.configuring.has(role.id)) return 'Agent settings are being updated.';
     if (context.runtimeMaintenance.held(config))
-      return 'Waiting for runtime authentication or maintenance.';
+      return (
+        context.runtimeMaintenance.limit(config.runtime)?.detail ??
+        'Waiting for runtime authentication or maintenance.'
+      );
   }
   if (request.submissionApprovalId) {
     try {

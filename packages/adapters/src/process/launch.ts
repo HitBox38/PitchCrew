@@ -1,3 +1,4 @@
+import { runtimeUsageLimit } from './usage-limit.ts';
 import { runtimeTimeoutError, watchRuntimeDeadline } from './deadline.ts';
 import { watchRuntimeClose } from './termination.ts';
 import type { ChatContext, RunContext, RunResult } from '@pitchcrew/core';
@@ -19,8 +20,17 @@ export const chatCli = async (
   args: string[],
   context: ChatContext,
   extract: (event: Record<string, unknown>) => string | null,
+  failure?: (event: Record<string, unknown>) => string | null,
 ) => {
-  const text = await runCliText(command, args, context, chatPromptFor(context), extract);
+  const text = await runCliText(
+    command,
+    args,
+    context,
+    chatPromptFor(context),
+    extract,
+    {},
+    failure,
+  );
   return chatResultSchema.parse(JSON.parse(cleanResult(text)));
 };
 export const runCli = async (
@@ -30,9 +40,10 @@ export const runCli = async (
   prompt: string,
   extract: (event: Record<string, unknown>) => string | null,
   env: Record<string, string | undefined> = {},
+  failure?: (event: Record<string, unknown>) => string | null,
 ): Promise<RunResult> => {
   return parseWorkflowResult(
-    await runCliText(command, args, context, prompt, extract, env),
+    await runCliText(command, args, context, prompt, extract, env, failure),
     context,
   );
 };
@@ -67,7 +78,7 @@ export const runCliText = async (
     const read = (event: Record<string, unknown>) => {
       stream.event(event);
       const reason = failure?.(event);
-      if (reason) reported = redactRuntimeConnectionSecrets(reason).slice(0, 1000);
+      if (reason != null) reported = redactRuntimeConnectionSecrets(reason).slice(0, 1000);
       const text = extract(event);
       if (text) {
         result = text;
@@ -137,7 +148,12 @@ export const runCliText = async (
         reject(runtimeTimeoutError());
         return;
       }
-      if (code !== 0) {
+      if (code !== 0 || reported) {
+        const limit = runtimeUsageLimit(context.role.runtime, reported || error.trim());
+        if (limit) {
+          reject(limit);
+          return;
+        }
         reject(
           // The runtime's own reported reason comes first; bare exit codes explain nothing.
           Object.assign(
