@@ -9,6 +9,7 @@ import { groupCount } from '../helpers.ts';
 import { JobPages } from './JobPages.tsx';
 import { ColumnHeading } from './ColumnHeading.tsx';
 import { ColumnEmpty } from './ColumnEmpty.tsx';
+import { BoardJobMenus } from './JobActionsMenu/index.tsx';
 
 /** Every closed job, sorted and paged 40 at a time; dragging one out reopens it. */
 export const ClosedJobs = ({
@@ -42,7 +43,13 @@ export const ClosedJobs = ({
         {...sorting}
       />
       <JobPages {...page} label="Closed jobs" disabled={dragging || working} />
-      <div className="clay-closed-grid">
+      <BoardJobMenus
+        data={data}
+        disabled={working || dragging}
+        openCard={openCard}
+        {...menuActions}
+        className="clay-closed-grid"
+      >
         {page.cards.map((card) => (
           <ClayDraggableJob
             key={card.id}
@@ -52,7 +59,6 @@ export const ClosedJobs = ({
             working={working}
             dragging={dragging}
             onOpen={openCard}
-            menuActions={menuActions}
           />
         ))}
         {!closed.length ? (
@@ -61,7 +67,7 @@ export const ClosedJobs = ({
             empty="Rejected, withdrawn and unanswered applications end up here."
           />
         ) : null}
-      </div>
+      </BoardJobMenus>
     </section>
   );
 };

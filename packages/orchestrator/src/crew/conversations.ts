@@ -12,6 +12,7 @@ import {
 import { requireRole } from './role-lookup.ts';
 import type { CrewContext } from './types.ts';
 import { stopConversationWork } from './queue/stop.ts';
+import { findEntity } from './queue/queries.ts';
 
 export const conversations = (context: CrewContext): Conversation[] => {
   return context.board.list<Conversation>('conversation');
@@ -20,15 +21,10 @@ export const conversation = (context: CrewContext, id: string): Conversation => 
   return context.board.get<Conversation>('conversation', id);
 };
 export const canReadConversation = (context: CrewContext, roleId: string, id: string): boolean => {
-  const item = conversations(context).find((entry) => entry.id === id);
-  if (item) return item.participants.includes(roleId);
-  if (id !== roleId && id !== 'crew') return false;
-  // Legacy direct chats may precede migration; a deletion tombstone always denies access.
-  return !context.board.db
-    .prepare(
-      "SELECT 1 FROM entities WHERE kind='conversation' AND id=? AND json_extract(json,'$.deletedAt') IS NOT NULL",
-    )
-    .get(id);
+  const item = findEntity<Conversation>(context, 'conversation', id);
+  if (item) return item.deletedAt == null && item.participants.includes(roleId);
+  // Historical direct and crew chats may precede migration.
+  return id === roleId || id === 'crew';
 };
 /** An agent's own chat shares its role ID. The caller checks it does not already exist. */
 export const recordDirectConversation = (

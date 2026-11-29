@@ -2,7 +2,7 @@ import { extractApplicationContext } from './application-context/extraction.ts';
 import { needsFirstDraftBrief, workflowContextProblem } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
-import { findEntity } from './queue/queries.ts';
+import { cardBusyFor } from './queue/queries.ts';
 import { patchQueue, taskLane } from './queue/state.ts';
 import { launchProblem, QueueBusyError } from './queue/admission.ts';
 import { RuntimeHeldError } from '../runtime-maintenance/availability.ts';
@@ -14,13 +14,7 @@ import {
   conversation,
 } from './conversations.ts';
 import { drainConversationQueue } from './conversation-queue.ts';
-import {
-  collectionPrompt,
-  refreshRound,
-  roundOf,
-  taskParentReady,
-  taskParentRun,
-} from './delegation-rounds.ts';
+import { collectionPrompt, refreshRound, roundOf, taskParentReady } from './delegation-rounds.ts';
 import { requireRole } from './roles.ts';
 import { startTaskRun } from './task-start.ts';
 import {
@@ -34,7 +28,7 @@ import {
   type Run,
   type Routine,
 } from '@pitchcrew/core';
-import { runsForCard, tasksWithStatus } from '@pitchcrew/board';
+import { findRunAdmission, tasksWithStatus } from '@pitchcrew/board';
 import { randomUUID } from 'node:crypto';
 import type { CrewContext } from './types.ts';
 import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
@@ -149,7 +143,7 @@ export const finishTask = (context: CrewContext, run: Run): void => {
     );
 };
 export const taskPermissionsAllow = (context: CrewContext, task: AgentTask): boolean => {
-  const parent = taskParentRun(context, task);
+  const parent = findRunAdmission(context.board, task.parentRunId);
   // A user-initiated round carries the user's own authority; only conversation access is rechecked.
   if (!parent) return !!task.roundId && canReadConversation(context, task.roleId, task.threadId);
   const source = context.board.get<Role>('role', parent.roleId);
@@ -172,7 +166,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
   try {
     for (const task of tasksWithStatus(context.board, ['queued'])) {
       if (context.closing) break;
-      const parent = taskParentRun(context, task);
+      const parent = findRunAdmission(context.board, task.parentRunId);
       if (
         runLifecycle.is('live', parent?.status ?? 'completed') ||
         waitingOnUser(context, task.threadId, task.roleId)
@@ -199,7 +193,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         continue;
       }
       if (task.roundId && !taskParentReady(context, task)) continue;
-      if (task.cardId && cardBusyFor(context, task)) continue;
+      if (cardBusyFor(context, task)) continue;
       const taskRole = requireRole(context, task.roleId);
       const taskConfig =
         task.mode === 'workflow'
@@ -238,7 +232,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       if (!(await queueMayStart(context, taskLane(context, task), task.rootRunId))) continue;
       // Admission awaited: Stop, deletion or retirement may have cancelled this follow-up.
       const queued = context.board.get<AgentTask>('task', task.id);
-      if (queued.status !== 'queued') continue;
+      if (queued.status !== 'queued' || cardBusyFor(context, queued)) continue;
       if (queued.mode === 'workflow' && queued.cardId) {
         const skip = workflowStateSkip(
           requireRole(context, queued.roleId),
@@ -328,18 +322,6 @@ const skipStaleWorkflowTask = (context: CrewContext, task: AgentTask, message: s
   context.addMessage(task.threadId, 'system', task.roleId, message, task.cardId, task.parentRunId);
 };
 
-/** Other work on the card blocks a follow-up unless every active run is a delegate of the same round. */
-const cardBusyFor = (context: CrewContext, task: AgentTask): boolean => {
-  const active = runsForCard(context.board, task.cardId!).filter(
-    (r) => r.status === 'running' || context.controllers.has(r.id),
-  );
-  if (!active.length) return false;
-  if (task.roundPart !== 'delegate') return true;
-  return !active.every((run) => {
-    const sibling = findEntity<AgentTask>(context, 'task', run.taskId);
-    return !!sibling && sibling.roundId === task.roundId && sibling.roundPart === 'delegate';
-  });
-};
 /** Fill the collection turn's prompt from the settled delegate results just before it starts. */
 const collectionTask = (context: CrewContext, task: AgentTask): AgentTask => {
   const round = roundOf(context, task);

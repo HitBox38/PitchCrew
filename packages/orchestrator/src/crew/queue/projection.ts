@@ -1,6 +1,7 @@
 import {
   taskLifecycle,
   type Card,
+  type ChatRequest,
   type Conversation,
   type WorkQueue,
   type WorkspaceQueue,
@@ -11,7 +12,7 @@ import { taskAwaitsRecovery } from '../delegation-rounds.ts';
 import {
   activeQueues,
   concurrency,
-  queueRequests,
+  queueRequestsByLane,
   queueWaiting,
   runLane,
   taskLane,
@@ -27,6 +28,7 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
     ...taskLifecycle.groups.live,
     ...(workQueues.some((queue) => queue.paused) ? ['failed' as const] : []),
   ]);
+  let requestsByLane: Map<string, ChatRequest[]> | undefined;
   const queues = workQueues
     .flatMap((queue) => {
       if (queue.id.startsWith('routine:')) return [];
@@ -36,7 +38,8 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
           : !conversations.some((c) => c.id === queue.threadId)
       )
         return [];
-      const requests = queueRequests(context, queue.id);
+      requestsByLane ??= queueRequestsByLane(context);
+      const requests = requestsByLane.get(queue.id) ?? [];
       const relatedRuns = runs.filter(
         (r) =>
           (r.status === 'running' || context.controllers.has(r.id)) &&

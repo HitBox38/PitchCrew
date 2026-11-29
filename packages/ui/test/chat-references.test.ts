@@ -1,49 +1,46 @@
-import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
-import { createServer, type ViteDevServer } from 'vite';
+import { preview, type PreviewServer } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { buildUi } from './helpers/build-ui.ts';
 const clear = async () => {
   await input().focus();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
 };
 
-let server: ViteDevServer;
+let server: PreviewServer;
 let browser: Browser;
 let page: Page;
-let cache: string;
+let directory: string;
 const errors: string[] = [];
 
 beforeAll(async () => {
-  // Different fixture plugins must not invalidate another server's dependency cache.
-  cache = await mkdtemp(join(tmpdir(), 'pitchcrew-chat-references-cache-'));
-  server = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
-    cacheDir: cache,
+  // Build this fixture before opening Chromium so the first interaction never waits for
+  // Vite's on-demand dependency scan and prebundle.
+  directory = await mkdtemp(join(tmpdir(), 'pitchcrew-chat-references-'));
+  await buildUi({
     logLevel: 'error',
-    server: { host: '127.0.0.1', port: 0 },
+    build: { outDir: directory },
     plugins: [
       {
         name: 'chat-references-fixture',
-        configureServer: (vite) => {
-          vite.middlewares.use('/__chat-references', async (_request, response) => {
-            response.setHeader('Content-Type', 'text/html');
-            response.end(
-              await vite.transformIndexHtml(
-                '/__chat-references',
-                '<html><body><div id="root"></div><script type="module" src="/test/fixtures/chat-references.tsx"></script></body></html>',
-              ),
-            );
-          });
+        transformIndexHtml: {
+          order: 'pre',
+          handler: () =>
+            '<!doctype html><html><body><div id="root"></div><script type="module" src="/test/fixtures/chat-references.tsx"></script></body></html>',
         },
       },
     ],
   });
-  await server.listen();
+  server = await preview({
+    configFile: false,
+    build: { outDir: directory },
+    logLevel: 'error',
+    preview: { host: '127.0.0.1', port: 0 },
+  });
   const address = server.httpServer!.address();
   if (!address || typeof address === 'string') throw new Error('No test server address');
   browser = await chromium.launch({ headless: true });
@@ -54,18 +51,47 @@ beforeAll(async () => {
   page.setDefaultTimeout(10000);
   page.on('pageerror', (error) => errors.push(error.message));
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.goto(`http://127.0.0.1:${address.port}/__chat-references`, { timeout: 30000 });
+  await page.goto(`http://127.0.0.1:${address.port}/`, { timeout: 30000 });
   await page.getByRole('textbox', { name: 'Message the crew' }).waitFor({ timeout: 30000 });
 }, 60000);
 
 afterAll(async () => {
   await browser?.close();
   await server?.close();
-  if (cache) await rm(cache, { recursive: true, force: true });
+  if (directory) await rm(directory, { recursive: true, force: true });
 });
 
 const input = () => page.getByRole('textbox', { name: 'Message the crew' });
 const canonical = () => page.locator('#canonical').textContent();
+
+test('settled Markdown parses once on mount and the streaming caret follows mode changes', async () => {
+  const probe = await browser.newPage();
+  try {
+    await probe.goto(page.url() + '?markdown-probe');
+    const markdown = probe.locator('.markdown-content');
+    await markdown.getByText('Settled', { exact: true }).waitFor();
+    // Let mount effects and their updates finish before counting Markdown runs.
+    await probe.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    expect(await probe.locator('html').getAttribute('data-markdown-runs')).toBe('1');
+    const caret = () =>
+      markdown.evaluate((node) => node.style.getPropertyValue('--streamdown-caret'));
+    expect(await caret()).toBe('');
+    await probe.getByRole('button', { name: 'Toggle mode' }).click();
+    await markdown.getByText('Streaming', { exact: true }).waitFor();
+    await expect.poll(caret).toContain('▋');
+    await probe.getByRole('button', { name: 'Toggle mode' }).click();
+    await markdown.getByText('Settled', { exact: true }).waitFor();
+    await expect.poll(caret).toBe('');
+  } finally {
+    await probe.close();
+  }
+});
+
 test('keyboard selection creates atomic references, retains readable copy, and sends matching transcript chips', async () => {
   await input().pressSequentially('@rev');
   await page.getByRole('listbox').waitFor();

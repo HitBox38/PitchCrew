@@ -1,5 +1,6 @@
 import type { AgentTask, Run } from '@pitchcrew/core';
 import type Database from 'better-sqlite3';
+import { fixedRead } from './fixed-read.ts';
 
 /**
  * Indexed run and task lookups. Every historical run row carries its frozen role and skill
@@ -69,6 +70,35 @@ export const findRun = (board: Queryable, id: string): Run | undefined => {
     | { json: string }
     | undefined;
   return row ? (JSON.parse(row.json) as Run) : undefined;
+};
+type RunAdmission = Pick<Run, 'id' | 'status' | 'roleId'>;
+const admissionColumns =
+  "SELECT id, json_extract(json,'$.status') AS status, json_extract(json,'$.roleId') AS roleId FROM entities";
+const parentById = "WHERE kind='run' AND id=?";
+const runAdmissionById = fixedRead(
+  `${admissionColumns} INDEXED BY entities_run_admission ${parentById}`,
+);
+const runAdmissionWithoutIndex = fixedRead(`${admissionColumns} ${parentById}`);
+const connectionsWithoutAdmissionIndex = new WeakSet<Database.Database>();
+const admissionIndexExists = fixedRead(
+  "SELECT 1 FROM main.sqlite_schema WHERE type='index' AND name='entities_run_admission'",
+);
+/** Prefer the admission index to reading the parent's full JSON through the primary key. */
+export const findRunAdmission = ({ db }: Queryable, id: string): RunAdmission | undefined => {
+  if (connectionsWithoutAdmissionIndex.has(db)) {
+    if (!admissionIndexExists(db).get())
+      return runAdmissionWithoutIndex(db).get(id) as RunAdmission | undefined;
+    connectionsWithoutAdmissionIndex.delete(db);
+  }
+  try {
+    return runAdmissionById(db).get(id) as RunAdmission | undefined;
+  } catch (error) {
+    // A schema change may invalidate a previously prepared statement at execution.
+    if (!(error instanceof Error && error.message === 'no such index: entities_run_admission'))
+      throw error;
+    connectionsWithoutAdmissionIndex.add(db);
+    return runAdmissionWithoutIndex(db).get(id) as RunAdmission | undefined;
+  }
 };
 /**
  * Runs by ID without their configuration snapshot and activity, for checks that read only

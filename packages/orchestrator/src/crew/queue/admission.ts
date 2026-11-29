@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { type WorkQueue } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 import { activeQueues, concurrency, runLane, queueWaiting } from './state.ts';
-import { activeRuns } from './queries.ts';
+import { activeRuns, findEntity } from './queries.ts';
 export const launchProblem = (context: CrewContext, input: LaunchScope): string => {
   const lane =
     input.routineId && !input.cardId
       ? `routine:${input.routineId}`
       : runLane(context, { ...input, id: input.rootRunId ?? input.threadId });
-  const queue = context.board.list<WorkQueue>('work_queue').find((q) => q.id === lane);
+  const queue = findEntity<WorkQueue>(context, 'work_queue', lane);
   if (queue?.paused) return queue.reason || 'This queue is paused.';
   if (queueWaiting(context, lane)) return 'Waiting for your answer.';
   const active = activeQueues(context);

@@ -24,6 +24,7 @@ import { RuntimeHeldError, runtimeBusyReasons } from './availability.ts';
 import { executeRuntimeUpdate } from './update.ts';
 
 type Configuration = Pick<RuntimeConfiguration, 'runtime' | 'model'>;
+const authenticationTtl = 5 * 60_000;
 export const runtimeMaintenanceHost = {
   authenticate: checkRuntimeAuthentication,
   resolve: resolveRuntimeInstallation,
@@ -123,11 +124,20 @@ export class RuntimeMaintenance {
     ];
   };
   held = (config: Configuration) => {
-    const cached = this.authentication.get(this.key(config))?.result;
-    return (
-      this.isUpdating(config.runtime) ||
-      (cached?.status === 'missing' && this.host.now() - Date.parse(cached.checkedAt) < 5 * 60_000)
-    );
+    if (this.isUpdating(config.runtime)) return true;
+    const now = this.host.now();
+    for (const [key, cached] of this.authentication) {
+      if (
+        cached.config.runtime === config.runtime &&
+        cached.config.model === config.model &&
+        cached.result.status === 'missing' &&
+        now - Date.parse(cached.result.checkedAt) < authenticationTtl
+      ) {
+        // Only this case can hold work. A credentials save or environment change releases it.
+        return key === this.key(config);
+      }
+    }
+    return false;
   };
   private key = (config: Configuration) => {
     const environment = Object.entries(process.env)
@@ -154,7 +164,11 @@ export class RuntimeMaintenance {
       };
     const key = this.key(config);
     const cached = this.authentication.get(key);
-    if (!force && cached && this.host.now() - Date.parse(cached.result.checkedAt) < 5 * 60_000)
+    if (
+      !force &&
+      cached &&
+      this.host.now() - Date.parse(cached.result.checkedAt) < authenticationTtl
+    )
       return cached.result;
     const pending = this.authRequests.get(key);
     if (pending) return pending;

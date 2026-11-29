@@ -8,6 +8,16 @@ These indexes are installed with `CREATE INDEX IF NOT EXISTS` when a board opens
 
 The additional partial `entities_thread` index covers message/run lookups by kind and conversation ID, excluding job source documents and other entity kinds. Conversation history reads position metadata through this index and parses only the selected page's bodies. Full ordered lists retain `entities_kind`. See [workspace synchronization](workspace-synchronization.md).
 
+## Follow-up scheduling
+
+A follow-up checks whether its card is busy on each scheduler pass. The query finds running rows through `entities_queue_status` and adds runs still owned by a controller using their IDs. A terminal run counts as busy until cleanup releases it. Only the matching card's active task IDs are needed to decide whether sibling delegates can share a card.
+
+The partial `entities_run_admission` index contains the parent run ID, status and role needed to check a follow-up. `entities_pending_participant` contains the source conversation and role of each pending question. Membership checks read the requested conversation by primary key and honor deletion tombstones. These lookups use current committed data on each pass. See the [Windows latency measurements](ui-latency-investigation.md).
+
+Parent admission explicitly requests its partial index because SQLite otherwise chooses the primary key and reads the parent’s JSON. If a connection discovers the index is missing, it uses the primary key to extract the same fields from that single run. Subsequent reads on that connection check the SQLite schema before retrying the indexed query. Normal board initialization restores the index. As soon as the connection can see it, reads resume using it and skip the schema check.
+
+Each SQLite connection prepares four fixed scheduler reads on first use and reuses them until the connection closes. They select an entity by kind and ID, a parent's admission fields, a pending participant question, and the active tasks on a card. Every execution binds its current arguments, including the current controller IDs, and reads rows visible to its transaction.
+
 ## Reproducing the comparison
 
 To reproduce the historical Node comparison, use the repository's supported Node version and installed dependencies. The regression-test package script still uses Node Vitest:

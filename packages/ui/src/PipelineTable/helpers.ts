@@ -92,7 +92,6 @@ export const tableRows = (
   items: readonly AttentionItem[],
   stories: ReadonlyMap<string, QueueStory>,
   closed: boolean,
-  now: number,
 ): TableRowModel[] => {
   const queues = new Map((data.queue?.queues ?? []).map((queue) => [queue.id, queue]));
   const rank = new Map<string, number>();
@@ -121,7 +120,6 @@ export const tableRows = (
           !!queue && briefHeld.has(queue.id),
           agentHeld,
         ),
-        updated: updatedLabel(card.updatedAt, now),
       };
     });
   if (closed) return rows.sort(newest);
@@ -167,8 +165,17 @@ export const visibleRows = (
   query: string,
 ) => rows.filter((row) => (!view || row.views.includes(view)) && matchesJobQuery(row.card, query));
 
+/** Only displayed rows need the localized Updated label. Ordering uses the stored timestamp. */
+export const tablePage = (
+  rows: readonly TableRowModel[],
+  start: number,
+  end: number,
+  now: number,
+) =>
+  rows.slice(start, end).map((row) => ({ ...row, updated: updatedLabel(row.card.updatedAt, now) }));
+
 /** A page's rows under All open's group labels; every other view is one unlabelled group. */
-export const pageGroups = (rows: readonly TableRowModel[], labelled: boolean) =>
+export const pageGroups = <T extends TableRowModel>(rows: readonly T[], labelled: boolean) =>
   labelled
     ? groupOrder
         .map((id) => ({ id, rows: rows.filter((row) => row.group === id) }))

@@ -20,7 +20,7 @@ import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
 import { relatedConversation } from '../conversations.ts';
 import { findEntity } from './queries.ts';
-import { ensureQueue, laneId, queueRequests, queueWaiting, saveRequest } from './state.ts';
+import { ensureQueue, queueRequests, queueWaiting, saveRequest } from './state.ts';
 import { workflowStateSkip } from '../workflow-state.ts';
 export const queueBoardAction = (context: CrewContext, data: unknown): ChatRequest => {
   const request = enqueueBoardAction(context, data);
@@ -191,10 +191,6 @@ export const requestProblem = async (
     return error instanceof Error ? error.message : 'Check your Profile notes.';
   }
   return '';
-};
-export const requestIsHead = (context: CrewContext, request: ChatRequest): boolean => {
-  const entries = queueRequests(context, laneId(context, request.threadId, request.rootRunId));
-  return entries[0]?.id === request.id;
 };
 
 const queueBoardInput = z.object({

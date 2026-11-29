@@ -76,6 +76,7 @@ export {
   runsForThread,
   runsForDeepReview,
   findRun,
+  findRunAdmission,
   runHeaders,
 } from './board/runs.ts';
 export class Board {
@@ -186,4 +187,6 @@ export class Board {
   };
 }
 export { workspaceMessages } from './board/workspace-messages.ts';
+export { fixedRead } from './board/fixed-read.ts';
+export { findStoredEntity } from './board/events.ts';
 export { conversationHistory, searchConversationMessages } from './board/conversation-history.ts';

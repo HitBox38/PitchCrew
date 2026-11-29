@@ -1,9 +1,76 @@
-import type { ChatMessage, ChatRequest, ConversationHistoryPage, Snapshot } from '@pitchcrew/core';
+import type {
+  ChatMessage,
+  ChatRequest,
+  ConversationHistoryPage,
+  Role,
+  Run,
+  Snapshot,
+} from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
+import { packet } from '../../board/test/fixtures/packet.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 
 afterEach(cleanup);
+it('compacts recent card and run events while preserving milestones, effective settings and stored history', async () => {
+  const { daemon, request } = await setup();
+  const { board } = daemon.service;
+  const created = board.createCard({
+    company: 'Fictional',
+    title: 'Designer',
+    description: 'Full job description',
+    sourceHtml: '<p>Captured posting</p>',
+    location: '',
+    url: '',
+    salary: '',
+    tags: [],
+  });
+  const card = board.updateCard(created.id, { packet }, 'writer', 'Drafted résumé');
+  const cardEvent = board.history(card.id)[0];
+  const run: Run = {
+    id: randomUUID(),
+    cardId: card.id,
+    threadId: 'scout',
+    roleId: 'scout',
+    runtime: 'demo',
+    status: 'completed',
+    message: 'Finished the fictional review',
+    startedAt: card.createdAt,
+    finishedAt: card.createdAt,
+    configuration: {
+      role: { ...board.get<Role>('role', 'scout'), model: 'fixture-model', reasoning: 'high' },
+      revision: 'r1',
+      skillsRevision: 's1',
+      skills: [],
+    },
+    activity: [
+      {
+        id: 'step',
+        kind: 'commentary',
+        label: 'Fictional step',
+        status: 'completed',
+        startedAt: card.createdAt,
+        finishedAt: card.createdAt,
+      },
+    ],
+  };
+  const runEvent = board.record('run', run, 'scout', 'Fictional review');
+  const { configuration: _configuration, activity: _activity, ...smallRun } = run;
+  const legacy: Run = { ...smallRun, id: randomUUID() };
+  const legacyEvent = board.record('run', legacy, 'scout', 'Legacy turn');
+  const full = (await request<Snapshot>('/snapshot')).result;
+  const compact = (await request<Snapshot>('/snapshot?view=workspace')).result;
+  expect(full.events.slice(0, 3)).toEqual([legacyEvent, runEvent, cardEvent]);
+  const { sourceHtml: _sourceHtml, ...smallCard } = card;
+  expect(compact.events.slice(0, 3)).toEqual([
+    legacyEvent,
+    { ...runEvent, data: { ...smallRun, model: 'fixture-model', reasoning: 'high' } },
+    { ...cardEvent, data: { ...smallCard, description: '' } },
+  ]);
+  expect(board.history(run.id)).toEqual([runEvent]);
+  expect((await request(`/cards/${card.id}`)).result).toEqual(card);
+});
+
 it('keeps the full API compatible while the UI loads bounded previews, history pages and full job details', async () => {
   const { daemon, request, cookie } = await setup();
   const card = daemon.service.board.createCard({

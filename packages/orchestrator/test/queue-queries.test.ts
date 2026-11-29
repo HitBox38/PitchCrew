@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { rewind } from './helpers/rewind.ts';
-import { Board } from '@pitchcrew/board';
+import { Board, findRunAdmission } from '@pitchcrew/board';
 import type {
   AgentTask,
   ChatRequest,
@@ -14,6 +14,7 @@ import type {
 import type { CrewContext } from '../src/crew/types.ts';
 import {
   activeRuns,
+  cardBusyFor,
   findEntity,
   queuedChatRequests,
   unsettledChatRequests,
@@ -22,6 +23,8 @@ import { activeQueues, queueWaiting, taskLane } from '../src/crew/queue/state.ts
 import { workspaceQueue } from '../src/crew/queue/projection.ts';
 import { launchProblem } from '../src/crew/queue/admission.ts';
 import { queueMayStart } from '../src/crew/queue/dispatch.ts';
+import { canReadConversation } from '../src/crew/conversations.ts';
+import { waitingOnUser } from '../src/crew/user-input/lifecycle.ts';
 
 const boards: Board[] = [];
 const time = '2026-11-07T00:00:00.000Z';
@@ -128,6 +131,133 @@ const writer: Role = {
 afterEach(() => {
   vi.restoreAllMocks();
   for (const board of boards.splice(0)) board.close();
+});
+
+it('scans requests once for eligible lanes and regroups their current deliveries on refresh', () => {
+  const context = fixture();
+  queue(context, thread(context, 'routine'), { id: 'routine:weekly' });
+  queue(context, thread(context, 'orphan', { cardId: 'deleted-job' }));
+  const prepared = vi.spyOn(context.board.db, 'prepare');
+  const scans = () =>
+    prepared.mock.calls.filter(([sql]) => sql.includes("json_each(e.json,'$.deliveries')")).length;
+  expect(workspaceQueue(context).queues).toEqual([]);
+  expect(scans()).toBe(0);
+
+  const first = queue(context, thread(context, 'first'));
+  const second = queue(context, thread(context, 'second'), { order: 2 });
+  const request = (
+    id: string,
+    threadId: string,
+    order: number,
+    rootRunId?: string,
+  ): ChatRequest => ({
+    id,
+    threadId,
+    order,
+    rootRunId,
+    messageId: id,
+    content: 'Fictional request',
+    attachments: [],
+    createdAt: time,
+    deliveries: [{ roleId: 'writer', status: 'queued', runId: null, error: '' }],
+  });
+  const root = request('z', first.threadId, 2);
+  const child = request('a', second.threadId, 2, root.id);
+  for (const entry of [
+    root,
+    child,
+    request('b', first.threadId, 1),
+    request('c', second.threadId, 1),
+  ])
+    save(context, 'chat_request', entry);
+
+  const projected = () =>
+    workspaceQueue(context).queues.map((lane) => ({
+      id: lane.id,
+      requests: lane.requests.map((entry) => entry.id),
+    }));
+  expect(projected()).toEqual([
+    { id: first.id, requests: ['b', 'a', 'z'] },
+    { id: second.id, requests: ['c'] },
+  ]);
+  expect(scans()).toBe(1);
+  save(context, 'chat_request', {
+    ...child,
+    deliveries: [{ ...child.deliveries[0], status: 'cancelled' }],
+  });
+  expect(projected()).toEqual([
+    { id: first.id, requests: ['b', 'z'] },
+    { id: second.id, requests: ['c'] },
+  ]);
+  expect(scans()).toBe(2);
+});
+
+it('blocks only on active work for this card and admits only sibling delegates', () => {
+  const context = fixture();
+  const cardId = 'job';
+  const ordinary = task(context, 'ordinary', { cardId });
+  const delegate = task(context, 'delegate', { cardId, roundPart: 'delegate', roundId: 'round' });
+  const sibling = task(context, 'sibling', { cardId, roundPart: 'delegate', roundId: 'round' });
+  run(context, 'other-card', { cardId: 'elsewhere', status: 'running' });
+  run(context, 'waiting', { cardId, status: 'waiting' });
+  const cleanup = run(context, 'cleanup', { cardId });
+  expect(cardBusyFor(context, ordinary)).toBe(false);
+  const active = run(context, 'active', { cardId, status: 'running', taskId: sibling.id });
+  expect(cardBusyFor(context, ordinary)).toBe(true);
+  expect(cardBusyFor(context, delegate)).toBe(false);
+  expect(cardBusyFor(context, { ...delegate, roundPart: 'collection' })).toBe(true);
+  expect(cardBusyFor(context, { ...delegate, roundId: 'elsewhere' })).toBe(true);
+  context.controllers.set(cleanup.id, new AbortController());
+  expect(cardBusyFor(context, delegate)).toBe(true);
+  context.controllers.delete(cleanup.id);
+  context.controllers.set(active.id, new AbortController());
+  save(context, 'run', { ...active, status: 'completed' });
+  expect(cardBusyFor(context, ordinary)).toBe(true);
+  expect(cardBusyFor(context, delegate)).toBe(false);
+  context.controllers.delete(active.id);
+  expect(cardBusyFor(context, ordinary)).toBe(false);
+});
+
+it('checks the current participant list, tombstones and missing legacy chats by ID', () => {
+  const context = fixture();
+  expect(canReadConversation(context, 'writer', 'writer')).toBe(true);
+  expect(canReadConversation(context, 'writer', 'crew')).toBe(true);
+  expect(canReadConversation(context, 'writer', 'missing')).toBe(false);
+  for (const id of ['writer', 'crew']) {
+    const item = thread(context, id, { archived: true });
+    expect(canReadConversation(context, 'writer', id)).toBe(true);
+    save(context, 'conversation', { ...item, participants: ['scout'] });
+    expect(canReadConversation(context, 'writer', id)).toBe(false);
+    save(context, 'conversation', { ...item, deletedAt: time });
+    expect(canReadConversation(context, 'writer', id)).toBe(false);
+  }
+});
+
+it('uses the active run set, primary keys and pending participant index for admission', () => {
+  const context = fixture();
+  const item = task(context, 'task', { cardId: 'job' });
+  const planFor = (select: () => unknown, ...params: string[]) => {
+    const prepare = vi.spyOn(context.board.db, 'prepare');
+    select();
+    const [sql] = prepare.mock.calls[0];
+    prepare.mockRestore();
+    return (
+      context.board.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[]
+    )
+      .map((row) => row.detail)
+      .join('\n');
+  };
+  const cardPlan = planFor(() => cardBusyFor(context, item), '[]', 'job');
+  expect(cardPlan).toContain('entities_queue_status');
+  expect(cardPlan).toContain('sqlite_autoindex_entities_1');
+  expect(cardPlan).toContain('INTEGER PRIMARY KEY (rowid=?)');
+  expect(cardPlan).not.toMatch(/entities_run_card|SCAN entities/);
+  expect(
+    planFor(() => canReadConversation(context, 'writer', 'dm'), 'conversation', 'dm'),
+  ).toContain('sqlite_autoindex_entities_1');
+  expect(planFor(() => waitingOnUser(context, 'dm', 'writer'), 'dm', 'writer')).toContain(
+    'entities_pending_participant',
+  );
 });
 
 it('retains terminal controller-owned cleanup, launch reservations and insertion order', () => {
@@ -293,6 +423,9 @@ it('preserves job-wide pending-question holds across attached conversations', as
     status: 'pending',
   };
   save(context, 'user_input', question);
+  expect(waitingOnUser(context, first.id, 'writer')).toBe(true);
+  expect(waitingOnUser(context, first.id, 'scout')).toBe(false);
+  expect(waitingOnUser(context, second.id, 'writer')).toBe(false);
   expect(taskLane(context, followup)).toBe(jobQueue.id);
   expect(queueWaiting(context, jobQueue.id)).toBe(true);
   expect(activeQueues(context).has(jobQueue.id)).toBe(false);
@@ -305,6 +438,8 @@ it('preserves job-wide pending-question holds across attached conversations', as
     }),
   ).toBe('Waiting for your answer.');
   expect(await queueMayStart(context, 'conversation:unrelated', 'unrelated')).toBe(true);
+  save(context, 'user_input', { ...question, status: 'answered' });
+  expect(waitingOnUser(context, first.id, 'writer')).toBe(false);
 });
 
 it('uses the status index and never parses unrelated settled run/task payloads in normal queue paths', async () => {
@@ -373,6 +508,30 @@ it('uses the status index and never parses unrelated settled run/task payloads i
     )
     .all('["queued"]') as { detail: string }[];
   expect(plan.some((entry) => entry.detail.includes('entities_queue_status'))).toBe(true);
+});
+
+it('reuses fixed scheduler reads on one connection while rebinding every lookup', () => {
+  const context = fixture();
+  const followup = task(context, 'followup', { cardId: 'job' });
+  const parent = run(context, 'parent', { cardId: 'job' });
+  const check = () => {
+    expect(context.board.get<Run>('run', parent.id).status).toBe('completed');
+    expect(findEntity(context, 'run', 'absent')).toBeUndefined();
+    expect(findRunAdmission(context.board, parent.id)?.roleId).toBe(parent.roleId);
+    expect(waitingOnUser(context, 'thread', parent.roleId)).toBe(false);
+    return cardBusyFor(context, followup);
+  };
+  expect(check()).toBe(false);
+  const prepare = vi.spyOn(context.board.db, 'prepare');
+  context.controllers.set(parent.id, new AbortController());
+  expect(check()).toBe(true);
+  context.controllers.delete(parent.id);
+  expect(check()).toBe(false);
+  expect(prepare).not.toHaveBeenCalled();
+  prepare.mockRestore();
+  const other = fixture();
+  expect(findRunAdmission(other.board, parent.id)).toBeUndefined();
+  expect(findEntity(other, 'run', parent.id)).toBeUndefined();
 });
 
 it('looks up one entity and selects chat requests by delivery status without parsing settled ones', () => {

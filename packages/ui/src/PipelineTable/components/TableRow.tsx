@@ -6,7 +6,7 @@ import { QueueCell } from './QueueCell.tsx';
 import { StageCell } from './StageCell.tsx';
 
 type Props = {
-  row: TableRowModel;
+  row: TableRowModel & { updated: string };
   checked: boolean;
   selectable: boolean;
   /** Whether the page shows the Queue column (the Closed view may drop it). */
