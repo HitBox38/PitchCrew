@@ -59,13 +59,17 @@ export const chatTokens = (text: string): ChatToken[] => {
   }
   return tokens;
 };
-/** @mentions of participants address only them; an unaddressed message goes to every participant. */
+/** A leading address list owns routing; later mentions remain references, not extra deliveries. */
 export const mentionedParticipants = (content: string, participants: string[]): string[] => {
-  const mentions = new Set(
-    chatTokens(content)
-      .filter((token) => token.symbol === '@')
-      .map((token) => token.query),
-  );
+  const tokens = chatTokens(content).filter((token) => token.symbol === '@');
+  const addresses: ChatToken[] = [];
+  for (const token of tokens) {
+    const gap = content.slice(addresses.at(-1)?.end ?? 0, token.start);
+    if (!(addresses.length ? /^\s*(?:,\s*|(?:and|&)\s+)?$/i : /^\s*$/).test(gap)) break;
+    addresses.push(token);
+  }
+  // Preserve inline-only addressing for existing callers without a leading address list.
+  const mentions = new Set((addresses.length ? addresses : tokens).map((token) => token.query));
   return mentions.size ? participants.filter((id) => mentions.has(id)) : participants;
 };
 

@@ -307,3 +307,44 @@ it('asks fit clarifications without application answer binding or drafting instr
       'Inspecting or confirming requirements never authorizes filling, uploading or submission.',
     );
 });
+
+it('credits packet application answers when the confirmed brief lists no form questions', () => {
+  const prompt = promptFor({
+    ...context,
+    purpose: 'application-review',
+    role: { ...context.role, id: 'reviewer', name: 'Reviewer' },
+    card: {
+      ...context.card,
+      state: 'in_review',
+      packet: {
+        resume: 'Built a React interface.',
+        coverLetter: '',
+        formAnswers: 'Current location: Ramat Gan, Israel.\nUS work authorization: No.',
+        note: '',
+        claims: [],
+      },
+      applicationContext: {
+        brief: {
+          companyContext: '',
+          responsibilities: [],
+          qualifications: [],
+          constraints: ['State current location.', 'Disclose US work authorization.'],
+        },
+        requirements: [],
+        flagged: [],
+        form: { status: 'manual' },
+        sourceRevision: 'source',
+        revision: 'confirmed',
+        visibility: 'unknown',
+        provenance: 'user',
+        createdAt: '',
+      },
+    },
+  });
+  expect(prompt).toContain('even when the confirmed brief lists no form questions');
+  expect(prompt).toContain('Ramat Gan, Israel');
+  expect(prompt).toContain('US work authorization: No.');
+  expect(prompt).toContain(
+    'use personalApplicationAnswer: true only to ask for a missing personal fact',
+  );
+});
