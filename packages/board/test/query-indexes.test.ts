@@ -206,10 +206,21 @@ it('can read parent admission before, during and after loss of the optional inde
   // A first lookup on a connection with the old schema also takes the primary-key path.
   const legacy = new Database(path, { readonly: true });
   try {
+    const legacyPrepare = vi.spyOn(legacy, 'prepare');
     expect(findRunAdmission({ db: legacy }, parent.id)).toEqual(expected);
-    open(path); // The normal board constructor restores the index.
-    board.record('run', { ...parent, status: 'failed' }, 'writer', 'Updated');
+    expect(findRunAdmission({ db: legacy }, 'missing')).toBeUndefined();
+    const admissionAttempts = () =>
+      legacyPrepare.mock.calls.filter(([sql]) => sql.includes('INDEXED BY entities_run_admission'));
+    expect(admissionAttempts()).toHaveLength(1);
+    legacy.transaction(() => {
+      expect(findRunAdmission({ db: legacy }, parent.id)).toEqual(expected);
+      open(path); // The normal board constructor restores the index on a separate connection.
+      board.record('run', { ...parent, status: 'failed' }, 'writer', 'Updated');
+      expect(findRunAdmission({ db: legacy }, parent.id)).toEqual(expected);
+      expect(admissionAttempts()).toHaveLength(1);
+    })();
     expect(findRunAdmission({ db: legacy }, parent.id)).toEqual({ ...expected, status: 'failed' });
+    expect(admissionAttempts()).toHaveLength(2);
     expect(findRunAdmission(board, parent.id)).toEqual({ ...expected, status: 'failed' });
     expect(fallbackReads).toHaveBeenCalledTimes(1);
   } finally {

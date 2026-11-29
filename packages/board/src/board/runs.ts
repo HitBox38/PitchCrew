@@ -79,15 +79,25 @@ const runAdmissionById = fixedRead(
   `${admissionColumns} INDEXED BY entities_run_admission ${parentById}`,
 );
 const runAdmissionWithoutIndex = fixedRead(`${admissionColumns} ${parentById}`);
+const connectionsWithoutAdmissionIndex = new WeakSet<Database.Database>();
+const admissionIndexExists = fixedRead(
+  "SELECT 1 FROM main.sqlite_schema WHERE type='index' AND name='entities_run_admission'",
+);
 /** Prefer the admission index to reading the parent's full JSON through the primary key. */
-export const findRunAdmission = (board: Queryable, id: string): RunAdmission | undefined => {
+export const findRunAdmission = ({ db }: Queryable, id: string): RunAdmission | undefined => {
+  if (connectionsWithoutAdmissionIndex.has(db)) {
+    if (!admissionIndexExists(db).get())
+      return runAdmissionWithoutIndex(db).get(id) as RunAdmission | undefined;
+    connectionsWithoutAdmissionIndex.delete(db);
+  }
   try {
-    return runAdmissionById(board.db).get(id) as RunAdmission | undefined;
+    return runAdmissionById(db).get(id) as RunAdmission | undefined;
   } catch (error) {
     // A schema change may invalidate a previously prepared statement at execution.
     if (!(error instanceof Error && error.message === 'no such index: entities_run_admission'))
       throw error;
-    return runAdmissionWithoutIndex(board.db).get(id) as RunAdmission | undefined;
+    connectionsWithoutAdmissionIndex.add(db);
+    return runAdmissionWithoutIndex(db).get(id) as RunAdmission | undefined;
   }
 };
 /**
