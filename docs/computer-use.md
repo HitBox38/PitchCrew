@@ -12,6 +12,8 @@ The agent's browser appears inside **Chat → Browser**. Desktop hosts real Elec
 
 Neither engine attaches to your daily browser or reads its cookies. Agents have separate persistent website profiles, shared by their independent job/conversation sessions. Headless profiles live under the data directory's `browser-profiles/<role-id>`. Native profiles use Electron's persistent session storage, partitioned by a hash of that workspace/profile path. Both retain sign-ins across runs and restarts; existing headless sign-ins are not copied into native storage, so first native use may require signing in again.
 
+Snapshot content reads share a 15-second deadline across screenshot, document evaluation, frame controls/text, title and element references. A stalled read returns an explicit inspection-timeout error and does not save a fresh snapshot or claim form completeness. The serialized reader releases for a subsequent inspection; timing out a read does not retry browser actions or change failed-queue recovery. Text-condition inspection reads are also bounded. This bounds snapshot reads, not time spent waiting for user approval or an entire multi-step agent conversation.
+
 ## Chat panel and manual control
 
 Manual desktop navigation finishes its command when the main document commits; remaining resources keep loading with the existing loading and failure indicators. A private session's pending viewport update does not block recovery of an expired controller lease, but still blocks agent actions until the update finishes. A transient lease-renewal timeout retains the controller only until its last confirmed expiry; definite rejections and expiry require recovery and never return the private page to an agent.

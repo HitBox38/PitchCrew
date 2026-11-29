@@ -1,3 +1,4 @@
+import type { BrowserRead } from './read-deadline.ts';
 import { randomUUID } from 'node:crypto';
 import type { ElementHandle, Page } from 'playwright';
 import type { BrowserAction, BrowserElement } from '@pitchcrew/core';
@@ -13,7 +14,7 @@ export const browserReferences = () => {
     for (const entry of entries.values()) void entry.handle.dispose().catch(() => {});
     entries.clear();
   };
-  const capture = async (page: Page): Promise<BrowserElement[]> => {
+  const capture = async (page: Page, read: BrowserRead): Promise<BrowserElement[]> => {
     clear();
     const generation = randomUUID();
     const result: BrowserElement[] = [];
@@ -21,29 +22,38 @@ export const browserReferences = () => {
       if (frame !== page.mainFrame() && frame.parentFrame() !== page.mainFrame()) continue;
       let frameSelector: string | undefined;
       if (frame !== page.mainFrame()) {
-        const element = await frame.frameElement();
-        const index = await element.evaluate((el) =>
-          Array.from(document.querySelectorAll('iframe,frame')).indexOf(el as HTMLIFrameElement),
+        const element = await read(() => frame.frameElement());
+        const index = await read(() =>
+          element.evaluate((el) =>
+            Array.from(document.querySelectorAll('iframe,frame')).indexOf(el as HTMLIFrameElement),
+          ),
         );
         frameSelector = `:nth-match(:is(iframe,frame), ${index + 1})`;
-        await element.dispose();
+        await read(() => element.dispose());
       }
-      const secrets = await frame
-        .locator(credentialSelector)
-        .evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value));
-      const count = Math.min(await frame.locator(candidates).count(), 200 - result.length);
+      const secrets = await read(() =>
+        frame
+          .locator(credentialSelector)
+          .evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value)),
+      );
+      const count = Math.min(
+        await read(() => frame.locator(candidates).count()),
+        200 - result.length,
+      );
       for (let index = 0; index < count; index++) {
         const selector = `:nth-match(:is(${candidates}), ${index + 1})`;
         const locator = frame.locator(selector);
-        if (!(await locator.isVisible())) continue;
-        const handle = await locator.elementHandle();
+        if (!(await read(() => locator.isVisible()))) continue;
+        const handle = await read(() => locator.elementHandle());
         if (!handle) continue;
-        const element = await handle.evaluate((el) => ({
-          tag: el.tagName.toLowerCase(),
-          name: (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || '')
-            .trim()
-            .slice(0, 120),
-        }));
+        const element = await read(() =>
+          handle.evaluate((el) => ({
+            tag: el.tagName.toLowerCase(),
+            name: (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || '')
+              .trim()
+              .slice(0, 120),
+          })),
+        );
         const ref = `ref:${generation}:${result.length + 1}`;
         const name = redactCredentials(element.name, secrets);
         entries.set(ref, { selector, frame: frameSelector, handle, tag: element.tag, name });
