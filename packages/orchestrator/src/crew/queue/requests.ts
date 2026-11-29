@@ -19,6 +19,7 @@ import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
 import { relatedConversation } from '../conversations.ts';
 import { ensureQueue, laneId, queueRequests, queueWaiting, saveRequest } from './state.ts';
+import { workflowStateSkip } from '../workflow-state.ts';
 export const queueBoardAction = (context: CrewContext, data: unknown): ChatRequest => {
   const input = queueBoardInput.parse(data);
   const card = context.board.get<Card>('card', input.cardId);
@@ -46,6 +47,8 @@ export const queueBoardAction = (context: CrewContext, data: unknown): ChatReque
     `${card.company}: Application work`,
   );
   const queue = ensureQueue(context, thread.id);
+  const skip = input.action === 'review' ? workflowStateSkip(role, card) : undefined;
+  if (skip) throw new Error(skip);
   const existing = queueRequests(context, queue.id).find((r) => r.boardAction === input.action);
   if (existing && !input.repeat) return existing;
   const request: ChatRequest = {
@@ -145,6 +148,8 @@ export const requestProblem = async (
   if (action === 'draft' && !cardLifecycle.is('draftable', card.state))
     return 'Shortlist this job or request changes before drafting.';
   if (action === 'review' && !card.packet) return 'Needs a draft before review.';
+  if (action === 'review' && workflowStateSkip({ id: 'reviewer', workflow: 'reviewer' }, card))
+    return '';
   if (action === 'review' && !cardLifecycle.is('reviewable', card.state))
     return 'Draft this application before reviewing.';
   if (action === 'deep-review' && !cardLifecycle.is('deepReviewable', card.state))

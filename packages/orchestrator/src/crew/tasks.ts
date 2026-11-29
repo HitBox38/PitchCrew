@@ -33,6 +33,7 @@ import {
 import { runsForCard, tasksWithStatus } from '@pitchcrew/board';
 import { randomUUID } from 'node:crypto';
 import type { CrewContext } from './types.ts';
+import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
 
 export const enqueue = (
   context: CrewContext,
@@ -213,6 +214,16 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       // Admission awaited: Stop, deletion or retirement may have cancelled this follow-up.
       const queued = context.board.get<AgentTask>('task', task.id);
       if (queued.status !== 'queued') continue;
+      if (queued.mode === 'workflow' && queued.cardId) {
+        const skip = workflowStateSkip(
+          requireRole(context, queued.roleId),
+          context.board.get<import('@pitchcrew/core').Card>('card', queued.cardId),
+        );
+        if (skip) {
+          skipStaleWorkflowTask(context, queued, skip);
+          continue;
+        }
+      }
       try {
         const launch = task.roundPart === 'collection' ? collectionTask(context, queued) : queued;
         const run =
@@ -235,6 +246,10 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         if (error instanceof RuntimeHeldError || error instanceof QueueBusyError) continue;
         const latest = context.board.get<AgentTask>('task', task.id);
         if (latest.status === 'cancelled') continue;
+        if (error instanceof StaleWorkflowError) {
+          skipStaleWorkflowTask(context, latest, error.message);
+          continue;
+        }
         const message = error instanceof Error ? error.message : 'Could not start crew task.';
         context.board.record(
           'task',
@@ -271,6 +286,13 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       void context.drainTasks();
     }
   }
+};
+
+/** Finish inapplicable workflow follow-ups as a no-op so later work on the job can continue. */
+const skipStaleWorkflowTask = (context: CrewContext, task: AgentTask, message: string): void => {
+  context.board.record('task', { ...task, status: 'cancelled', error: message }, 'system', message);
+  if (task.roundId) refreshRound(context, task.roundId);
+  context.addMessage(task.threadId, 'system', task.roleId, message, task.cardId, task.parentRunId);
 };
 
 /** Other work on the card blocks a follow-up unless every active run is a delegate of the same round. */
