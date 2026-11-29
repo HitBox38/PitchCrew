@@ -1,71 +1,113 @@
-import type { BrowserRead } from './read-deadline.ts';
+import { BrowserReadTimeoutError, type BrowserRead } from './read-deadline.ts';
 import { randomUUID } from 'node:crypto';
 import type { ElementHandle, Page } from 'playwright';
 import type { BrowserAction, BrowserElement } from '@pitchcrew/core';
 import { credentialSelector, redactCredentials } from './credentials.ts';
 
 const candidates = 'body,a,button,input,textarea,select,[role],[tabindex]';
+const dispose = (handle: ElementHandle) => void handle.dispose().catch(() => {});
+type Reference = {
+  selector: string;
+  frame?: string;
+  handle: ElementHandle;
+  tag: string;
+  name: string;
+};
+
 export const browserReferences = () => {
-  const entries = new Map<
-    string,
-    { selector: string; frame?: string; handle: ElementHandle; tag: string; name: string }
-  >();
+  let entries = new Map<string, Reference>();
   const clear = () => {
-    for (const entry of entries.values()) void entry.handle.dispose().catch(() => {});
-    entries.clear();
+    for (const entry of entries.values()) dispose(entry.handle);
+    entries = new Map();
   };
-  const capture = async (page: Page, read: BrowserRead): Promise<BrowserElement[]> => {
-    clear();
+  const capture = async (page: Page, read: BrowserRead): Promise<BrowserElement[] | undefined> => {
+    const previous = entries;
     const generation = randomUUID();
     const result: BrowserElement[] = [];
-    for (const frame of page.frames()) {
-      if (frame !== page.mainFrame() && frame.parentFrame() !== page.mainFrame()) continue;
-      let frameSelector: string | undefined;
-      if (frame !== page.mainFrame()) {
-        const element = await read(() => frame.frameElement());
-        const index = await read(() =>
-          element.evaluate((el) =>
-            Array.from(document.querySelectorAll('iframe,frame')).indexOf(el as HTMLIFrameElement),
-          ),
+    const next = new Map<string, Reference>();
+    const held = new Set<ElementHandle>();
+    let collecting = true;
+    const acquire = <T extends ElementHandle | null>(operation: () => Promise<T>) =>
+      read(async () => {
+        const handle = await operation();
+        if (handle) {
+          if (collecting) held.add(handle);
+          else dispose(handle);
+        }
+        return handle;
+      });
+    try {
+      for (const frame of page.frames()) {
+        if (frame !== page.mainFrame() && frame.parentFrame() !== page.mainFrame()) continue;
+        let frameSelector: string | undefined;
+        if (frame !== page.mainFrame()) {
+          const element = await acquire(() => frame.frameElement());
+          try {
+            const index = await read(() =>
+              element.evaluate((el) =>
+                Array.from(document.querySelectorAll('iframe,frame')).indexOf(
+                  el as HTMLIFrameElement,
+                ),
+              ),
+            );
+            frameSelector = `:nth-match(:is(iframe,frame), ${index + 1})`;
+          } finally {
+            held.delete(element);
+            dispose(element);
+          }
+        }
+        const secrets = await read(() =>
+          frame
+            .locator(credentialSelector)
+            .evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value)),
         );
-        frameSelector = `:nth-match(:is(iframe,frame), ${index + 1})`;
-        await read(() => element.dispose());
-      }
-      const secrets = await read(() =>
-        frame
-          .locator(credentialSelector)
-          .evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value)),
-      );
-      const count = Math.min(
-        await read(() => frame.locator(candidates).count()),
-        200 - result.length,
-      );
-      for (let index = 0; index < count; index++) {
-        const selector = `:nth-match(:is(${candidates}), ${index + 1})`;
-        const locator = frame.locator(selector);
-        if (!(await read(() => locator.isVisible()))) continue;
-        const handle = await read(() => locator.elementHandle());
-        if (!handle) continue;
-        const element = await read(() =>
-          handle.evaluate((el) => ({
-            tag: el.tagName.toLowerCase(),
-            name: (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || '')
-              .trim()
-              .slice(0, 120),
-          })),
+        const count = Math.min(
+          await read(() => frame.locator(candidates).count()),
+          200 - result.length,
         );
-        const ref = `ref:${generation}:${result.length + 1}`;
-        const name = redactCredentials(element.name, secrets);
-        entries.set(ref, { selector, frame: frameSelector, handle, tag: element.tag, name });
-        result.push({
-          ref,
-          ...element,
-          name,
-          ...(frameSelector ? { frame: frameSelector } : {}),
-        });
+        for (let index = 0; index < count; index++) {
+          const selector = `:nth-match(:is(${candidates}), ${index + 1})`;
+          const locator = frame.locator(selector);
+          if (!(await read(() => locator.isVisible()))) continue;
+          const handle = await acquire(() => locator.elementHandle());
+          if (!handle) continue;
+          const element = await read(() =>
+            handle.evaluate((el) => ({
+              tag: el.tagName.toLowerCase(),
+              name: (
+                el.getAttribute('aria-label') ||
+                el.textContent ||
+                el.getAttribute('name') ||
+                ''
+              )
+                .trim()
+                .slice(0, 120),
+            })),
+          );
+          const ref = `ref:${generation}:${result.length + 1}`;
+          const name = redactCredentials(element.name, secrets);
+          next.set(ref, { selector, frame: frameSelector, handle, tag: element.tag, name });
+          result.push({
+            ref,
+            ...element,
+            name,
+            ...(frameSelector ? { frame: frameSelector } : {}),
+          });
+        }
       }
+      if (entries !== previous)
+        throw new Error('The page changed during inspection. Inspect it again.');
+      clear();
+      entries = next;
+      held.clear();
+      return result;
+    } catch (error) {
+      if (error instanceof BrowserReadTimeoutError && entries === previous) return undefined;
+      throw error;
+    } finally {
+      collecting = false;
+      for (const handle of held) dispose(handle);
     }
-    return result;
   };
   const target = async (page: Page, value: string, frame?: string) => {
     if (!value.startsWith('ref:')) return { selector: value, frame };

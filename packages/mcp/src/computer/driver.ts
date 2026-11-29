@@ -223,6 +223,7 @@ const contextDriver = async (
       tabIds.delete(current);
       policies.delete(current);
       if (page === current) {
+        references.clear();
         page = [...owned].filter((tab) => !tab.isClosed()).at(-1) ?? current;
         previous = undefined;
         pendingDialog = undefined;
@@ -236,6 +237,7 @@ const contextDriver = async (
       const opener = await popup.opener();
       if (opener ? !owned.has(opener) : browserUsers.get(context) !== 1) return;
       if (!native) {
+        references.clear();
         page = popup;
         previous = undefined;
         frames.reset();
@@ -479,8 +481,14 @@ const contextDriver = async (
         );
         const evidence = await read(() => inspectControls(current));
         const url = current.url();
+        const title = await read(() => current.title());
+        const elements = options.references ? await references.capture(current, read) : undefined;
+        const referenceNote =
+          options.references && !elements
+            ? 'Element reference collection timed out. Use the current form controls or CSS selectors.\n'
+            : '';
         const text =
-          `${evidence.text}\nForm controls (use CSS selectors by id or name):\n${JSON.stringify(state.fields.map((field) => (field.type === 'password' ? { ...field, value: '[hidden]' } : field)))}`.slice(
+          `${referenceNote}${evidence.text}\nForm controls (use CSS selectors by id or name):\n${JSON.stringify(state.fields.map((field) => (field.type === 'password' ? { ...field, value: '[hidden]' } : field)))}`.slice(
             0,
             30000,
           );
@@ -488,12 +496,12 @@ const contextDriver = async (
           diagnostics: diagnostics.read(current),
           viewport: snapshotViewport,
           url,
-          title: await read(() => current.title()),
+          title,
           text: guard.blocked
             ? `${text}\nPreparation blocked a website request. Do not claim the upload or autosave succeeded. Request the exact action again; it will require user approval.`
             : text,
           screenshot,
-          ...(options.references ? { elements: await references.capture(current, read) } : {}),
+          ...(elements ? { elements } : {}),
           controls: evidence.controls,
           uninspected: evidence.uninspected,
           digest: hash({
