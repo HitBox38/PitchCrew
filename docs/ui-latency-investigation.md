@@ -96,3 +96,46 @@ Each timed block served the production UI from the real local daemon running und
 Across the same blocks, the 95th percentile for the external health probe fell from 2,022 ms (185 requests) to 441 ms (338). For the unchanged workspace poll it fell from 3,587 ms (90 responses) to 421 ms (121). All four blocks kept 68 tasks queued and the same event count. After the measurements, the first release fixture exceeded its shutdown deadline and the second reported a Fastify shutdown timeout. Both patched fixtures closed normally. The final comparison verified SHA-256 hashes for all touched production source files against the worktree.
 
 The click measurements used headless Chromium with an observed idle frame interval of about 16.7 ms. A separate hidden Electron run had a one-second frame interval, so its click timings were excluded. Its patched Home heading appeared 7.58 seconds after launch. The release window exceeded a 180-second wait while another test process was active. That single cold-start comparison is sensitive to host load. The installed service and its workspace were left on 0.28.0.
+
+## Second profiling pass
+
+This pass started from the first fix at `e6349239`. The comparisons below used temporary prototypes, fictional data and the same Windows host. Each experiment isolated a different cost. The gains cannot be added together.
+
+### Work that repeats every scheduler tick
+
+On the 68-blocked-task fixture, one tick prepared 731 SQLite statements across eight distinct SQL strings. Five fixed reads accounted for 717 preparations. The runtime maintenance check also computed an authentication fingerprint 65 times. That computation includes environment sorting, hashing and a synchronous connection-settings revision check. A task only needs this fingerprint when a recent missing-authentication result could apply to the same runtime and model.
+
+| Implementation                                         | Median tick | Median process CPU | Health p95 |
+| ------------------------------------------------------ | ----------: | -----------------: | ---------: |
+| First patch                                            |      559 ms |             280 ms |     260 ms |
+| Reuse five prepared statements per database connection |      157 ms |             140 ms |      75 ms |
+| Also skip irrelevant authentication fingerprints       |       56 ms |              46 ms |    3.94 ms |
+| Restore the first-patch behavior                       |      440 ms |             265 ms |     254 ms |
+
+Each arm measured seven warm ticks and a separate ten-second HTTP probe with the normal one-second scheduler. The maximum health waits were 491, 164, 67 and 502 ms, in table order. Health p99 was 63 ms with both changes. The shared host and the timing of a short probe relative to the one-second tick affect the percentiles. A separate experiment measured the authentication change alone. Median tick time was 333 ms initially, 196 ms with the guard and 241 ms after restoration.
+
+Thirty-five differential checks covered authentication states, transaction visibility, changing bindings, controller ownership, schema invalidation and reopening a connection. The prototype bound fresh parameters and fetched fresh rows at every call. A further test exercised a credential save through a second instance of the real settings store in a temporary directory. With the fixture clock fixed and the original missing result still cached, the guard recognized the changed revision and immediately released the model. A second model remained free. The next authentication check ran again. This requires checking the full current key whenever a recent missing result for the runtime and model could match. [Runtime maintenance](../packages/orchestrator/src/runtime-maintenance/index.ts) · [Queue queries](../packages/orchestrator/src/crew/queue/queries.ts)
+
+### Workspace refresh after a save
+
+The generic UI action waits for an unconditional workspace refresh after a successful write. Each eligible queue in that refresh separately scans every chat request's deliveries. A fixture with 45 eligible queues and 640 requests ran the same scan 45 times, even though only 14 queues contained work to display. A prototype grouped the pending requests by their resolved lane once per projection and preserved their order. It reduced the scan count to one and the total prepared statements for the queue projection from 362 to 98.
+
+With the scheduler held to isolate the read path, the real workspace HTTP 200 response fell from a median 492 to 169 ms across ten measurements per arm in original, prototype, prototype, original order. All measured responses had the same SHA-256 and size of 1,457,810 bytes. The queue projection alone fell from 347 to 64 ms. The installed board had 66 eligible queues and 640 requests in a read-only aggregate count. Grouping should be local to a single synchronous projection and retain root-run lane resolution, request filtering, ordering and the exclusions for deleted jobs and routine lanes. [Queue projection](../packages/orchestrator/src/crew/queue/projection.ts) · [Action refresh](../packages/ui/src/WorkspaceStore/actions.ts)
+
+In the production renderer, a trusted click alternated a fictional job's weight between Neutral and Win. The median time to see the new selected weight and regain control fell from **1,271 to 909 ms**. The original ranged from 1,103 to 1,597 ms across six clicks, and the prototype from 806 to 1,006 ms across six. The write itself took about 2.5 ms to first byte in both arms. The subsequent workspace refresh took 501 and 196 ms to first byte. Each click appended one event, the database and UI agreed on each new value, and the sequence restored the original weight. Normal workspace polling stayed enabled and the scheduler was held in both arms.
+
+Seven projection comparisons agreed, including equal-order requests, cancelled deliveries, originating requests, standalone conversations, rollback and an empty queue list. The eager prototype did one scan when the list was empty, where the baseline did zero. Build the grouping on the first eligible queue so an empty board keeps its fast path.
+
+### Recent events repeat full records in compact responses
+
+The compact card and run lists trim large fields. Recent card and run events in the same response still include them. In an aggregate read of the installed board's most recent 100 events, 25 run events contained 640,725 bytes of frozen configuration. A SQL projection dropping the configuration, activity, captured markup and description from the relevant _event copies_ reduced those serialized event records from 770,969 to 111,995 bytes.
+
+A separate fixture added 12 fictional jobs through HTTP, each with 128 KiB of captured HTML and an 8 KiB description. Saving a weight and a lesson for each job produced 36 event copies of the source. An isolated card-event projection reduced the whole workspace response from 6,479,310 to 1,464,420 bytes. The other fields and event order matched, and the full card endpoint and all three persisted history records still held the original source. The installed sample contained no captured HTML in its recent card events. Its excess bytes were predominantly run configuration. A production change should specify which event fields compact consumers use, including packet revisions, activity labels and history navigation. [Workspace event projection](../packages/orchestrator/src/crew/workspace-projection.ts) · [Transcript job events](../packages/ui/src/ChatView/job-events.ts)
+
+### Duplicate Markdown parsing and off-page date formatting
+
+On a 50-message settled transcript, Streamdown 2.7.0 updated caret state after mount even in static mode. That update made each message execute the Markdown parse and transform twice. A guard for the static case reduced 100 executions to 50 and preserved the rendered markup. With the normal blocked scheduler running, median time to the older transcript page fell from 245 to 197 ms and back to the latest page from 255 to 210 ms, with eight trusted clicks per arm in each direction.
+
+All 11 client-rendered mode-transition cases matched across the original and guarded library, including text appended while streaming and an unfinished fenced code block. A narrow fix can keep the streaming caret behavior and avoid retaining past message bodies in a cache. [App Markdown component](../packages/ui/src/ChatReferences/components/ReferenceMessage.tsx)
+
+The Pipeline Table formats Updated dates before pagination. In the documented 2,500-job scale fixture, 2,000 matching closed jobs triggered 2,000 date formats for a 40-row page. Formatting the displayed page reduced the median Closed Board → Table click from 562 to 171 ms. The first two pages had identical visible dates and job IDs. Two clicks after restoration took 542 and 544 ms. An idle 30-second clock update also spent 348 ms formatting the unchanged dates, with a 385 ms frame gap in that observation. On the 45-job fixture, the 36 open jobs took about 7 ms to format. The archive measurement applies to large boards. [Table row model](../packages/ui/src/PipelineTable/helpers.ts) · [Board list scale fixture](board-list-performance.md)
