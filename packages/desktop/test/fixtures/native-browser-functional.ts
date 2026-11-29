@@ -551,6 +551,15 @@ Native input: ${JSON.stringify(await fixture({ kind: 'input-signals', id: state.
   await act({ kind: 'click', selector: '#complete' });
   await manager.tabs(scope.runId, { kind: 'select', tabId: state.activeTab });
   await waitFor('Popup opener message received');
+  // Closing inside the click handler can destroy the target before Playwright acknowledges it.
+  await query('window.fixturePopup.close(); true');
+  const popupCloseDeadline = Date.now() + 5000;
+  let afterPopup = await driver.nativeState!();
+  while (afterPopup.tabs.some((tab) => tab.window) && Date.now() < popupCloseDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    afterPopup = await driver.nativeState!();
+  }
+  assert.equal(afterPopup.tabs.filter((tab) => tab.window).length, 0, 'The popup tab must close.');
   const tab = linked.tabs.find((tab) => tab.id !== state.activeTab)!;
   await manager.tabs(scope.runId, { kind: 'close', tabId: tab.id });
   await assert.rejects(driver.targetTab!(tab.id), /outside|closed/);
