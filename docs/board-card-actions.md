@@ -57,6 +57,8 @@ After a move, the destination page is revealed within the current view. If the c
 
 ## Verification
 
+On Windows, the Context Menu key and Shift+F10 open actions for the focused job in both Open and Closed. A hidden Electron 44.11.1 check sent Chromium keydown and keyup events with 40 ms and 1,500 ms holds. A plain focused button received a browser-generated `contextmenu` after Context Menu keyup and before F10 keyup. On the board, all eight combinations kept one job menu open after release. Arrow Down selected **Open details** and Escape returned focus to the same card.
+
 Headless browser regressions cover right-click opening and dismissal, context-menu copying, nested status moves and reopening, shared busy-run restrictions and deletion confirmations, shared hover movement, menu isolation from card opening and dragging, posting-link copying, withdrawal and reopening without switching views, keyboard access to individual grouped statuses, deletion confirmation and focus, failed status rollback, cancellation during attached chat work, whole-card mouse dragging, required brief review before crew execution, bounded phone-sized touch menus, and stationary reduced-motion hover. HTTP tests cover UI-session enforcement, deletion in every status, history replay, active-work rejection, and queued-work/routine cleanup. Existing board transaction tests cover approval invalidation and rollback.
 
 ## Contributor rules

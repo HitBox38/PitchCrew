@@ -129,22 +129,46 @@ test('right-click status submenu moves jobs and reopens closed jobs with board f
   await page.locator('[data-slot="context-menu-content"]').waitFor({ state: 'detached' });
 });
 
-test('shared menus follow the focused job and leave the board background to workspace actions', async () => {
-  for (const [job, key] of [
-    [card, 'Shift+F10'],
-    [next, 'ContextMenu'],
-  ] as const) {
-    const label = `Open ${job.title} at ${job.company}`;
-    await page.getByRole('button', { name: label, exact: true }).focus();
-    await page.keyboard.press(key);
-    const popup = page.getByRole('menu', { name: 'Job actions' });
-    await popup.waitFor();
-    expect(await popup.getByRole('menuitem', { name: 'Copy job posting link' }).isEnabled()).toBe(
-      !!job.url,
-    );
-    await page.keyboard.press('Escape');
-    await expect.poll(focusedLabel).toBe(label);
-  }
+test.each(['Open', 'Closed'])(
+  '%s job context menu stays usable after the keyboard shortcut is released',
+  async (view) => {
+    if (view === 'Closed') {
+      for (const job of [card, next])
+        host.daemon.service.board.record(
+          'card',
+          { ...job, state: 'withdrawn' },
+          'user',
+          'Fixture closed job',
+        );
+      await page.getByRole('button', { name: /^Closed 2/ }).click();
+    }
+    for (const [job, key] of [
+      [card, 'Shift+F10'],
+      [next, 'ContextMenu'],
+    ] as const) {
+      const label = `Open ${job.title} at ${job.company}`;
+      await page.getByRole('button', { name: label, exact: true }).focus();
+      // Windows can dispatch its native contextmenu on keyup after the card menu has opened.
+      await page.keyboard.press(key, { delay: 100 });
+      const popup = page.getByRole('menu', { name: 'Job actions', exact: true });
+      await expect.poll(() => popup.count()).toBe(1);
+      expect(await page.getByRole('menu').count()).toBe(1);
+      expect(await popup.getByRole('menuitem', { name: 'Copy job posting link' }).isEnabled()).toBe(
+        !!job.url,
+      );
+      await expect
+        .poll(() => popup.evaluate((el) => el.contains(document.activeElement)))
+        .toBe(true);
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => popup.locator('[role="menuitem"]:focus').count()).toBe(1);
+      await page.keyboard.press('Escape');
+      await popup.waitFor({ state: 'detached' });
+      await expect.poll(focusedLabel).toBe(label);
+    }
+  },
+);
+
+test('shared dropdowns follow their job and leave the board background to workspace actions', async () => {
   for (const job of [next, card]) {
     const label = `Actions for ${job.title} at ${job.company}`;
     await page.getByRole('button', { name: label, exact: true }).press('Enter');
