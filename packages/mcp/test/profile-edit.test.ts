@@ -17,7 +17,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { digest } from '../../orchestrator/src/profile-sources/helpers.ts';
-import { cleanup, setup } from '../../orchestrator/test/helpers/daemon.ts';
+import { cleanup, setup, waitForSnapshot } from '../../orchestrator/test/helpers/daemon.ts';
+import { heldTurns } from '../../orchestrator/test/helpers/held-turns.ts';
 
 type Fixture = Awaited<ReturnType<typeof setup>>;
 interface EditResult {
@@ -289,7 +290,6 @@ describe('direct profile editing', () => {
     ['scheduled run', { run: { routineId: 'fictional-routine' } }],
     ['crew task', { run: { taskId: 'fictional-task' } }],
     ['invocation without a request', { run: { requestId: undefined } }],
-    ['external MCP request', { message: { content: '[External MCP agent]\nUpdate the profile.' } }],
     ['peer message', { message: { from: 'tracker' } }],
     [
       'scheduled receipt',
@@ -339,13 +339,17 @@ describe('direct profile editing', () => {
   });
 
   it.each([
-    ['user', 200],
-    ['external', 200],
-    ['crew', 200],
-    ['routine', 400],
+    'user',
+    'external',
+    'crew',
+    'routine',
+    'board action',
+    'summary',
+    'delegation round',
+    'isolated run',
   ] as const)(
-    'authorizes a profile edit after an in-app answer when the original request was %s',
-    async (origin, status) => {
+    'denies a profile edit after an unrelated or declined answer from a %s turn',
+    async (origin) => {
       const f = await setup();
       const run = active(f);
       const board = f.daemon.service.board;
@@ -363,6 +367,9 @@ describe('direct profile editing', () => {
         messageId: rootMessage.id,
         content: rootMessage.content,
         deliveries: [{ roleId: 'documenter', runId: null, status: 'waiting', error: '' }],
+        ...(origin === 'board action' ? { boardAction: 'fit' } : {}),
+        ...(origin === 'summary' ? { summarize: true } : {}),
+        ...(origin === 'delegation round' ? { roundId: randomUUID() } : {}),
       };
       const rootRun: Run = {
         ...run.run,
@@ -371,6 +378,7 @@ describe('direct profile editing', () => {
         status: 'waiting',
         ...(origin === 'crew' ? { taskId: randomUUID() } : {}),
         ...(origin === 'routine' ? { routineId: randomUUID() } : {}),
+        ...(origin === 'isolated run' ? { purpose: 'fit' } : {}),
       };
       rootRequest.deliveries[0]!.runId = rootRun.id;
       const question: UserInputRequest = {
@@ -383,13 +391,16 @@ describe('direct profile editing', () => {
         cardId: null,
         createdAt: new Date().toISOString(),
         status: 'answered',
-        question: 'Which profile note?',
+        question:
+          origin === 'external' ? 'Should I save my changes?' : 'Which company is this for?',
         reason: '',
         continuationNotes: '',
-        options: [],
+        options: origin === 'external' ? [{ id: 'no', label: 'Do not save', description: '' }] : [],
         multiSelect: false,
-        answer: { selected: [], text: 'background.md' },
+        answer:
+          origin === 'external' ? { selected: ['no'], text: '' } : { selected: [], text: 'Atlas' },
         answerMessageId: run.message.id,
+        continuationRequestId: run.request.id,
       };
       board.record('message', rootMessage, 'user', 'Fictional original request');
       board.record('chat_request', rootRequest, 'user', 'Fictional original request receipt');
@@ -401,16 +412,132 @@ describe('direct profile editing', () => {
         'user',
         'Fictional answer continuation',
       );
-      const result = await update(f, run.token, {
+      const input = {
         action: 'save',
         name: 'background.md',
         baseline: null,
         content: original,
+      };
+      expect((await update(f, run.token, input)).response.status).toBe(400);
+      if (
+        ['routine', 'board action', 'summary', 'delegation round', 'isolated run'].includes(origin)
+      )
+        expect(
+          (await update(f, run.token, { ...input, requestConfirmation: true })).response.status,
+        ).toBe(400);
+      expect(await readProfile(f.directory)).toEqual([]);
+    },
+  );
+
+  it.each([
+    { origin: 'external', answer: { selected: ['approve-profile-edit'] }, allowed: true },
+    { origin: 'crew', answer: { selected: ['approve-profile-edit'] }, allowed: true },
+    { origin: 'external', answer: { selected: ['decline-profile-edit'] }, allowed: false },
+    { origin: 'external', answer: { text: 'Approve edit' }, allowed: false },
+  ])(
+    'checks the exact edit after a $origin confirmation answer $answer',
+    async ({ origin, answer, allowed }) => {
+      const f = await setup();
+      const service = f.daemon.service;
+      await service.saveProfile('background.md', original);
+      await attach(f);
+      connected(f);
+      const write = vi
+        .spyOn(service.connectors, 'writeProfileGithub')
+        .mockResolvedValue(writeResult);
+      const turns = heldTurns();
+      await service.externalCall('send_message', {
+        conversationId: origin === 'crew' ? 'writer' : 'documenter',
+        content: 'Review this fictional note.',
+        clientRequestId: randomUUID(),
       });
-      expect(result.response.status).toBe(status);
-      expect(await readProfile(f.directory)).toEqual(
-        status === 200 ? [{ name: 'background.md', content: original }] : [],
+      await expect.poll(() => turns.length).toBe(1);
+      if (origin === 'crew') {
+        await service.agentCall(turns[0]!.token, 'invoke', {
+          roleId: 'documenter',
+          content: 'Review the fictional Profile wording.',
+        });
+        turns[0]!.complete();
+        await expect.poll(() => turns.length).toBe(2);
+      }
+      const firstTurn = turns.at(-1)!;
+      const deleting = origin === 'crew';
+      const input = {
+        action: deleting ? 'delete' : 'save',
+        name: 'background.md',
+        baseline: digest(original),
+        ...(deleting ? {} : { content: revised }),
+      };
+      expect((await update(f, firstTurn.token, input)).response.status).toBe(400);
+      const staged = await agent<{ question: UserInputRequest }>(
+        f,
+        firstTurn.token,
+        'update_profile',
+        { ...input, requestConfirmation: true },
       );
+      expect(staged.response.status).toBe(200);
+      const { question } = staged.result;
+      expect(question).toMatchObject({
+        question: `Approve ${deleting ? 'deleting' : 'saving'} background.md?`,
+        reason: expect.stringContaining('fictional/profile/notes/background.md (dev)'),
+        profileEditConfirmation: { edit: input },
+      });
+      expect(await readProfile(f.directory)).toEqual([{ name: input.name, content: original }]);
+      expect(write).not.toHaveBeenCalled();
+      await waitForSnapshot(f.request, (snapshot) =>
+        snapshot.runs.some((run) => run.id === question.runId && run.status === 'waiting'),
+      );
+      const response = await f.request(`/user-input/${question.id}/answer`, 'POST', answer);
+      expect(response.response.status).toBe(202);
+      await expect.poll(() => turns.length).toBe(origin === 'crew' ? 3 : 2);
+      const continuation = turns.at(-1)!;
+      const listed = await agent<{ approvedEdit?: typeof input }>(
+        f,
+        continuation.token,
+        'profile_edit_sources',
+      );
+      if (allowed) {
+        expect(listed.result.approvedEdit).toEqual(input);
+        expect(
+          (
+            await update(f, continuation.token, {
+              ...input,
+              action: 'save',
+              content: 'Different content',
+            })
+          ).response.status,
+        ).toBe(400);
+        await attach(f, [
+          profileSource({
+            input: { provider: 'github', repository: 'fictional/other', path: 'notes', ref: 'dev' },
+          }),
+        ]);
+        expect(
+          (await update(f, continuation.token, listed.result.approvedEdit)).response.status,
+        ).toBe(400);
+        expect(write).not.toHaveBeenCalled();
+        await attach(f);
+        expect(
+          (await update(f, continuation.token, listed.result.approvedEdit)).response.status,
+        ).toBe(200);
+        expect((await update(f, continuation.token, input)).response.status).toBe(400);
+        expect(service.board.get<UserInputRequest>('user_input', question.id)).toMatchObject({
+          profileEditConfirmation: { consumed: true },
+        });
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(write.mock.calls[0]![0]).toMatchObject({
+          expectedSha: first,
+          content: deleting ? null : revised,
+        });
+      } else {
+        expect(listed.result.approvedEdit).toBeUndefined();
+        expect((await update(f, continuation.token, input)).response.status).toBe(400);
+        expect(write).not.toHaveBeenCalled();
+      }
+      expect(await readProfile(f.directory)).toEqual(
+        allowed && deleting ? [] : [{ name: input.name, content: allowed ? revised : original }],
+      );
+      continuation.complete();
     },
   );
 

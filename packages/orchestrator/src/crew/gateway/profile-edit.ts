@@ -1,51 +1,43 @@
-import type { ChatMessage, ChatRequest, Role, Run, UserInputRequest } from '@pitchcrew/core';
+import { findRun } from '@pitchcrew/board';
+import type {
+  AgentTask,
+  ChatMessage,
+  ChatRequest,
+  Role,
+  Run,
+  UserInputRequest,
+} from '@pitchcrew/core';
 import { readProfile } from '@pitchcrew/packet';
 import { z } from 'zod';
 import { checkBaseline, trashProfileNote, writeProfileNote } from '../../profile-notes/index.ts';
 import { contentDigest, noteNameSchema } from '../../profile-notes/helpers.ts';
 import { changeProfile } from '../../profile-sources/mutation.ts';
+import { findEntity } from '../queue/queries.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
 import { questionTaskOrigin } from '../user-input/context.ts';
+import { questionForRun } from '../user-input/lifecycle.ts';
+import { askUser } from '../user-input/questions.ts';
 import { profileEditTarget, syncProfileEdit } from './profile-sync.ts';
 
 const externalAgentPrefix = '[External MCP agent]\n';
-const isExternalAgentMessage = (message: ChatMessage) =>
-  message.content.startsWith(externalAgentPrefix);
-
-const runningDelivery = (request: ChatRequest | undefined, roleId: string, runId: string) =>
-  Boolean(
-    request?.deliveries.some(
-      (delivery) =>
-        delivery.roleId === roleId && delivery.runId === runId && delivery.status === 'running',
-    ),
-  );
-
-/** True when the user answered this agent's question in the official Pitchcrew UI. */
-const inAppUserAnswer = (
-  context: CrewContext,
-  run: Run,
-  roleId: string,
-  request: ChatRequest | undefined,
-  origin: Run,
-) => {
-  if (!request?.userInputId || origin.roleId !== roleId || origin.routineId || request.routine)
-    return false;
-  const question = context.board.get<UserInputRequest>('user_input', request.userInputId);
-  const message = context.board.get<ChatMessage>('message', request.messageId);
-  return (
-    question.status === 'answered' &&
-    question.roleId === roleId &&
-    question.answerMessageId === message.id &&
-    request.threadId === run.threadId &&
-    !request.summarize &&
-    !request.boardAction &&
-    !request.deepReviewRequest &&
-    message.from === 'user' &&
-    !isExternalAgentMessage(message)
+const approveEdit = 'approve-profile-edit';
+const ordinaryChat = (run: Run) =>
+  run.mode === 'chat' && !run.purpose && !run.routineId && !run.deepReviewId;
+const restrictedRequest = (request: ChatRequest | undefined) =>
+  request &&
+  (request.routine ||
+    request.summarize ||
+    request.boardAction ||
+    request.deepReviewRequest ||
+    request.roundId ||
+    request.mode === 'workflow');
+const confirmationRequired = () => {
+  throw new Error(
+    'Only a direct user request or an approved profile edit authorizes this change. Ask for this exact edit with requestConfirmation: true.',
   );
 };
 
-/** Direct user turns and in-app answers may edit; scheduled checks still propose changes. */
+/** Check eligibility separately from authority to perform a write. */
 export const authorizeProfileEdit = (
   context: CrewContext,
   capability: RunCapability,
@@ -63,73 +55,82 @@ export const authorizeProfileEdit = (
     run.roleId !== role.id ||
     !role.enabled ||
     role.capabilities?.editProfile !== true ||
-    run.mode !== 'chat' ||
-    run.purpose ||
-    run.taskId ||
-    run.routineId ||
-    run.deepReviewId
+    !ordinaryChat(run) ||
+    questionForRun(context, run.id)
   )
-    throw new Error('Profile edits require editProfile and an active direct user chat request.');
+    throw new Error('Profile edits require editProfile and an active eligible chat turn.');
   const request = run.requestId
     ? context.board.get<ChatRequest>('chat_request', run.requestId)
     : undefined;
   const origin = questionTaskOrigin(context, run);
-  const denied = () => {
-    throw new Error(
-      'Only a direct user request authorizes profile edits; other turns must propose updates.',
-    );
-  };
-  if (inAppUserAnswer(context, run, role.id, request, origin)) {
-    if (!runningDelivery(request, role.id, run.id)) denied();
-    return { role, signal };
-  }
-  if (
-    origin.taskId ||
-    origin.routineId ||
-    origin.mode !== 'chat' ||
-    origin.purpose ||
-    origin.deepReviewId ||
-    origin.roleId !== role.id
-  )
-    denied();
-  const requests = [
-    request,
-    origin.requestId ? context.board.get<ChatRequest>('chat_request', origin.requestId) : undefined,
-  ];
-  const legacyMessage = !origin.requestId
-    ? context.board
-        .list<ChatMessage>('message')
-        .find(
-          (message) =>
-            message.runId === origin.id &&
-            message.from === 'user' &&
-            message.to === role.id &&
-            message.threadId === origin.threadId &&
-            !isExternalAgentMessage(message),
-        )
+  const originalRequest = origin.requestId
+    ? context.board.get<ChatRequest>('chat_request', origin.requestId)
     : undefined;
+  const root = run.rootRunId ? findRun(context.board, run.rootRunId) : undefined;
+  const rootRequest = findEntity<ChatRequest>(
+    context,
+    'chat_request',
+    root?.requestId ?? run.rootRunId,
+  );
+  const task = findEntity<AgentTask>(context, 'task', origin.taskId);
   if (
-    (!origin.requestId && !legacyMessage) ||
-    requests.some((item) => {
-      if (!item) return false;
-      const message = context.board.get<ChatMessage>('message', item.messageId);
-      return (
-        item.threadId !== run.threadId ||
-        item.routine ||
-        item.summarize ||
-        item.boardAction ||
-        item.deepReviewRequest ||
-        item.roundId ||
-        item.mode === 'workflow' ||
-        message.from !== 'user' ||
-        message.threadId !== run.threadId ||
-        isExternalAgentMessage(message)
-      );
-    }) ||
-    (request && !runningDelivery(request, role.id, run.id))
+    !ordinaryChat(origin) ||
+    origin.roleId !== role.id ||
+    origin.threadId !== run.threadId ||
+    (root && !ordinaryChat(root)) ||
+    restrictedRequest(rootRequest) ||
+    restrictedRequest(originalRequest) ||
+    restrictedRequest(request) ||
+    (origin.taskId && (!task || task.roundId || task.runId !== origin.id)) ||
+    (request &&
+      (request.threadId !== run.threadId ||
+        !request.deliveries.some(
+          (delivery) =>
+            delivery.roleId === role.id &&
+            delivery.runId === run.id &&
+            delivery.status === 'running',
+        )))
   )
-    denied();
-  return { role, signal };
+    throw new Error('This turn cannot edit the profile. Use reviewed maintenance proposals.');
+
+  if (!task) {
+    const message = originalRequest
+      ? context.board.get<ChatMessage>('message', originalRequest.messageId)
+      : context.board
+          .list<ChatMessage>('message')
+          .find(
+            (entry) => entry.runId === origin.id && entry.to === role.id && entry.from === 'user',
+          );
+    if (message?.from !== 'user' || message.threadId !== run.threadId)
+      throw new Error('Profile edits require a user chat or an ordinary crew handoff.');
+    if (
+      !request?.userInputId &&
+      !originalRequest?.external &&
+      !message.content.startsWith(externalAgentPrefix)
+    )
+      return { signal, direct: true };
+  }
+
+  const question = findEntity<UserInputRequest>(context, 'user_input', request?.userInputId);
+  const answer = findEntity<ChatMessage>(context, 'message', question?.answerMessageId);
+  const approval =
+    question?.profileEditConfirmation &&
+    question.status === 'answered' &&
+    question.roleId === role.id &&
+    question.sourceThreadId === run.threadId &&
+    question.continuationRequestId === request?.id &&
+    answer?.id === request?.messageId &&
+    answer?.from === 'user' &&
+    answer.to === role.id &&
+    answer.threadId === question.threadId &&
+    answer.userInput?.id === question.id &&
+    answer.userInput.kind === 'answer' &&
+    question.answer?.selected.length === 1 &&
+    question.answer.selected[0] === approveEdit &&
+    question.answer.text === ''
+      ? question
+      : undefined;
+  return { signal, direct: false, approval };
 };
 
 const editInput = z
@@ -150,6 +151,7 @@ const editInput = z
       .regex(/^[a-f0-9]{24}$/)
       .optional(),
     path: z.string().min(1).max(500).optional(),
+    requestConfirmation: z.boolean().optional(),
   })
   .strict()
   .superRefine((input, issue) => {
@@ -159,6 +161,24 @@ const editInput = z
       issue.addIssue({ code: 'custom', message: 'Deletion requires the current note baseline.' });
   });
 
+type Edit = Omit<z.infer<typeof editInput>, 'requestConfirmation'>;
+type Target = ReturnType<typeof profileEditTarget>;
+
+const editDigest = (edit: Edit, target: Target) =>
+  contentDigest(
+    JSON.stringify([
+      edit,
+      target && [target.source.id, target.source.input, target.path, target.file?.revision],
+    ]),
+  );
+
+const editDestination = (target: Target) => {
+  const source = target?.source.input;
+  return target && source?.provider === 'github'
+    ? `Profile and GitHub ${source.repository}/${target.path} (${source.ref ?? 'default branch'})`
+    : 'Profile';
+};
+
 export const profileEditAction = async (
   context: CrewContext,
   capability: RunCapability,
@@ -167,14 +187,15 @@ export const profileEditAction = async (
   data: unknown,
 ): Promise<Record<string, unknown>> => {
   const authorize = () => authorizeProfileEdit(context, capability, token);
-  authorize();
+  const { direct, approval } = authorize();
   if (action === 'profile_edit_sources') {
     const [profile, sources] = await Promise.all([
       readProfile(context.directory),
       context.profileSources.list(),
     ]);
-    authorize();
+    const confirmation = authorize().approval?.profileEditConfirmation;
     return {
+      ...(confirmation && !confirmation.consumed ? { approvedEdit: confirmation.edit } : {}),
       notes: profile.map(({ name, content }) => ({ name, baseline: contentDigest(content) })),
       sources: sources
         .filter((source) => !source.mode)
@@ -186,15 +207,50 @@ export const profileEditAction = async (
         })),
     };
   }
-  const input = editInput.parse(data);
+  const { requestConfirmation, ...input } = editInput.parse(data);
+  if (requestConfirmation) {
+    const target = profileEditTarget(await context.profileSources.list(), input);
+    await checkBaseline(context, input.name, input.baseline);
+    authorize();
+    return askUser(
+      context,
+      capability,
+      {
+        question: `Approve ${input.action === 'delete' ? 'deleting' : 'saving'} ${input.name}?`,
+        reason: `Destination: ${editDestination(target)}.`,
+        continuationNotes:
+          'If the user chose Approve edit, get approvedEdit from pitchcrew_list_profile_edit_sources and pass it unchanged to pitchcrew_update_profile. Otherwise, leave the note as it is.',
+        options: [
+          { id: approveEdit, label: 'Approve edit' },
+          { id: 'decline-profile-edit', label: 'Decline edit' },
+        ],
+      },
+      undefined,
+      { digest: editDigest(input, target), edit: input },
+    );
+  }
+  if (!direct && (!approval || approval.profileEditConfirmation?.consumed)) confirmationRequired();
   return changeProfile(
     context,
     async () => {
-      authorize();
       const sources = await context.profileSources.list();
       const target = profileEditTarget(sources, input);
       await checkBaseline(context, input.name, input.baseline);
-      authorize();
+      const current = authorize();
+      if (!current.direct) {
+        const question = current.approval;
+        const confirmation = question?.profileEditConfirmation;
+        if (!question || !confirmation || confirmation.consumed)
+          throw new Error('This profile edit has no unused approval.');
+        if (confirmation.digest !== editDigest(input, target))
+          throw new Error('This profile edit differs from the change the user approved.');
+        context.board.record(
+          'user_input',
+          { ...question, profileEditConfirmation: { ...confirmation, consumed: true } },
+          capability.roleId,
+          'Used the exact profile edit approval',
+        );
+      }
       let trashId: string | undefined;
       if (input.action === 'save')
         await writeProfileNote(context, input.name, input.content!, input.baseline);

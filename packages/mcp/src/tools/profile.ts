@@ -10,7 +10,7 @@ export const registerProfileTools = (server: McpServer, call: AgentCall) => {
     {
       title: 'Read profile edit sources and baselines',
       description:
-        'Requires editProfile and a direct user chat request, or an in-app answer from the user to your question. Read local note SHA-256 baselines and connected profile import mappings. Use pitchcrew_read_profile for content. Project watches are excluded. No account credentials are returned.',
+        'Requires editProfile in an eligible chat turn. Read local note SHA-256 baselines and connected profile import mappings. After the user approves a specific edit, the owning continuation also receives approvedEdit to submit unchanged. Use pitchcrew_read_profile for note content. Project watches are excluded. No account credentials are returned.',
       inputSchema: {},
       annotations: readOnly,
     },
@@ -21,7 +21,7 @@ export const registerProfileTools = (server: McpServer, call: AgentCall) => {
     {
       title: 'Update profile and its connected GitHub source',
       description:
-        'Only carry out profile changes the user directly requested in this chat, or authorized by answering your question in the app. Requires editProfile. Save creates/edits a Markdown note; delete moves it to recoverable trash. Supply the current baseline from pitchcrew_list_profile_edit_sources (null for a new note). Attached GitHub notes sync to their saved path with the connected source account; a new note can choose sourceId/path, otherwise the sole GitHub import is used. Multiple imports require a choice. Sync checks the remote blob revision. Local changes are kept if sync fails: report unsynced and inspect GitHub before any retry. Scheduled/crew turns must use proposals. Never infer personal facts from code.',
+        'Requires editProfile. Update a note directly when the user requested this change in the current chat turn. For a crew handoff, an external message, or any question continuation, set requestConfirmation: true with the exact proposed edit to ask the user to review it in the app. This only saves the question and ends your turn. After the user chooses Approve edit, call this tool with the same edit fields and omit requestConfirmation. Ordinary answers and declined edits grant no approval. Scheduled maintenance uses proposals. Save creates/edits a Markdown note; delete moves it to recoverable trash. Supply the current baseline from pitchcrew_list_profile_edit_sources (null for a new note). Attached GitHub notes sync to their saved path; a new note can choose sourceId/path, otherwise the sole GitHub import is used. Sync checks the remote blob revision. Local changes are kept if sync fails: report unsynced and inspect GitHub before any retry. Never infer personal facts from code.',
       inputSchema: {
         action: z.enum(['save', 'delete']),
         name: z.string().min(1).max(maxEditedProfileFilenameLength),
@@ -35,6 +35,7 @@ export const registerProfileTools = (server: McpServer, call: AgentCall) => {
           .regex(/^[a-f0-9]{24}$/)
           .optional(),
         path: z.string().min(1).max(500).optional(),
+        requestConfirmation: z.boolean().optional(),
       },
       annotations: {
         readOnlyHint: false,
