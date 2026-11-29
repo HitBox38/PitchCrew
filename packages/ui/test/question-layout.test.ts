@@ -113,8 +113,17 @@ beforeAll(async () => {
     });
   });
   const result = await service.agentCall(context!.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', {
-    question: 'Please review these application requirements before I continue. '.repeat(28),
-    reason: 'The application asks for specific details which need your confirmation. '.repeat(24),
+    question: [
+      'Please review these **application requirements** before I continue.',
+      '1. Confirm your preferred office.\n2. Confirm your start date.',
+      'Please check the application requirements before I continue. '.repeat(26).trim(),
+    ].join('\n\n'),
+    reason: [
+      'I found these in the *application brief*.',
+      '![Office map](https://example.invalid/office.png)',
+      '<div>Raw HTML fixture</div>',
+      'The application asks for specific details which need your confirmation. '.repeat(24).trim(),
+    ].join('\n\n'),
     options: Array.from({ length: 12 }, (_, i) => ({
       id: `choice-${i}`,
       label: `Confirm requirement ${i}`,
@@ -133,6 +142,20 @@ afterAll(async () => {
 });
 
 test('keeps history and the answer footer reachable beside an expanded long question', async () => {
+  const dock = page.locator('.pending-user-question');
+  const prompt = dock.locator('.user-question-title');
+  const reason = dock.locator('.user-question-reason');
+  expect(await prompt.locator('[data-streamdown="strong"]').textContent()).toBe(
+    'application requirements',
+  );
+  expect(await prompt.locator('ol > li').allTextContents()).toEqual([
+    'Confirm your preferred office.',
+    'Confirm your start date.',
+  ]);
+  expect(await reason.locator('em').textContent()).toBe('application brief');
+  expect(await reason.textContent()).toContain('Office map');
+  expect(await reason.textContent()).toContain('<div>Raw HTML fixture</div>');
+  expect(await reason.locator('img').count()).toBe(0);
   const toggleBrowser = page.locator('button[aria-controls="agent-browser-panel"]');
   const answer = page.locator('.pending-user-question textarea');
   await answer.fill('Keep my answer draft.');
@@ -290,7 +313,11 @@ test('keeps history and the answer footer reachable beside an expanded long ques
   }
   await page.locator('.pending-question-trigger').click();
   await expect.poll(() => answer.isVisible()).toBe(false);
-  await page.locator('.user-question-record').waitFor();
+  const summary = 'Please review these application requirements before I continue.';
+  expect(await dock.locator('.pending-question-preview').textContent()).toBe(summary);
+  expect(await page.locator('.user-question-record > p').textContent()).toBe(
+    `Submitter asked: ${summary}`,
+  );
   const composer = page.locator('.chat-textarea');
   await composer.fill('A separate composer draft.');
   await page.getByRole('button', { name: 'Answer question', exact: true }).click();
@@ -325,7 +352,9 @@ test('keeps history and the answer footer reachable beside an expanded long ques
     .locator('.pending-user-question')
     .getByRole('button', { name: 'Answer and continue', exact: true })
     .click();
-  await page.locator('.user-question-message[data-status="answered"]').waitFor();
+  const answered = page.locator('.user-question-message[data-status="answered"]');
+  await answered.waitFor();
+  expect(await answered.locator('ol > li').count()).toBe(2);
   expect(await exitObserved).toBe(true);
   expect(await composer.textContent()).toBe('A separate composer draft.');
   expect(host.daemon.service.board.get<UserInputRequest>('user_input', question.id).answer).toEqual(

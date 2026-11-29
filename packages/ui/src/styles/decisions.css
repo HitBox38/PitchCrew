@@ -173,11 +173,9 @@
 }
 .decide-question .user-question-title {
   font-size: 1rem;
-  line-height: 1.4;
 }
 .decide-question .user-question-reason {
   font-size: var(--text-label, 0.875rem);
-  line-height: 1.45;
 }
 .decide-question .user-question-option {
   min-height: 44px;

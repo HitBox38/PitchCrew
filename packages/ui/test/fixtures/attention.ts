@@ -366,7 +366,7 @@ export const seedAttention = async (service: CrewService) => {
     runId: asking.id,
     messageId: randomUUID(),
     cardId: umbra.id,
-    question: 'Which project should lead the cover letter?',
+    question: 'Which project should lead the **cover letter**?',
     reason: 'Two projects match the role equally well.',
     continuationNotes: '',
     options: [

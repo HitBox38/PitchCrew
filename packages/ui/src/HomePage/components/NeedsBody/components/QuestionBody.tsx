@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Button } from '@pitchcrew/design-system/button';
 import { QuestionAnswerForm } from '@/UserQuestions/components/QuestionAnswerForm.tsx';
+import { QuestionPrompt } from '@/UserQuestions/components/QuestionPrompt.tsx';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import { questionGate } from '../../../constants.ts';
 import { useDeskTools } from '../../../hooks/useDeskTools.ts';
@@ -11,11 +12,9 @@ import { WaitingOn } from './WaitingOn.tsx';
 /**
  * A question, answered in place with the form chat and job details share, in the desk's order: the
  * question as the headline and why it is asked, who asked, what waits, then the suggestions, the
- * detail field and Answer and continue first, with the consequence under them (the form's own
- * title and reason give way to the headline and evidence here). A choice never sends itself
- * (`answerOnSubmit`): a click or 1–9 key only selects, typed detail keeps it, and only Answer and
- * continue posts. The keys act only while focus is inside the form, never from the row's trigger,
- * which takes focus after each decision.
+ * detail field and Answer and continue first, with the consequence under them. With `answerOnSubmit`,
+ * a click or 1–9 key selects a choice, typed detail keeps it, and Answer and continue posts it.
+ * The shortcut keys act while focus is inside the form. The trigger takes focus after each decision.
  */
 export const QuestionBody = ({ item, data, open, focusWithin }: BodyProps) => {
   const { act, resolved } = useDeskTools();
@@ -24,9 +23,11 @@ export const QuestionBody = ({ item, data, open, focusWithin }: BodyProps) => {
   if (!question) return null;
   return (
     <>
-      <OpenHeader item={item} data={data}>
-        {question.reason ? <p className="needs-note">{question.reason}</p> : null}
-      </OpenHeader>
+      <OpenHeader
+        item={item}
+        data={data}
+        heading={<QuestionPrompt question={question} labelled />}
+      />
       <WaitingOn item={item} data={data} />
       <QuestionAnswerForm
         question={question}
@@ -35,6 +36,7 @@ export const QuestionBody = ({ item, data, open, focusWithin }: BodyProps) => {
         active={open && focusWithin}
         answerOnSubmit
         answerFirst
+        promptOutsideForm
         onResolved={resolved}
       />
       <p className="needs-gate">{questionGate}</p>

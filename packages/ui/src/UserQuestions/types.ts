@@ -28,6 +28,8 @@ export interface QuestionFormProps {
    * does, with Cancel question after it. Chat and job details keep Cancel at the left.
    */
   answerFirst?: boolean;
+  /** The owning surface renders the labelled QuestionPrompt above the form. */
+  promptOutsideForm?: boolean;
   /** The owning surface chooses its next focus destination after the question resolves. */
   onResolved?: (id: string, intent?: QuestionFocusIntent) => void;
 }

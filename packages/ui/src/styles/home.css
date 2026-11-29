@@ -603,15 +603,9 @@
     padding-inline-start: 12px;
   }
 }
-/* The shared question form and tracking review sit on the body's column, not their own insets.
- * The question is the row's headline and its reason the row's evidence, so the form's own title
- * and reason give way (still naming and describing its fields), and Answer and continue leads
- * the verbs at the left (`answerFirst`), as every open row's glazed verb does. */
+/* Home puts the question above the shared form and leads with Answer and continue at the left. */
 .needs-open-body .user-question-form {
   padding: 0;
-}
-.needs-open-body :is(.user-question-title, .user-question-reason) {
-  display: none;
 }
 .needs-open-body .user-question-actions {
   justify-content: flex-start;

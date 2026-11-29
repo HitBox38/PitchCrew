@@ -5,10 +5,12 @@ import type { useQuestionAnswer } from '../hooks/useQuestionAnswer.ts';
 import { submitsAnswer } from '../helpers.ts';
 import { QuestionChoicesViewport } from './QuestionChoicesViewport.tsx';
 import { QuestionAnswerFeedback } from './QuestionAnswerFeedback.tsx';
+import { QuestionPrompt } from './QuestionPrompt.tsx';
 
 type QuestionAnswerFieldsProps = {
   question: UserInputRequest;
   form: ReturnType<typeof useQuestionAnswer>;
+  promptOutsideForm?: boolean;
 };
 
 /**
@@ -16,7 +18,11 @@ type QuestionAnswerFieldsProps = {
  * scrollport, directly above the actions, so it is always visible. The form owns submission. With
  * `answerOnSubmit` (Home), a field labelled "Add detail (optional)" takes no placeholder repeating it.
  */
-export const QuestionAnswerFields = ({ question, form }: QuestionAnswerFieldsProps) => {
+export const QuestionAnswerFields = ({
+  question,
+  form,
+  promptOutsideForm,
+}: QuestionAnswerFieldsProps) => {
   const detail =
     question.options.length > 0 &&
     (question.multiSelect || (form.answerOnSubmit && form.selected.length > 0));
@@ -24,14 +30,7 @@ export const QuestionAnswerFields = ({ question, form }: QuestionAnswerFieldsPro
   return (
     <>
       <QuestionChoicesViewport>
-        <p id={`question-title-${question.id}`} className="user-question-title">
-          {question.question}
-        </p>
-        {question.reason ? (
-          <p id={`question-reason-${question.id}`} className="user-question-reason">
-            {question.reason}
-          </p>
-        ) : null}
+        {promptOutsideForm ? null : <QuestionPrompt question={question} labelled />}
         {proposedContent !== undefined ? (
           <pre className="min-w-0 wrap-anywhere whitespace-pre-wrap">
             {proposedContent || 'Empty note'}
