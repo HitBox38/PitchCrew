@@ -119,8 +119,14 @@ const sendConversationPrepared = async (
   const item = conversation(context, id);
   if (item.kind === 'history' || item.kind === 'agent_dm')
     throw new Error('This conversation is read-only.');
-  const references = resolveChatReferences(context, item, input.content, input.references);
-  const targets = messageRecipients(input.content, item);
+  const references = resolveChatReferences(
+    context,
+    item,
+    input.content,
+    input.references,
+    external,
+  );
+  const targets = messageRecipients(input.content, item, external);
   if (!targets.length) throw new Error('Mention an agent participating in this conversation.');
   const eligible = targets.filter((id) => {
     const role = context.board.get<Role>('role', id);
@@ -546,8 +552,14 @@ export const updateRequest = (context: CrewContext, id: string, data: unknown): 
     if (input.content === undefined || (!input.content && !request.attachments.length))
       throw new Error('Write a message or attach a file.');
     const item = conversation(context, request.threadId);
-    const references = resolveChatReferences(context, item, input.content, input.references);
-    const targets = messageRecipients(input.content, item);
+    const references = resolveChatReferences(
+      context,
+      item,
+      input.content,
+      input.references,
+      request.external,
+    );
+    const targets = messageRecipients(input.content, item, request.external);
     if (!targets.length) throw new Error('Mention an agent participating in this conversation.');
     const paused = request.deliveries.some((delivery) =>
       deliveryLifecycle.is('stopped', delivery.status),

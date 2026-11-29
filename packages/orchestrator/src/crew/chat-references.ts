@@ -8,17 +8,27 @@ export const skillDigest = (skill: Skill): string => {
     .update(JSON.stringify([skill.name, skill.description, skill.content]))
     .digest('hex');
 };
-export const messageRecipients = (content: string, conversation: Conversation): string[] => {
-  return mentionedParticipants(content, conversation.participants);
+export const messageRecipients = (
+  content: string,
+  conversation: Conversation,
+  external = false,
+): string[] => {
+  // The server's attribution envelope is not part of an external caller's address list.
+  const text =
+    external && content.startsWith('[External MCP agent]\n')
+      ? content.slice('[External MCP agent]\n'.length)
+      : content;
+  return mentionedParticipants(text, conversation.participants);
 };
 export const resolveChatReferences = (
   context: CrewContext,
   conversation: Conversation,
   content: string,
   supplied: ChatReferenceInput[] = [],
+  external = false,
 ): ChatReference[] => {
   const tokens = chatTokens(content);
-  const targets = messageRecipients(content, conversation).filter((id) => {
+  const targets = messageRecipients(content, conversation, external).filter((id) => {
     const role = context.board.list<Role>('role').find((entry) => entry.id === id);
     const runtime = conversation.configurations[id]?.runtime ?? role?.runtime;
     return (
