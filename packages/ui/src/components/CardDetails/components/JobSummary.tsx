@@ -33,6 +33,7 @@ export const JobSummary = ({
               aria-label="Edit job"
               title={editBlocker || 'Edit job'}
               disabled={!!editBlocker}
+              focusableWhenDisabled
               onClick={() => setEditing(true)}
             >
               <Pencil size={16} />

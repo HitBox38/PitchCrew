@@ -111,17 +111,22 @@ test('waits for updated posting text before opening an editor for that revision'
     updatedAt: new Date().toISOString(),
   };
   try {
+    const edit = sheet.getByRole('button', { name: 'Edit job', exact: true });
+    await edit.focus();
     host.daemon.service.board.record('card', updated, 'user', 'Fixture updated posting');
     await sheet.getByRole('heading', { name: updated.title }).waitFor();
-    expect(await sheet.getByRole('button', { name: 'Edit job' }).isDisabled()).toBe(true);
+    expect(await edit.isDisabled()).toBe(true);
+    expect(await edit.evaluate((button) => button === document.activeElement)).toBe(true);
+    await page.keyboard.press('Enter');
+    expect(await editor.count()).toBe(0);
     release();
-    await sheet.getByRole('button', { name: 'Edit job' }).click();
+    await edit.click();
     expect(await editor.getByRole('textbox', { name: 'Job description' }).inputValue()).toBe(
       updated.description,
     );
   } finally {
     release();
-    await page.unroute(url);
+    await page.unrouteAll({ behavior: 'wait' });
   }
 });
 
