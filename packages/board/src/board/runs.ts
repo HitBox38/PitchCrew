@@ -71,16 +71,25 @@ export const findRun = (board: Queryable, id: string): Run | undefined => {
     | undefined;
   return row ? (JSON.parse(row.json) as Run) : undefined;
 };
+type RunAdmission = Pick<Run, 'id' | 'status' | 'roleId'>;
+const admissionColumns =
+  "SELECT id, json_extract(json,'$.status') AS status, json_extract(json,'$.roleId') AS roleId FROM entities";
+const parentById = "WHERE kind='run' AND id=?";
 const runAdmissionById = fixedRead(
-  `SELECT id, json_extract(json,'$.status') AS status, json_extract(json,'$.roleId') AS roleId
-   FROM entities INDEXED BY entities_run_admission WHERE kind='run' AND id=?`,
+  `${admissionColumns} INDEXED BY entities_run_admission ${parentById}`,
 );
-/** Read a follow-up's parent status and authority from the index, without opening its run body. */
-export const findRunAdmission = (
-  board: Queryable,
-  id: string,
-): Pick<Run, 'id' | 'status' | 'roleId'> | undefined =>
-  runAdmissionById(board.db).get(id) as Pick<Run, 'id' | 'status' | 'roleId'> | undefined;
+const runAdmissionWithoutIndex = fixedRead(`${admissionColumns} ${parentById}`);
+/** Prefer the admission index to reading the parent's full JSON through the primary key. */
+export const findRunAdmission = (board: Queryable, id: string): RunAdmission | undefined => {
+  try {
+    return runAdmissionById(board.db).get(id) as RunAdmission | undefined;
+  } catch (error) {
+    // A schema change may invalidate a previously prepared statement at execution.
+    if (!(error instanceof Error && error.message === 'no such index: entities_run_admission'))
+      throw error;
+    return runAdmissionWithoutIndex(board.db).get(id) as RunAdmission | undefined;
+  }
+};
 /**
  * Runs by ID without their configuration snapshot and activity, for checks that read only
  * identity, status and chain fields. Missing IDs are absent from the map.

@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cardInput, type AgentTask, type ChatMessage, type Role, type Run } from '@pitchcrew/core';
+import Database from 'better-sqlite3';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   Board,
@@ -182,6 +183,39 @@ const queryPlan = (board: Board, sql: string, ...parameters: unknown[]) =>
   (board.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...parameters) as { detail: string }[])
     .map(({ detail }) => detail)
     .join('\n');
+
+it('can read parent admission before, during and after loss of the optional index', async () => {
+  const path = await filename();
+  const board = open(path);
+  const parent = run('parent', { status: 'running' });
+  board.record('run', parent, 'writer', 'Started');
+  board.record('message', message(parent.id), 'user', 'Created');
+  const expected = { id: parent.id, status: parent.status, roleId: parent.roleId };
+  expect(findRunAdmission(board, parent.id)).toEqual(expected);
+
+  board.db.exec('DROP INDEX entities_run_admission');
+  const prepare = vi.spyOn(board.db, 'prepare');
+  expect(findRunAdmission(board, parent.id)).toEqual(expected);
+  const [[fallbackSql]] = prepare.mock.calls;
+  const fallbackReads = vi.spyOn(prepare.mock.results[0].value, 'get');
+  prepare.mockRestore();
+  expect(queryPlan(board, fallbackSql, parent.id)).toContain('(kind=? AND id=?)');
+  expect(findRunAdmission(board, 'missing')).toBeUndefined();
+  expect(fallbackReads).toHaveBeenCalledTimes(1);
+
+  // A first lookup on a connection with the old schema also takes the primary-key path.
+  const legacy = new Database(path, { readonly: true });
+  try {
+    expect(findRunAdmission({ db: legacy }, parent.id)).toEqual(expected);
+    open(path); // The normal board constructor restores the index.
+    board.record('run', { ...parent, status: 'failed' }, 'writer', 'Updated');
+    expect(findRunAdmission({ db: legacy }, parent.id)).toEqual({ ...expected, status: 'failed' });
+    expect(findRunAdmission(board, parent.id)).toEqual({ ...expected, status: 'failed' });
+    expect(fallbackReads).toHaveBeenCalledTimes(1);
+  } finally {
+    legacy.close();
+  }
+});
 
 it('selects runs and tasks through indexes, in projection order, without full-table parsing', () => {
   const board = open();
