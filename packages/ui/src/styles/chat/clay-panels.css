@@ -290,10 +290,6 @@
   border: 0;
   border-radius: 14px 15px 13px 14px;
 }
-.chat-workspace .user-question-message > p {
-  font-weight: 600;
-  line-height: 1.45;
-}
 .chat-workspace .user-question-message > small {
   font-size: var(--text-caption);
   line-height: 1.45;
@@ -312,11 +308,10 @@
 .chat-workspace .user-question-message:not([data-status='pending']) .user-question-status {
   color: var(--muted);
 }
-.chat-workspace .user-question-message:not([data-status='pending']) > p {
+.chat-workspace .user-question-message:not([data-status='pending']) .user-question-title {
   color: var(--ink-soft);
-  font-weight: 500;
 }
-.chat-workspace .user-question-message[data-status='cancelled'] > p {
+.chat-workspace .user-question-message[data-status='cancelled'] .user-question-title {
   color: var(--muted);
 }
 .user-question-resume {

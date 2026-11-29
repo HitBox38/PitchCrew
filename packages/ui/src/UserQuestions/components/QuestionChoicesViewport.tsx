@@ -43,9 +43,7 @@ export const QuestionChoicesViewport = ({ children }: { children: ReactNode }) =
       </section>
       {scroll.overflow ? (
         <p className="user-question-scroll-hint">
-          {scroll.below
-            ? 'More below · scroll to see all choices'
-            : 'Scroll up to review the question'}
+          {scroll.below ? 'Scroll to read more' : 'Scroll up to review the question'}
         </p>
       ) : null}
     </div>

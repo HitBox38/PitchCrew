@@ -4,6 +4,7 @@ import type { Snapshot, UserInputRequest } from '@pitchcrew/core';
 import { Button } from '@pitchcrew/design-system/button';
 import { StatusBead } from '@/ClayInterface/components/StatusBead.tsx';
 import { useQuestionDock } from '../QuestionDockProvider.tsx';
+import { QuestionPrompt } from './QuestionPrompt.tsx';
 
 const beads = { pending: 'waiting', answered: 'completed', cancelled: 'cancelled' } as const;
 export const QuestionMessage = ({
@@ -47,8 +48,7 @@ export const QuestionMessage = ({
             ? 'Answered'
             : 'Cancelled'}
       </span>
-      <p>{question.question}</p>
-      {question.reason ? <small>{question.reason}</small> : null}
+      <QuestionPrompt question={question} />
       {question.status === 'pending' ? (
         <Button
           variant="outline"

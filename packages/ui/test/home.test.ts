@@ -696,16 +696,18 @@ test('decides each seeded kind in place, leaving record lines and opening the ne
   // field keeps the choice; only Answer and continue posts.
   await openRow(keys().question);
   const umbra = row(keys().question);
-  // It reads as every open row does: the question itself is the headline (the form's own title
-  // gives way), its reason the evidence, then who asked and what waits, the suggestions, Answer
+  // It reads as every open row does: the question itself is the headline, its reason the evidence,
+  // then who asked and what waits, the suggestions, Answer
   // and continue first at the left, and the consequence under the verbs.
-  expect(await umbra.locator('.needs-headline').textContent()).toBe(
+  expect(await umbra.locator('.user-question-title').textContent()).toBe(
     'Which project should lead the cover letter?',
   );
-  expect(await umbra.locator('.user-question-title').isVisible()).toBe(false);
+  expect(await umbra.locator('.user-question-title [data-streamdown="strong"]').textContent()).toBe(
+    'cover letter',
+  );
   const [headline, reason, who, waits, answer, cancel, gate] = await boxesIn(umbra, [
-    '.needs-headline',
-    '.needs-note',
+    '.user-question-title',
+    '.user-question-reason',
     '.needs-who',
     '.needs-blocks',
     'button:text-is("Answer and continue")',
