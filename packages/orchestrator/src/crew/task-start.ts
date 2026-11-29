@@ -13,7 +13,7 @@ export const startTaskRun = (context: CrewContext, run: Run): void => {
   if (task.status !== 'queued') return;
   context.board.record(
     'task',
-    { ...task, status: 'running', runId: run.id },
+    { ...task, status: 'running', runId: run.id, error: '' },
     'orchestrator',
     `Started queued ${task.roleId} ${task.mode}`,
   );

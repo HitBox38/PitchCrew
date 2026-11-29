@@ -218,17 +218,20 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
             )
           : '';
       if (prerequisite) {
-        const lane = taskLane(context, task);
-        context.queueChains.delete(lane);
-        if (!lane.startsWith('routine:')) patchQueue(context, lane, { reason: prerequisite });
+        context.queueChains.delete(taskLane(context, task));
+        if (task.error !== prerequisite)
+          context.board.record(
+            'task',
+            { ...task, error: prerequisite },
+            'system',
+            'Held crew follow-up for application brief',
+          );
         continue;
       }
       if (!(await queueMayStart(context, taskLane(context, task), task.rootRunId))) continue;
       // Admission awaited: Stop, deletion or retirement may have cancelled this follow-up.
       const queued = context.board.get<AgentTask>('task', task.id);
       if (queued.status !== 'queued') continue;
-      if (!taskLane(context, task).startsWith('routine:'))
-        patchQueue(context, taskLane(context, task), { reason: '' });
       try {
         const launch = task.roundPart === 'collection' ? collectionTask(context, queued) : queued;
         const run =

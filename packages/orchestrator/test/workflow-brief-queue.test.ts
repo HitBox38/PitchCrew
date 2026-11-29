@@ -1,17 +1,22 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { adapters } from '@pitchcrew/adapters';
-import type { Card, ChatContext, ChatResult, AgentTask } from '@pitchcrew/core';
+import type { Card, ChatContext, ChatResult, AgentTask, WorkQueue } from '@pitchcrew/core';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { confirmFixtureJob } from '../../board/test/fixtures/application-context.ts';
-import type { CrewContext } from '../src/crew/types.ts';
-import { cleanup, setup, waitForSnapshot } from './helpers/daemon.ts';
+import * as documents from '../src/quality/documents.ts';
+import { cleanup, confirmFixtureApplication, setup, waitForSnapshot } from './helpers/daemon.ts';
 
-afterEach(cleanup);
+let fixture: Awaited<ReturnType<typeof setup>>;
+beforeAll(async () => {
+  fixture = await setup();
+  await fixture.daemon.service.saveProfile('profile.md', 'Built React interfaces.');
+});
+afterEach(() => vi.restoreAllMocks());
+afterAll(cleanup);
 it.each(['missing', 'unconfirmed', 'stale'] as const)(
   'holds a Reviewer follow-up with a %s brief, then launches after user confirmation',
   async (kind) => {
-    const { daemon, request } = await setup();
-    await daemon.service.saveProfile('profile.md', 'Built React interfaces.');
+    const { daemon, request } = fixture;
     const board = daemon.service.board;
     const card = daemon.service.createCard({ company: 'Fixture', title: 'Engineer' });
     board.record(
@@ -43,11 +48,24 @@ it.each(['missing', 'unconfirmed', 'stale'] as const)(
     let parent: { context: ChatContext; complete: () => void } | undefined;
     vi.spyOn(adapters.demo, 'chat').mockImplementation(
       (context) =>
-        new Promise<ChatResult>((resolve) => {
+        new Promise<ChatResult>((resolve, reject) => {
+          context.signal.addEventListener('abort', () => reject(new Error('Cancelled.')), {
+            once: true,
+          });
           parent = { context, complete: () => resolve({ reply: 'Queued review.' }) };
         }),
     );
-    const launches = vi.spyOn(adapters.demo, 'run');
+    vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue({
+      reports: [],
+      errors: [],
+      warnings: [],
+      repairable: [],
+    });
+    const launches = vi.spyOn(adapters.demo, 'run').mockResolvedValue({
+      role: 'reviewer',
+      passed: false,
+      feedback: ['Clarify the fictional project scope.'],
+    });
     const thread = daemon.service.createConversation({
       title: 'Application',
       participants: ['scout'],
@@ -72,18 +90,27 @@ it.each(['missing', 'unconfirmed', 'stale'] as const)(
     expect(queue.paused).toBe(false);
     expect(blocked.queue!.active).toBe(0);
     expect(queue.reason).toMatch(/brief/);
-    expect(board.list<AgentTask>('task')[0].status).toBe('queued');
+    const task = queue.tasks.find((task) => task.roleId === 'reviewer')!;
+    expect(task).toMatchObject({ status: 'queued', error: queue.reason });
     expect(launches).not.toHaveBeenCalled();
-    const current = board.get<Card>('card', card.id);
-    board.updateCard(
-      card.id,
-      { applicationContext: undefined },
-      'user',
-      'Prepare fixture confirmation',
+    const separateReason = 'Add your Profile notes before starting the crew.';
+    if (kind === 'unconfirmed') {
+      const lane = board.get<WorkQueue>('work_queue', queue.id);
+      board.record(
+        'work_queue',
+        { ...lane, reason: separateReason },
+        'system',
+        'Fixture request blocker',
+      );
+    }
+    await confirmFixtureApplication(request, card.id);
+    // The listening test daemon starts the production scheduler.
+    await expect.poll(() => board.get<AgentTask>('task', task.id).status).toBe('completed');
+    expect(launches).toHaveBeenCalledOnce();
+    expect(board.get<AgentTask>('task', task.id).error).toBe('');
+    expect(board.get<WorkQueue>('work_queue', queue.id).reason).toBe(
+      kind === 'unconfirmed' ? separateReason : '',
     );
-    confirmFixtureJob(board, current.id);
-    await (daemon.service as unknown as { context: CrewContext }).context.drainTasks();
-    await vi.waitFor(() => expect(launches).toHaveBeenCalledOnce());
     expect(launches.mock.calls[0][0].purpose).toBe('application-review');
   },
 );

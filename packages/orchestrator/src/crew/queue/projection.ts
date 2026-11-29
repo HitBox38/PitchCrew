@@ -50,18 +50,23 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
       );
       if (!requests.length && !relatedRuns.length && !relatedTasks.length) return [];
       const waiting = queueWaiting(context, queue.id);
+      const reason =
+        queue.reason ||
+        relatedTasks.find((task) => task.status === 'queued' && task.error)?.error ||
+        '';
       const state = relatedRuns.length
         ? ('running' as const)
         : waiting
           ? ('waiting' as const)
           : queue.paused
             ? ('paused' as const)
-            : queue.reason
+            : reason
               ? ('blocked' as const)
               : ('ready' as const);
       return [
         {
           ...queue,
+          reason,
           title: queue.cardId
             ? `${cards.find((c) => c.id === queue.cardId)!.company}: ${cards.find((c) => c.id === queue.cardId)!.title}`
             : conversations.find((c) => c.id === queue.threadId)!.title,
