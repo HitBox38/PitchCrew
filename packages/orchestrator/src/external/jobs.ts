@@ -1,7 +1,43 @@
 import { saveReadJobLink } from '@pitchcrew/board';
-import { cardInput, recognizeJobLink, type JobLinkProvenance } from '@pitchcrew/core';
+import {
+  canonicalJobUrl,
+  cardInput,
+  recognizeJobLink,
+  type Card,
+  type JobLinkProvenance,
+  type JobLookupResult,
+} from '@pitchcrew/core';
 import { externalTools } from '@pitchcrew/mcp/external/tools';
 import type { CrewContext } from '../crew/types.ts';
+
+/** Bound the read separately from saving: a late response can never create a card. */
+const readExternalJob = async (context: CrewContext, url: string): Promise<JobLookupResult> => {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      context.jobSources.lookup({ url }, controller.signal),
+      new Promise<JobLookupResult>((resolve) => {
+        timer = setTimeout(() => {
+          resolve({
+            status: 'failed',
+            reason:
+              'The job lookup timed out. Retry the link or supply the complete original posting text.',
+          });
+          controller.abort();
+        }, 15_000);
+      }),
+    ]);
+  } catch {
+    return {
+      status: 'failed',
+      reason:
+        'Could not read the posting. Retry the link or supply the complete original posting text.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /** External link creation uses the same bounded lookup as the Add job form. */
 export const createExternalJob = async (context: CrewContext, data: unknown) => {
@@ -15,7 +51,22 @@ export const createExternalJob = async (context: CrewContext, data: unknown) => 
       new URL(url).search
     )
       throw new Error('Use a hosted Comeet posting link without API tokens.');
-    const result = await context.jobSources.lookup({ url: input.url });
+    const duplicates = context.board
+      .list<Card>('card')
+      .filter(
+        (card) =>
+          canonicalJobUrl(card.url) === canonicalJobUrl(url) ||
+          (recognized.recognized &&
+            card.discovery?.provider === recognized.link.provider &&
+            card.discovery.slug.toLowerCase() === recognized.link.board.toLowerCase() &&
+            card.discovery.jobId.toLowerCase() === recognized.link.jobId.toLowerCase()),
+      );
+    if (duplicates.length)
+      return {
+        status: 'duplicate',
+        duplicates: duplicates.map(({ id, state }) => ({ id, state })),
+      };
+    const result = await readExternalJob(context, input.url);
     let posting = { ...input, url };
     let provenance: JobLinkProvenance | undefined;
     if (result.status === 'found') {

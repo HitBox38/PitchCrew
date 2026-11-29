@@ -96,6 +96,28 @@ describe('single posting endpoints', () => {
 });
 
 describe('posting lookups from recorded fixtures', () => {
+  it.each(['timeout', 'server-error'])(
+    'retries an Ashby %s once through its public posting API',
+    async (failure) => {
+      const { fetcher, calls } = recordedPostings();
+      let attempts = 0;
+      const flaky: FetchLike = (url, init) => {
+        if (++attempts === 1)
+          return failure === 'timeout'
+            ? new Promise(() => {})
+            : Promise.resolve(jsonResponse({}, 502));
+        return fetcher(url, init);
+      };
+      const result = found(
+        await withBoard((board) =>
+          lookup(board, postingLinks.ashby.link, flaky, { timeoutMs: 25 }),
+        ),
+      );
+      expect(result.prefill.jobIdentifier).toBe(ashbyJobId);
+      expect(attempts).toBe(2);
+      expect(calls[0]!.url).toBe(postingLinks.ashby.endpoint);
+    },
+  );
   it('reads a Greenhouse posting through the single job endpoint', async () => {
     const { calls, fetcher } = recordedPostings();
     const result = found(
@@ -633,6 +655,9 @@ describe('Ashby, Comeet and Workable links', () => {
     const { daemon, request } = await setup();
     const boards = recordedPostings();
     daemon.service.jobSources.fetch = boards.fetcher;
+    daemon.service.jobSources.readPage = async () => {
+      throw new Error('Fictional unreadable page');
+    };
     const before = await request<JobLookupResult>('/jobs/lookup', 'POST', {
       url: postingLinks.comeet.link,
     });

@@ -108,11 +108,17 @@ it.each(['status', 'type', 'encoding', 'declared-size', 'stream-size'] as const)
     if (kind === 'status') reply.statusCode = 403;
     if (kind === 'type') reply.headers['content-type'] = 'application/pdf';
     if (kind === 'encoding') reply.headers['content-encoding'] = 'gzip';
-    if (kind === 'declared-size') reply.headers['content-length'] = '400001';
-    if (kind === 'stream-size') reply.chunks = [Buffer.alloc(200000), Buffer.alloc(200001)];
+    if (kind === 'declared-size') reply.headers['content-length'] = '800001';
+    if (kind === 'stream-size') reply.chunks = [Buffer.alloc(400000), Buffer.alloc(400001)];
     await expect(readPublicJobPage(url, signal())).rejects.toThrow();
   },
 );
+
+it('reads company careers pages larger than 400 KB within the 800 KB cap', async () => {
+  const html = `<html>${' '.repeat(520000)}<p>Posting</p></html>`;
+  reply.chunks = [Buffer.from(html)];
+  expect(await readPublicJobPage(url, signal())).toEqual({ url, html });
+});
 
 it('bounds DNS stalls and does not connect after cancellation', async () => {
   const timeout = new AbortController();
