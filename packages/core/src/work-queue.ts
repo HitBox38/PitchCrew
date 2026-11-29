@@ -53,6 +53,7 @@ export interface WorkQueue {
   paused: boolean;
   pauseKind?: 'user' | 'failed' | 'interrupted' | 'limit';
   limitRoleId?: string;
+  limitThreadId?: string;
   reason: string;
   updatedAt: string;
 }

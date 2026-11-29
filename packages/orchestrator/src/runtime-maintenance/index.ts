@@ -134,6 +134,20 @@ export class RuntimeMaintenance {
     this.store.state.limits[limit.runtime] = limit;
     this.store.save();
   };
+  clearLimit = (id: RuntimeId) => {
+    if (!this.store.state.limits[id]) return;
+    delete this.store.state.limits[id];
+    this.store.save();
+  };
+  pruneLimits = () => {
+    let changed = false;
+    for (const [id, limit] of Object.entries(this.store.state.limits))
+      if (limit.resetAt && Date.parse(limit.resetAt) <= this.host.now()) {
+        delete this.store.state.limits[id];
+        changed = true;
+      }
+    if (changed) this.store.save();
+  };
   held = (config: Configuration) => {
     if (this.limit(config.runtime)) return true;
     if (this.isUpdating(config.runtime)) return true;

@@ -36,13 +36,18 @@ it.each(['claude-code', 'codex'] as const)(
     const shim = join(context.directory, 'fixture.cmd');
     await writeFile(shim, '"%dp0%/node_modules/fixture/cli.js" %*');
     const adapter = runtime === 'claude-code' ? claudeCode : codex;
+    const reset = Math.floor(Date.now() / 1000) + 3600;
     for (const exit of [1, 0]) {
       const event =
         runtime === 'claude-code'
           ? { type: 'result', is_error: true, result: "You've hit your weekly limit" }
           : {
               type: 'turn.failed',
-              error: { message: 'You have hit your usage limit', code: 'usage_limit_reached' },
+              error: {
+                message: 'You have hit your usage limit',
+                code: 'usage_limit_reached',
+                resets_at: reset,
+              },
             };
       await writeFile(
         script,
@@ -55,8 +60,50 @@ it.each(['claude-code', 'codex'] as const)(
           ),
         ).rejects.toMatchObject({
           code: 'PITCHCREW_RUNTIME_LIMIT',
-          limit: { runtime, resetAt: null },
+          limit: {
+            runtime,
+            resetAt: runtime === 'codex' ? new Date(reset * 1000).toISOString() : null,
+          },
         });
     }
   },
 );
+
+it.each([
+  ['2026-11-29T14:00:00Z', '3pm (Europe/London)', '2026-11-29T15:00:00.000Z'],
+  ['2026-11-29T16:00:00Z', '3pm (Europe/London)', '2026-11-30T15:00:00.000Z'],
+  ['2026-06-01T12:00:00Z', '3:30pm (Europe/London)', '2026-06-01T14:30:00.000Z'],
+  ['2026-12-31T23:30:00Z', '12am (Europe/London)', '2027-01-01T00:00:00.000Z'],
+  ['2026-03-28T16:00:00Z', '3pm (Europe/London)', '2026-03-29T14:00:00.000Z'],
+])('parses the next short-window reset (%s)', (now, reset, expected) => {
+  expect(
+    runtimeUsageLimit('claude-code', `You've hit your limit; resets ${reset}`, Date.parse(now))
+      ?.limit.resetAt,
+  ).toBe(expected);
+});
+it.each(['resets 1796220000', 'reset_at: 1796220000000', 'resets_at=1796220000'])(
+  'parses epoch reset %s',
+  (suffix) => {
+    expect(
+      runtimeUsageLimit(
+        'codex',
+        `usage_limit_reached; ${suffix}`,
+        Date.parse('2026-11-29T12:00:00Z'),
+      )?.limit.resetAt,
+    ).toBe(new Date(1796220000000).toISOString());
+  },
+);
+it('does not turn a transient per-minute rate limit into an account quota hold', () => {
+  expect(
+    runtimeUsageLimit('codex', 'rate_limit_exceeded: too many requests per minute'),
+  ).toBeNull();
+});
+it.each([
+  'resets 99pm (Europe/London)',
+  'resets 3:99pm (Europe/London)',
+  'resets 3pm (Unknown/Zone)',
+])('keeps malformed reset %s explicitly recoverable', (reset) => {
+  expect(
+    runtimeUsageLimit('claude-code', `You've hit your limit; ${reset}`)?.limit.resetAt,
+  ).toBeNull();
+});

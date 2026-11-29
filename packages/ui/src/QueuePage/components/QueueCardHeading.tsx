@@ -1,3 +1,5 @@
+import { queueRuntimeOverride } from '../helpers.ts';
+import { QueueChatRuntime } from './QueueChatRuntime.tsx';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import type { ReactNode } from 'react';
 import type { Snapshot, WorkQueueView } from '@pitchcrew/core';
@@ -20,6 +22,7 @@ export const QueueCardHeading = ({
   answerThreadId?: string;
   data: Snapshot;
 }) => {
+  const override = queueRuntimeOverride(queue, data);
   const setRoleId = useWorkspaceStore((state) => state.setRoleId);
   const { open, command, working, resumeBlocked } = useQueueActions(queue, answerThreadId);
   return (
@@ -37,9 +40,18 @@ export const QueueCardHeading = ({
           {queue.paused ? 'Resume' : 'Pause'}
         </Button>
         {queue.pauseKind === 'limit' && queue.limitRoleId ? (
-          <Button variant="outline" size="sm" onClick={() => setRoleId(queue.limitRoleId!)}>
-            Switch runtime
-          </Button>
+          override ? (
+            <QueueChatRuntime
+              key={override.id}
+              thread={override}
+              roleId={queue.limitRoleId}
+              data={data}
+            />
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => setRoleId(queue.limitRoleId!)}>
+              Switch runtime
+            </Button>
+          )
         ) : null}
         <Button variant="outline" size="sm" onClick={open}>
           {queue.state === 'waiting' ? 'Answer' : 'Open'}

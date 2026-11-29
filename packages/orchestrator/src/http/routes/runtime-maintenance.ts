@@ -26,6 +26,15 @@ export const registerRuntimeMaintenanceRoutes = (app: FastifyInstance, service: 
     const id = z.enum(runtimeIds).parse(req.params.id);
     return res.code(202).send(service.runtimeMaintenance.startUpdate(id));
   });
+  app.post<IdRoute>('/api/runtimes/:id/limit/clear', async (req) => {
+    const id = z.enum(runtimeIds).parse(req.params.id);
+    z.object({})
+      .strict()
+      .parse(req.body ?? {});
+    service.runtimeMaintenance.clearLimit(id);
+    await service.tickRoutines();
+    return { ok: true };
+  });
   app.post<IdRoute>('/api/runtimes/:id/recheck', async (req) => {
     const id = z.enum(runtimeIds).parse(req.params.id);
     const { model } = z

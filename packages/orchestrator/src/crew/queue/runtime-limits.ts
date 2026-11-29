@@ -13,6 +13,7 @@ export const holdLimitedRun = (context: CrewContext, run: Run) => {
     pauseKind: 'limit',
     reason: run.runtimeLimit.detail,
     limitRoleId: run.roleId,
+    limitThreadId: run.threadId,
   });
 };
 
@@ -61,6 +62,7 @@ export const releaseRuntimeLimits = (context: CrewContext) => {
         pauseKind: undefined,
         reason: '',
         limitRoleId: undefined,
+        limitThreadId: undefined,
       });
 };
 

@@ -59,9 +59,17 @@ const extract = (event: Record<string, unknown>): string | null => {
 const failure = (event: Record<string, unknown>): string | null => {
   if (event.type === 'turn.completed') return '';
   if (event.type !== 'turn.failed' && event.type !== 'error') return null;
-  const error = event.error as { message?: unknown; code?: unknown } | undefined;
+  const error = event.error as
+    | { message?: unknown; code?: unknown; resets_at?: unknown; reset_at?: unknown }
+    | undefined;
+  const reset = error?.resets_at ?? error?.reset_at ?? event.resets_at;
   return (
-    [error?.code, error?.message, event.message]
+    [
+      error?.code,
+      error?.message,
+      event.message,
+      typeof reset === 'number' ? `resets ${reset}` : null,
+    ]
       .filter((value) => typeof value === 'string')
       .join(': ') || 'Codex reported a failed turn.'
   );
