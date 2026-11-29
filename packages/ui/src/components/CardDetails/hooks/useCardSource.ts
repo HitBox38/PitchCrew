@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 export const useCardSource = (card: Card, compact: boolean) => {
   const [source, setSource] = useState<{
     id: string;
+    updatedAt: string;
     description: string;
     sourceHtml?: string;
   } | null>(null);
@@ -20,6 +21,7 @@ export const useCardSource = (card: Card, compact: boolean) => {
           setError('');
           setSource({
             id: result.id,
+            updatedAt: result.updatedAt,
             description: result.description,
             sourceHtml: result.sourceHtml,
           });
@@ -38,6 +40,7 @@ export const useCardSource = (card: Card, compact: boolean) => {
         ? { ...card, description: source.description, sourceHtml: source.sourceHtml }
         : card,
     ready,
+    current: !compact || (source?.id === card.id && source.updatedAt === card.updatedAt),
     error,
     retry: () => {
       setError('');

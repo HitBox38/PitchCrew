@@ -7,15 +7,12 @@ export const ConversationCreation = recoverablePanel(
   'New conversation',
 );
 
-export const AddOpportunity = recoverablePanel(
-  retryableLazy(() => import('@/components/AddOpportunity/index.tsx'), 'AddOpportunity'),
-  'Add job',
+const OpportunityForm = retryableLazy(
+  () => import('@/components/AddOpportunity/index.tsx'),
+  'AddOpportunity',
 );
-
-export const CardDetails = recoverablePanel(
-  retryableLazy(() => import('@/components/CardDetails/index.tsx'), 'CardDetails'),
-  'Job details',
-);
+export const AddOpportunity = recoverablePanel(OpportunityForm, 'Add job');
+export const EditOpportunity = recoverablePanel(OpportunityForm, 'Edit job');
 
 export const RoleSettings = recoverablePanel(
   retryableLazy(() => import('@/components/RoleSettings/index.tsx'), 'RoleSettings'),

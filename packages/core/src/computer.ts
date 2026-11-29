@@ -275,6 +275,14 @@ export interface BrowserSnapshot {
   uninspected?: string[];
 }
 export interface ComputerApproval {
+  /** Workspace summaries retain the action label and list the evidence available on demand. */
+  compact?: true;
+  evidenceFiles?: (
+    | 'captured-page.jpg'
+    | 'captured-page.txt'
+    | 'upload-preview.txt'
+    | 'upload-content.txt'
+  )[];
   id: string;
   runId: string;
   roleId: RoleId;

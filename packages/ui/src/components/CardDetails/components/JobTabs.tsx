@@ -1,7 +1,7 @@
-import { useRef, useState, type UIEvent } from 'react';
+import { Suspense, useRef, useState, type UIEvent } from 'react';
 import { JobOverview } from './JobOverview.tsx';
-import { JobApplication } from './JobApplication.tsx';
-import { JobActivity } from './JobActivity.tsx';
+import { JobApplication, JobActivity } from '../sections.ts';
+import { PanelLoadBoundary } from '@/LoadRecovery/index.tsx';
 import type { JobTabsProps, JobSection } from '../types.ts';
 import {
   Tabs,
@@ -61,10 +61,16 @@ export const JobTabs = (model: JobTabsProps) => {
           {visited.has(section) ? (
             section === 'job' ? (
               <JobOverview {...model} />
-            ) : section === 'application' ? (
-              <JobApplication {...model} />
             ) : (
-              <JobActivity {...model} />
+              <PanelLoadBoundary subject={sections[section]}>
+                <Suspense fallback={<output>Loading {sections[section]}…</output>}>
+                  {section === 'application' ? (
+                    <JobApplication {...model} />
+                  ) : (
+                    <JobActivity {...model} />
+                  )}
+                </Suspense>
+              </PanelLoadBoundary>
             )
           ) : null}
         </TabsContent>

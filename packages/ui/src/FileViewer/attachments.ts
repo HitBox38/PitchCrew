@@ -9,6 +9,14 @@ const sourceNames = {
   formAnswers: 'form_answers.md',
   note: 'note.md',
 } as const;
+
+/** History can search and count the files of a settled request before its evidence is opened. */
+export const attachmentNames = (request: ApprovalRequest): string[] => {
+  if (request.kind === 'browser' && request.approval.evidenceFiles)
+    return request.approval.evidenceFiles;
+  return attachmentFiles(request).map((file) => file.name);
+};
+
 export const attachmentFiles = (
   request: ApprovalRequest,
   pages?: Record<string, number>,

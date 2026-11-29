@@ -4,7 +4,9 @@ The mounted shell owns one two-second snapshot poller and one chat SSE subscript
 
 The latest 100 events in a workspace response carry compact copies of card and run records. A card event keeps its state, packet and other milestones with an empty description and no captured HTML. A run event keeps its status, job and conversation links, and effective model and reasoning when recorded. Frozen configuration and activity bodies are available in the stored history. The workspace queue groups pending requests by their resolved lane once per projection, preserving request order and ID tie breaks. It reads the requests when at least one job or standalone conversation lane is eligible for display.
 
-The ordinary `GET /api/snapshot` and chat stream retain their full-history contracts for existing callers. A workspace response is explicitly marked `workspace: true`; consumers must fetch job source and conversation history rather than treating its previews as complete documents. Packet contents and approval artifacts remain in snapshots; the projection is not a universal size cap for document-heavy workspaces.
+The workspace includes the exact evidence for pending and approved requests. Consumed or rejected packet approvals retain their packet, filenames, formats, verification and digests. Consumed, failed or rejected browser approvals retain the action, target label and available evidence filenames. These settled records carry `compact: true`. Recent workspace approval events omit the duplicate evidence. Opening saved evidence uses the session-protected `GET /api/approvals/:id` or `GET /api/computer-approvals/:id`. The packet detail response includes page counts derived from the frozen files.
+
+The ordinary `GET /api/snapshot` and chat stream retain their full-history contracts. In responses marked `workspace: true`, consumers load job source, conversation history and settled approval evidence from their respective detail endpoints. Job packets and unsettled approvals still contribute to the workspace size.
 
 ## Conversation history and search
 

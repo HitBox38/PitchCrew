@@ -1,26 +1,26 @@
 import { JobHeading } from './JobHeading.tsx';
 import { JobState } from './JobState.tsx';
 import { JobAgents } from './JobAgents.tsx';
-import type { CardDetailsModel } from '../types.ts';
-import { usePacketFolder } from '../hooks/usePacketFolder.ts';
+import type { CardDetailsModel, PacketFolder } from '../types.ts';
 import { JobProgress } from '@/ClayInterface/components/JobProgress.tsx';
 import { Button } from '@pitchcrew/design-system/button';
 import { ExternalLink, FolderOpen, Pencil, X } from 'lucide-react';
 
-type JobSummaryProps = Pick<CardDetailsModel, 'card' | 'onClose'> &
-  Partial<Pick<CardDetailsModel, 'data' | 'agents' | 'openChat' | 'editBlocker' | 'setEditing'>>;
+type JobSummaryProps = Pick<CardDetailsModel, 'card' | 'onClose'> & {
+  packetFolder: PacketFolder;
+} & Partial<Pick<CardDetailsModel, 'data' | 'agents' | 'openChat' | 'editBlocker' | 'setEditing'>>;
 
 /** Identity on two rows, then one row for where the job stands: track, live agents, ratings. */
 export const JobSummary = ({
   card,
   data,
   onClose,
+  packetFolder,
   agents,
   openChat,
   editBlocker,
   setEditing,
 }: JobSummaryProps) => {
-  const packetFolder = usePacketFolder(card.id, card.updatedAt);
   return (
     <header className="job-summary shrink-0">
       <div className="flex items-start justify-between gap-3">

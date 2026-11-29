@@ -2,7 +2,7 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { FileText, LoaderCircle } from 'lucide-react';
 import { ReferenceContext } from '../context.ts';
 import { citationFile } from '../file-citations.ts';
-import { loadCitationAttachment } from '../api.ts';
+import { loadCitationFile } from '../api.ts';
 import { parseFileCitation } from '@pitchcrew/core/chat-citations';
 import type { ViewerFile } from '@/FileViewer/types.ts';
 import { Button } from '@pitchcrew/design-system/button';
@@ -29,7 +29,7 @@ export const FileCitation = ({ url, label }: { url: string; label: string }) => 
   const open = async () => {
     if (pending.current) return;
     setError('');
-    if (target) {
+    if (target && !target.needsApprovalDetail) {
       setFile(target);
       return;
     }
@@ -37,7 +37,7 @@ export const FileCitation = ({ url, label }: { url: string; label: string }) => 
     pending.current = controller;
     setLoading(true);
     try {
-      const loaded = await loadCitationAttachment(url, controller.signal);
+      const loaded = await loadCitationFile(url, controller.signal);
       if (!controller.signal.aborted) setFile(loaded);
     } catch (reason) {
       if (!controller.signal.aborted)

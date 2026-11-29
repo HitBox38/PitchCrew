@@ -1,4 +1,4 @@
-import type { CardDetailsProps } from '../types.ts';
+import type { CardDetailsProps, PacketFolder } from '../types.ts';
 import { JobSheet } from './JobSheet.tsx';
 import { JobSummary } from './JobSummary.tsx';
 import { JobActionFooter } from './JobActionFooter.tsx';
@@ -6,14 +6,15 @@ import { Button } from '@pitchcrew/design-system/button';
 import { Skeleton } from '@pitchcrew/design-system/skeleton';
 
 type JobLoadingProps = Pick<CardDetailsProps, 'card' | 'onClose'> & {
+  packetFolder: PacketFolder;
   error?: string;
   onRetry?: () => void;
 };
 
-export const JobLoading = ({ card, onClose, error, onRetry }: JobLoadingProps) => (
+export const JobLoading = ({ card, onClose, packetFolder, error, onRetry }: JobLoadingProps) => (
   <JobSheet onClose={onClose}>
     <div className="job-details-reading">
-      <JobSummary card={card} onClose={onClose} />
+      <JobSummary card={card} onClose={onClose} packetFolder={packetFolder} />
       <div className="min-h-0 flex-1 overflow-y-auto" aria-busy={!error}>
         {error ? (
           <div role="alert" className="detail-tab-content space-y-2">
