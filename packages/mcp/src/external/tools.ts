@@ -41,7 +41,7 @@ export const externalTools = {
   },
   confirm_application_brief: {
     description:
-      'Requires write access and a saved user authorization for this exact decision. Show the user the entire proposed context and flagged text from read_job. The user must send the returned authorizationMessage in Pitchcrew chat attached to this job after reviewing them. Read that chat and pass the saved user message ID as authorized_by. Never send the authorization yourself or substitute an external chat ID. Confirms the brief and queues fit for an unscored lead with an enabled Scout. Grants no export or submission authority.',
+      'Requires write access and a saved user authorization for this exact decision. Show the user the entire proposed context and flagged text from read_job. The user must send the returned authorizationMessage in Pitchcrew chat attached to this job after reviewing them. Read that chat and pass the saved user message ID as authorized_by. Never send the authorization yourself or substitute an external chat ID. Confirms the brief and queues fit for an unscored lead with an available Scout. If fit cannot queue, returns fitError and keeps the brief confirmed. Grants no export or submission authority.',
     schema: z
       .object({ cardId: z.uuid(), decisionId: z.hash('sha256'), authorized_by: z.uuid() })
       .strict(),

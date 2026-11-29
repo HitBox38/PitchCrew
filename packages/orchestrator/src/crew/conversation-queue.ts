@@ -159,7 +159,12 @@ const sendConversationPrepared = async (
         undefined,
         false,
       );
-      saveRequest(context, request, false);
+      context.board.record(
+        'chat_request',
+        request,
+        'user',
+        'Authorized external brief confirmation',
+      );
     })();
     context.publishChat(true);
     return request;

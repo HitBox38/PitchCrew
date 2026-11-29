@@ -1,3 +1,4 @@
+import { adapters } from '@pitchcrew/adapters';
 import { assertExtractedContext, runsWithStatus } from '@pitchcrew/board';
 import {
   workflowSeat,
@@ -74,7 +75,7 @@ export const confirmApplicationBrief = (
     authorized_by,
   }: { cardId: string; decisionId: string; authorized_by: string },
 ) => {
-  const result = context.board.db.transaction(() => {
+  const confirmed = context.board.db.transaction(() => {
     const card = context.board.get<Card>('card', cardId);
     const decision = briefDecision(card);
     if (!decision || decision.decisionId !== decisionId)
@@ -94,18 +95,37 @@ export const confirmApplicationBrief = (
       throw new Error(
         'The user must send the exact authorizationMessage in Pitchcrew chat for this job.',
       );
-    const confirmed = confirmApplicationContext(context.board, cardId, decision.input);
+    return confirmApplicationContext(context.board, cardId, decision.input);
+  })();
+
+  let request: ChatRequest | null = null;
+  let fitError: string | null = null;
+  if (confirmed.state === 'lead' && confirmed.fit === null) {
     const scout = context.board
       .list<Role>('role')
-      .find((role) => role.enabled && !role.retiredAt && workflowSeat(role) === 'scout');
-    const request =
-      confirmed.state === 'lead' && confirmed.fit === null && scout
-        ? enqueueBoardAction(context, { cardId, roleId: scout.id, action: 'fit' }, true)
-        : null;
-    return { ...externalBrief(confirmed), request };
-  })();
+      .find(
+        (role) =>
+          role.enabled &&
+          !role.retiredAt &&
+          workflowSeat(role) === 'scout' &&
+          adapters[role.runtime].applicationIsolation &&
+          context.runtimes.some((runtime) => runtime.id === role.runtime && runtime.available),
+      );
+    if (scout) {
+      try {
+        request = context.board.db.transaction(() =>
+          enqueueBoardAction(context, { cardId, roleId: scout.id, action: 'fit' }, true),
+        )();
+      } catch (error) {
+        fitError = error instanceof Error ? error.message : 'Could not queue fit evaluation.';
+      }
+    } else {
+      fitError =
+        'Fit needs an enabled Scout with an available runtime that supports isolated application work.';
+    }
+  }
   void context.drainConversationQueue();
-  return result;
+  return { ...externalBrief(confirmed), request, fitError };
 };
 
 export const evaluateJobFit = (
