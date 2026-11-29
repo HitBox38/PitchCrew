@@ -20,6 +20,7 @@ export const QuestionAnswerFields = ({ question, form }: QuestionAnswerFieldsPro
   const detail =
     question.options.length > 0 &&
     (question.multiSelect || (form.answerOnSubmit && form.selected.length > 0));
+  const proposedContent = question.profileEditConfirmation?.edit.content;
   return (
     <>
       <QuestionChoicesViewport>
@@ -30,6 +31,11 @@ export const QuestionAnswerFields = ({ question, form }: QuestionAnswerFieldsPro
           <p id={`question-reason-${question.id}`} className="user-question-reason">
             {question.reason}
           </p>
+        ) : null}
+        {proposedContent !== undefined ? (
+          <pre className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+            {proposedContent || 'Empty note'}
+          </pre>
         ) : null}
         {question.multiSelect && question.options.length ? (
           <small>Choose any that apply.</small>

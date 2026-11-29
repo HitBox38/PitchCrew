@@ -3,8 +3,6 @@ import { adapters } from '@pitchcrew/adapters';
 import { jobSourceRevision, saveApplicationContext } from '@pitchcrew/board';
 import { defaultCapabilities } from '@pitchcrew/core';
 import type {
-  ChatContext,
-  ChatResult,
   ChatRequest,
   Conversation,
   Run,
@@ -13,19 +11,7 @@ import type {
   UserInputRequest,
 } from '@pitchcrew/core';
 import { setup, cleanup, waitForSnapshot } from './helpers/daemon.ts';
-const heldTurns = () => {
-  const turns: { context: ChatContext; complete: () => void }[] = [];
-  vi.spyOn(adapters.demo, 'chat').mockImplementation(
-    (context) =>
-      new Promise<ChatResult>((resolve, reject) => {
-        context.signal.addEventListener('abort', () => reject(new Error('Stopped')), {
-          once: true,
-        });
-        turns.push({ context, complete: () => resolve({ reply: 'Fixture result' }) });
-      }),
-  );
-  return turns;
-};
+import { heldTurns } from './helpers/held-turns.ts';
 const begin = async () => {
   const fixtureData = await fixture();
   const turns = heldTurns();

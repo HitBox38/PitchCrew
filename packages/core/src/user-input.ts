@@ -38,6 +38,18 @@ export const userAnswerInput = z
   );
 export interface UserInputRequest extends z.infer<typeof userQuestionInput> {
   applicationContextRevision?: string;
+  profileEditConfirmation?: {
+    digest: string;
+    edit: {
+      action: 'save' | 'delete';
+      name: string;
+      baseline: string | null;
+      content?: string;
+      sourceId?: string;
+      path?: string;
+    };
+    consumed?: true;
+  };
   id: string;
   threadId: string;
   sourceThreadId: string;
