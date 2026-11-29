@@ -8,6 +8,8 @@ import { ProviderRateLimiter } from '../src/job-sources/fetch.ts';
 import { lookupPublicJobLink } from '../src/job-sources/lookup-public.ts';
 import { structuredJobDetails } from '../src/job-sources/page-details.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
+import { comeetFixtureToken } from './helpers/job-boards.ts';
+import { postingLinks, recordedPostings } from './helpers/job-links.ts';
 const createContext = async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-test-public-lookup-'));
   const board = new Board(join(directory, 'board.db'));
@@ -39,6 +41,70 @@ const found = (result: JobLookupResult) => {
   if (result.status !== 'found') throw new Error(result.reason);
   return result;
 };
+
+it('prefills Add job after waiting for a scan and a slow provider response', async () => {
+  const context = await createContext();
+  const { fetcher, calls } = recordedPostings();
+  vi.useFakeTimers();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  try {
+    const scan = context.limiter.schedule(
+      'lever',
+      () => new Promise((resolve) => setTimeout(resolve, 18_000)),
+    );
+    const lookup = lookupPublicJobLink(
+      { url: postingLinks.lever.link },
+      {
+        ...context.dependencies,
+        fetch: async (url, init) => {
+          await new Promise((resolve) => setTimeout(resolve, 17_000));
+          return fetcher(url, init);
+        },
+      },
+    );
+    await vi.advanceTimersByTimeAsync(36_000);
+    await scan;
+    expect(found(await lookup).prefill.title).toBe('Backend Engineer');
+    expect(calls.map((call) => call.url)).toEqual([postingLinks.lever.endpoint]);
+  } finally {
+    timeout.mockRestore();
+    vi.useRealTimers();
+    await context.close();
+  }
+});
+
+it.each(['hosted', 'company'])('reads a %s Comeet posting without a saved source', async (kind) => {
+  const context = await createContext();
+  const url =
+    kind === 'hosted'
+      ? postingLinks.comeet.link
+      : 'https://careers.example.com/careers/engineer/A1.00D/';
+  const config =
+    kind === 'hosted'
+      ? `COMPANY_DATA = ${JSON.stringify({ company_uid: 'A1.B2C', token: comeetFixtureToken, name: 'Wingtip' })};`
+      : `COMEET.init(${JSON.stringify({ 'company-uid': 'A1.B2C', token: comeetFixtureToken })});`;
+  context.readPage.mockResolvedValue({ url, html: `<script>${config}</script>` });
+  const { fetcher, calls } = recordedPostings();
+  try {
+    const result = found(
+      await lookupPublicJobLink({ url }, { ...context.dependencies, fetch: fetcher }),
+    );
+    expect(result.prefill).toMatchObject({
+      company: 'Wingtip Analytics',
+      title: 'Senior Backend Engineer',
+      provenance: { provider: 'comeet', board: 'A1.B2C', jobId: 'A1.00D' },
+    });
+    expect(calls.map((call) => call.url)).toEqual([postingLinks.comeet.endpoint]);
+    expect(JSON.stringify(result)).not.toContain(comeetFixtureToken);
+    expect(context.board.list('card')).toHaveLength(0);
+  } finally {
+    await context.close();
+  }
+});
 
 it.each(['structured', 'microdata'])(
   'prefills a %s public page without saving or inventing provider provenance',

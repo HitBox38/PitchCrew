@@ -39,6 +39,9 @@ export const createExternalMcpServer = (call: ExternalCall, write: boolean) => {
           openWorldHint:
             action === 'send_message' ||
             action === 'create_job' ||
+            action === 'prepare_application_brief' ||
+            action === 'confirm_application_brief' ||
+            action === 'evaluate_job_fit' ||
             action === 'sync_profile_from_repo',
         },
       },

@@ -174,7 +174,7 @@ describe('agent posting link imports', () => {
       expect((await importLink({ url })).result.status).toBe('failed');
     expect((await importLink({ url: postingLinks.comeet.link })).result).toMatchObject({
       status: 'failed',
-      reason: expect.stringContaining('Comeet source'),
+      reason: expect.stringContaining('public careers token'),
     });
     expect(boards.calls).toEqual([]);
     service.jobSources.fetch = recordedPostings({
