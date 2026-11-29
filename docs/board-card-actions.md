@@ -16,6 +16,8 @@ Manual status changes record local bookkeeping. They do not start agents, export
 
 ## Common actions
 
+Open and Closed each share a context menu and a three-dot menu among their visible cards. Opening a menu resolves the selected card's current actions. The three-dot button stays on each card so it can receive keyboard focus and anchor its menu.
+
 - **Open details**.
 - **Move to…**.
 - **Copy job posting link**, available when the job has a URL.
@@ -54,6 +56,8 @@ Menu status changes and drags share the existing manual-status endpoint, optimis
 After a move, the destination page is revealed within the current view. If the card leaves that view or is deleted, focus moves to a neighboring visible card menu, falling back to the selected board view control or the empty board’s Add job action. The page owns mutation and deletion-dialog state so deleting the last card retains focus handling after the pipeline unmounts. Menu and dialog focus restoration yield to this board focus handling when an action removes or relocates its trigger.
 
 ## Verification
+
+On Windows, the Context Menu key and Shift+F10 open actions for the focused job in both Open and Closed. A hidden Electron 44.11.1 check sent Chromium keydown and keyup events with 40 ms and 1,500 ms holds. A plain focused button received a browser-generated `contextmenu` after Context Menu keyup and before F10 keyup. On the board, all eight combinations kept one job menu open after release. Arrow Down selected **Open details** and Escape returned focus to the same card.
 
 Headless browser regressions cover right-click opening and dismissal, context-menu copying, nested status moves and reopening, shared busy-run restrictions and deletion confirmations, shared hover movement, menu isolation from card opening and dragging, posting-link copying, withdrawal and reopening without switching views, keyboard access to individual grouped statuses, deletion confirmation and focus, failed status rollback, cancellation during attached chat work, whole-card mouse dragging, required brief review before crew execution, bounded phone-sized touch menus, and stationary reduced-motion hover. HTTP tests cover UI-session enforcement, deletion in every status, history replay, active-work rejection, and queued-work/routine cleanup. Existing board transaction tests cover approval invalidation and rollback.
 

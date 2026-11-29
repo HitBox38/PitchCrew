@@ -11,6 +11,7 @@ import {
   type UserInputRequest,
 } from '@pitchcrew/core';
 import { requireRole } from './role-lookup.ts';
+import { findRunAdmission } from '@pitchcrew/board';
 import type { CrewContext } from './types.ts';
 
 const settled = (status: AgentTask['status']) => taskLifecycle.is('settled', status);
@@ -88,7 +89,7 @@ export const taskAwaitsRecovery = (context: CrewContext, task: AgentTask): boole
 export const taskParentReady = (context: CrewContext, task: AgentTask, runs?: Run[]): boolean => {
   const parent = runs
     ? runs.find((run) => run.id === task.parentRunId)
-    : taskParentRun(context, task);
+    : findRunAdmission(context.board, task.parentRunId);
   if (parent ? parent.status !== 'completed' : !task.roundId) return false;
   if (!task.roundId) return true;
   const round = roundOf(context, task);

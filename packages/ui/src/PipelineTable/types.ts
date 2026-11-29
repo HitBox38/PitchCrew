@@ -32,8 +32,6 @@ export type TableRowModel = {
   group: TableGroup;
   /** The saved views the job belongs to. */
   views: readonly TableView[];
-  /** "12m ago", as the board's cards say it. */
-  updated: string;
 };
 
 export type ViewCount = { matching: number; total: number };

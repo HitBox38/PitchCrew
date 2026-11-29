@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Approval, ChatMessage, ChatReference, Role, Skill } from '@pitchcrew/core';
 import { ChatComposerEditor } from '@/ChatComposer/index.tsx';
+import { MarkdownContent } from '@/components/MarkdownContent/index.tsx';
 import { ReferenceMessage } from '@/ChatReferences/index.tsx';
 import { PromptInput } from '@/components/ai-elements/prompt-input/components/PromptInput.tsx';
 import { PromptInputSubmit } from '@/components/ai-elements/prompt-input/components/PromptInputSubmit.tsx';
@@ -170,4 +171,30 @@ const suggestions: ComposerSuggestion[] = [
   { key: 'action:job', label: '/job', description: 'Choose a job', action: 'job' },
   { key: 'action:skills', label: '/skills', description: 'Browse skills', action: 'skills' },
 ];
-createRoot(document.getElementById('root')!).render(<Fixture />);
+const MarkdownProbe = () => {
+  const [streaming, setStreaming] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setStreaming(!streaming)}>
+        Toggle mode
+      </button>
+      <MarkdownContent
+        mode={streaming ? 'streaming' : 'static'}
+        isAnimating={streaming}
+        caret="block"
+        remarkPlugins={countMarkdownRuns}
+      >
+        {streaming ? '**Streaming** answer' : '**Settled** answer'}
+      </MarkdownContent>
+    </>
+  );
+};
+const countMarkdownRuns = [
+  () => () => {
+    const root = document.documentElement;
+    root.dataset.markdownRuns = String(Number(root.dataset.markdownRuns ?? 0) + 1);
+  },
+];
+createRoot(document.getElementById('root')!).render(
+  new URLSearchParams(location.search).has('markdown-probe') ? <MarkdownProbe /> : <Fixture />,
+);

@@ -129,6 +129,63 @@ test('right-click status submenu moves jobs and reopens closed jobs with board f
   await page.locator('[data-slot="context-menu-content"]').waitFor({ state: 'detached' });
 });
 
+test.each(['Open', 'Closed'])(
+  '%s job context menu stays usable after the keyboard shortcut is released',
+  async (view) => {
+    if (view === 'Closed') {
+      for (const job of [card, next])
+        host.daemon.service.board.record(
+          'card',
+          { ...job, state: 'withdrawn' },
+          'user',
+          'Fixture closed job',
+        );
+      await page.getByRole('button', { name: /^Closed 2/ }).click();
+    }
+    for (const [job, key] of [
+      [card, 'Shift+F10'],
+      [next, 'ContextMenu'],
+    ] as const) {
+      const label = `Open ${job.title} at ${job.company}`;
+      await page.getByRole('button', { name: label, exact: true }).focus();
+      // Windows can dispatch its native contextmenu on keyup after the card menu has opened.
+      await page.keyboard.press(key, { delay: 100 });
+      const popup = page.getByRole('menu', { name: 'Job actions', exact: true });
+      await expect.poll(() => popup.count()).toBe(1);
+      expect(await page.getByRole('menu').count()).toBe(1);
+      expect(await popup.getByRole('menuitem', { name: 'Copy job posting link' }).isEnabled()).toBe(
+        !!job.url,
+      );
+      await expect
+        .poll(() => popup.evaluate((el) => el.contains(document.activeElement)))
+        .toBe(true);
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => popup.locator('[role="menuitem"]:focus').count()).toBe(1);
+      await page.keyboard.press('Escape');
+      await popup.waitFor({ state: 'detached' });
+      await expect.poll(focusedLabel).toBe(label);
+    }
+  },
+);
+
+test('shared dropdowns follow their job and leave the board background to workspace actions', async () => {
+  for (const job of [next, card]) {
+    const label = `Actions for ${job.title} at ${job.company}`;
+    await page.getByRole('button', { name: label, exact: true }).press('Enter');
+    const popup = page.locator('[data-slot="dropdown-menu-content"]');
+    await popup.waitFor();
+    expect(await popup.getByRole('menuitem', { name: 'Copy job posting link' }).isEnabled()).toBe(
+      !!job.url,
+    );
+    await page.keyboard.press('Escape');
+    await expect.poll(focusedLabel).toBe(label);
+  }
+  await page.locator('.clay-column-empty').first().click({ button: 'right' });
+  await page.getByRole('menu', { name: 'Workspace actions' }).waitFor();
+  expect(await page.getByRole('menu', { name: 'Job actions' }).count()).toBe(0);
+  await page.keyboard.press('Escape');
+});
+
 test('copying a posting link and recording withdrawal preserve the current view and restore focus', async () => {
   await menu().click();
   await page.getByRole('menuitem', { name: 'Copy job posting link', exact: true }).click();
@@ -146,6 +203,25 @@ test('copying a posting link and recording withdrawal preserve the current view 
   expect(
     host.daemon.service.board.list<Run>('run').filter((run) => run.cardId === card.id),
   ).toEqual([]);
+});
+
+test('a snapshot that moves the card closes its open menu', async () => {
+  const job = page.locator(`#board-job-${card.id} .clay-job-card`);
+  await job.click({ button: 'right' });
+  const popup = page.locator('[data-slot="context-menu-content"]');
+  await popup.waitFor();
+  host.daemon.service.board.record(
+    'card',
+    { ...card, state: 'shortlisted' },
+    'system',
+    'Fixture move',
+  );
+  await page.locator(`#stage-shortlisted #board-job-${card.id}`).waitFor();
+  await popup.waitFor({ state: 'detached' });
+  await menu().click();
+  await page.getByRole('menuitem', { name: 'Draft application', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await expect.poll(focusedLabel).toBe(menuName());
 });
 
 // CPU throttling and two delayed saves need their own bounded CI budget.
@@ -383,6 +459,22 @@ test('touch menus fit a phone viewport and reach off-screen statuses through int
   mobile.on('pageerror', (error) => errors.push(error.message));
   try {
     await mobile.goto(`${host.daemon.url}/pipeline`, { waitUntil: 'domcontentloaded' });
+    const body = mobile.getByRole('button', {
+      name: `Open ${card.title} at ${card.company}`,
+      exact: true,
+    });
+    const box = (await body.boundingBox())!;
+    const touch = await mobile.context().newCDPSession(mobile);
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: box.x + 30, y: box.y + 30 }],
+    });
+    await mobile.locator('[data-slot="context-menu-content"]').waitFor();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.detach();
+    await mobile.keyboard.press('Escape');
+    await mobile.locator('[data-slot="context-menu-content"]').waitFor({ state: 'detached' });
+    expect(await mobile.getByRole('dialog').count()).toBe(0);
     await mobile.getByRole('button', { name: menuName(), exact: true }).tap();
     await mobile.getByRole('menuitem', { name: 'Move to…', exact: true }).tap();
     const popup = mobile.locator('[data-slot="dropdown-menu-sub-content"]');

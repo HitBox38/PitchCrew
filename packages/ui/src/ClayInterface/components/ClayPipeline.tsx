@@ -3,6 +3,7 @@ import { DragDropProvider, DragOverlay } from '@dnd-kit/react';
 import { dropStages, stages } from '@/board-stages.ts';
 import { pipelinePlugins, pipelineSensors } from '@/BoardPage/constants.ts';
 import { usePipelineDrag } from '@/BoardPage/hooks/usePipelineDrag.ts';
+import { BoardJobMenus } from '@/BoardPage/components/JobActionsMenu/index.tsx';
 import type { useBoardJobMutations } from '@/BoardPage/hooks/useBoardJobMutations.ts';
 import { jobSignals } from '../signals.ts';
 import { ClayColumn } from './ClayColumn.tsx';
@@ -34,7 +35,12 @@ export const ClayPipeline = ({ filtered, openCard, jobMutations, ...view }: Clay
       onDragStart={startDrag}
       onDragEnd={(event) => void endDrag(event)}
     >
-      <div
+      <BoardJobMenus
+        data={data}
+        disabled={working || !!active}
+        openCard={openCard}
+        moveJob={moveJob}
+        requestDelete={requestDelete}
         className="clay-columns"
         aria-label="Application pipeline"
         aria-busy={!!pending}
@@ -54,10 +60,9 @@ export const ClayPipeline = ({ filtered, openCard, jobMutations, ...view }: Clay
             data={data}
             working={working}
             onOpen={openCard}
-            menuActions={{ moveJob, requestDelete }}
           />
         ))}
-      </div>
+      </BoardJobMenus>
       <DragOverlay dropAnimation={null} className="job-drag-overlay">
         {active ? (
           <div aria-hidden="true">

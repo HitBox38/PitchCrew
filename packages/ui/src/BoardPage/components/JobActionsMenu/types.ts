@@ -5,6 +5,11 @@ export interface JobMenuActions {
   requestDelete: (id: string) => void;
 }
 
+export interface JobMenuFocus {
+  handOff: () => void;
+  restore: () => boolean;
+}
+
 export interface JobActionsMenuProps extends JobMenuActions {
   card: Card;
   data: Snapshot;

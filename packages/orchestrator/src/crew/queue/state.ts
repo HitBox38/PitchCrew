@@ -81,10 +81,26 @@ export const patchQueue = (
     'Updated work queue',
   );
 };
+const requestOrder = (a: ChatRequest, b: ChatRequest) =>
+  a.order - b.order || a.id.localeCompare(b.id);
+
 export const queueRequests = (context: CrewContext, id: string): ChatRequest[] => {
   return unsettledChatRequests(context)
     .filter((r) => laneId(context, r.threadId, r.rootRunId) === id && requestPending(r))
-    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    .sort(requestOrder);
+};
+
+/** The workspace projection needs every lane's pending requests in queue order. */
+export const queueRequestsByLane = (context: CrewContext): Map<string, ChatRequest[]> => {
+  const lanes = new Map<string, ChatRequest[]>();
+  for (const request of unsettledChatRequests(context).filter(requestPending)) {
+    const id = laneId(context, request.threadId, request.rootRunId);
+    const requests = lanes.get(id);
+    if (requests) requests.push(request);
+    else lanes.set(id, [request]);
+  }
+  for (const requests of lanes.values()) requests.sort(requestOrder);
+  return lanes;
 };
 export const queueWaiting = (context: CrewContext, id: string): boolean => {
   return context.board.list<UserInputRequest>('user_input').some((q) => {

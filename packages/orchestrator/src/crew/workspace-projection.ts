@@ -73,11 +73,21 @@ export const workspaceRuns = (board: Board): Run[] => {
   return structuredClone([...runs.values()].reverse());
 };
 
-/** Full deep-review prose is fetched only when opening a report. */
+/** Recent activity keeps the event envelope and milestones; large source and turn bodies live in detail views. */
 export const workspaceEvents = (board: Board): BoardEvent[] => {
   const rows = board.db
     .prepare(
-      `SELECT id, CASE WHEN json_extract(json,'$.kind') IN ('deep_review','review_subagent') THEN json_remove(json,'$.data.originalResume','$.data.finalResume','$.data.before','$.data.after','$.data.assessment') ELSE json END AS json FROM events ORDER BY id DESC LIMIT 100`,
+      `SELECT id, CASE
+         WHEN json_extract(json,'$.kind')='card'
+           THEN json_set(json_remove(json,'$.data.sourceHtml'),'$.data.description','')
+         WHEN json_extract(json,'$.kind')='run'
+           THEN json_patch(json_remove(json,'$.data.configuration','$.data.activity'),
+             json_object('data',json_object(
+               'model',coalesce(nullif(json_extract(json,'$.data.configuration.role.model'),''),json_extract(json,'$.data.model')),
+               'reasoning',coalesce(nullif(json_extract(json,'$.data.configuration.role.reasoning'),''),json_extract(json,'$.data.reasoning')))))
+         WHEN json_extract(json,'$.kind') IN ('deep_review','review_subagent')
+           THEN json_remove(json,'$.data.originalResume','$.data.finalResume','$.data.before','$.data.after','$.data.assessment')
+         ELSE json END AS json FROM events ORDER BY id DESC LIMIT 100`,
     )
     .all() as { id: number; json: string }[];
   return rows.map((row) => ({ ...decodeEvent(row.json), id: row.id }));

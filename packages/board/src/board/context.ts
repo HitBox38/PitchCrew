@@ -43,6 +43,8 @@ export const createBoardContext = (filename: string): BoardContext => {
       -- (kind,id) primary key instead requires sorting every matching JSON document.
       CREATE INDEX IF NOT EXISTS entities_kind ON entities(kind);
       CREATE INDEX IF NOT EXISTS entities_queue_status ON entities(kind,json_extract(json,'$.status')) WHERE kind='run' OR kind='task';
+      CREATE INDEX IF NOT EXISTS entities_run_admission ON entities(id,json_extract(json,'$.status'),json_extract(json,'$.roleId')) WHERE kind='run';
+      CREATE INDEX IF NOT EXISTS entities_pending_participant ON entities(json_extract(json,'$.sourceThreadId'),json_extract(json,'$.roleId')) WHERE kind='user_input' AND json_extract(json,'$.status')='pending';
       CREATE INDEX IF NOT EXISTS entities_thread ON entities(kind,json_extract(json,'$.threadId')) WHERE kind='message' OR kind='run';
       CREATE INDEX IF NOT EXISTS entities_run_card ON entities(kind,json_extract(json,'$.cardId')) WHERE kind='run';
       CREATE INDEX IF NOT EXISTS entities_run_review ON entities(kind,json_extract(json,'$.deepReviewId')) WHERE kind='run';

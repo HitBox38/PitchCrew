@@ -1,6 +1,19 @@
 import { currentEventVersion, decodeEvent, type BoardEvent, type Card } from '@pitchcrew/core';
 import { guardLifecycle } from './lifecycle.ts';
+import { fixedRead } from './fixed-read.ts';
 import type { BoardContext } from './types.ts';
+
+const entityById = fixedRead('SELECT json FROM entities WHERE kind = ? AND id = ?');
+
+/** Read the stored projection, including conversation tombstones used for access checks. */
+export const findStoredEntity = <T>(
+  board: Pick<BoardContext, 'db'>,
+  kind: string,
+  id: string,
+): T | undefined => {
+  const row = entityById(board.db).get(kind, id) as { json: string } | undefined;
+  return row && (JSON.parse(row.json) as T);
+};
 
 export const close = (context: BoardContext): void => {
   context.db.close();
@@ -17,12 +30,10 @@ export const list = <T>(context: BoardContext, kind: BoardEvent['kind']): T[] =>
   ).map((x) => JSON.parse(x.json) as T);
 };
 export const get = <T>(context: BoardContext, kind: BoardEvent['kind'], id: string): T => {
-  const row = context.db
-    .prepare('SELECT json FROM entities WHERE kind = ? AND id = ?')
-    .get(kind, id) as { json: string } | undefined;
-  if (!row || (kind === 'conversation' && JSON.parse(row.json).deletedAt))
+  const entity = findStoredEntity<T & { deletedAt?: string }>(context, kind, id);
+  if (entity === undefined || (kind === 'conversation' && entity.deletedAt))
     throw new Error(`${kind} not found.`);
-  return JSON.parse(row.json) as T;
+  return entity;
 };
 export const record = (
   context: BoardContext,
