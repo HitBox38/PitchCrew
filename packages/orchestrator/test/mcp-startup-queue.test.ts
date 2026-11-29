@@ -31,10 +31,15 @@ it.each([
   'handles a $mode MCP startup error in the queue',
   async ({ mode, launches, status }) => {
     const { directory, request } = await setup();
+    const startupMessages: string[] = [];
     vi.spyOn(adapters.demo, 'chat').mockImplementation((context) =>
       adapters.codex.chat({
         ...context,
         role: { ...context.role, runtime: 'codex' },
+        onMessage: (message) => {
+          if (context.request === 'Start work') startupMessages.push(message);
+          context.onMessage(message);
+        },
         mcp: {
           ...context.mcp,
           env: {
@@ -68,6 +73,10 @@ it.each([
     const delivery = snapshot.chatRequests?.find(({ id }) => id === first.id)?.deliveries[0];
     if (!delivery) throw new Error('Missing startup delivery.');
     expect(delivery.status, delivery.error).toBe(status);
+    expect(startupMessages).toEqual([
+      'Agent started. Preparing a reply…',
+      ...(launches === 2 ? ['Pitchcrew MCP startup timed out. Retrying once.'] : []),
+    ]);
     expect(
       await readFile(
         join(directory, 'roles', 'scout', 'runs', delivery.runId!, 'launches'),

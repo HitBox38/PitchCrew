@@ -13,21 +13,30 @@ it('starts three scoped MCP servers concurrently with one gateway read each', as
   const agentCall = vi.spyOn(daemon.service, 'agentCall');
   const clients: Client[] = [];
   const cases = [
-    { roleId: 'scout', grant: { discoverJobs: true }, tool: 'pitchcrew_import_job_link' },
-    { roleId: 'writer', grant: { computerUse: true }, tool: 'pitchcrew_computer_inspect' },
+    {
+      roleId: 'scout',
+      permissions: { discoverJobs: true },
+      tool: 'pitchcrew_import_job_link',
+    },
+    {
+      roleId: 'writer',
+      permissions: { ...defaultCapabilities, computerUse: true },
+      tool: 'pitchcrew_computer_inspect',
+    },
     {
       roleId: 'reviewer',
-      grant: { reviewPipeline: true, github: true },
+      permissions: { ...defaultCapabilities, reviewPipeline: true, github: true },
       tool: 'pitchcrew_read_pipeline',
     },
   ] as const;
   try {
     const results = await Promise.allSettled(
-      cases.map(async ({ roleId, grant, tool }) => {
+      cases.map(async ({ roleId, permissions, tool }) => {
         const role = board.get<Role>('role', roleId);
+        // Exercise a persisted role that predates the current settings schema.
         board.record(
           'role',
-          { ...role, capabilities: { ...defaultCapabilities, ...grant } },
+          { ...role, capabilities: permissions as Role['capabilities'] },
           'user',
           'Fixture permissions',
         );

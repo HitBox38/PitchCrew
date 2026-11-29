@@ -7,7 +7,7 @@ import { readOnly } from './constants.ts';
 export const registerConnectorsTools = (
   server: McpServer,
   call: AgentCall,
-  permissions: AgentCapabilities,
+  permissions: Partial<AgentCapabilities>,
 ) => {
   for (const [name, tool] of Object.entries(connectorTools)) {
     if (permissions[tool.permission] !== true) continue;

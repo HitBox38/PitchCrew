@@ -14,7 +14,7 @@ import { readOnly } from './constants.ts';
 export const registerComputerTools = (
   server: McpServer,
   call: AgentCall,
-  permissions: AgentCapabilities,
+  permissions: Partial<AgentCapabilities>,
 ) => {
   if (permissions.computerUse === true) {
     if (permissions.assessForms === true)

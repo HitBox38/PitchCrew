@@ -68,13 +68,13 @@ if (purpose === 'source-extraction') {
     registerTrackingTools(server, call);
     const permissions = rolePatch.shape.capabilities
       .unwrap()
-      .nullable()
-      .parse(execution.structuredContent.toolPermissions);
-    if (permissions) {
-      registerPipelineTools(server, call, permissions);
-      registerJobSourceTools(server, call, permissions);
-      registerComputerTools(server, call, permissions);
-      registerConnectorsTools(server, call, permissions);
+      .partial()
+      .safeParse(execution.structuredContent.toolPermissions);
+    if (permissions.success) {
+      registerPipelineTools(server, call, permissions.data);
+      registerJobSourceTools(server, call, permissions.data);
+      registerComputerTools(server, call, permissions.data);
+      registerConnectorsTools(server, call, permissions.data);
     }
   }
 }

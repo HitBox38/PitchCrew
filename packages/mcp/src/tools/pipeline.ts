@@ -13,7 +13,7 @@ import { readOnly } from './constants.ts';
 export const registerPipelineTools = (
   server: McpServer,
   call: AgentCall,
-  permissions: AgentCapabilities,
+  permissions: Partial<AgentCapabilities>,
 ) => {
   if (permissions.reviewPipeline !== true) return;
   server.registerTool(

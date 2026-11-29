@@ -89,8 +89,18 @@ const withMcpStartupRetry = async <Context extends RunContext | ChatContext, Res
       !pitchcrewHandshakeTimeout.test(error.message)
     )
       throw error;
-    context.onMessage('Pitchcrew MCP startup timed out. Retrying once.');
-    return launch(attemptContext, read);
+    let retryStarted = false;
+    return launch(
+      {
+        ...attemptContext,
+        onMessage: (message) => {
+          const status = retryStarted ? message : 'Pitchcrew MCP startup timed out. Retrying once.';
+          retryStarted = true;
+          context.onMessage(status);
+        },
+      },
+      read,
+    );
   }
 };
 

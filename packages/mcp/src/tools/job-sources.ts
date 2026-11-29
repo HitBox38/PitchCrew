@@ -7,7 +7,7 @@ import { readOnly } from './constants.ts';
 export const registerJobSourceTools = (
   server: McpServer,
   call: AgentCall,
-  permissions: AgentCapabilities,
+  permissions: Partial<AgentCapabilities>,
 ) => {
   if (permissions.discoverJobs !== true) return;
   server.registerTool(
