@@ -93,9 +93,6 @@
 .pending-question-preview::before {
   content: ': ';
 }
-.pending-question-trigger[data-panel-open] .pending-question-preview {
-  display: none;
-}
 .pending-question-trigger > .role-avatar {
   flex: 0 0 22px;
 }
@@ -388,8 +385,10 @@
   gap: 8px;
   padding: 15px;
 }
-.user-question-message small {
+.user-question-message > small {
   color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.45;
 }
 .user-question-record {
   display: flex;

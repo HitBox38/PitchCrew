@@ -272,7 +272,8 @@ test('shows a waiting review once across sheet entry points and keeps independen
       threadId: thread.id,
       sourceThreadId: thread.id,
       messageId: `question-message-${card.id}`,
-      question: 'Which evidence should I use?',
+      question: 'Which evidence should I use?\nList **one** example.',
+      applicationRequirementId: 'experience',
       continuationNotes: 'Continue the review.',
       options: [],
       multiSelect: false,
@@ -296,9 +297,16 @@ test('shows a waiting review once across sheet entry points and keeps independen
   expect(await chips.getAttribute('href')).toBe(`/chat/${thread.id}?run=${worker.id}`);
   // The dock quotes the question and answers it in place with the chat's own form.
   const dock = page.locator('.detail-footer');
-  await dock.getByText('Reviewer asks: “Which evidence should I use?”', { exact: true }).waitFor();
+  await dock
+    .getByText('Reviewer asks: “Which evidence should I use? List **one** example.”', {
+      exact: true,
+    })
+    .waitFor();
   await page.getByRole('button', { name: 'Answer here', exact: true }).click();
   await dock.getByRole('button', { name: 'Answer and continue', exact: true }).waitFor();
+  expect(await dock.locator('.user-question-title').innerText()).toBe(
+    'Which evidence should I use?\nList **one** example.',
+  );
   // While answering, the form carries the question and Hide only folds it away.
   expect(await dock.getByRole('button', { name: 'Answer in job chat', exact: true }).count()).toBe(
     0,

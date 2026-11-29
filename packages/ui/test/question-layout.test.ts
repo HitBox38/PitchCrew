@@ -313,7 +313,11 @@ test('keeps history and the answer footer reachable beside an expanded long ques
   }
   await page.locator('.pending-question-trigger').click();
   await expect.poll(() => answer.isVisible()).toBe(false);
-  await page.locator('.user-question-record').waitFor();
+  const summary = 'Please review these application requirements before I continue.';
+  expect(await dock.locator('.pending-question-preview').textContent()).toBe(summary);
+  expect(await page.locator('.user-question-record > p').textContent()).toBe(
+    `Submitter asked: ${summary}`,
+  );
   const composer = page.locator('.chat-textarea');
   await composer.fill('A separate composer draft.');
   await page.getByRole('button', { name: 'Answer question', exact: true }).click();

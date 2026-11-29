@@ -3,6 +3,7 @@ import type { UserInputRequest } from '@pitchcrew/core';
 import { defaultRehypePlugins } from 'streamdown';
 import { MarkdownContent } from '@/components/MarkdownContent/index.tsx';
 import { noRemoteImages } from '@/components/ai-elements/message/constants.tsx';
+import { isBoundQuestion } from '@/lib/question-preview.ts';
 
 const rehypePlugins = Object.entries(defaultRehypePlugins).flatMap(([name, plugin]) =>
   name === 'raw' ? [] : [plugin],
@@ -32,9 +33,8 @@ export const QuestionPrompt = ({
       id={labelled ? `question-title-${question.id}` : undefined}
       className="user-question-title"
     >
-      {/* Bound application prompts quote the exact requirement or form label. */}
-      {question.applicationContextRevision && !question.personalApplicationAnswer ? (
-        question.question
+      {isBoundQuestion(question) ? (
+        <span className="whitespace-pre-wrap">{question.question}</span>
       ) : (
         <QuestionMarkdown>{question.question}</QuestionMarkdown>
       )}

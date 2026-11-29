@@ -290,10 +290,6 @@
   border: 0;
   border-radius: 14px 15px 13px 14px;
 }
-.chat-workspace .user-question-message > small {
-  font-size: var(--text-caption);
-  line-height: 1.45;
-}
 .chat-workspace .user-question-message > [data-slot='button'] {
   margin-top: 4px;
 }

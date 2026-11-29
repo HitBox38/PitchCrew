@@ -694,8 +694,11 @@ test('decides each seeded kind in place, leaving record lines and opening the ne
 
   // A question never sends itself here: a suggestion, clicked or keyed, only selects; the detail
   // field keeps the choice; only Answer and continue posts.
-  await openRow(keys().question);
   const umbra = row(keys().question);
+  expect(await umbra.locator('.needs-ask').textContent()).toBe(
+    'Which project should lead the cover letter?',
+  );
+  await openRow(keys().question);
   // It reads as every open row does: the question itself is the headline, its reason the evidence,
   // then who asked and what waits, the suggestions, Answer
   // and continue first at the left, and the consequence under the verbs.

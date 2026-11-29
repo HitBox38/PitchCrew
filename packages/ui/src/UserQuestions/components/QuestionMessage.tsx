@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import type { Snapshot, UserInputRequest } from '@pitchcrew/core';
 import { Button } from '@pitchcrew/design-system/button';
 import { StatusBead } from '@/ClayInterface/components/StatusBead.tsx';
+import { questionPreview } from '@/lib/question-preview.ts';
 import { useQuestionDock } from '../QuestionDockProvider.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
 
@@ -20,11 +21,12 @@ export const QuestionMessage = ({
   if (question.status === 'pending' && dock.open) return null;
   if (question.status === 'pending' && dock.present) {
     const name = data.roles.find((role) => role.id === question.roleId)?.name ?? question.roleId;
+    const preview = questionPreview(question);
     return (
       <div className="user-question-record">
         <StatusBead status="waiting" />
-        <p title={question.question}>
-          <strong>{name} asked:</strong> {question.question}
+        <p title={preview}>
+          <strong>{name} asked:</strong> {preview}
         </p>
         {!dock.open ? (
           <Button variant="ghost" size="sm" onClick={() => onAnswer(question.id)}>
