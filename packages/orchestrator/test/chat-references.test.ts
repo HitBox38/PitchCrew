@@ -12,6 +12,93 @@ import { instructionsFor } from '../../adapters/src/process/prompts.ts';
 import { setup, cleanup, waitForSnapshot } from './helpers/daemon.ts';
 afterEach(cleanup);
 
+it('recomputes queued edits from leading addresses without adding later mentioned recipients', async () => {
+  const { request, daemon } = await setup();
+  let finish!: (result: ChatResult) => void;
+  const turns: ChatContext[] = [];
+  vi.spyOn(adapters.demo, 'chat').mockImplementation((context) => {
+    turns.push(context);
+    return turns.length === 1
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : Promise.resolve({ reply: 'Done.' });
+  });
+  const group = daemon.service.createConversation({
+    title: 'Queued revision',
+    participants: ['writer', 'reviewer'],
+  });
+  await request(`/conversations/${group.id}/messages`, 'POST', {
+    content: '@writer Hold this turn.',
+  });
+  await vi.waitFor(() => expect(turns).toHaveLength(1));
+  const queued = (
+    await request<ChatRequest>(`/conversations/${group.id}/messages`, 'POST', {
+      content: '@writer @reviewer Check this.',
+    })
+  ).result;
+  expect(queued.deliveries.map((d) => d.roleId)).toEqual(['writer', 'reviewer']);
+  const edited = await request<ChatRequest>(`/chat-requests/${queued.id}`, 'PUT', {
+    action: 'edit',
+    content: '@writer Revise first. After saving, @reviewer should check.',
+  });
+  expect(edited.response.status).toBe(200);
+  expect(
+    daemon.service.board
+      .get<ChatRequest>('chat_request', queued.id)
+      .deliveries.map((d) => d.roleId),
+  ).toEqual(['writer']);
+  finish({ reply: 'Done.' });
+  await waitForSnapshot(
+    request,
+    (s) =>
+      s.chatRequests?.some(
+        (r) => r.id === queued.id && r.deliveries.every((d) => d.status === 'completed'),
+      ) ?? false,
+  );
+  expect(turns.map((turn) => turn.role.id)).toEqual(['writer', 'writer']);
+});
+
+it('delivers a Writer-addressed revision only to Writer while preserving a later Reviewer reference', async () => {
+  const { request, daemon } = await setup();
+  const turns: ChatContext[] = [];
+  vi.spyOn(adapters.demo, 'chat').mockImplementation(async (context) => {
+    turns.push(context);
+    return { reply: 'Revision discussed.' };
+  });
+  const card = daemon.service.createCard({ company: 'Fictional Systems', title: 'Engineer' });
+  daemon.service.board.record('card', { ...card, state: 'changes_requested' }, 'system', 'Fixture');
+  const group = daemon.service.createConversation({
+    title: 'Revision fixture',
+    participants: ['writer', 'reviewer'],
+    cardId: card.id,
+  });
+  const content =
+    '@writer Revise the packet. Do not queue Reviewer until that revision is saved. After the packet is saved, @reviewer should independently re-review.';
+  const sent = await request<ChatRequest>(`/conversations/${group.id}/messages`, 'POST', {
+    content,
+  });
+  expect(sent.response.status).toBe(202);
+  expect(sent.result.deliveries.map((d) => d.roleId)).toEqual(['writer']);
+  expect(
+    sent.result.references?.filter((ref) => ref.kind === 'agent').map((ref) => ref.id),
+  ).toEqual(['writer', 'reviewer']);
+  await waitForSnapshot(
+    request,
+    (s) =>
+      s.chatRequests?.some(
+        (r) => r.id === sent.result.id && r.deliveries.every((d) => d.status === 'completed'),
+      ) ?? false,
+  );
+  expect(turns.map((turn) => turn.role.id)).toEqual(['writer']);
+  daemon.service.board.rebuild();
+  expect(
+    daemon.service.board
+      .get<ChatRequest>('chat_request', sent.result.id)
+      .deliveries.map((d) => d.roleId),
+  ).toEqual(['writer']);
+});
+
 it('saves server-owned reference labels and digests, routes only real mentions and passes selected skills to the runtime', async () => {
   const { request, daemon } = await setup();
   const contexts: ChatContext[] = [];

@@ -21,8 +21,8 @@ export const nameList = (names: string[]) => {
 };
 
 /**
- * Shares the daemon's routing rule: @mentions of participants address only them, and an
- * unaddressed message goes to every participant. Mentions of non-participants leave no target.
+ * Shares the daemon's routing rule: leading addresses take precedence over later mentions.
+ * Without leading addresses, inline mentions target participants; no mentions means everyone.
  */
 export const messageTargets = (draft: string, participants: string[]) => {
   return mentionedParticipants(draft, participants);

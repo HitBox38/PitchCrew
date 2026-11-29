@@ -16,6 +16,8 @@ The remote listener exposes only MCP, OAuth discovery/registration/token/revocat
 
 ## Local desktop apps
 
+For `pitchcrew_send_message`, put immediate recipients at the start: `@writer Revise first. After saving, @reviewer should re-review.` queues only Writer. Later mentions do not schedule future work; send Reviewer a separate message after the save, or use an authorized agent handoff after saving. Multiple leading addresses queue those agents now. The server's attribution prefix does not affect routing. Without leading addresses, inline mentions retain their existing routing behavior. See [chat addressing](chat-references.md#contracts-and-dispatch).
+
 In the desktop app or local browser UI, open **Settings → Accounts → Local agent apps**. Turn on **Allow external agents** for reads, optionally enable **Allow changes and crew messages**, then copy the displayed MCP configuration into your desktop agent app. The generated configuration uses the running daemon's Bun executable, CLI entry and workspace settings, including in standalone installations. Reconnect clients after changing permissions. The command paths must remain available; regenerate the configuration if you move or reinstall the app. Disabling this local access revokes local clients; remote apps have separate grants above. Search Settings or the command palette for “MCP” to find these controls.
 
 ### Repository CLI

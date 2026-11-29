@@ -16,6 +16,7 @@ export const askUser = (
   capability: RunCapability,
   data: unknown,
   effect: (action: () => void) => void = (action) => action(),
+  profileEditConfirmation?: UserInputRequest['profileEditConfirmation'],
 ) => {
   const input = applicationUserQuestionInput.parse(data);
   const run = context.board.get<Run>('run', capability.runId);
@@ -85,6 +86,7 @@ export const askUser = (
   const question: UserInputRequest = {
     ...input,
     ...(applicationContextRevision ? { applicationContextRevision } : {}),
+    ...(profileEditConfirmation ? { profileEditConfirmation } : {}),
     id: randomUUID(),
     threadId: target.id,
     sourceThreadId,

@@ -4,6 +4,7 @@ import { queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
 import { QueueBusyError, launchProblem } from './queue/admission.ts';
+import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
 import {
   ensureQueue,
   patchQueue,
@@ -25,6 +26,7 @@ import { cancelUserQuestions, waitingOnUser } from './user-input/lifecycle.ts';
 import { randomUUID } from 'node:crypto';
 import {
   chatInput,
+  type Card,
   type ChatRequest,
   type Run,
   type ChatMessage,
@@ -119,8 +121,14 @@ const sendConversationPrepared = async (
   const item = conversation(context, id);
   if (item.kind === 'history' || item.kind === 'agent_dm')
     throw new Error('This conversation is read-only.');
-  const references = resolveChatReferences(context, item, input.content, input.references);
-  const targets = messageRecipients(input.content, item);
+  const references = resolveChatReferences(
+    context,
+    item,
+    input.content,
+    input.references,
+    external,
+  );
+  const targets = messageRecipients(input.content, item, external);
   if (!targets.length) throw new Error('Mention an agent participating in this conversation.');
   const eligible = targets.filter((id) => {
     const role = context.board.get<Role>('role', id);
@@ -234,6 +242,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           continue;
         }
         if (waitingOnUser(context, request.threadId, delivery.roleId)) continue;
+        let continuationPurpose: Run['purpose'];
         if (current.userInputId) {
           const question = context.board.get<import('@pitchcrew/core').UserInputRequest>(
             'user_input',
@@ -248,6 +257,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             );
             continue;
           }
+          continuationPurpose = origin.purpose;
         }
         const queue = ensureQueue(context, current.threadId, current.rootRunId);
         if (!requestIsHead(context, current)) {
@@ -264,6 +274,29 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             roleId: delivery.roleId,
             rootRunId: current.rootRunId ?? current.id,
           })
+        )
+          continue;
+        const deepRequest =
+          current.deepReviewRequest ??
+          (current.boardAction === 'deep-review' ? { cardId: item.cardId! } : undefined);
+        const applicationDraft =
+          current.boardAction === 'draft' || continuationPurpose === 'application-draft';
+        const packetEvaluation =
+          current.boardAction === 'reevaluate' || continuationPurpose === 'packet-evaluation';
+        const mayReview = current.boardAction
+          ? current.boardAction === 'review'
+          : current.mode === 'workflow' && !applicationDraft && !packetEvaluation;
+        if (
+          !deepRequest &&
+          mayReview &&
+          skipStaleWorkflowDelivery(
+            context,
+            current,
+            delivery.roleId,
+            item.cardId
+              ? context.board.list<Card>('card').find((card) => card.id === item.cardId)
+              : undefined,
+          )
         )
           continue;
         const problem = await requestProblem(context, current);
@@ -311,9 +344,6 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
         delivery.status = 'running';
         saveRequest(context, current);
         try {
-          const deepRequest =
-            current.deepReviewRequest ??
-            (current.boardAction === 'deep-review' ? { cardId: item.cardId! } : undefined);
           const savedReview = deepRequest?.resumeId
             ? context.board.get<import('@pitchcrew/core').DeepReview>(
                 'deep_review',
@@ -339,26 +369,8 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
                     rootRunId: current.rootRunId ?? current.id,
                     content: current.content,
                   },
-                  current.boardAction === 'draft' ||
-                    (current.userInputId
-                      ? context.board.get<Run>(
-                          'run',
-                          context.board.get<import('@pitchcrew/core').UserInputRequest>(
-                            'user_input',
-                            current.userInputId,
-                          ).runId,
-                        ).purpose === 'application-draft'
-                      : false),
-                  current.boardAction === 'reevaluate' ||
-                    (current.userInputId
-                      ? context.board.get<Run>(
-                          'run',
-                          context.board.get<import('@pitchcrew/core').UserInputRequest>(
-                            'user_input',
-                            current.userInputId,
-                          ).runId,
-                        ).purpose === 'packet-evaluation'
-                      : false),
+                  applicationDraft,
+                  packetEvaluation,
                 )
               : await context.startChatRun(
                   role.id,
@@ -401,6 +413,18 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             }
             continue;
           }
+          if (error instanceof StaleWorkflowError) {
+            skipStaleWorkflowDelivery(
+              context,
+              context.board.get<ChatRequest>('chat_request', current.id),
+              role.id,
+              item.cardId
+                ? context.board.list<Card>('card').find((card) => card.id === item.cardId)
+                : undefined,
+              error.message,
+            );
+            continue;
+          }
           if (current.deepReviewRequest?.resumeId)
             failReviewContinuation(
               context,
@@ -432,6 +456,31 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
     }
   }
 };
+/** Complete an inapplicable review delivery so later work on the job can continue. */
+const skipStaleWorkflowDelivery = (
+  context: CrewContext,
+  request: ChatRequest,
+  roleId: string,
+  card: Card | undefined,
+  message?: string,
+): boolean => {
+  const role = context.board.list<Role>('role').find((item) => item.id === roleId);
+  if (!role || !card) return false;
+  const skip = message ?? workflowStateSkip(role, card);
+  if (!skip) return false;
+  const latest = context.board.get<ChatRequest>('chat_request', request.id);
+  const entry = latest.deliveries.find((delivery) => delivery.roleId === roleId);
+  if (!entry || (entry.status !== 'queued' && entry.status !== 'running')) return false;
+  entry.status = 'cancelled';
+  entry.error = skip;
+  saveRequest(context, latest);
+  const thread = context.board
+    .list<Conversation>('conversation')
+    .find((item) => item.id === latest.threadId);
+  context.addMessage(latest.threadId, 'system', roleId, skip, thread?.cardId ?? null, null);
+  return true;
+};
+
 /** The user assigns one message to several agents; the conversation's lead collects their results. */
 export const sendDelegation = async (
   context: CrewContext,
@@ -546,8 +595,14 @@ export const updateRequest = (context: CrewContext, id: string, data: unknown): 
     if (input.content === undefined || (!input.content && !request.attachments.length))
       throw new Error('Write a message or attach a file.');
     const item = conversation(context, request.threadId);
-    const references = resolveChatReferences(context, item, input.content, input.references);
-    const targets = messageRecipients(input.content, item);
+    const references = resolveChatReferences(
+      context,
+      item,
+      input.content,
+      input.references,
+      request.external,
+    );
+    const targets = messageRecipients(input.content, item, request.external);
     if (!targets.length) throw new Error('Mention an agent participating in this conversation.');
     const paused = request.deliveries.some((delivery) =>
       deliveryLifecycle.is('stopped', delivery.status),
