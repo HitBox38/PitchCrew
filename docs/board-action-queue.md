@@ -66,7 +66,7 @@ Delegates of one [delegation round](delegation-rounds.md) run concurrently withi
 
 A failed request pauses only its own job or standalone conversation queue and releases its workspace slot. The remaining requests stay saved. Other queues continue independently.
 
-The failed entry offers **Retry** or **Skip and continue**. Failures are not automatically retried. Continuing after a skip does not waive the remaining requests' prerequisites or existing approval gates.
+The failed entry offers **Retry** or **Skip and continue**. Codex gets one additional launch within the same run if the required Pitchcrew MCP handshake times out before the CLI emits any session or turn events. If that attempt fails, the queue pauses as usual. Continuing after a skip still checks the remaining requests' prerequisites and approval gates.
 
 ## Stop and resume
 

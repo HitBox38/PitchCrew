@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { mcpGatewayTools, mcpConnectorTools } from '@pitchcrew/core';
+import { defaultCapabilities, mcpGatewayTools, mcpConnectorTools } from '@pitchcrew/core';
 import { connectorTools } from '../src/connectors/tools.ts';
 import { registerQualityTools } from '../src/tools/quality.ts';
 import { registerDiagnosticTools } from '../src/tools/diagnostics.ts';
@@ -16,33 +16,30 @@ import { registerDeepReviewTools } from '../src/tools/deep-reviews.ts';
 import { registerRoutineTools } from '../src/tools/routines.ts';
 import { registerLinkedInTools } from '../src/tools/linkedin.ts';
 
-it('keeps reviewed telemetry names aligned with all advertised production tools', async () => {
+it('keeps reviewed telemetry names aligned with all advertised production tools', () => {
   const server = new McpServer({ name: 'fixture', version: '1.0.0' });
   const register = vi.spyOn(server, 'registerTool');
-  const call = vi.fn().mockResolvedValue({
-    content: [],
-    structuredContent: {
-      enabled: true,
-      assessForms: true,
-      recordSubmissions: true,
-      reviewPipeline: true,
-      proposeCrewChanges: true,
-      discoverJobs: true,
-      readApplications: true,
-      trackApplications: true,
-    },
-  });
+  const call = vi.fn();
+  const permissions = {
+    ...defaultCapabilities,
+    computerUse: true,
+    assessForms: true,
+    recordSubmissions: true,
+    reviewPipeline: true,
+    proposeCrewChanges: true,
+    discoverJobs: true,
+  };
   registerCrewTools(server, call);
   registerSkillTools(server, call);
   registerDiagnosticTools(server, call);
   registerQualityTools(server, call);
   registerLinkedInTools(server, call);
   registerPacketTools(server, call);
-  await registerComputerTools(server, call);
-  await registerTrackingTools(server, call);
-  await registerPipelineTools(server, call);
+  registerComputerTools(server, call, permissions);
+  registerTrackingTools(server, call);
+  registerPipelineTools(server, call, permissions);
   registerProfileTools(server, call);
-  await registerJobSourceTools(server, call);
+  registerJobSourceTools(server, call, permissions);
   registerRoutineTools(server, call);
   registerDeepReviewTools(server, call);
   registerDeepReviewTools(server, call, 'parent');

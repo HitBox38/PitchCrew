@@ -1,12 +1,15 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { jobLinkImportInput, jobScanInput } from '@pitchcrew/core';
+import { jobLinkImportInput, jobScanInput, type AgentCapabilities } from '@pitchcrew/core';
 import type { AgentCall } from './client.ts';
 import { readOnly } from './constants.ts';
 
 /** Registered only for roles with discoverJobs; the daemon rechecks the capability on each call. */
-export const registerJobSourceTools = async (server: McpServer, call: AgentCall) => {
-  const access = await call('job_discovery_access');
-  if (access.structuredContent?.discoverJobs !== true) return;
+export const registerJobSourceTools = (
+  server: McpServer,
+  call: AgentCall,
+  permissions: Partial<AgentCapabilities>,
+) => {
+  if (permissions.discoverJobs !== true) return;
   server.registerTool(
     'pitchcrew_import_job_link',
     {
