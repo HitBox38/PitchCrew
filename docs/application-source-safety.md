@@ -136,6 +136,8 @@ The starter catalog includes a bundled `prompt-injection-guard`, assigned to all
 
 An ordinary chat role with `manageWorkflow` can use `pitchcrew_update_job` to correct saved company, title, location or salary without fetching the source again. Only supplied fields change. Corrections share the posting-refresh transaction's invalidation of fit, application context, packet review evidence, form assessments and unused export/browser approvals; existing packet files and user bookkeeping remain. Identical corrections preserve existing confirmation and approvals. Other active job work, card ownership and uncertain submissions block changes, with an exemption for the editing chat itself. Correcting metadata never confirms a brief or rewrites a packet: fresh user confirmation and isolated drafting/review still apply. See [role permissions](roles.md).
 
+If a queued first draft lacks a current brief, the assigned agent prepares it in a separate restricted source-extraction run. The draft remains pending until the user explicitly confirms the brief and any applicable form requirements, and has shortlisted the job.
+
 ## Confirmed application form requirements
 
 Inspection combines the associated HTML labels and uses a control's title when it has no other accessible label, before falling back to its internal name. If a custom widget exposes its question only visually, the user can add that question under **Brief and requirements**, select **Needs my personal answer**, and confirm it. Writer and Reviewer can then ask by requirement ID.

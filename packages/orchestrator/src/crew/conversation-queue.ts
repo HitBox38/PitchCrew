@@ -1,3 +1,5 @@
+import { extractApplicationContext } from './application-context/extraction.ts';
+import { preparesDraftBrief } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
 import { queuedChatRequests } from './queue/queries.ts';
@@ -350,6 +352,18 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
                 deepRequest.resumeId,
               )
             : undefined;
+          const card =
+            item.cardId && current.mode === 'workflow'
+              ? context.board.get<Card>('card', item.cardId)
+              : undefined;
+          if (card && preparesDraftBrief(current, role, card)) {
+            await extractApplicationContext(context, card.id, role.id, {
+              threadId: current.threadId,
+              rootRunId: current.rootRunId ?? current.id,
+              requestId: current.id,
+            });
+            continue;
+          }
           const run = deepRequest
             ? await startDeepReview(
                 context,
