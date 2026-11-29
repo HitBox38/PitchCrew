@@ -427,6 +427,46 @@ it('uses the public structured-page Fetch from link feature for external jobs', 
   expect(card.discovery).toBeUndefined();
 });
 
+it('creates a URL-only hosted Comeet job without configuring a source and redacts its public token', async () => {
+  const { daemon, directory } = await setup();
+  const token = new URL(postingLinks.comeetEmbed.link).searchParams.get('token')!;
+  daemon.service.jobSources.readPage = async (url) => ({
+    url,
+    html: `<script>COMPANY_DATA = ${JSON.stringify({ company_uid: 'A1.B2C', token })};</script>`,
+  });
+  const { fetcher, calls } = recordedPostings();
+  daemon.service.jobSources.fetch = fetcher;
+  await enableExternalAccess(directory, true);
+  const client = await connect(directory, Number(new URL(daemon.url).port));
+  const result = await client.callTool({
+    name: 'pitchcrew_create_job',
+    arguments: { url: postingLinks.comeet.link },
+  });
+  expect(result.isError).not.toBe(true);
+  const { card } = result.structuredContent as { card: Card };
+  expect(card).toMatchObject({
+    company: 'Wingtip Analytics',
+    title: 'Senior Backend Engineer',
+    discovery: { provider: 'comeet' },
+  });
+  expect(JSON.stringify(result)).not.toContain(token);
+  expect(JSON.stringify(daemon.service.board.events())).not.toContain(token);
+  expect(calls).toHaveLength(1);
+  expect(await daemon.service.jobSources.list()).toEqual([]);
+  daemon.service.jobSources.fetch = async () => {
+    throw new Error('Offline');
+  };
+  const retry = await client.callTool({
+    name: 'pitchcrew_create_job',
+    arguments: { url: postingLinks.comeet.link },
+  });
+  expect(retry.structuredContent).toEqual({
+    status: 'duplicate',
+    duplicates: [{ id: card.id, state: 'lead' }],
+  });
+  expect(daemon.service.board.list('card')).toHaveLength(1);
+});
+
 it('requests original text after a failed external fetch and saves the supplied description verbatim', async () => {
   const { daemon, directory } = await setup();
   let reads = 0;

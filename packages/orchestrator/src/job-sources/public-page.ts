@@ -78,7 +78,7 @@ interface PublicJobPage {
   html: string;
 }
 export type ReadJobPage = (url: string, signal: AbortSignal) => Promise<PublicJobPage>;
-const maxBytes = 400_000;
+const maxBytes = 800_000;
 
 /** No cookies, scripts or subresources. Every redirect gets a new public-address check. */
 export const readPublicJobPage: ReadJobPage = async (value, cancellation) => {

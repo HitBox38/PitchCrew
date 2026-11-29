@@ -10,7 +10,13 @@ import {
 import { isProviderJobHost, recognizePublicJobLink } from '@pitchcrew/core/public-job-links';
 import { fetchBoard } from './fetch.ts';
 import { htmlToText } from './html.ts';
-import { lookupDeadlineMs, lookupJobLink, type LookupDependencies } from './lookup.ts';
+import {
+  comeetSourceNeeded,
+  lookupDeadlineMs,
+  lookupJobLink,
+  type LookupDependencies,
+} from './lookup.ts';
+import { comeetPageLink } from './comeet-page.ts';
 import { structuredJobDetails } from './page-details.ts';
 import type { ReadJobPage } from './public-page.ts';
 
@@ -67,14 +73,15 @@ export const lookupPublicJobLink = async (
     signal: AbortSignal.any([provided.signal, AbortSignal.timeout(lookupDeadlineMs)]),
   };
   const provider = await lookupJobLink({ url }, dependencies);
-  if (provider.status !== 'unrecognized') return provider;
+  const hostedComeet = provider.status === 'failed' && provider.reason === comeetSourceNeeded;
+  if (provider.status !== 'unrecognized' && !hostedComeet) return provider;
   const link = recognizePublicJobLink(url);
-  if (!link) return provider;
+  if (!link && !hostedComeet) return provider;
   try {
     dependencies.signal.throwIfAborted();
     let details;
     let resolvedUrl = url.trim();
-    if (link.kind === 'smartrecruiters') {
+    if (link?.kind === 'smartrecruiters') {
       details = await smartRecruiters(link, dependencies);
     } else {
       const page = await dependencies.limiter.schedule(
@@ -83,6 +90,9 @@ export const lookupPublicJobLink = async (
         dependencies.signal,
       );
       dependencies.signal.throwIfAborted();
+      const comeet = comeetPageLink(page.html, page.url);
+      if (comeet) return lookupJobLink({ url: comeet }, dependencies);
+      if (hostedComeet) return provider;
       const resolved = recognizeJobLink(page.url);
       if (resolved.recognized) return lookupJobLink({ url: page.url }, dependencies);
       if (isProviderJobHost(new URL(page.url).hostname)) return unsupported(resolved.reason);
@@ -97,7 +107,7 @@ export const lookupPublicJobLink = async (
     const prefill = {
       ...details,
       url: resolvedUrl,
-      jobIdentifier: link.kind === 'smartrecruiters' ? link.id : '',
+      jobIdentifier: link?.kind === 'smartrecruiters' ? link.id : '',
     };
     const duplicates = dependencies.board
       .list<Card>('card')
@@ -116,12 +126,15 @@ export const lookupPublicJobLink = async (
         state,
       })),
     };
-  } catch {
+  } catch (error) {
     if (dependencies.signal.aborted)
       return { status: 'failed', reason: 'The lookup was cancelled.' };
-    return unsupported(
-      'Could not read this public posting automatically. Ask Scout to read it, or paste the posting text.',
-    );
+    return {
+      status: hostedComeet ? 'failed' : 'unrecognized',
+      reason: hostedComeet
+        ? comeetSourceNeeded
+        : `Could not read this public posting automatically${error instanceof Error && /^The job (page|URL)/.test(error.message) ? `: ${error.message}` : '.'} Retry the link or paste the complete posting text.`,
+    };
   }
 };
 

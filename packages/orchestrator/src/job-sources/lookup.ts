@@ -94,16 +94,28 @@ const readPosting = async (
   let body: unknown;
   try {
     const url = postingEndpoint(link, token);
-    body = await limiter.schedule(
-      link.provider,
-      () =>
-        fetchBoard(observed, url, {
-          signal,
-          statusMessages,
-          ...(timeoutMs ? { timeoutMs } : {}),
-        }),
-      signal,
-    );
+    const request = () =>
+      limiter.schedule(
+        link.provider,
+        () =>
+          fetchBoard(observed, url, {
+            signal,
+            statusMessages,
+            ...(timeoutMs || link.provider === 'ashby' ? { timeoutMs: timeoutMs ?? 5_000 } : {}),
+          }),
+        signal,
+      );
+    try {
+      body = await request();
+    } catch (error) {
+      const transient =
+        status >= 500 ||
+        (error instanceof Error && /timed out|Could not reach/.test(error.message));
+      if (link.provider !== 'ashby' || !transient || signal.aborted) throw error;
+      // One retry fits inside the overall lookup deadline, including provider spacing.
+      status = 0;
+      body = await request();
+    }
   } catch (error) {
     if (status === 404 && !statusMessages?.[404])
       throw new Error(
@@ -205,8 +217,8 @@ export const lookupJobLink = async (
   };
 };
 
-/** A lookup waits behind any running scan's provider spacing, then makes one request. */
-export const lookupDeadlineMs = 60_000;
+/** Includes provider spacing and Ashby's single transient retry. */
+export const lookupDeadlineMs = 15_000;
 
 /**
  * Fixed official single-posting endpoints. Only the validated board name and job ID vary.
@@ -257,4 +269,4 @@ export interface LookupDependencies {
 const sameBoard = (source: JobSource, link: JobLink) =>
   source.provider === link.provider && source.slug.toLowerCase() === link.board.toLowerCase();
 export const comeetSourceNeeded =
-  'Add this company as a Comeet source in Settings > Job sources to fetch its postings.';
+  'This Comeet lookup requires a public careers token. Paste an embedded Comeet link containing token=, add the company in Settings > Job sources, or supply company, title and the complete original posting description. Nothing was saved.';
