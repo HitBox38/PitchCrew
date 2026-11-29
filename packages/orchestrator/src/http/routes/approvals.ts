@@ -1,6 +1,6 @@
-import type { Card } from '@pitchcrew/core';
+import type { Approval, Card, ComputerApproval } from '@pitchcrew/core';
 import { assertReviewedContext, digestPacket } from '@pitchcrew/board';
-import { prepareVerifiedArtifacts, systemFonts } from '@pitchcrew/packet';
+import { artifactPages, prepareVerifiedArtifacts, systemFonts } from '@pitchcrew/packet';
 import { resolveSubmission } from '@pitchcrew/mcp/computer';
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
@@ -9,6 +9,13 @@ import type { IdRoute } from '../types.ts';
 import { CrewService } from '../../service.ts';
 
 export const registerApprovalsRoutes = (app: FastifyInstance, service: CrewService) => {
+  app.get<IdRoute>('/api/approvals/:id', async (req) => {
+    const approval = service.board.get<Approval>('approval', req.params.id);
+    return { approval, artifactPages: await artifactPages(approval.artifacts ?? []) };
+  });
+  app.get<IdRoute>('/api/computer-approvals/:id', (req) => ({
+    approval: service.board.get<ComputerApproval>('computer_approval', req.params.id),
+  }));
   app.post<IdRoute>('/api/cards/:id/approval', async (req, res) => {
     const { formats, layout } = z
       .object({

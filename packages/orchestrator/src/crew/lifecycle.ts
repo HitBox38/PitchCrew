@@ -8,6 +8,7 @@ import {
   workspaceEvents,
 } from './workspace-projection.ts';
 import { workspaceMessages, runsWithStatus } from '@pitchcrew/board';
+import { workspaceApprovals, workspaceComputerApprovals } from './workspace-approvals.ts';
 import { activityRuns, finishChatActivity, restoreActivityCheckpoints } from './chat-activity.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { endQuestionTurn } from './user-input/lifecycle.ts';
@@ -252,8 +253,12 @@ export const snapshot = async (
     runs: options?.workspace
       ? workspaceRuns(context.board)
       : context.board.list<Run>('run').reverse(),
-    approvals: context.board.list<Approval>('approval').reverse(),
-    computerApprovals: context.board.list<ComputerApproval>('computer_approval').reverse(),
+    approvals: options?.workspace
+      ? workspaceApprovals(context.board)
+      : context.board.list<Approval>('approval').reverse(),
+    computerApprovals: options?.workspace
+      ? workspaceComputerApprovals(context.board)
+      : context.board.list<ComputerApproval>('computer_approval').reverse(),
     events: options?.workspace ? workspaceEvents(context.board) : context.board.events(),
     profileProposals: context.board.list('profile_proposal'),
     profile,
@@ -276,7 +281,9 @@ export const snapshot = async (
     connectors: context.connectors.status(),
   };
   // Derived from the approvals collected above, after all board reads.
-  const artifacts = snapshot.approvals.flatMap((approval) => approval.artifacts ?? []);
+  const artifacts = snapshot.approvals.flatMap((approval) =>
+    approval.compact ? [] : (approval.artifacts ?? []),
+  );
   return { ...snapshot, artifactPages: await artifactPages(artifacts) };
 };
 export const close = async (context: CrewContext): Promise<void> => {

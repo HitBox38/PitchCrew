@@ -3,8 +3,7 @@ import { ArrowLeft, FileCheck2, Globe } from 'lucide-react';
 import { Button } from '@pitchcrew/design-system/button';
 import { requestIdentity } from '../helpers.ts';
 import { DecisionOutcomeChip, DecisionStage } from './DecisionOutcome.tsx';
-import { BrowserApprovalDetails } from './BrowserApprovalDetails.tsx';
-import { PacketDetails } from './PacketDetails.tsx';
+import { ApprovalEvidence } from './ApprovalEvidence.tsx';
 import { PacketApprovalActions } from './PacketApprovalActions.tsx';
 import type { HistorySheetProps } from '../types.ts';
 
@@ -62,11 +61,7 @@ export const HistorySheet = (props: HistorySheetProps) => {
               <DecisionStage request={request} data={props.data} />
             </p>
           </header>
-          {request.kind === 'packet' ? (
-            <PacketDetails approval={request.approval} data={props.data} />
-          ) : (
-            <BrowserApprovalDetails approval={request.approval} />
-          )}
+          <ApprovalEvidence key={request.key} request={request} data={props.data} />
         </div>
       </div>
       {request.kind === 'packet' && card ? (

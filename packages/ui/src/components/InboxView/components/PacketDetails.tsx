@@ -19,9 +19,17 @@ const filesNote = {
 } as const;
 
 /** Everything the user approves: the Reviewer's view, the exact frozen files and the export. */
-export const PacketDetails = ({ approval, data }: { approval: Approval; data: Snapshot }) => {
+export const PacketDetails = ({
+  approval,
+  data,
+  artifactPages,
+}: {
+  approval: Approval;
+  data: Snapshot;
+  artifactPages: Snapshot['artifactPages'];
+}) => {
   const card = data.cards.find((item) => item.id === approval.cardId);
-  const warning = resumePageWarning(approval.artifacts ?? [], data.artifactPages);
+  const warning = resumePageWarning(approval.artifacts ?? [], artifactPages);
   return (
     <div className="packet-details">
       <ExportHandoff
@@ -42,7 +50,7 @@ export const PacketDetails = ({ approval, data }: { approval: Approval; data: Sn
         <AttachmentList
           files={attachmentFiles(
             { kind: 'packet', key: `packet:${approval.id}`, approval },
-            data.artifactPages,
+            artifactPages,
           )}
         />
         <DocumentFindings approval={approval} />

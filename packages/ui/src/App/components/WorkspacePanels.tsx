@@ -1,11 +1,6 @@
-import {
-  AddOpportunity,
-  CardDetails,
-  RoleSettings,
-  ConversationCreation,
-} from '@/App/constants.ts';
+import { AddOpportunity, RoleSettings, ConversationCreation } from '@/App/constants.ts';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
-import { JobLoading } from '@/components/CardDetails/components/JobLoading.tsx';
+import { CardDetails } from '@/components/CardDetails/index.tsx';
 import type { WorkspacePanelsProps } from '@/App/types.ts';
 import { AnimatePresence } from 'motion/react';
 import { Suspense } from 'react';
@@ -49,32 +44,28 @@ export const WorkspacePanels = ({
           />
         ) : null}
         {selected ? (
-          <Suspense
+          <CardDetails
             key={selected.id}
-            fallback={<JobLoading card={selected} onClose={() => setSelectedId(null)} />}
-          >
-            <CardDetails
-              card={selected}
-              data={data}
-              action={action}
-              working={working}
-              onClose={() => setSelectedId(null)}
-              initialSection={selectedJobSection}
-              onPacket={() => {
-                setSelectedId(null);
-                // The packet's Needs you row on Home (key `packet:<approval>`), else Decisions.
-                const packet = cardPacketApproval(selected, data.approvals);
-                const waiting = decisions(data).find((item) => item.cardId === selected.id);
-                void (packet
-                  ? navigate({ to: '/', search: { item: `packet:${packet.id}` } })
-                  : navigate({ to: '/inbox', search: { decision: waiting?.id } }));
-              }}
-              onChat={(thread, run) => {
-                setSelectedId(null);
-                void navigate({ to: '/chat/$thread', params: { thread }, search: { run } });
-              }}
-            />
-          </Suspense>
+            card={selected}
+            data={data}
+            action={action}
+            working={working}
+            onClose={() => setSelectedId(null)}
+            initialSection={selectedJobSection}
+            onPacket={() => {
+              setSelectedId(null);
+              // The packet's Needs you row on Home (key `packet:<approval>`), else Decisions.
+              const packet = cardPacketApproval(selected, data.approvals);
+              const waiting = decisions(data).find((item) => item.cardId === selected.id);
+              void (packet
+                ? navigate({ to: '/', search: { item: `packet:${packet.id}` } })
+                : navigate({ to: '/inbox', search: { decision: waiting?.id } }));
+            }}
+            onChat={(thread, run) => {
+              setSelectedId(null);
+              void navigate({ to: '/chat/$thread', params: { thread }, search: { run } });
+            }}
+          />
         ) : null}
         {selectedRole ? (
           <RoleSettings

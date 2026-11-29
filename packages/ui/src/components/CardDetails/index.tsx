@@ -1,63 +1,55 @@
-import { useCardSource } from './hooks/useCardSource.ts';
-import { useCardDetails } from './hooks/useCardDetails.ts';
-import { JobSheet } from './components/JobSheet.tsx';
-import { JobSummary } from './components/JobSummary.tsx';
-import { JobTabs } from './components/JobTabs.tsx';
-import { JobActions } from './components/JobActions.tsx';
+import { useEffect, useState } from 'react';
+import { recoverablePanel } from '@/LoadRecovery/index.tsx';
+import { retryableLazy } from '@/lib/retryable-lazy.ts';
 import { JobLoading } from './components/JobLoading.tsx';
+import { useCardSource } from './hooks/useCardSource.ts';
+import { usePacketFolder } from './hooks/usePacketFolder.ts';
+import { JobApplication, JobActivity } from './sections.ts';
 import type { CardDetailsProps } from './types.ts';
-import { Button } from '@pitchcrew/design-system/button';
-import { DiscardChanges } from '@/components/DiscardChanges/index.tsx';
-import { AddOpportunity } from '@/components/AddOpportunity/index.tsx';
 
-export const CardDetails = (props: CardDetailsProps) => {
+const Content = retryableLazy(
+  () => import('./components/CardDetailsContent.tsx'),
+  'CardDetailsContent',
+);
+
+/** Start the posting and code together. Keep the loading shell closeable while either is pending. */
+const SelectedJob = (props: CardDetailsProps) => {
   const source = useCardSource(props.card, props.data.workspace === true);
-  if (!source.ready)
+  const packetFolder = usePacketFolder(props.card.id, props.card.updatedAt);
+  const [codeReady, setCodeReady] = useState(false);
+  useEffect(() => {
+    let open = true;
+    void Content.preload().then(() => {
+      if (open) setCodeReady(true);
+    });
+    return () => {
+      open = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (props.initialSection === 'application') void JobApplication.preload();
+    if (props.initialSection === 'activity') void JobActivity.preload();
+  }, [props.initialSection]);
+  if (!source.ready || !codeReady)
     return (
       <JobLoading
         card={props.card}
         onClose={props.onClose}
+        packetFolder={packetFolder}
         error={source.error}
         onRetry={source.retry}
       />
     );
   return (
-    <CardDetailsContent
+    <Content
       {...props}
       card={source.card}
+      sourceCurrent={source.current}
       sourceError={source.error}
       retrySource={source.retry}
+      packetFolder={packetFolder}
     />
   );
 };
-const CardDetailsContent = (
-  props: CardDetailsProps & { sourceError: string; retrySource: () => void },
-) => {
-  const model = useCardDetails(props);
-  return (
-    <JobSheet onClose={model.onClose} comparing={model.comparing}>
-      <div className="job-details-reading">
-        <JobSummary {...model} />
-        {props.sourceError ? (
-          <div role="alert" className="detail-source-error">
-            <p>{props.sourceError}</p>
-            <Button onClick={props.retrySource}>Retry</Button>
-          </div>
-        ) : null}
-        <JobTabs {...model} />
-      </div>
-      <JobActions {...model} />
-      <DiscardChanges guard={model.guard} />
-      {model.editing ? (
-        <AddOpportunity
-          card={props.card}
-          data={props.data}
-          action={props.action}
-          working={props.working}
-          saveBlocker={model.editBlocker}
-          onClose={() => model.setEditing(false)}
-        />
-      ) : null}
-    </JobSheet>
-  );
-};
+
+export const CardDetails = recoverablePanel(SelectedJob, 'Job details');

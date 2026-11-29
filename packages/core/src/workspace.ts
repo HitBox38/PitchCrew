@@ -21,6 +21,8 @@ import type { Skill, SkillProposal } from './skills.ts';
 import type { TrackingSignal, TrackingScan } from './tracking.ts';
 
 export interface Approval {
+  /** Workspace summary of a settled request. Load its detail before reading artifact bytes. */
+  compact?: true;
   submission?: {
     method: 'manual' | 'agent';
     roleId?: string;

@@ -190,3 +190,20 @@ On every one of eight interactions per build with a 50-message Chat page, Markdo
 The combined checks passed 75 unit and API tests and 17 Chromium tests across Chat references and Pipeline Table. They cover credential and environment changes, cross-connection reads, queue admission, full and compact snapshots, the Markdown caret when streaming starts or stops, and board selection and pagination.
 
 The production Bun contract passed its SQLite, HTTP, snapshot, SSE, bounded Node worker and MCP checks. The longer `bun run test:bun` command reached its Vite development-server check and timed out in Fastify on this Windows host (`AVV_ERR_READY_TIMEOUT`). The first-patch control reproduced the same error. Instrumentation on that control showed the development daemon had become ready and entered shutdown while Vite was optimizing dependencies. The click measurements above used built production assets.
+
+## Opening job details
+
+On Windows, the original 0.28.1 build (`c0055b4e`) and the patched build each served their production UI through a real Node 24 daemon. Each block started from a copy of the same fictional database with 45 jobs, 1,800 completed runs, 100 consumed browser approvals with captured pages, and 30 rejected packet approvals with frozen PDFs. No provider ran. The one-second scheduler and the renderer's conditional polling were active.
+
+Each fresh Chromium session opened a Pipeline card and then reopened it twice. For the refresh condition, pointer-down started an unconditional workspace GET before the click. The client consumed the response body. The timer ran from the click to the frame following the appearance of the posting text. In a second series, a hit test checked that both ends of the text were on screen and the sheet was at least 90% opaque. All 48 opens in that series met the visibility check on the same measured frame. Both series ran in original, patch, patch, original order.
+
+| Median click to posting     | Samples per build | Original | Patched |
+| --------------------------- | ----------------: | -------: | ------: |
+| First open                  |                10 |   397 ms |  163 ms |
+| First open during a refresh |                10 |   449 ms |  198 ms |
+| Reopen                      |                20 |    82 ms |   91 ms |
+| Reopen during a refresh     |                20 |   289 ms |  107 ms |
+
+On a first open without a forced refresh, the posting request started 24 ms after the click on the patch, down from 328 ms. First-open JavaScript response bodies fell from 914,637 to 73,731 bytes. Under a refresh, the slowest of the ten patched first opens took 1,748 ms. The original maximum was 660 ms.
+
+The workspace response fell from 11,762,883 to 2,615,365 bytes. In a separate probe of 16 rebuilds per version, median response time fell from 284 to 117 ms. A request for the same job issued 15 ms after the rebuild began fell from 208 to 70 ms. These figures describe the isolated fixture. The installed app continued to run its released build throughout.
