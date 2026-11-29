@@ -2,11 +2,11 @@ import { ensureQueue, patchQueue, nextOrder } from '../queue/state.ts';
 import { deepReviewQuestionRequest } from '../deep-reviews/chat.ts';
 import { cancelWaitingDeepReview } from '../deep-reviews/index.ts';
 import { originalQuestionTask, questionContinuationAllowed } from './context.ts';
+import { isCurrentApplicationQuestion } from '../application-context/answers.ts';
 import { randomUUID } from 'node:crypto';
 import {
   userAnswerInput,
   formHasQuestion,
-  hasAttachableFormQuestions,
   type ChatRequest,
   type Run,
   type UserInputRequest,
@@ -51,10 +51,7 @@ export const answerUserQuestion = (
     .join('\n');
   if (question.applicationContextRevision && !question.applicationRequirementId) {
     const current = assertConfirmedContext(context.board.get<Card>('card', question.cardId!));
-    if (
-      current.revision !== question.applicationContextRevision ||
-      !(formHasQuestion(current.form, question.question) || !hasAttachableFormQuestions(current))
-    )
+    if (!isCurrentApplicationQuestion(current, question, original))
       throw new Error('The application form changed. Answer its current questions instead.');
   }
   const application =

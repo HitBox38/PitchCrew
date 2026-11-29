@@ -1,6 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { cardInput, defaultCapabilities, type Role, type Run } from '@pitchcrew/core';
+import {
+  cardInput,
+  defaultCapabilities,
+  type Role,
+  type Run,
+  type UserInputRequest,
+} from '@pitchcrew/core';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 import { cleanup, setup } from '../../orchestrator/test/helpers/daemon.ts';
@@ -84,6 +90,7 @@ it('exposes no extraction tools and only application-scoped drafting/review tool
         const ask = tools.find((tool) => tool.name === 'pitchcrew_ask_user')!;
         if (['fit', 'packet-evaluation'].includes(purpose)) {
           expect(ask.inputSchema.properties).not.toHaveProperty('applicationRequirementId');
+          expect(ask.inputSchema.properties).not.toHaveProperty('personalApplicationAnswer');
           expect(ask.description).toContain('assessment');
           expect(ask.description).toContain('without applicationRequirementId');
           const questions = daemon.service.board.list('user_input').length;
@@ -95,6 +102,7 @@ it('exposes no extraction tools and only application-scoped drafting/review tool
           expect(daemon.service.board.list('user_input')).toHaveLength(questions);
         } else {
           expect(ask.inputSchema.properties).toHaveProperty('applicationRequirementId');
+          expect(ask.inputSchema.properties).toHaveProperty('personalApplicationAnswer');
           expect(ask.description).toContain('confirmed personal requirement');
         }
         expect(names.sort()).toEqual(
@@ -141,6 +149,23 @@ it('exposes no extraction tools and only application-scoped drafting/review tool
           input: { fields: [{ field: 'headline', text: 'Fictional headline' }] },
         }),
       ).rejects.toThrow();
+      if (purpose === 'application-draft') {
+        const question = await client.callTool({
+          name: 'pitchcrew_ask_user',
+          arguments: {
+            question: 'Where are you currently located?',
+            personalApplicationAnswer: true,
+          },
+        });
+        expect(question.isError).not.toBe(true);
+        expect(daemon.service.board.list<UserInputRequest>('user_input')).toEqual([
+          expect.objectContaining({
+            runId: id,
+            personalApplicationAnswer: true,
+            applicationContextRevision: run.contextRevision,
+          }),
+        ]);
+      }
     } finally {
       await client.close();
       daemon.service.controllers.delete(id);

@@ -1,12 +1,24 @@
 import {
   formHasQuestion,
   hasAttachableFormQuestions,
+  type ApplicationContext,
   type Card,
   type ChatMessage,
   type Run,
   type UserInputRequest,
 } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
+
+export const isCurrentApplicationQuestion = (
+  application: ApplicationContext,
+  question: UserInputRequest,
+  origin: Run,
+) =>
+  question.applicationContextRevision === application.revision &&
+  (formHasQuestion(application.form, question.question) ||
+    (question.personalApplicationAnswer === true &&
+      !origin.deepReviewId &&
+      !hasAttachableFormQuestions(application)));
 
 /** Recover user-authored answers directly; never copy agent continuation notes or requests. */
 export const applicationUserAnswers = (
@@ -19,12 +31,6 @@ export const applicationUserAnswers = (
   const requirements = application?.requirements ?? [];
   const assessment = ['fit', 'packet-evaluation'].includes(purpose ?? '');
   const packetWork = ['application-draft', 'application-review'].includes(purpose ?? '');
-  const isFormQuestion = (question: UserInputRequest) =>
-    Boolean(
-      application &&
-      question.applicationContextRevision === application.revision &&
-      formHasQuestion(application.form, question.question),
-    );
   return context.board
     .list<UserInputRequest>('user_input')
     .filter(
@@ -41,16 +47,10 @@ export const applicationUserAnswers = (
       );
       if (question.applicationRequirementId)
         return packetOrigin && (packetWork || question.roleId === roleId);
-      if (packetWork) {
-        if (isFormQuestion(question)) return packetOrigin;
-        // When the brief lists no form questions, recover isolated answers so Reviewer
-        // can credit them instead of asking again.
-        if (!application || hasAttachableFormQuestions(application) || !packetOrigin) return false;
+      if (packetWork)
         return (
-          !question.applicationContextRevision ||
-          question.applicationContextRevision === application.revision
+          packetOrigin && application && isCurrentApplicationQuestion(application, question, origin)
         );
-      }
       return (
         assessment &&
         question.roleId === roleId &&

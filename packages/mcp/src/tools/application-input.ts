@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { unboundUserQuestionInput, userQuestionInput, type Run } from '@pitchcrew/core';
+import { applicationUserQuestionInput, unboundUserQuestionInput, type Run } from '@pitchcrew/core';
 import { z } from 'zod';
 import type { AgentCall } from './client.ts';
 import { readOnly } from './constants.ts';
@@ -15,8 +15,8 @@ export const registerApplicationInputTools = (
     {
       description: assessment
         ? 'Ask for information needed for this assessment, such as a practical constraint, without applicationRequirementId. The saved question and user answer are reference data for your assessment of this job, not confirmed application answers or Profile evidence. Asking ends this turn; do not call more tools. The user answer resumes only your isolated workflow. Questions never grant approval.'
-        : 'Ask for a missing application answer. Use applicationRequirementId for a confirmed personal requirement, or use the exact unique assessed form field label as question. Put explanations in reason, not question; unbound questions are rejected when the brief already has a personal requirement or unique assessed form field to attach them to. When the confirmed brief lists no form questions, ask without applicationRequirementId; the saved answer is shared with later isolated drafting and review. Credit answers already in the packet application answers rather than asking again. Managed deep-review clarifications remain available in that review. Asking ends this turn; the user answer resumes only your isolated workflow.',
-      inputSchema: assessment ? unboundUserQuestionInput.strict() : userQuestionInput,
+        : 'Ask for a missing application answer. Use applicationRequirementId for a confirmed personal requirement, or use the exact unique assessed form field label as question. Put explanations in reason, not question. In ordinary drafting or review, when the confirmed brief has no personal requirement or unique assessed form field, use personalApplicationAnswer: true only for a missing personal fact needed in the application. Later isolated drafting and review can read that answer for the same confirmed revision. Credit answers already in the packet application answers. Ask managed deep-review clarifications without personalApplicationAnswer and use the answers within that review. Asking ends this turn; the user answer resumes only your isolated workflow.',
+      inputSchema: assessment ? unboundUserQuestionInput.strict() : applicationUserQuestionInput,
       annotations: { ...readOnly, readOnlyHint: false, idempotentHint: false },
     },
     (input) => call('ask_user', { input }),

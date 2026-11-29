@@ -344,5 +344,7 @@ it('credits packet application answers when the confirmed brief lists no form qu
   expect(prompt).toContain('even when the confirmed brief lists no form questions');
   expect(prompt).toContain('Ramat Gan, Israel');
   expect(prompt).toContain('US work authorization: No.');
-  expect(prompt).toContain('ask without applicationRequirementId');
+  expect(prompt).toContain(
+    'use personalApplicationAnswer: true only to ask for a missing personal fact',
+  );
 });

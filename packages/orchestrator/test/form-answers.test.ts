@@ -142,6 +142,7 @@ it('recovers isolated personal answers for Reviewer when the confirmed brief lis
       answer: string,
       roleId = 'writer',
       applicationContextRevision?: string,
+      personalApplicationAnswer?: true,
     ) => {
       board.record(
         'run',
@@ -177,6 +178,7 @@ it('recovers isolated personal answers for Reviewer when the confirmed brief lis
           createdAt: '',
           status: 'answered',
           ...(applicationContextRevision ? { applicationContextRevision } : {}),
+          ...(personalApplicationAnswer ? { personalApplicationAnswer } : {}),
           answer: { selected: [], text: answer },
           answerMessageId: `${id}-message`,
         } satisfies UserInputRequest,
@@ -207,6 +209,7 @@ it('recovers isolated personal answers for Reviewer when the confirmed brief lis
       'Ramat Gan, Israel',
       'writer',
       revision,
+      true,
     );
     saveAnswer(
       'work-auth',
@@ -214,6 +217,14 @@ it('recovers isolated personal answers for Reviewer when the confirmed brief lis
       'Are you authorized to work in the US?',
       'No',
       'reviewer',
+    );
+    saveAnswer(
+      'emphasis',
+      'application-draft',
+      'Which technology should the resume emphasize?',
+      'React',
+      'writer',
+      revision,
     );
     saveAnswer('fit-only', 'fit', 'Which location?', 'Remote', 'scout');
     const context = { board } as CrewContext;
@@ -224,19 +235,22 @@ it('recovers isolated personal answers for Reviewer when the confirmed brief lis
         answer: 'Ramat Gan, Israel',
         question: 'Where are you currently located?',
       },
-      {
-        questionId: 'work-auth',
-        messageId: 'work-auth-message',
-        answer: 'No',
-        question: 'Are you authorized to work in the US?',
-      },
     ]);
     const current = board.get<Card>('card', card.id);
-    saveApplicationContext(
+    const refreshed = saveApplicationContext(
       board,
       card.id,
       jobSourceRevision(current),
       revision,
+      { ...data, brief: { ...data.brief, constraints: ['State your preferred work location.'] } },
+      true,
+    );
+    expect(applicationUserAnswers(context, card.id, 'reviewer', 'application-review')).toEqual([]);
+    saveApplicationContext(
+      board,
+      card.id,
+      jobSourceRevision(refreshed),
+      refreshed.applicationContext!.revision,
       {
         ...data,
         requirements: [

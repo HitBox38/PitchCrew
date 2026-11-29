@@ -547,8 +547,17 @@ describe('application source boundary', () => {
         writerTurns += 1;
         if (writerTurns === 1) {
           expect(runContext.userAnswers).toEqual([]);
-          await daemon.service.agentCall(runContext.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', {
-            input: { question: 'Where are you currently located?' },
+          const token = runContext.mcp.env.PITCHCREW_RUN_TOKEN!;
+          await expect(
+            daemon.service.agentCall(token, 'ask_user', {
+              input: { question: 'Which technology should the resume emphasize?' },
+            }),
+          ).rejects.toThrow('personalApplicationAnswer');
+          await daemon.service.agentCall(token, 'ask_user', {
+            input: {
+              question: 'Where are you currently located?',
+              personalApplicationAnswer: true,
+            },
           });
           throw new Error('End question turn');
         }
@@ -601,6 +610,8 @@ describe('application source boundary', () => {
     const question = waiting.userInputs!.find((entry) => entry.runId === started.result.id)!;
     expect(question.question).toBe('Where are you currently located?');
     expect(question.applicationRequirementId).toBeUndefined();
+    expect(question.personalApplicationAnswer).toBe(true);
+    expect(question.applicationContextRevision).toBe(started.result.contextRevision);
     expect(
       (
         await request(`/user-input/${question.id}/answer`, 'POST', {
