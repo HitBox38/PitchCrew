@@ -193,7 +193,9 @@ it('manages jobs, preserves busy checks and delegates visible crew work through 
   const { daemon, directory, request } = await setup();
   await command(directory, 'enable', '--write');
   const client = await connect(directory, Number(new URL(daemon.url).port));
-  expect((await client.listTools()).tools).toHaveLength(15);
+  const { tools } = await client.listTools();
+  expect(tools).toHaveLength(16);
+  expect(tools.map((tool) => tool.name)).toContain('pitchcrew_sync_profile_from_repo');
   const call = async <T>(name: string, input: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: `pitchcrew_${name}`, arguments: input });
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
