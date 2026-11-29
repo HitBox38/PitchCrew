@@ -1,8 +1,9 @@
 import { extractApplicationContext } from './application-context/extraction.ts';
+import { briefDecision, isBriefAuthorization } from './application-context/decision.ts';
 import { preparesDraftBrief } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
-import { queuedChatRequests } from './queue/queries.ts';
+import { findEntity, queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
 import { QueueBusyError, launchProblem } from './queue/admission.ts';
@@ -123,6 +124,46 @@ const sendConversationPrepared = async (
   const item = conversation(context, id);
   if (item.kind === 'history' || item.kind === 'agent_dm')
     throw new Error('This conversation is read-only.');
+  if (!external && isBriefAuthorization(input.content)) {
+    const card = findEntity<Card>(context, 'card', item.cardId ?? undefined);
+    if (!card || briefDecision(card)?.authorizationMessage !== input.content)
+      throw new Error(
+        'Open a chat for this job and review its current brief before authorizing it.',
+      );
+    if (input.attachments.length || input.references?.length)
+      throw new Error('Send the brief authorization on its own.');
+    const messageId = randomUUID();
+    const request: ChatRequest = {
+      ...(submission ? { submission } : {}),
+      id: messageId,
+      threadId: id,
+      messageId,
+      content: input.content,
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      order: requestOrder(context, 'queue'),
+      deliveries: [],
+    };
+    // The shared ID makes the user-session receipt verifiable without searching chat history.
+    context.board.db.transaction(() => {
+      context.addMessage(
+        id,
+        'user',
+        'crew',
+        input.content,
+        card.id,
+        null,
+        messageId,
+        undefined,
+        undefined,
+        undefined,
+        false,
+      );
+      saveRequest(context, request, false);
+    })();
+    context.publishChat(true);
+    return request;
+  }
   const references = resolveChatReferences(
     context,
     item,

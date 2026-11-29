@@ -15,6 +15,7 @@ This document records decisions from the chat redesign discussion. The conversat
 - Removing a participant does not erase its previously saved agent memories. The user manages those entries separately in the memory view.
 - Support direct conversations between agents. The user can inspect those DMs as read-only conversations and intervenes through a separate chat rather than posting in the DM.
 - Each conversation has at most one persistent attached job, which supplies context across messages and handoffs. General conversations can remain job-free; work on a different application uses a separate conversation.
+- A user sending the exact authorization for a pending external MCP brief decision in that job's chat records a receipt without queuing a crew turn. See [external MCP access](external-mcp.md#application-briefs-and-fit).
 
 ## Agreed group response model
 

@@ -1,6 +1,5 @@
-import { jobSourceRevision, saveApplicationContext } from '@pitchcrew/board';
+import { jobSourceRevision } from '@pitchcrew/board';
 import {
-  extractedJobSchema,
   roleIdSchema,
   inspectedApplicationForm,
   applicationFormIsCurrent,
@@ -10,6 +9,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { CrewService } from '../../service.ts';
 import type { IdRoute } from '../types.ts';
+import {
+  applicationConfirmationInput,
+  confirmApplicationContext,
+} from '../../crew/application-context/confirmation.ts';
 import { applicationSource } from '../../crew/application-context/source.ts';
 
 export const registerApplicationContextRoutes = (app: FastifyInstance, service: CrewService) => {
@@ -36,45 +39,10 @@ export const registerApplicationContextRoutes = (app: FastifyInstance, service: 
     ),
   );
   app.post<IdRoute>('/api/cards/:id/application-context/confirm', (req) => {
-    const input = z
-      .object({
-        sourceRevision: z.string().length(64),
-        expectedRevision: z.string().length(64).nullable(),
-        context: extractedJobSchema,
-      })
-      .strict()
-      .parse(req.body);
-    const card = service.board.get<Card>('card', req.params.id);
-    const hidden = applicationSource(card).flagged;
-    const references = [
-      input.context.brief.companyContext,
-      ...input.context.brief.responsibilities,
-      ...input.context.brief.qualifications,
-      ...input.context.brief.constraints,
-      ...input.context.requirements.map((r) => r.question),
-    ]
-      .join('\n')
-      .toLowerCase()
-      .replace(/\s+/g, ' ');
-    for (const item of hidden) {
-      if (
-        !input.context.flagged.some(
-          (flag) => flag.text === item.text && flag.reason === item.reason,
-        )
-      )
-        throw new Error('Excluded source text changed. Reload and review the complete brief.');
-      if (references.includes(item.text.toLowerCase().replace(/\s+/g, ' ')))
-        throw new Error(
-          'Excluded hidden source text cannot become an application requirement or brief instruction.',
-        );
-    }
-    return saveApplicationContext(
+    return confirmApplicationContext(
       service.board,
       req.params.id,
-      input.sourceRevision,
-      input.expectedRevision,
-      input.context,
-      true,
+      applicationConfirmationInput.parse(req.body),
     );
   });
   app.post<IdRoute>('/api/cards/:id/draft', (req) =>

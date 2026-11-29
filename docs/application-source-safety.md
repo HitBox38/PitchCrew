@@ -122,6 +122,8 @@ In job-attached runs, browser fill/select, whether the user or the browser mode 
 
 Brief changes are rejected while any run for that job is active or a managed submission is uncertain. Identical extraction refreshes retain personal answers for unchanged question IDs, text and personal/required flags, so confirmation and review evidence stay valid when all accepted content is unchanged.
 
+External MCP preparation uses the same isolated extraction as Application. To confirm through MCP, the user reviews the full proposed brief and form choice, then sends the exact authorization message in Pitchcrew chat for the job. The daemon checks that user-session receipt against the current pending decision and applies the same confirmation checks as Application. Fit needs an extracted brief and can run before confirmation. See [external MCP access](external-mcp.md#application-briefs-and-fit).
+
 ## Verification completed
 
 The full suite passed with 1,444 Vitest tests and 44 script tests; two Vitest cases remain intentionally skipped. Regression coverage includes hidden directives in markup, forbidden extractor tools, malformed extraction, confirmed-context gates, custom-agent personal-answer continuations, exclusion of earlier source-discussion answers, unchanged refreshes, legacy packets, exact export evidence, real MCP stdio and actual headless Chromium field checks across frames. Lint, formatting, type checks, application builds and the separate landing build passed. The Electron smoke test passed and verified its window stayed hidden.
