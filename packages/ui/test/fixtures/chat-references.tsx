@@ -86,7 +86,7 @@ const Fixture = () => {
             runId: null,
             createdAt: '',
             content:
-              '@writer Check [Profile](pitchcrew-file:profile/profile.md), [saved resume](pitchcrew-file:packet/saved/resume.md) and [attached CV](pitchcrew-file:attachment/source/cv). Missing [old file](pitchcrew-file:profile/deleted.md). Keep `@writer` and `[literal](pitchcrew-file:profile/profile.md)` literal. Unknown @nobody and person@writer.com. [Website](https://example.com)',
+              '@writer Check [Profile](pitchcrew-file:profile/profile.md), [saved resume](pitchcrew-file:packet/saved/resume.md), [archived PDF](pitchcrew-file:packet/archived/resume.pdf) and [attached CV](pitchcrew-file:attachment/source/cv). Missing [old file](pitchcrew-file:profile/deleted.md). Keep `@writer` and `[literal](pitchcrew-file:profile/profile.md)` literal. Unknown @nobody and person@writer.com. [Website](https://example.com)',
           })
         }
       >
@@ -106,6 +106,21 @@ const Fixture = () => {
                   id: 'saved',
                   status: 'pending',
                   packet: { resume: '# Saved resume\nFrozen experience.' },
+                } as Approval,
+                {
+                  id: 'archived',
+                  compact: true,
+                  status: 'rejected',
+                  packet: { resume: '# Example candidate' },
+                  artifacts: [
+                    {
+                      name: 'resume.pdf',
+                      source: 'resume',
+                      mimeType: 'application/pdf',
+                      bytes: '',
+                      digest: 'saved-pdf',
+                    },
+                  ],
                 } as Approval,
               ],
             }}

@@ -25,7 +25,7 @@ const rowPositions = (rows: unknown[]) => {
   return positions;
 };
 
-const diffRows = (before: unknown[], after: unknown[]): WorkspacePatch => {
+const diffRows = (before: unknown[], after: unknown[]): WorkspacePatch | undefined => {
   const previous = rowPositions(before);
   const next = rowPositions(after);
   if (!previous || !next) return { value: after };
@@ -48,7 +48,7 @@ const diffRows = (before: unknown[], after: unknown[]): WorkspacePatch => {
   else {
     for (const [key, index] of previous) if (!next.has(key)) (rows.remove ??= []).push(index);
   }
-  return { rows };
+  if (Object.keys(rows).length) return { rows };
 };
 
 const diff = (before: unknown, after: unknown): WorkspacePatch | undefined => {

@@ -1,11 +1,13 @@
 import { Component, type ReactNode } from 'react';
 import { retryFailedLoads } from '@/lib/retryable-lazy.ts';
 import { PanelFailure } from './PanelFailure.tsx';
+import { LoadFailure } from './LoadFailure.tsx';
 
 interface PanelLoadBoundaryProps {
   /** What failed, as a sentence subject: "Job details", "Add job". */
   subject: string;
-  onClose: () => void;
+  /** A panel can close its dialog. A section shows its failure inline and keeps the dialog open. */
+  onClose?: () => void;
   children: ReactNode;
 }
 
@@ -26,10 +28,14 @@ export class PanelLoadBoundary extends Component<PanelLoadBoundaryProps, { error
   /** Closing arms a fresh import, so opening the panel again is a new attempt. */
   close = () => {
     retryFailedLoads();
-    this.props.onClose();
+    this.props.onClose?.();
   };
   render() {
     if (this.state.error === undefined) return this.props.children;
+    if (!this.props.onClose)
+      return (
+        <LoadFailure error={this.state.error} subject={this.props.subject} onRetry={this.retry} />
+      );
     return (
       <PanelFailure
         error={this.state.error}

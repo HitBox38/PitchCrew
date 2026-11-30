@@ -99,7 +99,9 @@ export const externalCall = async (
             retired: !!retiredAt,
             workflow,
             runtime,
+            usageLimit: context.runtimeMaintenance.limit(runtime),
             available:
+              !context.runtimeMaintenance.limit(runtime) &&
               enabled &&
               !retiredAt &&
               context.runtimes.some((item) => item.id === runtime && item.available),

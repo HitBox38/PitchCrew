@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { Card, Role, Run, Snapshot } from '@pitchcrew/core';
+import {
+  applyWorkspaceDelta,
+  workspaceDeltaHeader,
+  type WorkspaceDelta,
+} from '@pitchcrew/core/workspace-delta';
 import { renderArtifacts, verifyDocument } from '@pitchcrew/packet';
 import { legacyTracker } from '../../../board/test/fixtures/legacy-tracker.ts';
 import { packet } from '../../../board/test/fixtures/packet.ts';
@@ -62,6 +67,12 @@ try {
     (await request('/snapshot?view=workspace', { headers: { 'if-none-match': etag } })).status,
     304,
   );
+  const deltaHeaders = { [workspaceDeltaHeader]: '1' };
+  const workspace = () => request('/snapshot?view=workspace', { headers: deltaHeaders });
+  const base = await workspace();
+  const baseSnapshot = (await base.json()) as Snapshot;
+  const baseTag = base.headers.get('etag');
+  assert.ok(baseTag);
   const stream = await fetch(`${daemon.url}/api/chat/stream?view=workspace`, {
     headers,
     signal: streamAbort.signal,
@@ -93,6 +104,14 @@ try {
     (await request('/snapshot?view=workspace', { headers: { 'if-none-match': etag } })).status,
     200,
   );
+  const update = await request('/snapshot?view=workspace', {
+    headers: { ...deltaHeaders, 'if-none-match': baseTag },
+  });
+  assert.equal(update.status, 200);
+  const patch = (await update.json()) as WorkspaceDelta;
+  assert.equal(patch.kind, 'workspace-delta');
+  assert.equal(patch.base, baseTag);
+  assert.deepEqual(applyWorkspaceDelta(baseSnapshot, patch), await (await workspace()).json());
   const text = await readAttachmentText(
     new TextEncoder().encode('Fictional candidate evidence.'),
     'text/plain',

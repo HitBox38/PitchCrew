@@ -10,8 +10,6 @@ const DocxDocument = lazy(() => import('./DocxDocument.tsx'));
 export const ViewerBody = ({
   model: {
     file,
-    fileReady,
-    fileLoading,
     settings,
     attachBody,
     onInfo,
@@ -37,9 +35,7 @@ export const ViewerBody = ({
     tabIndex={0}
   >
     <Suspense fallback={<output className="file-view-loading">Loading document viewer…</output>}>
-      {fileLoading ? (
-        <output className="file-view-loading">Loading attachment…</output>
-      ) : !fileReady ? null : file.kind === 'pdf' ? (
+      {file.kind === 'pdf' ? (
         <div ref={setRoot} className="file-pdf-root">
           <PdfDocument
             bytes={file.bytes!}

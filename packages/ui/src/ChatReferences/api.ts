@@ -2,12 +2,17 @@ import { sessionFetch } from '../session.ts';
 import { chatAttachmentMime } from '@pitchcrew/core/chat-attachments';
 import { parseFileCitation } from '@pitchcrew/core/chat-citations';
 import type { ViewerFile } from '@/FileViewer/types.ts';
+import { loadPacketApproval } from '@/components/InboxView/api.ts';
+import { citationFile } from './file-citations.ts';
 
-export const loadCitationAttachment = async (
-  url: string,
-  signal: AbortSignal,
-): Promise<ViewerFile> => {
+export const loadCitationFile = async (url: string, signal: AbortSignal): Promise<ViewerFile> => {
   const target = parseFileCitation(url);
+  if (target?.kind === 'packet') {
+    const { approval } = await loadPacketApproval(target.ids[0], signal);
+    const file = citationFile(url, { roles: [], skills: [], approvals: [approval] });
+    if (!file) throw new Error('This packet file is no longer available.');
+    return file;
+  }
   if (target?.kind !== 'attachment') throw new Error('This file reference is unavailable.');
   const [messageId, fileId] = target.ids.map(encodeURIComponent);
   const response = await sessionFetch(`/api/chat/messages/${messageId}/attachments/${fileId}`, {

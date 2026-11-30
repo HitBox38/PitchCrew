@@ -275,6 +275,14 @@ export interface BrowserSnapshot {
   uninspected?: string[];
 }
 export interface ComputerApproval {
+  /** Workspace summaries retain the action label and list the evidence available on demand. */
+  compact?: true;
+  evidenceFiles?: (
+    | 'captured-page.jpg'
+    | 'captured-page.txt'
+    | 'upload-preview.txt'
+    | 'upload-content.txt'
+  )[];
   id: string;
   runId: string;
   roleId: RoleId;
@@ -296,8 +304,6 @@ export interface ComputerApproval {
   uploadMimeType?: string;
   uploadPreview?: string;
   page: BrowserSnapshot;
-  /** The workspace view uses this metadata when captured files are loaded separately. */
-  evidence?: { screenshotBytes: number; textBytes: number };
   digest: string;
   status: 'pending' | 'approved' | 'rejected' | 'consumed' | 'failed';
   error: string;

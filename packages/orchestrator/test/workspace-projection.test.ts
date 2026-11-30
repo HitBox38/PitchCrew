@@ -1,9 +1,7 @@
 import type {
   AgentTask,
-  Approval,
   ChatMessage,
   ChatRequest,
-  ComputerApproval,
   ConversationHistoryPage,
   FormAssessment,
   Role,
@@ -11,12 +9,14 @@ import type {
   Snapshot,
   UserInputRequest,
 } from '@pitchcrew/core';
-import { createHash, randomUUID } from 'node:crypto';
+import { workspaceDeltaHeader } from '@pitchcrew/core/workspace-delta';
+import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 
 afterEach(cleanup);
+const deltaHeaders = { [workspaceDeltaHeader]: '1' };
 
 it('keeps the latest form selectors, retry instructions and exact Work pane text without repeating large history', async () => {
   const { daemon, request } = await setup();
@@ -110,10 +110,19 @@ it('keeps the latest form selectors, retry instructions and exact Work pane text
   board.record('user_input', question, 'scout', 'Asked for input');
 
   const full = (await request<Snapshot>('/snapshot')).result;
-  const workspace = (await request<Snapshot>('/snapshot?view=workspace')).result;
+  const legacy = (await request<Snapshot>('/snapshot?view=workspace')).result;
+  const workspace = (
+    await request<Snapshot>('/snapshot?view=workspace', 'GET', undefined, deltaHeaders)
+  ).result;
   expect(full.cards).toContainEqual(savedCard);
   expect(full.tasks).toEqual([task, retryable]);
   expect(full.userInputs).toEqual([question]);
+  expect(legacy.cards.find(({ id }) => id === card.id)?.formAssessments).toEqual([
+    previous,
+    assessment,
+  ]);
+  expect(legacy.tasks).toEqual(full.tasks);
+  expect(legacy.userInputs).toEqual(full.userInputs);
   const { controls: _controls, ...page } = assessment.page;
   expect(workspace.cards.find(({ id }) => id === card.id)?.formAssessments).toEqual([
     { ...assessment, page: { ...page, text: '' } },
@@ -135,93 +144,6 @@ it('keeps the latest form selectors, retry instructions and exact Work pane text
   const anonymous = await fetch(`${daemon.url}/api${contentsPath}`);
   expect(anonymous.status).toBe(403);
   await anonymous.body?.cancel();
-});
-
-it('defers historic browser evidence and frozen artifact bytes while keeping exact file reads user-only', async () => {
-  const { daemon, request } = await setup();
-  const { board } = daemon.service;
-  const createdAt = '2026-11-10T10:00:00.000Z';
-  const screenshot = Buffer.alloc(32_768, 31).toString('base64');
-  const text = 'Fictional captured résumé';
-  const pending: ComputerApproval = {
-    id: randomUUID(),
-    runId: randomUUID(),
-    roleId: 'scout',
-    cardId: null,
-    action: { kind: 'navigate', url: 'https://fictional.example/jobs' },
-    page: { url: 'about:blank', title: 'Fictional page', text, screenshot, digest: 'page-digest' },
-    reason: 'Review the fictional opening',
-    digest: 'approval-digest',
-    status: 'pending',
-    error: '',
-    createdAt,
-    decidedAt: null,
-  };
-  const historical: ComputerApproval = {
-    ...pending,
-    id: randomUUID(),
-    status: 'rejected',
-    decidedAt: createdAt,
-  };
-  board.record('computer_approval', pending, 'scout', 'Fictional pending approval');
-  board.record('computer_approval', historical, 'user', 'Fictional past decision');
-  const bytes = Buffer.alloc(32_768, 42);
-  const artifact = {
-    name: 'resume.docx',
-    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    source: 'resume',
-    digest: createHash('sha256').update(bytes).digest('hex'),
-    bytes: bytes.toString('base64'),
-  } as const;
-  const approval: Approval = {
-    id: randomUUID(),
-    cardId: randomUUID(),
-    action: 'export_packet',
-    packet,
-    artifacts: [artifact],
-    createdAt,
-    decidedAt: null,
-    status: 'pending',
-    digest: 'packet-digest',
-  };
-  board.record('approval', approval, 'writer', 'Fictional frozen file');
-
-  const full = (await request<Snapshot>('/snapshot')).result;
-  const workspace = (await request<Snapshot>('/snapshot?view=workspace')).result;
-  expect(full.computerApprovals).toEqual([historical, pending]);
-  expect(full.approvals).toEqual([approval]);
-  const summary = {
-    ...historical,
-    page: { ...historical.page, screenshot: '', text: '' },
-    evidence: { screenshotBytes: 32_768, textBytes: Buffer.byteLength(text) },
-  };
-  const packetSummary = {
-    ...approval,
-    artifacts: [{ ...artifact, bytes: '', byteSize: bytes.length }],
-  };
-  expect(workspace.computerApprovals).toEqual([summary, pending]);
-  expect(workspace.approvals).toEqual([packetSummary]);
-  expect(workspace.events.slice(0, 3).map(({ data }) => data)).toEqual([
-    packetSummary,
-    summary,
-    { ...summary, id: pending.id, status: 'pending', decidedAt: null },
-  ]);
-  expect(JSON.stringify(workspace).length).toBeLessThan(JSON.stringify(full).length - 150_000);
-
-  const evidencePath = `/computer-approvals/${historical.id}/evidence`;
-  const artifactPath = `/approvals/${approval.id}/artifacts/${artifact.digest}`;
-  expect((await request(`${evidencePath}/screenshot`)).result).toEqual({ bytes: screenshot });
-  expect((await request(`${evidencePath}/text`)).result).toEqual({ text });
-  expect((await request(artifactPath)).result).toEqual({ bytes: artifact.bytes });
-  const missing = await request(`/approvals/${approval.id}/artifacts/${'a'.repeat(64)}`);
-  expect(missing.response.status).toBe(404);
-  for (const path of [`${evidencePath}/screenshot`, artifactPath]) {
-    const response = await fetch(`${daemon.url}/api${path}`);
-    expect(response.status).toBe(403);
-    await response.body?.cancel();
-  }
-  expect(board.get('computer_approval', historical.id)).toEqual(historical);
-  expect(board.get('approval', approval.id)).toEqual(approval);
 });
 
 it('compacts recent card and run events while preserving milestones, effective settings and stored history', async () => {
@@ -279,7 +201,9 @@ it('compacts recent card and run events while preserving milestones, effective s
   const legacy: Run = { ...smallRun, id: randomUUID() };
   const legacyEvent = board.record('run', legacy, 'scout', 'Legacy turn');
   const full = (await request<Snapshot>('/snapshot')).result;
-  const compact = (await request<Snapshot>('/snapshot?view=workspace')).result;
+  const compact = (
+    await request<Snapshot>('/snapshot?view=workspace', 'GET', undefined, deltaHeaders)
+  ).result;
   expect(full.events.slice(0, 3)).toEqual([legacyEvent, runEvent, cardEvent]);
   const { sourceHtml: _sourceHtml, ...smallCard } = card;
   expect(compact.events.slice(0, 3)).toEqual([

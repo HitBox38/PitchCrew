@@ -1,7 +1,7 @@
 import type { HistoryFilter, InboxViewProps } from '../types.ts';
 import { approvalRequests, historyGroups, requestIdentity } from '../helpers.ts';
 import { useState } from 'react';
-import { attachmentFiles } from '@/FileViewer/attachments.ts';
+import { attachmentNames } from '@/FileViewer/attachments.ts';
 import { readInboxPreference, saveInboxPreference } from './preferences.ts';
 
 /** Past packet and browser decisions, searchable, with the open one kept in the URL. */
@@ -26,13 +26,9 @@ export const useInboxView = (props: InboxViewProps) => {
   const query = search.trim().toLocaleLowerCase();
   const requests = allRequests.filter((request) => {
     if (filter !== 'all' && request.kind !== filter) return false;
+    if (!query) return true;
     const identity = requestIdentity(request, data);
-    return [
-      identity.sender,
-      identity.subject,
-      identity.context,
-      ...attachmentFiles(request).map((file) => file.name),
-    ]
+    return [identity.sender, identity.subject, identity.context, ...attachmentNames(request)]
       .join(' ')
       .toLocaleLowerCase()
       .includes(query);

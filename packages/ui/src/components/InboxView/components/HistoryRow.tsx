@@ -1,6 +1,6 @@
 import { FileCheck2, Globe, Paperclip } from 'lucide-react';
 import { timeAgo } from '@/lib/time.ts';
-import { attachmentFiles } from '@/FileViewer/attachments.ts';
+import { attachmentNames } from '@/FileViewer/attachments.ts';
 import { packetHandoff } from '../handoff.ts';
 import { requestIdentity } from '../helpers.ts';
 import { DecisionOutcomeChip, DecisionStage } from './DecisionOutcome.tsx';
@@ -12,7 +12,7 @@ type HistoryRowProps = { request: ApprovalRequest; model: InboxViewModel };
 export const HistoryRow = ({ request, model }: HistoryRowProps) => {
   const { sender, subject, context } = requestIdentity(request, model.data);
   const Icon = request.kind === 'packet' ? FileCheck2 : Globe;
-  const files = attachmentFiles(request).length;
+  const files = attachmentNames(request).length;
   const assessment =
     request.kind === 'packet'
       ? packetHandoff(request.approval, model.data).summary?.assessment

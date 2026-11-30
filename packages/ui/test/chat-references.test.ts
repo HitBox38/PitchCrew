@@ -5,6 +5,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { preview, type PreviewServer } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { buildUi } from './helpers/build-ui.ts';
+import { renderArtifacts } from '../../packet/src/artifacts.ts';
+import { packet } from '../../board/test/fixtures/packet.ts';
 const clear = async () => {
   await input().focus();
   await page.keyboard.press('ControlOrMeta+a');
@@ -192,9 +194,20 @@ test('persisted occurrences preserve Markdown and avoid decorating literal examp
 });
 
 test('agent replies render mentions and file citations during streaming and open read-only frozen previews', async () => {
+  let packetReads = 0;
+  const artifacts = await renderArtifacts(packet, ['pdf'], 'plain', { sources: ['resume'] });
+  await page.route('**/api/approvals/archived', (route) => {
+    packetReads++;
+    return route.fulfill({
+      json: {
+        approval: { id: 'archived', status: 'rejected', packet, artifacts },
+        artifactPages: {},
+      },
+    });
+  });
   await page.getByRole('button', { name: 'Sample agent reply' }).click();
   const sent = page.locator('#sent');
-  await expect.poll(() => sent.locator('.chat-reference').count()).toBe(5);
+  await expect.poll(() => sent.locator('.chat-reference').count()).toBe(6);
   expect(await sent.getByRole('button', { name: 'Agent: Writer', exact: true }).count()).toBe(1);
   expect(await sent.locator('code').allTextContents()).toEqual([
     '@writer',
@@ -214,7 +227,7 @@ test('agent replies render mentions and file citations during streaming and open
   ).toBe(true);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Toggle streaming' }).click();
-  await expect.poll(() => sent.locator('.chat-reference').count()).toBe(5);
+  await expect.poll(() => sent.locator('.chat-reference').count()).toBe(6);
   await page.getByRole('button', { name: 'Toggle streaming' }).click();
   await sent.getByRole('button', { name: 'File: Profile', exact: true }).click();
   await page.getByRole('dialog').waitFor();
@@ -238,6 +251,14 @@ test('agent replies render mentions and file citations during streaming and open
   await sent.getByRole('button', { name: 'File: old file, unavailable' }).click();
   await page.getByText('This referenced file is no longer available.', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
+  expect(packetReads).toBe(0);
+  await sent.getByRole('button', { name: 'File: archived PDF', exact: true }).click();
+  const pdf = page.getByRole('dialog');
+  await pdf.locator('.textLayer').getByText('Built React interfaces.', { exact: false }).waitFor();
+  expect(await pdf.getByRole('button', { name: /^Download / }).isDisabled()).toBe(true);
+  expect(packetReads).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.unroute('**/api/approvals/archived');
   let attachmentReads = 0;
   await page.route('**/api/chat/messages/source/attachments/cv', (route) =>
     ++attachmentReads === 1

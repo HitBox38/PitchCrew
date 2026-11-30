@@ -3,7 +3,6 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { defaultViewerSettings, type ViewerFile, type ViewerSettings } from '../types.ts';
 import { useDocumentFind } from './useDocumentFind.ts';
 import { useViewerZoom } from './useViewerZoom.ts';
-import { useViewerContent } from './useViewerContent.ts';
 import { useReadingAnchor } from './useReadingAnchor.ts';
 import { downloadFile } from '../attachments.ts';
 import { createPinch } from '../pinch.ts';
@@ -17,9 +16,7 @@ export const useFileViewer = (
   const [index, setIndex] = useState(initialIndex);
   /** Expanded belongs to the viewer, not a file, so it survives moving between attachments. */
   const [expanded, setExpanded] = useState(false);
-  const content = useViewerContent(files[index] ?? files[0]!);
-  const { file } = content;
-  const fileReady = !content.loading && !content.error;
+  const file = files[index] ?? files[0]!;
   const [preferences, setPreferences] = useState<Record<string, ViewerSettings>>({});
   const settings = preferences[file.id] ?? defaultViewerSettings;
   const positionKey = `${file.id}:${settings.mode}`;
@@ -157,7 +154,7 @@ export const useFileViewer = (
     );
   };
   const openFind = () => {
-    if (!fileReady || searchable === false) return;
+    if (searchable === false) return;
     setFindOpen(true);
     requestAnimationFrame(() => find.focus());
   };
@@ -168,7 +165,6 @@ export const useFileViewer = (
     setFindOpen(false);
   };
   const download = () => {
-    if (!fileReady) return;
     try {
       downloadFile(file);
     } catch (reason) {
@@ -205,14 +201,10 @@ export const useFileViewer = (
     onImageReady,
     visiblePage,
     onPage,
-    error: content.error ?? error,
-    fileReady,
-    fileLoading: content.loading,
-    retryFile: content.error ? content.retry : undefined,
+    error,
     download,
     /** Copies all the text the reader sees in the current view (the exact source in Source). */
     copyAll: () => {
-      if (!fileReady) return;
       setError('');
       copyText(root?.innerText ?? file.text ?? '', 'Copied all text');
     },

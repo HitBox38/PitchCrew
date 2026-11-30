@@ -1,3 +1,4 @@
+import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { sourceArguments } from '../process.ts';
 import { failureDetails } from '@pitchcrew/core/operational-logs';
 import {
@@ -302,11 +303,15 @@ const startRunPrepared = async (
           : failureDetails(error)),
       });
       const message = error instanceof Error ? error.message : 'Run failed.';
+      const runtimeLimit =
+        !controller.signal.aborted && error instanceof RuntimeLimitError ? error.limit : undefined;
+      if (runtimeLimit) crewContext.runtimeMaintenance.holdLimit(runtimeLimit);
       crewContext.board.record(
         'run',
         {
           ...crewContext.board.get<Run>('run', run.id),
           status: controller.signal.aborted ? 'cancelled' : 'failed',
+          ...(runtimeLimit ? { runtimeLimit } : {}),
           message,
           finishedAt: new Date().toISOString(),
         },
@@ -534,6 +539,8 @@ export const startRun = async (
           `${context.board.get<Card>('card', cardId).company}: Application work`,
         ).id);
   const queue = ensureQueue(context, threadId);
+  const limit = context.runtimeMaintenance.limit(requireRole(context, roleId).runtime);
+  if (limit) throw new RuntimeLimitError(limit);
   if (!task && !delivery)
     patchQueue(context, queue.id, { paused: false, pauseKind: undefined, reason: '' });
   return reserveLaunch(

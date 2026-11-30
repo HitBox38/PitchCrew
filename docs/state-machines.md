@@ -101,6 +101,7 @@ stateDiagram-v2
   queued --> running
   queued --> failed
   queued --> cancelled
+  running --> queued
   running --> waiting
   running --> completed
   running --> failed

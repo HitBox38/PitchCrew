@@ -23,15 +23,16 @@ export const registerSnapshot = (
   const inflight = new Map<string, Promise<Snapshot>>();
   const versions = new Map<string, WorkspaceVersion>();
   let nextVersion = 0;
-  const readWorkspace = async (revision: string) => {
-    const existing = inflight.get(revision);
+  const readWorkspace = async (revision: string, deferWorkspaceDetails: boolean) => {
+    const key = `${revision}:${deferWorkspaceDetails}`;
+    const existing = inflight.get(key);
     if (existing) return existing;
-    const pending = service.snapshot({ workspace: true });
-    inflight.set(revision, pending);
+    const pending = service.snapshot({ workspace: true, deferWorkspaceDetails });
+    inflight.set(key, pending);
     try {
       return await pending;
     } finally {
-      if (inflight.get(revision) === pending) inflight.delete(revision);
+      if (inflight.get(key) === pending) inflight.delete(key);
     }
   };
   const versionForRevision = (revision: string) =>
@@ -40,7 +41,7 @@ export const registerSnapshot = (
     const cached = versionForRevision(revision);
     if (cached) return cached;
     // Keep the exact body as a base even if the daemon updates objects in the next tick.
-    const snapshot = structuredClone(await readWorkspace(revision));
+    const snapshot = structuredClone(await readWorkspace(revision, true));
     const settled = await service.snapshotRevision().then(
       (value) => value === revision,
       () => false,
@@ -77,6 +78,6 @@ export const registerSnapshot = (
     if (validator === etag) return reply.code(304).send();
     // Label with the revision from before the asynchronous snapshot. Any intervening mutation
     // changes the next validator, so a racing response cannot suppress the next refresh.
-    return workspace ? readWorkspace(revision) : service.snapshot();
+    return workspace ? readWorkspace(revision, false) : service.snapshot();
   });
 };

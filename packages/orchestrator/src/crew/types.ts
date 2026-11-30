@@ -31,6 +31,8 @@ import type { JobSourceManager } from '../job-sources/index.ts';
 import type { DetectorManager } from '../detectors/index.ts';
 
 /** Shared run state. Internal to the orchestrator; never exposed to runtime adapters. */
+export type SnapshotOptions = { workspace?: boolean; deferWorkspaceDetails?: boolean };
+
 export interface CrewContext {
   diagnostics?: import('@pitchcrew/core').DiagnosticSink;
   readonly directory: string;
@@ -86,7 +88,7 @@ export interface CrewContext {
   initialize(seedSkills?: boolean): Promise<void>;
   detect(): Promise<RuntimeInfo[]>;
   runtimeModels(id: RuntimeId, refresh?: boolean): Promise<RuntimeModelCatalog>;
-  snapshot(options?: { workspace?: boolean }): Promise<Snapshot>;
+  snapshot(options?: SnapshotOptions): Promise<Snapshot>;
   skills(roleId?: RoleId): Skill[];
   hasStarterSkill(starter: BaseSkill): boolean;
   seedStarterSkills(rolesReady?: Promise<void>): Promise<Snapshot['starterSkillErrors']>;

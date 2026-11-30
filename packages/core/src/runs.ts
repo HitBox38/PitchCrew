@@ -44,6 +44,7 @@ export type RuntimeActivity = Pick<
   failure?: RuntimeToolFailure;
 };
 export interface Run {
+  runtimeLimit?: import('./run-limits.ts').RuntimeUsageLimit;
   writingGuide?: Pick<import('./application-quality.ts').WritingGuide, 'revision' | 'preferences'>;
   writingCorrectionId?: string;
   documentRepair?: boolean;

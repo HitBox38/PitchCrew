@@ -27,6 +27,7 @@ export const tickRoutines = async (context: CrewContext, now = new Date()): Prom
   if (context.closing || context.initializing || context.scheduling) return;
   context.scheduling = true;
   try {
+    context.runtimeMaintenance.pruneLimits();
     await context.runtimeMaintenance.recover();
     await context.drainTasks();
     await drainConversationQueue(context);

@@ -3,7 +3,7 @@ import { useJobWork } from '@/components/JobWorkStatus/hooks/useJobWork.ts';
 import { useNavigate } from '@tanstack/react-router';
 import type { ApplicationSection, CardDetailsProps, JobSection } from '../types.ts';
 import { applicationRows, jobAgents, jobRole, latestJobFailure } from '../helpers.ts';
-import type { Packet } from '@pitchcrew/core';
+import type { Card, Packet } from '@pitchcrew/core';
 import { workflowSeat } from '@pitchcrew/core/states';
 import { useState } from 'react';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges.ts';
@@ -11,13 +11,15 @@ import { packetExported, postSubmissionStates } from '@/lib/job-step.ts';
 import { useApplicationBrief } from '@/ApplicationBriefReview/hooks/useApplicationBrief.ts';
 import { useExportChoices } from './useExportChoices.ts';
 
-export const useCardDetails = (props: CardDetailsProps) => {
+export const useCardDetails = (props: CardDetailsProps, sourceCurrent: boolean) => {
   const { card, data, action, working } = props;
   const navigate = useNavigate();
   const [tab, setTab] = useState<JobSection>(props.initialSection ?? 'job');
+  const [focusSection, setFocusSection] = useState<ApplicationSection | null>(null);
   const [briefDirty, setBriefDirty] = useState(false);
   const [activityDirty, setActivityDirty] = useState(false);
-  const [editing, setEditing] = useState(false);
+  // Freeze the exact posting and edit token at the click, even if the editor module is still loading.
+  const [editingCard, setEditingCard] = useState<Card | null>(null);
   // Comparing the brief with the original posting widens the sheet while Application is open.
   const [comparing, setComparing] = useState(false);
   const guard = useUnsavedChanges(briefDirty || activityDirty);
@@ -73,7 +75,7 @@ export const useCardDetails = (props: CardDetailsProps) => {
       const open = list ?? openSections;
       return open.includes(section) ? open : [...open, section];
     });
-    requestAnimationFrame(() => documentElement(section)?.focus());
+    setFocusSection(section);
   };
   const seat =
     card.state === 'lead'
@@ -87,6 +89,8 @@ export const useCardDetails = (props: CardDetailsProps) => {
     work,
     tab,
     setTab,
+    focusSection,
+    setFocusSection,
     document,
     setDocument,
     brief,
@@ -99,17 +103,19 @@ export const useCardDetails = (props: CardDetailsProps) => {
     agents,
     run,
     busy,
-    editing,
-    setEditing,
+    editingCard,
+    setEditing: (open: boolean) => setEditingCard(open ? card : null),
     comparing: comparing && tab === 'application',
     setComparing,
     editBlocker: busy
       ? 'Finish active job work before editing.'
-      : card.submissionAttempts?.some((attempt) => attempt.status === 'uncertain')
-        ? 'Resolve the uncertain submission before editing.'
-        : briefDirty || activityDirty
-          ? 'Save or discard your other job edits first.'
-          : '',
+      : !sourceCurrent
+        ? 'Wait for the current posting before editing.'
+        : card.submissionAttempts?.some((attempt) => attempt.status === 'uncertain')
+          ? 'Resolve the uncertain submission before editing.'
+          : briefDirty || activityDirty
+            ? 'Save or discard your other job edits first.'
+            : '',
     act,
     exported,
     runRole,
@@ -129,7 +135,4 @@ export const useCardDetails = (props: CardDetailsProps) => {
     openChat: (thread: string, runId: string) =>
       guard.requestLeave(() => props.onChat(thread, runId)),
   };
-};
-const documentElement = (section: ApplicationSection) => {
-  return document.getElementById(`job-section-${section}`);
 };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CardDetailsModel, ApplicationSection } from '../types.ts';
 import { ApplicationSectionContent } from './ApplicationSectionContent.tsx';
 import { PacketFit } from './PacketFit.tsx';
@@ -19,6 +19,12 @@ import { jobWaitingKinds } from '@/ClayInterface/signals.ts';
 export const JobApplication = (model: CardDetailsModel) => {
   const { card, brief, sections, setSections } = model;
   const [reviewOpened, setReviewOpened] = useState(false);
+  const { focusSection, setFocusSection, tab } = model;
+  useEffect(() => {
+    if (!focusSection) return;
+    if (tab === 'application') document.getElementById(`job-section-${focusSection}`)?.focus();
+    setFocusSection(null);
+  }, [focusSection, setFocusSection, tab]);
   if (!reviewOpened && sections.includes('reviews')) setReviewOpened(true);
   const rows = applicationRows(
     card,

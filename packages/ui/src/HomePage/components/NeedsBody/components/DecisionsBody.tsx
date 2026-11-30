@@ -27,6 +27,7 @@ export const DecisionsBody = ({ item, data }: BodyProps) => {
   const { act, openCard } = useDeskTools();
   const working = useWorkspaceStore((state) => state.working);
   const [shown, setShown] = useState(false);
+  const [openedPacket, setOpenedPacket] = useState(false);
   const decision = asDecision(item);
   const card = data.cards.find((entry) => entry.id === item.cardId);
   const packet =
@@ -47,12 +48,19 @@ export const DecisionsBody = ({ item, data }: BodyProps) => {
         {item.kind === 'brief' || item.stage === 'approve' ? (
           evidence
         ) : (
-          <Collapsible open={shown} onOpenChange={setShown} className="needs-review-disclosure">
+          <Collapsible
+            open={shown}
+            onOpenChange={(open) => {
+              setShown(open);
+              if (open) setOpenedPacket(true);
+            }}
+            className="needs-review-disclosure"
+          >
             <CollapsibleTrigger render={<Button variant="ghost" className="needs-review-toggle" />}>
               {shown ? 'Hide packet' : 'Show packet'}
             </CollapsibleTrigger>
             <CollapsibleContent keepMounted className="needs-review-panel">
-              {evidence}
+              {openedPacket ? evidence : null}
             </CollapsibleContent>
           </Collapsible>
         )}

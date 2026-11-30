@@ -7,7 +7,7 @@ import type { Action } from '@/WorkspaceStore/index.ts';
 // Static rendering cannot click, so the buttons hand their handlers to the test by label.
 const { clicks, store } = vi.hoisted(() => ({
   clicks: new Map<string, () => void>(),
-  store: { action: vi.fn(async () => undefined), working: false },
+  store: { action: vi.fn(async () => undefined), act: vi.fn(), working: false },
 }));
 vi.mock('@pitchcrew/design-system/button', async () => {
   const { createElement: h } = await import('react');
@@ -22,11 +22,13 @@ vi.mock('@pitchcrew/design-system/button', async () => {
 vi.mock('@/WorkspaceStore/index.ts', () => ({
   useWorkspaceStore: (select: (state: typeof store) => unknown) => select(store),
 }));
+vi.mock('@/workspace-navigation.ts', () => ({ useWorkspaceNavigation: () => ({}) }));
 
 const { useQueueRequest } = await import('../hooks/useQueueRequest.ts');
 const { QueueRequestRecovery } = await import('../components/QueueRequestRecovery.tsx');
 const { QueueFollowUps } = await import('../components/QueueFollowUps.tsx');
 const { QueueRunningMenu } = await import('../components/QueueRunningMenu.tsx');
+const { QueueCardHeading } = await import('../components/QueueCardHeading.tsx');
 
 const request = {
   id: 'request',
@@ -46,6 +48,33 @@ const render = (props: Parameters<typeof Recovery>[0] = {}) =>
 beforeEach(() => {
   clicks.clear();
   store.action.mockClear();
+  store.act.mockClear();
+});
+
+it('clears the queue card’s effective runtime hold through the existing Retry now action', () => {
+  const data = { cards: [] } as unknown as Snapshot;
+  const paused = {
+    id: 'job:job',
+    title: 'Corvid',
+    state: 'paused',
+    paused: true,
+    pauseKind: 'limit',
+    runtimeHold: { runtime: 'codex', roleId: 'writer' },
+  } as WorkQueueView;
+  const renderHeading = (queue: WorkQueueView) =>
+    renderToStaticMarkup(createElement(QueueCardHeading, { queue, data, moves: {} }));
+
+  expect(renderHeading(paused)).toContain('Retry now');
+  clicks.get('Retry now')!();
+  expect(store.act).toHaveBeenCalledWith(
+    '/runtimes/codex/limit/clear',
+    'POST',
+    {},
+    'Runtime limit cleared',
+  );
+  expect(renderHeading({ ...paused, pauseKind: 'user', runtimeHold: undefined })).not.toContain(
+    'Retry now',
+  );
 });
 
 it('keeps the Queue page’s quiet Retry, and makes it a host’s glaze verb with its keys', () => {

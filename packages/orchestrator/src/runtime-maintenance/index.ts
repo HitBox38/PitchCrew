@@ -1,3 +1,4 @@
+import { RuntimeLimitError, type RuntimeUsageLimit } from '@pitchcrew/core/run-limits';
 import { runRuntimeInstaller } from './installer.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
@@ -77,6 +78,9 @@ export class RuntimeMaintenance {
   revision = () => {
     return {
       state: this.store.state,
+      limits: Object.values(this.store.state.limits)
+        .filter((limit) => this.limit(limit.runtime))
+        .map(({ runtime }) => runtime),
       checking: this.checking,
       authentication: [...this.authentication.values()],
       active: [...this.active.keys()],
@@ -123,7 +127,32 @@ export class RuntimeMaintenance {
       ...(this.preparations.get(id) ? ['Runtime startup or metadata checks are in progress.'] : []),
     ];
   };
+  limit = (id: RuntimeId): RuntimeUsageLimit | undefined => {
+    const limit = this.store.state.limits[id];
+    return limit && (!limit.resetAt || Date.parse(limit.resetAt) > this.host.now())
+      ? limit
+      : undefined;
+  };
+  holdLimit = (limit: RuntimeUsageLimit) => {
+    this.store.state.limits[limit.runtime] = limit;
+    this.store.save();
+  };
+  clearLimit = (id: RuntimeId) => {
+    if (!this.store.state.limits[id]) return;
+    delete this.store.state.limits[id];
+    this.store.save();
+  };
+  pruneLimits = () => {
+    let changed = false;
+    for (const [id, limit] of Object.entries(this.store.state.limits))
+      if (limit.resetAt && Date.parse(limit.resetAt) <= this.host.now()) {
+        delete this.store.state.limits[id];
+        changed = true;
+      }
+    if (changed) this.store.save();
+  };
   held = (config: Configuration) => {
+    if (this.limit(config.runtime)) return true;
     if (this.isUpdating(config.runtime)) return true;
     const now = this.host.now();
     for (const [key, cached] of this.authentication) {
@@ -207,6 +236,8 @@ export class RuntimeMaintenance {
   ): Promise<T> => {
     if (this.context().closing || this.controller.signal.aborted)
       throw new RuntimeHeldError('The workspace is closing.');
+    const limit = this.limit(config.runtime);
+    if (limit) throw new RuntimeLimitError(limit);
     if (this.isUpdating(config.runtime))
       throw new RuntimeHeldError(
         'This runtime is being set up or updated. Your work can resume when verification finishes.',
@@ -224,6 +255,8 @@ export class RuntimeMaintenance {
         throw new RuntimeHeldError(
           'Runtime settings changed during preparation. Retry with the current settings.',
         );
+      const pendingLimit = this.limit(config.runtime);
+      if (pendingLimit) throw new RuntimeLimitError(pendingLimit);
       return await this.scope(action, config.runtime);
     } finally {
       this.preparations.set(
