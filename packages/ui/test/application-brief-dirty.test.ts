@@ -1,7 +1,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import { jobSourceRevision, saveApplicationContext } from '../../board/src/index.ts';
-import type { Card } from '@pitchcrew/core';
+import type { Card, Run, UserInputRequest } from '@pitchcrew/core';
 import { cleanup, setup } from './helpers/daemon.ts';
 
 let host: Awaited<ReturnType<typeof setup>>;
@@ -153,4 +153,69 @@ test('protects requirement and manual form changes, then clears dirty state afte
   await discard().getByRole('button', { name: 'Keep editing', exact: true }).click();
   await context.fill('Saved employer context.');
   await closeUnchanged();
+});
+
+test('can confirm the brief while an agent question is still open', async () => {
+  const service = host.daemon.service;
+  const thread = service.createConversation({
+    title: 'Brief review',
+    participants: ['writer'],
+    cardId: card.id,
+  });
+  const run = {
+    id: `brief-run-${card.id}`,
+    cardId: card.id,
+    threadId: thread.id,
+    roleId: 'writer',
+    runtime: 'demo',
+    mode: 'chat',
+    status: 'waiting',
+    message: 'Waiting for your answer',
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+  } satisfies Run;
+  const question = {
+    id: `brief-question-${card.id}`,
+    runId: run.id,
+    roleId: run.roleId,
+    cardId: card.id,
+    threadId: thread.id,
+    sourceThreadId: thread.id,
+    messageId: `question-message-${card.id}`,
+    question: 'Is there anything else I should know about this job?',
+    continuationNotes: '',
+    options: [],
+    multiSelect: false,
+    reason: '',
+    status: 'pending',
+    createdAt: run.startedAt,
+  } satisfies UserInputRequest;
+  service.board.record('run', run, run.roleId, run.message);
+  service.board.record('user_input', question, run.roleId, 'Asked about the brief');
+
+  await page.goto(`${host.daemon.url}/chat/${thread.id}`);
+  await page.getByRole('button', { name: 'Job', exact: true }).click();
+  const dock = sheet().locator('.detail-footer');
+  await dock.getByRole('button', { name: 'Answer here', exact: true }).waitFor();
+  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
+  await sheet().getByRole('tab', { name: 'Job', exact: true }).click();
+  await dock.getByRole('button', { name: 'Review brief', exact: true }).click();
+  const confirm = dock.getByRole('button', { name: 'Confirm brief', exact: true });
+  await confirm.waitFor({ timeout: 3000 });
+  expect(await confirm.isEnabled()).toBe(false);
+  await sheet()
+    .getByRole('checkbox', { name: /I’ll check the form’s required fields/ })
+    .check();
+  await dock.getByRole('button', { name: 'Answer here', exact: true }).click();
+  const answer = dock.getByRole('textbox');
+  await answer.fill('An unsent answer.');
+  await confirm.click();
+
+  await expect
+    .poll(() => service.board.get<Card>('card', card.id).applicationContext?.confirmedAt)
+    .toBeTruthy();
+  await confirm.waitFor({ state: 'hidden' });
+  expect(service.board.get<UserInputRequest>('user_input', question.id).status).toBe('pending');
+  expect(await answer.inputValue()).toBe('An unsent answer.');
 });

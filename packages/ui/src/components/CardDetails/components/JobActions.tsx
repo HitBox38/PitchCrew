@@ -13,23 +13,30 @@ export const JobActions = (model: JobActionsProps) => {
   const dock = jobDock(model, next);
   const spinning = !!model.work.pending || (model.work.starting && model.work.spinning);
   const { question } = next.kind === 'waiting' ? pendingQuestion(model) : {};
-  if (question) return <QuestionDock model={model} next={next} dock={dock} question={question} />;
+  const alternates = next.alternates?.map((alternate) => (
+    <Button
+      key={alternate.label}
+      variant={alternate.quiet ? 'ghost' : 'outline'}
+      aria-busy={spinning}
+      disabled={
+        alternate.quiet && !alternate.acts
+          ? alternate.disabled
+          : model.busy || model.working || alternate.disabled
+      }
+      onClick={alternate.perform}
+    >
+      {alternate.label}
+    </Button>
+  ));
+  if (question)
+    return (
+      <QuestionDock model={model} next={next} dock={dock} question={question}>
+        {alternates}
+      </QuestionDock>
+    );
   return (
     <JobActionFooter dock={dock} spinning={spinning}>
-      {next.alternates?.map((alternate) => (
-        <Button
-          key={alternate.label}
-          variant={alternate.quiet ? 'ghost' : 'outline'}
-          disabled={
-            alternate.quiet && !alternate.acts
-              ? alternate.disabled
-              : model.busy || model.working || alternate.disabled
-          }
-          onClick={alternate.perform}
-        >
-          {alternate.label}
-        </Button>
-      ))}
+      {alternates}
       {next.choices ? (
         <OutcomeChoices
           label={next.label}
