@@ -20,7 +20,7 @@ const connect = async (server: McpServer) => {
   return client;
 };
 
-it('tells agents what each browser mode approves and what asks in every mode', async () => {
+it('tells agents Full access approves browser actions including submission', async () => {
   const server = new McpServer({ name: 'fixture', version: '1.0.0' });
   registerComputerTools(server, vi.fn(), { ...defaultCapabilities, computerUse: true });
   const { tools } = await (await connect(server)).listTools();
@@ -29,11 +29,12 @@ it('tells agents what each browser mode approves and what asks in every mode', a
   for (const mode of browserModeOrder)
     expect(request).toMatch(new RegExp(`\\b${browserModeLabels[mode]}\\b`));
   expect(request).toContain(
-    'In every mode the server asks the user before an action marked purpose submission',
+    'Full access automatically approves every valid browser action, including sending and submitting',
   );
-  expect(request).toContain('Recognizing unmarked sending is best effort');
-  expect(request).toContain('never send, post or submit anything the user has not asked for');
-  expect(request).toContain('mark the final submission click/Enter with purpose submission');
+  expect(request).toContain('The other modes ask before an action marked purpose submission');
+  expect(request).toContain('Detecting unmarked sending is best effort');
+  expect(request).toContain("Only send, post or submit as part of the user's request");
+  expect(request).toContain('mark the final submission click or Enter with purpose submission');
   expect(request).toContain('never infer approval from the mode');
   expect(request).not.toMatch(/clicks, keys, dialogs and submissions still ask/i);
   expect(description('pitchcrew_computer_execute')).toContain(

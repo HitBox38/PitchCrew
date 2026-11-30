@@ -218,7 +218,7 @@ describe('job details footer at the handoff', () => {
     const preparing = jobNextAction(model(job(), snapshot([fixtures.agent])));
     expect(preparing.label).toBe('Open on Home');
     expect(preparing.alternates).toBeUndefined();
-    expect(preparing.hint).toContain('Nothing is submitted until you approve');
+    expect(preparing.hint).toContain('Check its progress and any approval requests on Home.');
     const approved = model(job(), snapshot([fixtures.approved]), { exported: false });
     expect(jobNextAction(approved)).toMatchObject({
       label: 'Open on Home',

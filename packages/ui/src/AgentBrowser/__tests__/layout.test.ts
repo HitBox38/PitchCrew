@@ -155,7 +155,9 @@ describe('automatic steps tray', () => {
     }
     expect(automaticTray('edits').asks).toBe('Buttons, links, keys, dialogs and sending ask here.');
     expect(automaticTray('auto').asks).toBe('Risky steps and sending ask here.');
-    expect(automaticTray('full').asks).toBe('Sending or posting asks here.');
+    expect(automaticTray('full').asks).toBe(
+      'Sending, posting and submitting run on their own too.',
+    );
   });
 });
 

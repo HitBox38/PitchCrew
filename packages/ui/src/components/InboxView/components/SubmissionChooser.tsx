@@ -33,8 +33,10 @@ export const SubmissionChooser = ({ model, data }: Props) => {
         ]}
       />
       <p className="quiet">
-        Browser: {browserModeLabels[mode]}. {browserModeSummaries[mode]} The agent marks the final
-        submission so it waits for your approval.
+        Browser: {browserModeLabels[mode]}. {browserModeSummaries[mode]}{' '}
+        {mode === 'full'
+          ? 'You verify the outcome afterward.'
+          : 'You approve the final submission.'}
       </p>
       {problem ? (
         <p className="text-ochre">{problem}</p>
@@ -43,7 +45,7 @@ export const SubmissionChooser = ({ model, data }: Props) => {
       )}
       <div className="flex flex-wrap gap-2">
         <Button disabled={model.busy || !!problem} onClick={() => void model.start('agent')}>
-          Start preparation
+          {mode === 'full' ? 'Start submission' : 'Start preparation'}
         </Button>
         {problem ? (
           <Button

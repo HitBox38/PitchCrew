@@ -14,7 +14,7 @@ export const PacketThen = ({ approval, data }: { approval: Approval; data: Snaps
         <p className="decide-why">
           {chosen.method === 'manual'
             ? 'You chose to apply yourself. The files are saved on this computer; apply on the posting, then record it here.'
-            : 'This application was handed to an agent. Check its progress below. You approve the final submit click.'}
+            : 'This application was handed to an agent. Check its progress below.'}
         </p>
       ) : (
         <>
@@ -31,7 +31,7 @@ export const PacketThen = ({ approval, data }: { approval: Approval; data: Snaps
             <RoleAvatar agentRole="submitter" size="small" />
             <div>
               <strong>Let {submitter} prepare</strong>
-              <span>You approve the final submit click</span>
+              <span>Follows the agent’s browser permissions</span>
             </div>
           </div>
           <p className="decide-why">

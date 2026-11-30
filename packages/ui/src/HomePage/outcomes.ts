@@ -173,7 +173,7 @@ const packet: Words = (context) => {
   if (completed === 'submitted') return 'Recorded Submitted';
   const submit = bodyOf(lastCall(calls, (call) => verb(call) === 'submit'));
   if (submit.method === 'agent')
-    return `Handed to ${roleName(fresh, String(submit.roleId ?? ''))} to prepare · nothing is submitted until you approve the final step`;
+    return `Handed to ${roleName(fresh, String(submit.roleId ?? ''))} · browser actions follow its permissions`;
   const saved = fresh.approvals.find((entry) => entry.id === view.item.entityId)?.status;
   return saved === 'rejected' ? 'Packet rejected · nothing is exported' : 'Decided';
 };

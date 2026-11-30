@@ -1,4 +1,4 @@
-import type { BrowserAccessMode, BrowserAction, BrowserSnapshot } from '@pitchcrew/core';
+import type { BrowserAction, BrowserSnapshot } from '@pitchcrew/core';
 import { automaticNavigation, explorationNavigation } from './form-policy.ts';
 
 /**
@@ -65,26 +65,23 @@ const order: readonly ActionClass[] = ['read', 'edit', 'interaction', 'risky', '
 const highest = (classes: readonly ActionClass[]) =>
   order[Math.max(...classes.map((kind) => order.indexOf(kind)))];
 
-const allowed: Record<BrowserAccessMode, readonly ActionClass[]> = {
+const allowed: Record<'edits' | 'auto', readonly ActionClass[]> = {
   edits: ['read', 'edit'],
   auto: ['read', 'edit', 'interaction'],
-  full: ['read', 'edit', 'interaction', 'risky'],
 };
 
-/** Whether a mode lets the server approve this class of action on its own. Submission never. */
-export const accessModeAllows = (mode: BrowserAccessMode, kind: ActionClass) =>
+/** Whether Accept edits or Auto lets the server approve this class of action on its own. */
+export const accessModeAllows = (mode: keyof typeof allowed, kind: ActionClass) =>
   allowed[mode].includes(kind);
 
 /**
- * An element the server could not read might be the one that sends, so activating it asks in
- * every mode, Full access included.
+ * An unreadable element may send, so classify its activation as submission.
  */
 const unreadable: ActionClass = 'submission';
 
 /**
  * Words on a control that send or post something to other people (an application, message, post,
- * reply, invitation or connection request): these ask in every mode. English, with the common
- * words of the languages job sites most often use (best effort, not a guarantee).
+ * reply, invitation or connection request). English and common words from job-site languages.
  */
 const sending = [
   /\b(?:submit|send|post|publish|repost|reply|comment|invite|connect|endorse)\b|\bapply\b(?!\s+(?:all\s+)?(?:filters?|changes?|settings?|sort|coupon|promo|discount|code)\b)/i,
@@ -183,7 +180,7 @@ const recognizedPage = (url: string) => {
 
 /**
  * Opening an address, by navigating or through a link or explicit GET form. One that names sending
- * asks in every mode, even percent-encoded, unless it is a recognized application page; otherwise
+ * classifies as sending even percent-encoded, unless it is a recognized application page; otherwise
  * a read-only address reads and any other is risky.
  */
 const address = (url: string): 'read' | 'risky' | 'submission' => {
@@ -193,7 +190,7 @@ const address = (url: string): 'read' | 'risky' | 'submission' => {
 
 /**
  * A button-like control decides by its names. An unnamed one, or one named only by a symbol, like
- * an icon-only send arrow in a chat box, cannot be judged, so it asks in every mode.
+ * an icon-only send arrow in a chat box, is treated as sending.
  */
 const named = (target: ActionTarget): ActionClass => {
   if (symbolsOnly(target)) return unreadable;
@@ -333,7 +330,7 @@ const dialog = (
 /**
  * The class of an exact action on the page it was inspected on. A marked submission, a dialog
  * continuing one, anything that looks like sending an application, message or form, and any
- * activated element the server cannot read is a submission, which asks in every mode.
+ * activated element the server cannot read is classified as submission.
  */
 export const classifyAction = (
   action: BrowserAction,

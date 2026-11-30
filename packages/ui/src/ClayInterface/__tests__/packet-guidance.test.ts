@@ -128,7 +128,7 @@ describe('packet decision guidance', () => {
     expect(running.decision.stage).toBe('preparing');
     expect(running.status).toBe('Agent preparing');
     expect(running.title).toBe('Check on the Acme (fictional) application');
-    expect(running.decision.detail).toContain('Nothing is submitted until you approve');
+    expect(running.decision.detail).toContain('Browser actions follow its permissions');
     expect(running.next).not.toContain('Waiting on you');
     const failed = surfaces(snapshot([handoff], { chatRequests: request('failed') }));
     expect(failed.status).toBe('Preparation needs attention');

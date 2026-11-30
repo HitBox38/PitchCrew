@@ -34,12 +34,12 @@ export const browserModeSummaries: Record<BrowserMode, string> = {
   edits:
     'Browses pages and fills in forms on its own. Buttons, links, keys, dialogs, agreeing to terms and sending ask first.',
   auto: 'Browses, fills in forms and handles routine clicks and keys on its own. Asks before what looks like it could send, submit, delete, buy or change an account.',
-  full: 'Does everything on its own, including moving multi-step forms to their next step, except what it recognizes as sending or posting, which asks first.',
+  full: 'Handles browser actions on its own, including sending, posting and submitting applications.',
 };
 
-/** What holds in every mode, for help text beside the summaries. */
+/** Shared help text beside the mode summaries. */
 export const browserModeLimits =
-  'In every mode, the final submission and anything Pitchcrew recognizes as sending or posting an application, message, post or invitation asks first; recognizing it is best effort. Scheduled routines and requests from other apps stay supervised. Agents never type passwords, open private network pages or upload anything but your approved packet.';
+  'The other modes ask before marked submissions and sending Pitchcrew detects. Detection is best effort. Scheduled routines and requests from other apps stay supervised. Password entry is manual. Agents browse public sites and upload only approved packet files.';
 
 export const isBrowserAccessMode = (mode: BrowserMode | undefined): mode is BrowserAccessMode =>
   mode === 'edits' || mode === 'auto' || mode === 'full';

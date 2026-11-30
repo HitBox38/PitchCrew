@@ -195,7 +195,7 @@ it('includes managed skills in both workflow and chat prompts without granting c
     expect(prompt).toContain(skills[0].description);
     expect(prompt).toContain(skills[0].content);
     expect(prompt).toContain('do not grant tools');
-    expect(prompt).toContain('exact-action user approval');
+    expect(prompt).toContain('request each exact browser interaction');
     expect(prompt).toContain('pitchcrew_computer_execute');
     expect(prompt).toContain('pitchcrew_propose_skill');
     expect(prompt).toContain('pitchcrew_notify_user');
@@ -208,7 +208,7 @@ it('includes managed skills in both workflow and chat prompts without granting c
   expect(promptFor(context)).not.toContain('Assigned skills');
 });
 
-it('tells every run what each browser mode approves and what asks in all of them', () => {
+it('tells every run that Full access automatically approves browser actions including submission', () => {
   for (const prompt of [
     promptFor(context),
     chatPromptFor({ ...context, card: null, messages: [] }),
@@ -216,10 +216,11 @@ it('tells every run what each browser mode approves and what asks in all of them
     for (const mode of browserModeOrder)
       expect(prompt).toMatch(new RegExp(`\\b${browserModeLabels[mode]}\\b`));
     expect(prompt).toContain(
-      'In every mode the server asks the user before an action marked purpose submission',
+      'Full access automatically approves every valid browser action, including sending and submitting',
     );
-    expect(prompt).toContain('Recognizing unmarked sending is best effort');
-    expect(prompt).toContain('Never send, post or submit anything the user has not asked for');
+    expect(prompt).toContain('The other modes ask before an action marked purpose submission');
+    expect(prompt).toContain('Detecting unmarked sending is best effort');
+    expect(prompt).toContain("Only send, post or submit as part of the user's request");
     expect(prompt).toContain('purpose submission and the exact exportApprovalId');
     expect(prompt).not.toMatch(/submissions always require|always requires exact-action/i);
     expect(prompt).toContain('never say the user approved an action the server allowed');

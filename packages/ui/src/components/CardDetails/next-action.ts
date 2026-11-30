@@ -427,7 +427,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
         return {
           ...continueApplication,
           kind: 'preparing',
-          hint: 'This application was handed to an agent. Check its progress on Home. Nothing is submitted until you approve the final click.',
+          hint: 'This application was handed to an agent. Check its progress and any approval requests on Home.',
         };
       return at({
         ...continueApplication,

@@ -65,8 +65,7 @@ export const ComposerOptions = memo((props: ComposerOptionsProps) => {
             </PopoverTitle>
             {picker}
             <p className="text-detail text-muted-foreground">
-              Applies to the next turn. Every mode asks before the final submission and anything
-              Pitchcrew recognizes as sending (best effort).
+              Applies to the next turn. Full access includes sending and submitting without asking.
             </p>
           </PopoverContent>
         </Popover>

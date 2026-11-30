@@ -36,8 +36,7 @@ export const packetDetails: Record<PacketStage, string> = {
   choose: 'Packet approved. Choose how to apply.',
   apply:
     'Files saved on this computer. Nothing has been sent. Apply on the posting, then record it.',
-  preparing:
-    'Handed to an agent to prepare. Nothing is submitted until you approve the final click.',
+  preparing: 'Handed to an agent. Browser actions follow its permissions.',
   verify: 'A submission may not have gone through. Check before recording it.',
 };
 
