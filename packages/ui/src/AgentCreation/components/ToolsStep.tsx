@@ -8,9 +8,8 @@ export const ToolsStep = ({ draft, changeRole, data }: StepProps) => {
   return (
     <div className="agent-wizard-step">
       <p className="optional">
-        It can already chat, read your local Profile and use its skills. Exports and final
-        submissions always ask you first; browser actions follow its browser permissions, Supervised
-        by default.
+        It can already chat, read your local Profile and use its skills. You approve exports. Its
+        browser starts in Supervised mode.
       </p>
       <ToolGroups
         capabilities={capabilities}

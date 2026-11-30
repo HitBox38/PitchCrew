@@ -340,7 +340,7 @@ it('consumes submission approval with a durable uncertain attempt before side ef
   ).rejects.toThrow('awaiting-approval');
 });
 
-it('still asks before the marked final submission in Full access while packet uploads run on their own', async () => {
+it('automatically uploads reviewed bytes and records the marked submission in Full access', async () => {
   const { board, exported, manager, driver, scope, signal } = await fixture();
   manager.browsers.bind({ ...scope, taskId: 'full-access-task', mode: 'full' });
   const upload = await manager.request(
@@ -358,24 +358,21 @@ it('still asks before the marked final submission in Full access while packet up
       buffer: Buffer.from(packet.resume),
     }),
   );
-  // A click on an element the server cannot read might be the one that sends, so it asks.
-  const unmarked = await manager.request(scope, { kind: 'click', selector: '#submit' }, 'Continue');
-  expect(unmarked).toMatchObject({ status: 'pending' });
-  manager.decide(unmarked.id, false);
   const submission = await manager.request(
     scope,
     { kind: 'click', selector: '#submit', purpose: 'submission', exportApprovalId: exported.id },
     'Submit exact exported fictional packet',
   );
-  expect(submission.status).toBe('pending');
-  expect(submission.automatic).toBeUndefined();
-  expect(await manager.execute(scope.runId, submission.id, signal, () => {}, 0)).toMatchObject({
-    status: 'pending',
-  });
+  expect(submission).toMatchObject({ status: 'approved', automatic: true, mode: 'full' });
   expect(board.list<SubmissionAttempt>('submission_attempt')).toHaveLength(0);
-  manager.decide(submission.id, true);
-  await manager.execute(scope.runId, submission.id, signal, () => {}, 0);
-  expect(board.list<SubmissionAttempt>('submission_attempt')).toHaveLength(1);
+  driver.perform.mockImplementationOnce(async () => {
+    expect(board.list<SubmissionAttempt>('submission_attempt')).toMatchObject([
+      { status: 'uncertain', computerApprovalId: submission.id },
+    ]);
+  });
+  expect(await manager.execute(scope.runId, submission.id, signal, () => {}, 0)).toMatchObject({
+    status: 'consumed',
+  });
   // The uncertain attempt stops every further action, including ones the mode would allow.
   await expect(
     manager.request(scope, { kind: 'scroll', selector: 'body', deltaY: 200 }, 'Look around'),

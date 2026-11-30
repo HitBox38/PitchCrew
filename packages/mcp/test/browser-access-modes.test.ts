@@ -550,13 +550,12 @@ describe('browser action classes', () => {
     expect(classifyAction(action, undefined, dialog)).toBe(expected);
   });
 
-  it('lets each mode approve only its classes, and never a submission', () => {
+  it('limits Accept edits and Auto to their allowed classes', () => {
     const classes: ActionClass[] = ['read', 'edit', 'interaction', 'risky', 'submission'];
-    const allowed = (mode: 'edits' | 'auto' | 'full') =>
+    const allowed = (mode: 'edits' | 'auto') =>
       classes.filter((kind) => accessModeAllows(mode, kind));
     expect(allowed('edits')).toEqual(['read', 'edit']);
     expect(allowed('auto')).toEqual(['read', 'edit', 'interaction']);
-    expect(allowed('full')).toEqual(['read', 'edit', 'interaction', 'risky']);
   });
 });
 
@@ -716,7 +715,7 @@ describe('browser access modes on a page', () => {
     expect(posted).toEqual([]);
   });
 
-  it('runs Full access without the write guard and still asks before sending', async () => {
+  it('runs Full access without asking, including unreadable controls and sending', async () => {
     const scope = { runId: 'full-access-run', roleId: 'submitter', cardId: null };
     manager.browsers.bind({ ...scope, taskId: 'full-task', mode: 'full' });
     const request = (action: BrowserAction) => manager.request(scope, action, 'Fictional step');
@@ -737,45 +736,37 @@ describe('browser access modes on a page', () => {
     expect(remove).toMatchObject({ status: 'approved', mode: 'full' });
     await execute(remove.id);
     expect(await page.locator('#result').textContent()).toBe('Deleted');
+    await expect(
+      request({
+        kind: 'click',
+        selector: '#send',
+        purpose: 'submission',
+        exportApprovalId: '00000000-0000-4000-8000-000000000000',
+      }),
+    ).rejects.toThrow(/exported packet/);
+    const unreadable = await request({ kind: 'click', selector: '#icon' });
+    expect(unreadable).toMatchObject({ status: 'approved', automatic: true, mode: 'full' });
+    await execute(unreadable.id);
+    const send = await request({ kind: 'click', selector: '#send' });
+    expect(send).toMatchObject({ status: 'approved', automatic: true, mode: 'full' });
+    await execute(send.id);
+    await expect.poll(() => posted).toContain('/apply:application');
+    const step = await request({ kind: 'click', selector: '#spa-next' });
+    await manager.stop(scope.runId);
+    expect(board.get<ComputerApproval>('computer_approval', step.id).status).toBe('rejected');
+  });
+
+  it('asks in Auto before sending through frames, role elements, POST links, short forms and confirmations', async () => {
+    await page.goto('https://careers.example/fictional');
+    const scope = { runId: 'auto-edges-run', roleId: 'submitter', cardId: null };
+    manager.browsers.bind({ ...scope, taskId: 'auto-edges-task', mode: 'auto' });
+    const request = (action: BrowserAction) => manager.request(scope, action, 'Fictional step');
     for (const action of [
       { kind: 'navigate', url: 'https://careers.example/messages/send?to=1&body=hi' },
       { kind: 'click', selector: '#send' },
       { kind: 'press', selector: '#name', key: 'Enter' },
       { kind: 'click', selector: '#spa-send' },
       { kind: 'press', selector: '#message', key: 'Enter' },
-      {
-        kind: 'click',
-        selector: '#next',
-        purpose: 'submission',
-        exportApprovalId: '00000000-0000-4000-8000-000000000000',
-      },
-    ] as BrowserAction[]) {
-      const asked = await request(action).catch((error: Error) => error);
-      if (asked instanceof Error) {
-        // A marked submission needs this card's exported packet before it can even ask.
-        expect(asked.message).toMatch(/export/i);
-        continue;
-      }
-      expect(asked).toMatchObject({ status: 'pending' });
-      expect(asked.automatic).toBeUndefined();
-      expect(asked.mode).toBeUndefined();
-      expect(asked.page.screenshot).not.toBe('');
-      manager.decide(asked.id, false);
-    }
-    expect(posted.filter((entry) => entry.startsWith('/apply'))).toEqual([]);
-    // A step button of a form the page sends itself only moves on; Full access allows it.
-    const step = await request({ kind: 'click', selector: '#spa-next' });
-    expect(step).toMatchObject({ status: 'approved', automatic: true, mode: 'full' });
-    await manager.stop(scope.runId);
-    expect(board.get<ComputerApproval>('computer_approval', step.id).status).toBe('rejected');
-  });
-
-  it('asks in Full access before sending through frames, role elements, POST links, short forms and confirmations', async () => {
-    await page.goto('https://careers.example/fictional');
-    const scope = { runId: 'full-access-edges-run', roleId: 'submitter', cardId: null };
-    manager.browsers.bind({ ...scope, taskId: 'full-edges-task', mode: 'full' });
-    const request = (action: BrowserAction) => manager.request(scope, action, 'Fictional step');
-    for (const action of [
       { kind: 'click', selector: '#widget' },
       { kind: 'click', selector: '#framed-send', frame: '#widget' },
       { kind: 'click', selector: '#inner' },
@@ -785,6 +776,7 @@ describe('browser access modes on a page', () => {
     ] as BrowserAction[]) {
       const asked = await request(action);
       expect(asked, JSON.stringify(action)).toMatchObject({ status: 'pending' });
+      expect(asked.page.screenshot).not.toBe('');
       manager.decide(asked.id, false);
     }
     // A confirmation about sending asks; cancelling it runs on its own.
@@ -795,10 +787,9 @@ describe('browser access modes on a page', () => {
     expect(accept).toMatchObject({ status: 'pending' });
     manager.decide(accept.id, false);
     const dismiss = await request({ kind: 'dialog', decision: 'dismiss' });
-    expect(dismiss).toMatchObject({ status: 'approved', automatic: true, mode: 'full' });
+    expect(dismiss).toMatchObject({ status: 'approved', automatic: true, mode: 'auto' });
     await manager.execute(scope.runId, dismiss.id, new AbortController().signal, () => {}, 0);
     expect(await confirmed).toBe(false);
-    expect(posted.filter((entry) => entry.startsWith('/apply'))).toEqual([]);
     await manager.stop(scope.runId);
   });
 
@@ -864,21 +855,26 @@ describe('browser access modes on a page', () => {
     await manager.stop(scope.runId);
   });
 
-  it('never runs an automatic approval on a changed page', async () => {
-    await page.goto('https://careers.example/fictional');
-    const scope = { runId: 'recheck-run', roleId: 'submitter', cardId: null };
-    manager.browsers.bind({ ...scope, taskId: 'recheck-task', mode: 'auto' });
-    const next = await manager.request(scope, { kind: 'click', selector: '#next' }, 'Next');
-    expect(next).toMatchObject({ status: 'approved', mode: 'auto' });
-    // Relabelling the button changes the page, so the approval cannot be used on it.
-    await page.locator('#next-label').evaluate((node) => (node.textContent = 'Delete everything'));
-    await expect(
-      manager.execute(scope.runId, next.id, new AbortController().signal, () => {}, 0),
-    ).rejects.toThrow(/page changed/);
-    expect(board.get<ComputerApproval>('computer_approval', next.id).status).toBe('failed');
-    expect(await page.locator('#result').textContent()).not.toBe('Next page');
-    await manager.stop(scope.runId);
-  });
+  it.each(['auto', 'full'] as const)(
+    'rejects an automatic %s approval on a changed page',
+    async (mode) => {
+      await page.goto('https://careers.example/fictional');
+      const scope = { runId: `recheck-${mode}-run`, roleId: 'submitter', cardId: null };
+      manager.browsers.bind({ ...scope, taskId: 'recheck-task', mode });
+      const next = await manager.request(scope, { kind: 'click', selector: '#next' }, 'Next');
+      expect(next).toMatchObject({ status: 'approved', mode });
+      // Relabelling the button changes the page, so the approval cannot be used on it.
+      await page
+        .locator('#next-label')
+        .evaluate((node) => (node.textContent = 'Delete everything'));
+      await expect(
+        manager.execute(scope.runId, next.id, new AbortController().signal, () => {}, 0),
+      ).rejects.toThrow(/page changed/);
+      expect(board.get<ComputerApproval>('computer_approval', next.id).status).toBe('failed');
+      expect(await page.locator('#result').textContent()).not.toBe('Next page');
+      await manager.stop(scope.runId);
+    },
+  );
 });
 
 it('rechecks the class of an automatic action on the unchanged page before it runs', async () => {

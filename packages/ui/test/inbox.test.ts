@@ -7,6 +7,7 @@ import type {
   Run,
   ChatRequest,
   ComputerApproval,
+  Role,
   Snapshot,
   SubmissionAttempt,
 } from '@pitchcrew/core';
@@ -281,13 +282,17 @@ test('keeps manual follow-up after export, enables exact downloads and confirms 
   expect(errors).toEqual([]);
 });
 
-test('opens the Submitter conversation and verifies its captured outcome there', async () => {
+test('starts a Full access submission and verifies its captured outcome in chat', async () => {
+  const board = host.daemon.service.board;
+  const submitter = board.get<Role>('role', 'submitter');
+  board.record('role', { ...submitter, browserMode: 'full' }, 'user', 'Fixture Full access');
   await host.request(`/cards/${card.id}/status`, 'POST', { state: 'awaiting_approval' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${host.daemon.url}/inbox`);
   await page.getByRole('button', { name: 'Let an agent prepare', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Let an agent prepare', exact: true }).click();
-  await page.getByRole('button', { name: 'Start preparation', exact: true }).click();
+  await page.getByText(/Handles browser actions on its own, including sending/).waitFor();
+  await page.getByRole('button', { name: 'Start submission', exact: true }).click();
   await expect.poll(() => new URL(page.url()).pathname.startsWith('/chat/')).toBe(true);
   const saved = host.daemon.service.board.get<Approval>('approval', approval.id);
   expect(saved.submission?.roleId).toBe('submitter');
@@ -327,6 +332,8 @@ test('opens the Submitter conversation and verifies its captured outcome there',
     page: { ...pageEvidence, screenshot: '' },
     digest: 'fixture-action',
     status: 'consumed',
+    automatic: true,
+    mode: 'full',
     error: '',
     createdAt: new Date().toISOString(),
     decidedAt: new Date().toISOString(),

@@ -22,7 +22,7 @@ export const questions = [
   {
     question: 'Will the crew apply to jobs without me?',
     answer:
-      'No. You choose which jobs to pursue, and exports need your approval. Browser assistance starts supervised, asking before every step. In Crew, choose how much each agent does on its own, from Supervised through Autonomous preparation, Accept edits and Auto to Full access, with overrides per conversation. In every mode, sending an application, message or post waits for your decision; Pitchcrew spots that step on the page as best it can. Scheduled routines stay supervised. Sign-in and CAPTCHAs stay with you.',
+      'You choose which jobs to pursue and approve exports. The browser starts in Supervised mode and asks before every step. In Crew, choose each agent’s default from Supervised, Autonomous preparation, Accept edits, Auto and Full access. You can also override it per conversation. Full access lets agents submit applications, send messages and post without asking. Scheduled routines stay supervised. Sign-in and CAPTCHAs stay with you.',
   },
   {
     question: 'Can a job posting trick the agents?',

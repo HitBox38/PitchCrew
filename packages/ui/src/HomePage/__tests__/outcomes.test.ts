@@ -312,7 +312,7 @@ describe('Record words', () => {
       post('/approvals/packet-1/submit', { method: 'agent', roleId: 'submitter' }),
     ];
     expect(text('packet', handoff, saved('consumed'))).toBe(
-      'Handed to Submitter to prepare · nothing is submitted until you approve the final step',
+      'Handed to Submitter · browser actions follow its permissions',
     );
   });
 

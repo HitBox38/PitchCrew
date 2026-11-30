@@ -126,7 +126,7 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
       threadId: responses[0]!.result.submission?.threadId,
       deliveries: [expect.objectContaining({ roleId: 'submitter' })],
       content: expect.stringContaining(
-        'Follow my browser permissions for you, but mark the exact final submission with its submission purpose and ask me to approve it.',
+        'Submit this application under my browser permissions. Mark the final click or Enter with purpose submission and this export approval ID.',
       ),
     });
     expect(daemon.service.board.get<Card>('card', card.id).state).toBe('awaiting_approval');

@@ -86,7 +86,7 @@ test('the composer picker offers every mode, saves the choice and names it on it
   await chip().click();
   await optionsPanel().waitFor();
   expect(await optionsPanel().textContent()).toContain(
-    'Applies to the next turn. Every mode asks before the final submission and anything Pitchcrew recognizes as sending (best effort).',
+    'Applies to the next turn. Full access includes sending and submitting without asking.',
   );
   await openPicker();
   expect(await options()).toEqual(['Agent default (Supervised)', ...labels]);
@@ -129,7 +129,7 @@ test('the composer picker offers every mode, saves the choice and names it on it
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  // The help lists every mode in the shared words and what holds in all of them.
+  // The help lists every mode and the shared limits.
   if (!(await optionsPanel().isVisible())) await chip().click();
   await optionsPanel()
     .getByRole('button', { name: 'Writer browser permission details', exact: true })
@@ -178,23 +178,30 @@ test('agent settings choose the default mode and say what it allows', async () =
   await choose('Auto');
   expect(await summary.textContent()).toBe(browserModeSummaries.auto);
   await capture('agent-settings-auto');
-  // The settings no longer promise that every browser action asks.
+  await select.click();
+  await choose('Full access');
+  expect(await summary.textContent()).toBe(browserModeSummaries.full);
   expect(
     await page
-      .getByText('browser actions follow this agent’s browser permissions', { exact: false })
+      .getByText(
+        'Browser actions, including submissions, follow this agent’s browser permissions',
+        {
+          exact: false,
+        },
+      )
       .count(),
   ).toBe(1);
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
-  await expect.poll(savedMode).toBe('auto');
+  await expect.poll(savedMode).toBe('full');
   await select.waitFor({ state: 'hidden' });
-  await expect.poll(() => capability.textContent()).toBe('Browser, asks before risky steps');
+  await expect.poll(() => capability.textContent()).toBe('Browser, full access');
 
   // The composer's Agent default names the newly saved mode.
   await page.goto(`${host.daemon.url}/chat/${thread}`, { waitUntil: 'domcontentloaded' });
-  await expect.poll(() => chip().textContent()).toBe('Auto');
+  await expect.poll(() => chip().textContent()).toBe('Full access');
   expect(await chip().getAttribute('data-acts-alone')).not.toBeNull();
   await openPicker();
-  expect((await options())[0]).toBe('Agent default (Auto)');
+  expect((await options())[0]).toBe('Agent default (Full access)');
   await page.keyboard.press('Escape');
   await page.getByRole('listbox').waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');

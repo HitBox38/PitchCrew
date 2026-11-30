@@ -480,20 +480,26 @@ test.each(['edits', 'auto', 'full'] as const)(
     await consume(read.id);
     await steps.getByText('Open a web page', { exact: true }).waitFor();
     await steady();
-    // A control the server cannot read asks in every mode, and grants belong to Autonomous
-    // preparation only: no Site access chip.
+    // Full access runs unreadable controls automatically. The other modes ask without site grants.
     const asked = await host.daemon.service.computer.request(
       scope,
       { kind: 'click', selector: '#continue' },
       'Continue the fictional form',
     );
-    expect(asked.status).toBe('pending');
     const review = tray().getByRole('region', { name: 'Pending browser action', exact: true });
-    await review.waitFor();
-    expect(await review.getByRole('button', { name: /^Site access/ }).count()).toBe(0);
-    await steady();
-    host.daemon.service.computer.decide(asked.id, false);
-    await review.waitFor({ state: 'hidden' });
+    if (mode === 'full') {
+      expect(asked).toMatchObject({ status: 'approved', automatic: true, mode });
+      await consume(asked.id);
+      await steps.getByText('Click a page element', { exact: true }).waitFor();
+      expect(await review.count()).toBe(0);
+    } else {
+      expect(asked.status).toBe('pending');
+      await review.waitFor();
+      expect(await review.getByRole('button', { name: /^Site access/ }).count()).toBe(0);
+      await steady();
+      host.daemon.service.computer.decide(asked.id, false);
+      await review.waitFor({ state: 'hidden' });
+    }
     await steps.waitFor();
     await steady();
     // Task details name the captured mode.

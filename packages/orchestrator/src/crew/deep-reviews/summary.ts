@@ -27,7 +27,7 @@ export const reviewSummaryMessage = (report: DeepReview) => {
       );
   }
   lines.push(
-    '\nOpen this job’s Deep reviews section for the full report and before/after resume. Export and submission require their existing approvals.',
+    '\nOpen this job’s Deep reviews section for the full report and before/after resume. Export requires your approval. Browser submission follows the selected browser mode.',
   );
   return lines.join('\n');
 };

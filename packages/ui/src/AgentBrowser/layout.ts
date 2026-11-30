@@ -164,7 +164,7 @@ export const browserTrayLine = ({
   return { tone: null, text: `Browse freely. ${name} gets the page back when it starts working.` };
 };
 
-/** What runs without asking (shown until a step is listed) and what still asks, per mode. */
+/** What runs without asking (shown until a step is listed) and a short mode reminder. */
 const automaticTrays: Record<Exclude<BrowserMode, 'supervised'>, { runs: string; asks: string }> = {
   autonomous: {
     runs: 'On sites you grant, form answers and approved files fill in.',
@@ -180,14 +180,13 @@ const automaticTrays: Record<Exclude<BrowserMode, 'supervised'>, { runs: string;
   },
   full: {
     runs: 'Browsing, forms, clicks and keys run on their own.',
-    asks: 'Sending or posting asks here.',
+    asks: 'Sending, posting and submitting run on their own too.',
   },
 };
 
 /**
  * The automatic-steps tray of a task whose captured mode acts on its own. Autonomous preparation
- * keeps its granted-site wording; the other modes act on any public site, are titled by their
- * shared label and always ask before sending.
+ * keeps its granted-site wording. The other modes apply on public sites and use their shared labels.
  */
 export const automaticTray = (mode: BrowserMode | undefined) => {
   const access = isBrowserAccessMode(mode) ? mode : undefined;

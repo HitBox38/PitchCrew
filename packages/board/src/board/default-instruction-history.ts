@@ -134,6 +134,11 @@ export const defaultInstructionHistory: Record<string, RecordedRevision[]> = {
       summary:
         'Reviews the whole packet against the confirmed application form requirement summary.',
     },
+    {
+      revision: '053c7073b96627bc',
+      date: '2026-11-30',
+      summary: 'Distinguishes export approval, browser permissions and outcome verification.',
+    },
   ],
   submitter: [
     {
@@ -158,6 +163,12 @@ export const defaultInstructionHistory: Record<string, RecordedRevision[]> = {
       date: '2026-11-17',
       summary:
         'Follows the browser mode you chose, from Supervised to Full access, and marks the final submission so it always asks you; recognizing other sending is best effort.',
+    },
+    {
+      revision: 'c7d15047c39035c4',
+      date: '2026-11-30',
+      summary:
+        'Uses Full access for submissions and confirmation dialogs while recording the attempt.',
     },
   ],
   tracker: [

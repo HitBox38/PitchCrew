@@ -116,5 +116,5 @@ export const exportHandoffNext = (
     : approval.submission?.method === 'manual'
       ? `Open or download each file under Files, apply on ${company}’s form, then choose I’ve submitted. Nothing has been sent.`
       : approval.submission?.method === 'agent'
-        ? 'The agent uploads these exact files. You approve the final submit click.'
+        ? 'The agent uses these exact files and follows its browser permissions.'
         : 'Open or download each file under Files.';

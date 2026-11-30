@@ -155,7 +155,7 @@ Width reference checked on October 8, 2026: [T3 Code's chat-width styles](https:
 - Native session continuity is conditional on maintaining fresh per-turn scoped tool access. Never reuse expired run credentials. If an adapter cannot safely refresh its tool configuration for a resumed session, reconstruct a new session from the permitted conversation context.
 - Apply runtime/model, instruction, skill and permission changes at the next turn using current settings. Refresh affected sessions when changes cannot safely be applied in place; preserve the existing restriction on editing role settings during active work.
 - Memory edits take effect next turn without interrupting current work. Saved messages retain their original content.
-- Preserve the 30-minute per-turn execution deadline, per-job/conversation serialization, application workflow state checks and user-only outward-action approvals.
+- Preserve the 30-minute per-turn execution deadline, per-job/conversation serialization, application workflow state checks and exact-action gates for outward actions. Browser approval follows the selected mode.
 
 ## Design discussion status
 
