@@ -67,6 +67,9 @@ it('ships useful wireframe snapshots and pointer interactions without private DO
       added.setAttribute('data-attachment-path', secret);
       added.textContent = secret;
       document.body.appendChild(added);
+      const navLink = document.createElement('a');
+      navLink.setAttribute('data-replay-surface', 'pipeline');
+      document.querySelector('nav')!.appendChild(navLink);
       const browser = document.createElement('aside');
       browser.id = 'agent-browser-panel';
       browser.innerHTML = `<img src="/${secret}"><p>${secret}</p>`;
@@ -123,6 +126,16 @@ it('ships useful wireframe snapshots and pointer interactions without private DO
         .evaluate((node) => node.getBoundingClientRect().width),
     ).toBe(180);
     expect(await replayFrame.locator('body').textContent()).not.toContain(secret);
+    await page.evaluate(
+      (elapsed) => {
+        const { replayer } = window as unknown as { replayer: { pause(time: number): void } };
+        replayer.pause(elapsed);
+      },
+      events.at(-1).timestamp - events[0].timestamp + 1,
+    );
+    await expect
+      .poll(async () => replayFrame.locator('[data-replay-surface="pipeline"]').count())
+      .toBe(1);
   } finally {
     await browser.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
