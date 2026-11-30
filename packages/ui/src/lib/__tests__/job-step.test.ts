@@ -225,10 +225,20 @@ describe('job step', () => {
 
   it('counts only a consumed export of the current packet', () => {
     const packet = { resume: 'a' } as unknown as Card['packet'];
-    const job = card({ packet });
+    const job = card({ packet, applicationContext: context() });
     const approval = (fields: Partial<Approval>) =>
-      ({ cardId: 'job', status: 'consumed', exportDirectory: '/x', packet, ...fields }) as Approval;
+      ({
+        cardId: 'job',
+        status: 'consumed',
+        exportDirectory: '/x',
+        contextRevision: 'r1',
+        packet,
+        ...fields,
+      }) as Approval;
     expect(snapshotStepFacts(job, [approval({})]).exported).toBe(true);
+    expect(snapshotStepFacts(job, [approval({ contextRevision: 'old-form' })]).exported).toBe(
+      false,
+    );
     expect(snapshotStepFacts(job, [approval({ status: 'pending' })]).exported).toBe(false);
     expect(snapshotStepFacts(job, [approval({ exportDirectory: undefined })]).exported).toBe(false);
     expect(

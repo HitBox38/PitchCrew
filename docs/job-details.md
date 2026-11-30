@@ -54,7 +54,7 @@ Regression coverage includes initial reading layout, mobile bounds, draft preser
 
 The job stage uses the same form requirements as the daemon. A new inspection that changes an option count, truncation, field constraint, button type or group sends a shortlisted job back to brief confirmation. Resolving a missing answer keeps the existing confirmation.
 
-For a job confirmed with an older inspection, a later inspection may capture details the original one did not record. If the job shows **Review brief**, check the updated form details and confirm the brief to continue drafting.
+For a job confirmed with an older inspection, a later inspection may capture details the original one did not record. If the job shows **Review brief**, check the updated form details and confirm them with the brief. A packet already prepared against the previous revision needs a fresh review and export. Job details checks the brief revision as well as the packet contents when identifying its current export. Decisions surfaces the changed brief and keeps verification available for any unresolved submission attempt.
 
 When an inspection captures no structured fields, the brief points the user to **Add requirement**. Marking a verified question **Needs my personal answer** gives Writer and Reviewer a question they can ask against the confirmed brief.
 

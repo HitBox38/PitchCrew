@@ -1,6 +1,7 @@
-import { type Role, type Run } from '@pitchcrew/core';
+import type { Card, Role, Run } from '@pitchcrew/core';
 import { findRun } from '@pitchcrew/board';
 import { z } from 'zod';
+import { briefDecision } from '../application-context/decision.ts';
 import { effectiveBrowserMode } from '../browser-mode.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
 
@@ -54,7 +55,17 @@ export const computerAction = async (
         authorize('assessForms'),
       );
       authorize();
-      return { assessment };
+      const pending = briefDecision(context.board.get<Card>('card', assessment.cardId));
+      return {
+        assessment,
+        ...(pending
+          ? {
+              briefReview: 'required',
+              instruction:
+                'The latest assessment is in briefDecision.context on pitchcrew_get_card. In your final reply, direct the user to Brief and requirements to review and confirm it once, then end the turn. Any packet for the previous form needs a fresh review and export before managed submission.',
+            }
+          : {}),
+      };
     }
     if (current.capabilities?.recordSubmissions !== true)
       throw new Error('Submission recording is disabled.');

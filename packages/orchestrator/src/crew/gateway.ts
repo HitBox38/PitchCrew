@@ -1,4 +1,5 @@
 import { findRun } from '@pitchcrew/board';
+import { briefDecision } from './application-context/decision.ts';
 import { subagentCard } from './deep-reviews/inputs.ts';
 import { qualityAgentAction } from '../quality/agent.ts';
 import { lintRunPacket } from './gateway/packet.ts';
@@ -389,9 +390,16 @@ const dispatchAgentCall = async (
     throw new Error('This chat has no attached application.');
   if (action === 'card') {
     const card = context.board.get<Card>('card', capability.cardId!);
-    const visible = isolated ? draftingCard(card, activeRun.purpose) : card;
+    if (isolated) {
+      const visible = draftingCard(card, activeRun.purpose);
+      return readCardPage(
+        activeRun.reviewSubagentId ? subagentCard(visible) : visible,
+        toolInput(data),
+      );
+    }
+    const pending = briefDecision(card);
     return readCardPage(
-      isolated && activeRun.reviewSubagentId ? subagentCard(visible) : visible,
+      pending ? { ...card, briefDecision: { context: pending.input.context } } : card,
       toolInput(data),
     );
   }

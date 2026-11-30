@@ -1,4 +1,5 @@
 import { computerApprovalLifecycle } from '@pitchcrew/core/lifecycles';
+import { formChoiceIsCurrent } from '@pitchcrew/core/form-requirements';
 import type { Approval, ComputerApproval, Snapshot } from '@pitchcrew/core';
 export const packetNeedsAction = (approval: Approval, cards?: Snapshot['cards']) => {
   if (approval.status === 'rejected') return false;
@@ -6,6 +7,14 @@ export const packetNeedsAction = (approval: Approval, cards?: Snapshot['cards'])
   const card = cards.find((item) => item.id === approval.cardId);
   if (!card || card.state !== 'awaiting_approval') return false;
   if (approval.contextRevision !== card.applicationContext?.revision) return false;
+  if (
+    card.formAssessments?.length &&
+    !formChoiceIsCurrent(card) &&
+    !card.submissionAttempts?.some(
+      (attempt) => attempt.exportApprovalId === approval.id && attempt.status === 'uncertain',
+    )
+  )
+    return false;
   return JSON.stringify(approval.packet) === JSON.stringify(card.packet);
 };
 
