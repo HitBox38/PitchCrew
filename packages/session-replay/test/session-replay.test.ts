@@ -54,6 +54,7 @@ it('ships useful wireframe snapshots and pointer interactions without private DO
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
+    await page.clock.install();
     await page.goto(`http://127.0.0.1:${address.port}/`);
     await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
     await page.locator('#nav').click();
@@ -79,6 +80,7 @@ it('ships useful wireframe snapshots and pointer interactions without private DO
       sheet.innerHTML = `<input value="${secret}"><p>${secret}</p>`;
       document.body.appendChild(sheet);
     }, secret);
+    await page.clock.runFor(5000);
     await expect.poll(() => payloads.length, { timeout: 7000 }).toBeGreaterThan(0);
     const serialized = payloads.join('\n');
     expect(serialized).not.toContain(secret);
@@ -100,7 +102,10 @@ it('ships useful wireframe snapshots and pointer interactions without private DO
     });
     const count = payloads.length;
     await page.locator('#nav').click();
-    await page.waitForTimeout(5100);
+    await page.clock.runFor(5100);
+    await page.evaluate(async () => {
+      await fetch('/barrier');
+    });
     expect(payloads).toHaveLength(count);
     // Verify native rrweb can replay our rebuilt event schema and wireframe dimensions.
     await page.evaluate(async (events) => {
