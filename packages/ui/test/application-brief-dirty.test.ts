@@ -197,10 +197,8 @@ test('can confirm the brief while an agent question is still open', async () => 
   await page.getByRole('button', { name: 'Job', exact: true }).click();
   const dock = sheet().locator('.detail-footer');
   await dock.getByRole('button', { name: 'Answer here', exact: true }).waitFor();
-  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
-  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
-  await sheet().getByRole('tab', { name: 'Job', exact: true }).click();
-  await dock.getByRole('button', { name: 'Review brief', exact: true }).click();
+  await dock.getByRole('button', { name: 'Review brief', exact: true }).click({ timeout: 3000 });
+  await sheet().getByRole('textbox', { name: 'Company context', exact: true }).waitFor();
   const confirm = dock.getByRole('button', { name: 'Confirm brief', exact: true });
   await confirm.waitFor({ timeout: 3000 });
   expect(await confirm.isEnabled()).toBe(false);

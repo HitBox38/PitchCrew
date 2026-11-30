@@ -69,14 +69,15 @@ const confirmsWhat = (form: CardDetailsModel['brief']['draft']['form']) =>
     ? `Uses this brief, its requirements and all ${form.fields.length} form fields for the draft.`
     : 'Uses this brief and its requirements for the draft.';
 
-const briefEditingAction = ({
+const briefReviewAction = ({
   brief,
   tab,
   sections,
   openApplication,
-}: CardDetailsModel): JobNextAction =>
+}: CardDetailsModel): JobNextAction => {
+  const visible = tab === 'application' && sections?.includes('brief');
   // Confirmation covers the exact draft, so it is only offered where the brief is visible.
-  tab === 'application' && sections?.includes('brief')
+  return brief.editing && visible
     ? {
         kind: 'brief-editing',
         label: 'Confirm brief',
@@ -86,11 +87,15 @@ const briefEditingAction = ({
         perform: () => void brief.confirm(),
       }
     : {
-        kind: 'brief-editing',
-        label: 'Review brief',
-        hint: 'Your brief edits are open in Application.',
-        perform: () => openApplication('brief'),
+        kind: brief.editing ? 'brief-editing' : 'confirm-brief',
+        label: visible ? 'Confirm brief…' : 'Review brief',
+        hint: brief.editing ? 'Your brief edits are open in Application.' : null,
+        perform: () => {
+          openApplication('brief');
+          if (!brief.editing) brief.setEditing(true);
+        },
       };
+};
 
 export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   const { card, brief, data, run, agents, openApplication, setTab, runRole, act } = model;
@@ -139,13 +144,17 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
     };
   if (waiting?.threadId) {
     const canReviewBrief =
-      asked && brief.loaded && brief.editing && !uncertain && !postSubmissionStates.has(card.state);
+      asked &&
+      brief.loaded &&
+      (brief.editing || (brief.loaded.context && !brief.confirmed)) &&
+      !uncertain &&
+      !postSubmissionStates.has(card.state);
     return {
       kind: 'waiting',
       label: asked ? 'Answer in job chat' : 'Open job chat',
       hint: 'Your agent is waiting for you.',
       perform: () => model.openChat(waiting.threadId!, waiting.id),
-      alternates: canReviewBrief ? [briefEditingAction(model)] : undefined,
+      alternates: canReviewBrief ? [briefReviewAction(model)] : undefined,
     };
   }
   if (uncertain) {
@@ -220,7 +229,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       disabled: !brief.error,
       perform: brief.error ? brief.retry : goBrief,
     };
-  if (brief.editing) return briefEditingAction(model);
+  if (brief.editing) return briefReviewAction(model);
   const evaluate = (label: string) =>
     launch(label, () =>
       act(`/cards/${card.id}/run`, { roleId: runRole }, 'Fit evaluation started'),
@@ -301,19 +310,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       });
     }
     case 'confirm-brief':
-      // Opens the brief ready to confirm: editors and the whole form list, Confirm in the dock.
-      // With the brief already on screen, the ellipsis says one more step follows.
-      return at({
-        label:
-          model.tab === 'application' && model.sections?.includes('brief')
-            ? 'Confirm brief…'
-            : 'Review brief',
-        hint: null,
-        perform: () => {
-          goBrief();
-          brief.setEditing(true);
-        },
-      });
+      return briefReviewAction(model);
     case 'evaluate-fit':
       return at({ ...evaluate('Evaluate fit'), alternates: [{ ...shortlist, quiet: true }] });
     case 'shortlist': {
