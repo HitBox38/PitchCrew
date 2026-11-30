@@ -121,7 +121,16 @@ test('retains lesson and identifier drafts across sections and protects closing 
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
   expect(await lesson.inputValue()).toBe('Keep this draft across tabs.');
+  const refresh = page.waitForResponse(
+    async (response) =>
+      response.url().includes('/api/snapshot?view=workspace') &&
+      response.ok() &&
+      (await response.text()).includes('Keep this draft across tabs.'),
+  );
   await page.getByRole('button', { name: 'Add lesson', exact: true }).click();
+  const updated = await refresh;
+  expect(updated.request().headers()['x-pitchcrew-workspace-delta']).toBe('1');
+  expect(await updated.json()).toMatchObject({ kind: 'workspace-delta' });
   await expect.poll(() => lesson.inputValue()).toBe('');
   await page.getByRole('button', { name: 'Tracking evidence', exact: true }).click();
   const identifier = page.getByRole('textbox', { name: 'Job identifier', exact: true });
@@ -272,7 +281,8 @@ test('shows a waiting review once across sheet entry points and keeps independen
       threadId: thread.id,
       sourceThreadId: thread.id,
       messageId: `question-message-${card.id}`,
-      question: 'Which evidence should I use?',
+      question: 'Which evidence should I use?\nList **one** example.',
+      applicationRequirementId: 'experience',
       continuationNotes: 'Continue the review.',
       options: [],
       multiSelect: false,
@@ -296,9 +306,16 @@ test('shows a waiting review once across sheet entry points and keeps independen
   expect(await chips.getAttribute('href')).toBe(`/chat/${thread.id}?run=${worker.id}`);
   // The dock quotes the question and answers it in place with the chat's own form.
   const dock = page.locator('.detail-footer');
-  await dock.getByText('Reviewer asks: “Which evidence should I use?”', { exact: true }).waitFor();
+  await dock
+    .getByText('Reviewer asks: “Which evidence should I use? List **one** example.”', {
+      exact: true,
+    })
+    .waitFor();
   await page.getByRole('button', { name: 'Answer here', exact: true }).click();
   await dock.getByRole('button', { name: 'Answer and continue', exact: true }).waitFor();
+  expect(await dock.locator('.user-question-title').innerText()).toBe(
+    'Which evidence should I use?\nList **one** example.',
+  );
   // While answering, the form carries the question and Hide only folds it away.
   expect(await dock.getByRole('button', { name: 'Answer in job chat', exact: true }).count()).toBe(
     0,

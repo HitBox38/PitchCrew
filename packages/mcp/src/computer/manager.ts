@@ -383,10 +383,9 @@ export class ComputerManager {
             }
           : inspected;
       };
-      // A mode that approves by class decides on a text-only inspection and captures an image
-      // only when it must ask, so the many actions it allows never store screenshots.
-      const byClass = isBrowserAccessMode(this.browsers.forRun(scope.runId)?.info.mode);
-      let page = await inspectPage(!byClass);
+      // Modes without site grants need an image only when they ask the user.
+      const accessMode = isBrowserAccessMode(this.browsers.forRun(scope.runId)?.info.mode);
+      let page = await inspectPage(!accessMode);
       if (action.kind === 'dialog' && action.submissionAttemptId && !page.dialog)
         throw new Error('Submission continuation requires an inspected browser dialog.');
       if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
@@ -406,7 +405,7 @@ export class ComputerManager {
       const grant = await this.automaticGrant(scope.runId, action, driver, page, scope.cardId);
       const automatic = !!grant;
       // The user reviews what they decide: the page as it is now, with its image.
-      if (!automatic && byClass) page = await inspectPage(true);
+      if (!automatic && accessMode) page = await inspectPage(true);
       if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
       this.browsers.assertAgent(scope.runId);
       const approval: ComputerApproval = {
@@ -658,10 +657,8 @@ export class ComputerManager {
     }
   };
   /**
-   * Whether the server may approve this exact action without asking, and on whose authority: the
-   * class the user's browser mode allows (Accept edits, Auto, Full access), or a task site grant
-   * with the recognized-form rules (Autonomous preparation). Submission never qualifies. Execution
-   * repeats this against the current page before an automatic action runs.
+   * Whether the user's mode or a task site grant authorizes the exact action without asking.
+   * Execution repeats this check before an automatic action runs.
    */
   private automaticGrant = async (
     runId: string,
@@ -672,13 +669,20 @@ export class ComputerManager {
   ): Promise<{ mode?: BrowserAccessMode } | null> => {
     const session = this.browsers.forRun(runId);
     const mode = session?.info.mode;
+    if (mode === 'full' && (!cardId || (action.kind !== 'click' && action.kind !== 'press')))
+      return { mode };
     if (isBrowserAccessMode(mode)) {
       const target = needsTarget(action) ? await driver.actionTarget?.(action) : undefined;
-      if (!accessModeAllows(mode, classifyAction(action, target, page.dialog))) return null;
+      if (mode !== 'full' && !accessModeAllows(mode, classifyAction(action, target, page.dialog)))
+        return null;
       const choices = choiceAnswers(action, target);
-      return !cardId || !choices.length || (await this.reviewedChoices(cardId, choices))
-        ? { mode }
-        : null;
+      if (!cardId || !choices.length || (await this.reviewedChoices(cardId, choices)))
+        return { mode };
+      if (mode === 'full')
+        throw new Error(
+          'Application choice contains an unreviewed answer. Save your answer in the confirmed brief or select it privately with manual takeover.',
+        );
+      return null;
     }
     if (!session || mode !== 'autonomous' || isSubmission(action)) return null;
     const origin =
@@ -702,8 +706,7 @@ export class ComputerManager {
   };
   /**
    * On a job's application a ticked box or picked option is an answer: the server gives one on its
-   * own only when its label or value is a reviewed answer, as for a chosen select option. Anything
-   * else, including an unconfirmed brief, asks the user.
+   * own only when its label or value is a reviewed answer, as for a chosen select option.
    */
   private reviewedChoices = async (cardId: string, choices: readonly ActionTarget[]) => {
     try {

@@ -7,6 +7,7 @@ import type {
   Run,
   ChatRequest,
   ComputerApproval,
+  Role,
   Snapshot,
   SubmissionAttempt,
 } from '@pitchcrew/core';
@@ -243,12 +244,22 @@ test('keeps manual follow-up after export, enables exact downloads and confirms 
     .waitFor({ state: 'hidden' });
   // A withdrawn packet leaves Decisions and is found again by filename in History.
   await page.getByText('No decisions waiting', { exact: true }).waitFor();
+  let evidenceRequested = false;
+  await page.route(
+    `${host.daemon.url}/api/approvals/${approval.id}`,
+    (route) => {
+      evidenceRequested = true;
+      return route.fulfill({ status: 503, json: { error: 'Fixture evidence unavailable.' } });
+    },
+    { times: 1 },
+  );
   await page.getByRole('button', { name: 'History', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search history' }).fill('Example_Candidate_CV.pdf');
   expect(await page.locator('.decision-history-row').count()).toBe(1);
   await page.getByRole('textbox', { name: 'Search history' }).fill('missing.pdf');
   await page.getByText('No past decisions match.', { exact: true }).waitFor();
   await page.getByRole('textbox', { name: 'Search history' }).fill('');
+  expect(evidenceRequested).toBe(false);
   await page
     .getByRole('button', { name: /Juniper Fixture/ })
     .first()
@@ -261,20 +272,27 @@ test('keeps manual follow-up after export, enables exact downloads and confirms 
     .waitFor();
   expect(await sheet.locator('.decision-stage').textContent()).toBe('Job stage: Withdrawn');
   expect(new URL(page.url()).searchParams.get('entry')).toBe(`packet:${approval.id}`);
-  expect(await sheet.getByRole('button', { name: /^Example_Candidate_CV.pdf PDF/ }).count()).toBe(
-    1,
-  );
+  await sheet.getByText('Fixture evidence unavailable.', { exact: true }).waitFor();
+  await sheet.getByRole('button', { name: 'Retry', exact: true }).click();
+  await sheet.getByRole('button', { name: /^Example_Candidate_CV.pdf PDF/ }).click();
+  const pdf = page.getByRole('dialog', { name: 'Example_Candidate_CV.pdf', exact: true });
+  await pdf.locator('.textLayer').getByText('Built React interfaces.', { exact: false }).waitFor();
+  await pdf.getByRole('button', { name: 'Close viewer', exact: true }).click();
   expect(await page.getByRole('button', { name: 'I’ve submitted', exact: true }).count()).toBe(0);
   expect(errors).toEqual([]);
 });
 
-test('opens the Submitter conversation and verifies its captured outcome there', async () => {
+test('starts a Full access submission and verifies its captured outcome in chat', async () => {
+  const board = host.daemon.service.board;
+  const submitter = board.get<Role>('role', 'submitter');
+  board.record('role', { ...submitter, browserMode: 'full' }, 'user', 'Fixture Full access');
   await host.request(`/cards/${card.id}/status`, 'POST', { state: 'awaiting_approval' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${host.daemon.url}/inbox`);
   await page.getByRole('button', { name: 'Let an agent prepare', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Let an agent prepare', exact: true }).click();
-  await page.getByRole('button', { name: 'Start preparation', exact: true }).click();
+  await page.getByText(/Handles browser actions on its own, including sending/).waitFor();
+  await page.getByRole('button', { name: 'Start submission', exact: true }).click();
   await expect.poll(() => new URL(page.url()).pathname.startsWith('/chat/')).toBe(true);
   const saved = host.daemon.service.board.get<Approval>('approval', approval.id);
   expect(saved.submission?.roleId).toBe('submitter');
@@ -314,6 +332,8 @@ test('opens the Submitter conversation and verifies its captured outcome there',
     page: { ...pageEvidence, screenshot: '' },
     digest: 'fixture-action',
     status: 'consumed',
+    automatic: true,
+    mode: 'full',
     error: '',
     createdAt: new Date().toISOString(),
     decidedAt: new Date().toISOString(),
@@ -391,7 +411,13 @@ test.each([
       cardId: card.id,
       action: { kind: 'navigate', url: card.url },
       reason: 'Open the application page for inspection',
-      page: { url: 'about:blank', title: '', text: '', screenshot: '', digest: 'historical-page' },
+      page: {
+        url: 'about:blank',
+        title: '',
+        text: 'Archived page evidence.',
+        screenshot: '',
+        digest: 'historical-page',
+      },
       digest: 'historical-action',
       status: 'failed',
       error,
@@ -418,6 +444,10 @@ test.each([
     expect(await source.textContent()).toBe(diagnostics);
     expect(await source.textContent()).not.toContain('\u001b');
     expect(await source.textContent()).not.toMatch(/\[2m|\[22m/);
+    await sheet.getByRole('button', { name: /^captured-page\.txt/ }).click();
+    const capture = page.getByRole('dialog', { name: 'captured-page.txt', exact: true });
+    await capture.getByText('Archived page evidence.', { exact: true }).waitFor();
+    await capture.getByRole('button', { name: 'Close viewer', exact: true }).click();
     expect(await sheet.getByRole('button', { name: /^Approve / }).count()).toBe(0);
     expect(host.daemon.service.board.get<ComputerApproval>('computer_approval', saved.id)).toEqual(
       saved,

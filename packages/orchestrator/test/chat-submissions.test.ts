@@ -59,10 +59,14 @@ it('coalesces simultaneous uploads, persists one message/receipt, and replays it
     content: 'Read this note',
     attachments: [{ name: 'note.txt', data: 'eA==' }],
   };
+  const firstReused = vi.fn();
+  const secondReused = vi.fn();
   const [first, second] = await Promise.all([
-    sendConversation(context, 'scout', input),
-    sendConversation(context, 'scout', input),
+    sendConversation(context, 'scout', input, { onReused: firstReused }),
+    sendConversation(context, 'scout', input, { onReused: secondReused }),
   ]);
+  expect(firstReused).not.toHaveBeenCalled();
+  expect(secondReused).toHaveBeenCalledOnce();
   expect(first.id).toBe(second.id);
   expect(context.board.list<ChatRequest>('chat_request')).toHaveLength(1);
   expect(context.board.events().find((event) => event.kind === 'chat_request')?.version).toBe(

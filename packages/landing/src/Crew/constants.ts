@@ -4,7 +4,7 @@ export const supportCrew: { role: Role; name: string; text: string; state: strin
   {
     role: 'submitter',
     name: 'Submitter',
-    text: 'Prepares application forms in the built-in browser and asks before it submits, spotting that step as best it can.',
+    text: 'Fills application forms in the built-in browser and submits using the permissions you choose.',
     state: 'Starts paused',
   },
   {

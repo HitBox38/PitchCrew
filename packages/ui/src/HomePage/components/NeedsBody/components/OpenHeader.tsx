@@ -7,6 +7,8 @@ import { openRowWords } from '../helpers.ts';
 type OpenHeaderProps = {
   item: AttentionItem;
   data: Snapshot;
+  /** An ask that needs richer formatting than the standard headline. */
+  heading?: ReactNode;
   /** The row's evidence, said between the ask and who asked. */
   children?: ReactNode;
 };
@@ -17,11 +19,11 @@ type OpenHeaderProps = {
  * that acted ("Reviewer agreed" carries Reviewer's). "Waiting on this", the verbs with the glazed
  * one first, and the consequence under them follow.
  */
-export const OpenHeader = ({ item, data, children }: OpenHeaderProps) => {
+export const OpenHeader = ({ item, data, heading, children }: OpenHeaderProps) => {
   const { headline, provenance, by = item.roleId } = openRowWords(item, data);
   return (
     <>
-      {headline ? <p className="needs-headline">{headline}</p> : null}
+      {heading ?? (headline ? <p className="needs-headline">{headline}</p> : null)}
       {children}
       {provenance ? (
         <p className="needs-who">

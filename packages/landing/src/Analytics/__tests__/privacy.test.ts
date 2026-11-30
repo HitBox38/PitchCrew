@@ -2,9 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAnalytics, sdkConfig } from '../client';
 import {
   analyticsAllowed,
+  createAnalyticsPreference,
   preferenceKey,
-  replayAllowed,
-  replayPreferenceKey,
   sanitizeEvent,
 } from '../helpers';
 import { parseRelease } from '../../Downloads/helpers';
@@ -70,14 +69,82 @@ describe('landing analytics privacy', () => {
     ).toBe(false);
   });
 
-  it('makes website replay separately opt-in and respects master opt-out and DNT', () => {
-    const storage = { getItem: vi.fn((_key: string) => null as string | null) };
-    expect(replayAllowed(storage, null)).toBe(false);
-    storage.getItem.mockImplementation((key) => (key === replayPreferenceKey ? 'on' : null));
-    expect(replayAllowed(storage, null)).toBe(true);
-    expect(replayAllowed(storage, '1')).toBe(false);
-    storage.getItem.mockImplementation((key) => (key === replayPreferenceKey ? 'on' : 'off'));
-    expect(replayAllowed(storage, null)).toBe(false);
+  it('keeps capture off when storage is readable but cannot save a preference', () => {
+    const storage = {
+      getItem: () => null,
+      setItem: vi.fn(() => {
+        throw new Error('storage is full');
+      }),
+      removeItem: vi.fn(),
+    };
+    const preference = createAnalyticsPreference(
+      () => storage,
+      () => null,
+    );
+    expect(preference.available()).toBe(false);
+    expect(preference.allowed()).toBe(false);
+    expect(storage.setItem).toHaveBeenCalledOnce();
+  });
+
+  it('honors opt-out in the current page if preference writes stop working', () => {
+    const storage = { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() };
+    const preference = createAnalyticsPreference(
+      () => storage,
+      () => null,
+    );
+    expect(preference.allowed()).toBe(true);
+    storage.setItem.mockImplementation(() => {
+      throw new Error('storage is full');
+    });
+    preference.set(false);
+    expect(storage.setItem).toHaveBeenLastCalledWith(preferenceKey, 'off');
+    expect(preference.allowed()).toBe(false);
+  });
+
+  it('rejects replay snapshots even when website analytics is enabled', async () => {
+    const sdk = makeSdk();
+    const analytics = createAnalytics(async () => sdk);
+    await analytics.setEnabled(true);
+    const config = sdk.init.mock.calls[0][1];
+    expect(config.disable_session_recording).toBe(true);
+    expect(
+      config.before_send({
+        event: '$snapshot',
+        properties: { $snapshot_data: [{ type: 0, timestamp: 1900000000000 }] },
+      }),
+    ).toBeNull();
+  });
+
+  it('sends only the event envelope and properties needed for anonymous ingestion', async () => {
+    const sdk = makeSdk();
+    const analytics = createAnalytics(async () => sdk);
+    await analytics.setEnabled(true);
+    const { before_send: beforeSend } = sdk.init.mock.calls[0][1];
+    const envelope = {
+      event: '$pageview',
+      uuid: '019a019a-019a-7000-8000-019a019a019a',
+      timestamp: new Date(1900000000000),
+    };
+    expect(
+      beforeSend({
+        ...envelope,
+        properties: { $set: { email: 'private' }, $current_url: 'private' },
+        $set: { email: 'private' },
+        $set_once: { name: 'private' },
+        $unset: ['private'],
+      }),
+    ).toEqual({
+      ...envelope,
+      properties: {
+        ...analyticsContext,
+        $process_person_profile: false,
+        $geoip_disable: true,
+        $host: 'pitch-crew.tomer-norman.dev',
+        $lib_custom_api_host: `${publicLandingUrl}relay`,
+        $current_url: publicLandingUrl,
+        $pathname: '/',
+      },
+    });
   });
 
   it('does not initialize a pending SDK when the user opts out during import', async () => {

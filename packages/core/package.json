@@ -1,6 +1,6 @@
 {
   "name": "@pitchcrew/core",
-  "version": "0.28.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -12,6 +12,7 @@
     "./skill-delivery": "./src/skill-delivery.ts",
     "./states": "./src/states.ts",
     "./lifecycles": "./src/lifecycles.ts",
+    "./workspace-delta": "./src/workspace-delta.ts",
     "./run-limits": "./src/run-limits.ts",
     "./desktop-links": "./src/desktop-links.ts",
     "./job-link-recognition": "./src/job-link-recognition.ts",

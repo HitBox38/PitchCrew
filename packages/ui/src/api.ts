@@ -1,16 +1,19 @@
 import { analytics } from './Analytics/client.ts';
+import { beginActionObservation } from './Analytics/consent.ts';
 import { actionEvent } from './Analytics/helpers.ts';
 import { apiErrorAction, reportErrorDiagnostic } from './Analytics/error-tracking.ts';
 import type { ErrorCategory } from './Analytics/error-sanitizer.ts';
 import { beginApiMetric } from './Analytics/metrics/runtime.ts';
 import { ApiHttpError } from './api-errors.ts';
 import { sessionFetch } from './session.ts';
+import { workspaceDeltaHeader } from '@pitchcrew/core/workspace-delta';
 
 export { ApiHttpError } from './api-errors.ts';
 
 export interface ConditionalRequest {
   etag: string | null;
   updateEtag: (etag: string | null) => void;
+  workspaceDelta?: true;
 }
 
 export const api = (async <T>(
@@ -21,6 +24,7 @@ export const api = (async <T>(
   conditional?: ConditionalRequest,
 ): Promise<T | undefined> => {
   const tracked = actionEvent(path, method, body);
+  const observation = tracked ? beginActionObservation() : undefined;
   const finishMetric = beginApiMetric(path, method, body);
   let result: 'success' | 'http_error' | 'network_error' | 'invalid_response' | 'aborted' =
     'network_error';
@@ -33,6 +37,7 @@ export const api = (async <T>(
       ...(conditional ? ({ cache: 'no-store' } as const) : {}),
       headers: {
         ...(conditional?.etag ? { 'if-none-match': conditional.etag } : {}),
+        ...(conditional?.workspaceDelta ? { [workspaceDeltaHeader]: '1' } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -64,7 +69,12 @@ export const api = (async <T>(
           : undefined,
         { body: data },
       );
-    if (tracked) analytics.capture(tracked.event, tracked.properties);
+    if (
+      tracked &&
+      observation?.usage() &&
+      response.headers.get('x-pitchcrew-action-reused') !== '1'
+    )
+      analytics.capture(tracked.event, tracked.properties);
     result = 'success';
     conditional?.updateEtag(response.headers.get('etag'));
     return data as T;
@@ -72,7 +82,7 @@ export const api = (async <T>(
     const aborted = signal?.aborted || (error instanceof Error && error.name === 'AbortError');
     if (aborted) result = 'aborted';
     const action = apiErrorAction(tracked?.event);
-    if (action && category && !aborted)
+    if (action && category && !aborted && observation?.diagnostics())
       reportErrorDiagnostic('api_action', error, category, action);
     throw error;
   } finally {

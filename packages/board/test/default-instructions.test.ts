@@ -145,7 +145,7 @@ describe('default instruction detection', () => {
     expect(status(board, 'writer')?.state).toBe('up_to_date');
     edit(board, 'reviewer', { instructions: `  ${firstReviewer.replaceAll('. ', '.  ')}\n` });
     expect(status(board, 'reviewer')).toMatchObject({ state: 'unedited' });
-    expect(status(board, 'reviewer')?.changes).toHaveLength(3);
+    expect(status(board, 'reviewer')?.changes).toHaveLength(4);
   });
 
   it('finds the earlier default a customized role started from in its own history', () => {
@@ -202,6 +202,7 @@ describe('default instruction detection', () => {
       '0edf890781c8ba2d',
       '02a53bb26e867e30',
       'f7a42f77c4a06a88',
+      'c7d15047c39035c4',
     ]);
   });
 

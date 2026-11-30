@@ -71,6 +71,20 @@ test('reuses equivalent existing schedules even with an older recurrence anchor'
   assert.deepEqual(plan.operations[0], { key: 'product', action: 'reuse', subscriptionId: 999 });
 });
 
+test('audits schedules with the original anchor while requiring a future anchor for new deliveries', () => {
+  const input = bindings();
+  input.existingSubscriptions = planScheduledReports(manifest, input, now).operations.map(
+    ({ payload }, index) => ({ ...payload, id: 900 + index, resource_type: 'dashboard' }),
+  );
+  const later = new Date('2026-11-30T00:00:00Z');
+  assert.deepEqual(
+    planScheduledReports(manifest, input, later).operations.map(({ action }) => action),
+    Array.from({ length: 5 }, () => 'reuse'),
+  );
+  input.existingSubscriptions.pop();
+  assert.throws(() => planScheduledReports(manifest, input, later), /more than 16 minutes/);
+});
+
 test('requires complete duplicate reads, verified recipient and confirmed schedule', () => {
   for (const mutate of [
     (input: ReportBindings) => {

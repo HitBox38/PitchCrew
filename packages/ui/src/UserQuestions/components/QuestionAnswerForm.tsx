@@ -36,7 +36,11 @@ export const QuestionAnswerForm = (props: QuestionFormProps) => {
         void form.respond();
       }}
     >
-      <QuestionAnswerFields question={props.question} form={form} />
+      <QuestionAnswerFields
+        question={props.question}
+        form={form}
+        promptOutsideForm={props.promptOutsideForm}
+      />
       <div className="user-question-actions">
         {props.answerFirst ? answer : cancel}
         {props.answerFirst ? cancel : answer}

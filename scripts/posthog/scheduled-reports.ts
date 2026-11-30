@@ -85,7 +85,7 @@ export const planScheduledReports = (
   );
   fail(
     bindings.schedule.recurrenceVerified === true,
-    'Verify server recurrence preserves the requested timezone across daylight saving before planning activation',
+    'Verify the server recurrence uses the confirmed schedule',
   );
   const { startDate, timeZone, weekday } = bindings.schedule;
   fail(
@@ -100,10 +100,7 @@ export const planScheduledReports = (
     'Require an explicit offset timestamp at whole minutes',
   );
   const start = new Date(startDate);
-  fail(
-    Number.isFinite(start.getTime()) && start.getTime() > now.getTime() + 16 * 60_000,
-    'First delivery must be more than 16 minutes in the future',
-  );
+  fail(Number.isFinite(start.getTime()), 'Invalid report schedule start date');
   fail(weekdays.includes(weekday), 'Unsupported weekday');
   fail(typeof timeZone === 'string' && timeZone.length > 0, 'Require an explicit IANA timezone');
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -214,6 +211,10 @@ export const planScheduledReports = (
     return { key: report.key, action: 'create', payload, coverageNote: report.coverageNote };
   });
   const creates = plan.filter((item) => item.action === 'create').length;
+  fail(
+    creates === 0 || start.getTime() > now.getTime() + 16 * 60_000,
+    'First delivery must be more than 16 minutes in the future',
+  );
   fail(
     bindings.subscriptionLimit === null ||
       (typeof bindings.subscriptionLimit === 'number' &&

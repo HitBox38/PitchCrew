@@ -1,3 +1,4 @@
+import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { extractApplicationContext } from './application-context/extraction.ts';
 import { briefDecision, isBriefAuthorization } from './application-context/decision.ts';
 import { preparesDraftBrief } from './queue/workflow-context.ts';
@@ -97,7 +98,7 @@ export const sendConversation = async (
   context: CrewContext,
   id: string,
   data: unknown,
-  origin: { external?: boolean } = {},
+  origin: { external?: boolean; onReused?: () => void } = {},
 ): Promise<ChatRequest> => {
   const input = chatInput.parse(data);
   const { intent } = z
@@ -109,8 +110,14 @@ export const sendConversation = async (
     references: input.references ?? [],
     attachments: input.attachments,
   };
-  return submitChatOnce(context, id, clientRequestId, { ...payload, intent }, (submission) =>
-    sendConversationPrepared(context, id, input, intent, submission, origin.external === true),
+  return submitChatOnce(
+    context,
+    id,
+    clientRequestId,
+    { ...payload, intent },
+    (submission) =>
+      sendConversationPrepared(context, id, input, intent, submission, origin.external === true),
+    origin.onReused,
   );
 };
 const sendConversationPrepared = async (
@@ -468,7 +475,11 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           saveRequest(context, latest);
         } catch (error) {
           if (context.closing) return;
-          if (error instanceof RuntimeHeldError || error instanceof QueueBusyError) {
+          if (
+            error instanceof RuntimeHeldError ||
+            error instanceof RuntimeLimitError ||
+            error instanceof QueueBusyError
+          ) {
             const latest = context.board.get<ChatRequest>('chat_request', current.id);
             const entry = latest.deliveries.find((entry) => entry.roleId === role.id)!;
             if (entry.status === 'running') {

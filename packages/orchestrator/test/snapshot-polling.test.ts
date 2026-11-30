@@ -1,4 +1,10 @@
 import type { ChatMessage, Run, Snapshot } from '@pitchcrew/core';
+import { setCardWeight } from '@pitchcrew/board';
+import {
+  applyWorkspaceDelta,
+  workspaceDeltaHeader,
+  type WorkspaceDelta,
+} from '@pitchcrew/core/workspace-delta';
 import Fastify from 'fastify';
 import Database from 'better-sqlite3';
 import { mkdtemp, mkdir, rm, writeFile, unlink, rename, stat, utimes } from 'node:fs/promises';
@@ -8,6 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCrewContext } from '../src/crew/context.ts';
 import { snapshotRevision } from '../src/crew/snapshot-revision.ts';
 import { registerSnapshot } from '../src/http/snapshot.ts';
+import { workspaceDelta } from '../src/http/workspace-delta.ts';
 
 let directory: string;
 let context: ReturnType<typeof createCrewContext>;
@@ -44,6 +51,213 @@ const get = (etag?: string) =>
     url: '/api/snapshot',
     headers: etag ? { 'if-none-match': etag } : {},
   });
+
+const getDelta = (etag?: string, server = app) =>
+  server.inject({
+    url: '/api/snapshot?view=workspace',
+    headers: { [workspaceDeltaHeader]: '1', ...(etag ? { 'if-none-match': etag } : {}) },
+  });
+
+it('sends changed workspace fields and event rows and falls back after a daemon restart', async () => {
+  const card = context.board.createCard({
+    company: 'Fictional employer',
+    title: 'Designer',
+    description: '',
+    url: '',
+    salary: '',
+    location: '',
+    tags: [],
+  });
+  await writeFile(join(directory, 'profile', 'fictional.md'), 'Unchanged profile '.repeat(12_000));
+  snapshot.mockImplementation(() => context.snapshot({ workspace: true }));
+  const initial = await getDelta();
+  const base = initial.json() as Snapshot;
+  const etag = String(initial.headers.etag);
+  expect(base.workspace).toBe(true);
+  expect((await getDelta(etag)).statusCode).toBe(304);
+  expect(snapshot).toHaveBeenCalledOnce();
+
+  setCardWeight(context.board, card.id, { weight: 1 });
+  const response = await getDelta(etag);
+  const delta = response.json() as WorkspaceDelta;
+  expect(delta).toMatchObject({ kind: 'workspace-delta', base: etag });
+  expect(response.body).not.toContain('Unchanged profile');
+  expect(response.body.length).toBeLessThan(5000);
+  const legacy = await app.inject({ url: '/api/snapshot?view=workspace' });
+  expect(applyWorkspaceDelta(base, delta)).toEqual(legacy.json());
+  const legacyAfterSave = await app.inject({
+    url: '/api/snapshot?view=workspace',
+    headers: { 'if-none-match': etag },
+  });
+  expect(legacyAfterSave.json()).toEqual(legacy.json());
+  await using restarted = Fastify();
+  registerSnapshot(restarted, { snapshot, snapshotRevision: () => snapshotRevision(context) });
+  const afterRestart = await getDelta(String(response.headers.etag), restarted);
+  expect(afterRestart.statusCode).toBe(200);
+  expect(afterRestart.headers.etag).not.toBe(response.headers.etag);
+  expect(afterRestart.json()).toEqual(legacy.json());
+  expect((await getDelta(String(afterRestart.headers.etag), restarted)).statusCode).toBe(304);
+  expect((await getDelta(String(response.headers.etag))).statusCode).toBe(304);
+});
+
+it('reconstructs the exact wire snapshot across a seeded sequence of random edits', async () => {
+  let seed = 0x70697463;
+  const random = (max: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * max);
+  };
+  const shuffle = <T>(rows: T[]) => {
+    for (let i = rows.length - 1; i > 0; i -= 1) {
+      const j = random(i + 1);
+      [rows[i], rows[j]] = [rows[j], rows[i]];
+    }
+    return rows;
+  };
+  const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+  let projection = await context.snapshot({ workspace: true });
+  const profile = new Map<string, string>();
+  const events = new Map<number, Snapshot['events'][number]>();
+  let base = wire(projection);
+  for (let i = 0; i < 200; i += 1) {
+    const name = `fictional-${random(16)}.md`;
+    if (random(4) === 0) profile.delete(name);
+    else profile.set(name, `Fictional note ${random(500)}`);
+    if (events.size && random(3) === 0) events.delete([...events.keys()][random(events.size)]);
+    else
+      events.set(i, {
+        id: i,
+        version: 1,
+        kind: 'message',
+        entityId: message.id,
+        actor: 'scout',
+        message: 'Fictional note',
+        createdAt: message.createdAt,
+        data: message,
+      });
+    const paused = random(2) === 0;
+    projection = {
+      ...projection,
+      profile: shuffle([...profile].map(([name, content]) => ({ name, content }))),
+      events: shuffle([...events.values()]),
+      queue: {
+        concurrency: random(5) + 1,
+        active: 0,
+        background: 0,
+        queues: [
+          {
+            id: 'conversation:scout',
+            cardId: null,
+            threadId: 'scout',
+            order: 0,
+            paused,
+            pauseKind: paused ? 'limit' : undefined,
+            limitThreadId: paused ? 'scout' : undefined,
+            runtimeHold: paused ? { runtime: 'codex', roleId: 'scout' } : undefined,
+            reason: paused ? 'Fictional limit' : '',
+            updatedAt: '',
+            title: 'Fictional queue',
+            state: paused ? 'paused' : 'ready',
+            tasks: [],
+            runs: [],
+            requests: [],
+          },
+        ],
+      },
+      connectors: projection.connectors.map((connector) => ({
+        ...connector,
+        services: Array.from({ length: random(4) }, () => `service-${random(6)}`),
+      })),
+    };
+    const etag = `"fixture-${i}"`;
+    const patch = wire(workspaceDelta(etag, base, projection));
+    const reconstructed = applyWorkspaceDelta(base, patch);
+    expect(reconstructed, `seeded edit ${i}`).toStrictEqual(wire(projection));
+    expect(patch.base).toBe(etag);
+    base = reconstructed;
+  }
+  expect(wire(workspaceDelta('"same"', base, projection))).toEqual({
+    kind: 'workspace-delta',
+    base: '"same"',
+  });
+});
+
+it('patches inserts, deletions, ordering and nested fields and recovers an evicted base', async () => {
+  const body = await context.snapshot({ workspace: true });
+  let revision = 0;
+  const profile = (name: string, content = 'Fictional') => ({ name, content });
+  const before = { ...body, profile: [profile('a.md'), profile('b.md'), profile('c.md')] };
+  let projection = before;
+  await app.close();
+  app = Fastify();
+  registerSnapshot(app, {
+    snapshot: async () => projection,
+    snapshotRevision: async () => String(revision),
+  });
+  const original = await getDelta();
+  const base = String(original.headers.etag);
+  const { onboarding: _onboarding, ...withoutOnboarding } = before;
+  projection = {
+    ...withoutOnboarding,
+    profile: [profile('c.md'), profile('new.md'), profile('a.md', 'Updated fictional note')],
+  };
+  revision += 1;
+  const patch = await getDelta(base);
+  expect(applyWorkspaceDelta(original.json(), patch.json())).toEqual(
+    JSON.parse(JSON.stringify(projection)),
+  );
+  for (let i = 0; i < 4; i += 1) {
+    revision += 1;
+    projection = { ...projection, demoAvailable: i % 2 === 0 };
+    await getDelta();
+  }
+  expect((await getDelta(base)).json()).toEqual(JSON.parse(JSON.stringify(projection)));
+});
+
+it('never reuses a version across a mutation that crossed an asynchronous projection read', async () => {
+  const original = await getDelta();
+  context.board.record('message', message, 'scout', 'Fictional reply');
+  snapshot.mockImplementationOnce(async () => {
+    const data = await context.snapshot();
+    context.onboarding.save({ version: 1, status: 'completed', step: 1 });
+    return data;
+  });
+  const raced = await getDelta(String(original.headers.etag));
+  const recovered = await getDelta(String(raced.headers.etag));
+  const partial = applyWorkspaceDelta(original.json(), raced.json());
+  expect(partial.onboarding?.status).not.toBe('completed');
+  expect(recovered.statusCode).toBe(200);
+  expect(applyWorkspaceDelta(partial, recovered.json()).onboarding?.status).toBe('completed');
+});
+
+it('patches runtime status when a usage limit expires without a board write', async () => {
+  const resetTime = Date.parse('2030-01-01T00:00:00.000Z');
+  const now = vi.spyOn(context.runtimeMaintenance.host, 'now').mockReturnValue(resetTime - 1);
+  context.runtimes = [
+    {
+      id: 'codex',
+      available: true,
+      version: 'fixture',
+      detail: '',
+      models: [],
+      modelSource: 'fallback',
+      modelDetail: '',
+    },
+  ];
+  context.runtimeMaintenance.holdLimit({
+    runtime: 'codex',
+    resetAt: new Date(resetTime).toISOString(),
+    detail: 'Fictional usage limit',
+  });
+  const initial = await getDelta();
+  const initialSnapshot = initial.json() as Snapshot;
+  expect(initialSnapshot.runtimes[0].usageLimit).toBeDefined();
+  now.mockReturnValue(resetTime);
+  const expired = await getDelta(String(initial.headers.etag));
+  expect(expired.statusCode).toBe(200);
+  const reconstructed = applyWorkspaceDelta(initialSnapshot, expired.json());
+  expect(reconstructed.runtimes[0]).not.toHaveProperty('usageLimit');
+  expect(reconstructed).toStrictEqual((await getDelta()).json());
+});
 
 it('returns a full initial/default snapshot and skips all projection reads and serialization for unchanged polls', async () => {
   context.board.record(

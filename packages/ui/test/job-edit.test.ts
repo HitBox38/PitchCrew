@@ -91,6 +91,45 @@ test('prefills the shared form and saves every field to the same job', async () 
   expect(errors).toEqual([]);
 });
 
+test('waits for updated posting text before opening an editor for that revision', async () => {
+  const editor = page.getByRole('dialog', { name: 'Edit job', exact: true });
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const url = `${host.daemon.url}/api/cards/${card.id}`;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const updated = {
+    ...card,
+    title: 'Revised role',
+    description: 'New posting.',
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    const edit = sheet.getByRole('button', { name: 'Edit job', exact: true });
+    await edit.focus();
+    host.daemon.service.board.record('card', updated, 'user', 'Fixture updated posting');
+    await sheet.getByRole('heading', { name: updated.title }).waitFor();
+    expect(await edit.isDisabled()).toBe(true);
+    expect(await edit.evaluate((button) => button === document.activeElement)).toBe(true);
+    await page.keyboard.press('Enter');
+    expect(await editor.count()).toBe(0);
+    release();
+    await edit.click();
+    expect(await editor.getByRole('textbox', { name: 'Job description' }).inputValue()).toBe(
+      updated.description,
+    );
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
 test('guards cancellation, preserves the draft and fits the mobile viewport', async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   const editor = page.getByRole('dialog', { name: 'Edit job', exact: true });
@@ -113,15 +152,42 @@ test('guards cancellation, preserves the draft and fits the mobile viewport', as
   expect(errors).toEqual([]);
 });
 
-test('keeps the draft open after a conflicting save and protects the concurrent change', async () => {
+test('keeps the clicked revision when the job changes while its editor loads', async () => {
+  await page.reload();
+  const job = page.locator(`#board-job-${card.id} .clay-job-card`);
+  await job.click();
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
   const editor = page.getByRole('dialog', { name: 'Edit job', exact: true });
-  await editor.getByRole('textbox', { name: 'Company', exact: true }).fill('My Draft');
   const concurrent = {
     ...card,
     company: 'Concurrent Studio',
     updatedAt: new Date(Date.now() + 1000).toISOString(),
   };
-  host.daemon.service.board.record('card', concurrent, 'user', 'Fixture concurrent change');
+  const editorChunk = /\/assets\/AddOpportunity-[^/]+\.js$/;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(editorChunk, async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    const loading = page.waitForRequest(editorChunk);
+    await sheet.getByRole('button', { name: 'Edit job', exact: true }).click();
+    await loading;
+    host.daemon.service.board.record('card', concurrent, 'user', 'Fixture concurrent change');
+    await sheet.getByText(concurrent.company, { exact: true }).waitFor();
+    release();
+    await editor.waitFor();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+  expect(await editor.getByRole('textbox', { name: 'Company', exact: true }).inputValue()).toBe(
+    card.company,
+  );
+  await editor.getByRole('textbox', { name: 'Company', exact: true }).fill('My Draft');
   await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
   await editor
     .getByRole('alert')

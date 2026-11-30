@@ -143,7 +143,7 @@ describe('Desk records', () => {
     expect(toasts).toEqual(['Packet approved', '']);
     expect(state().records['packet:packet-1']?.calls).toHaveLength(2);
     expect(state().records['packet:packet-1']?.text).toBe(
-      'Handed to Submitter to prepare · nothing is submitted until you approve the final step',
+      'Handed to Submitter · browser actions follow its permissions',
     );
     expect(state().calls).toEqual({});
   });

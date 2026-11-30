@@ -78,7 +78,8 @@ export const createReplay = (
           sampling: { mousemove: 200, scroll: 200, input: 'last', media: 100000 },
           checkoutEveryNms: 30000,
           emit: (input) => {
-            if (current !== generation || !allowed()) {
+            if (current !== generation) return;
+            if (!allowed()) {
               stop();
               return;
             }
@@ -102,7 +103,7 @@ export const createReplay = (
         stopRecording = cleanup;
         if (cleanup) timer = setInterval(flush, 5000);
       } catch {
-        stop();
+        if (current === generation) stop();
       }
     },
   };

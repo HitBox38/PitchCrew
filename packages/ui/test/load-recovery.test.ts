@@ -139,3 +139,43 @@ test('a job sheet that fails to load closes without taking down the workspace', 
   expect(reloads).toBe(0);
   blocking = false;
 });
+
+test('starts the job source alongside the sheet code and loads other sections on first visit', async () => {
+  const fresh = await browser.newPage({ reducedMotion: 'reduce' });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await fresh.goto(host.daemon.url + '/pipeline');
+    const job = fresh.locator(`#board-job-${card.id} .clay-job-card`);
+    await job.waitFor({ timeout: 30000 });
+    const sections: string[] = [];
+    await fresh.route('**/assets/*.js', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const section = /\/(JobApplication|JobActivity)-/.exec(path)?.[1];
+      if (section) sections.push(section);
+      await held;
+      await route.continue();
+    });
+    const source = fresh.waitForResponse(`${host.daemon.url}/api/cards/${card.id}`);
+    await job.focus();
+    await job.press('Enter');
+    const sheet = fresh.getByRole('dialog', { name: 'Job details', exact: true });
+    await sheet.getByRole('heading', { name: card.title }).waitFor();
+    expect((await source).ok()).toBe(true);
+    expect(await sheet.getByRole('tab').count()).toBe(0);
+    release();
+    await sheet.getByText(card.description, { exact: true }).waitFor();
+    expect(sections).toEqual([]);
+    await sheet.getByRole('tab', { name: 'Activity' }).click();
+    await sheet.getByRole('button', { name: 'What you learned' }).waitFor();
+    expect(sections).toEqual(['JobActivity']);
+    await sheet.getByRole('tab', { name: 'Application' }).click();
+    await sheet.locator('#job-section-brief').waitFor();
+    expect(sections).toEqual(['JobActivity', 'JobApplication']);
+  } finally {
+    release();
+    await fresh.close();
+  }
+}, 30000);

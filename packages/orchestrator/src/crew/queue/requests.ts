@@ -22,8 +22,12 @@ import { relatedConversation } from '../conversations.ts';
 import { findEntity } from './queries.ts';
 import { ensureQueue, queueRequests, queueWaiting, saveRequest } from './state.ts';
 import { workflowStateSkip } from '../workflow-state.ts';
-export const queueBoardAction = (context: CrewContext, data: unknown): ChatRequest => {
-  const request = enqueueBoardAction(context, data);
+export const queueBoardAction = (
+  context: CrewContext,
+  data: unknown,
+  onReused?: () => void,
+): ChatRequest => {
+  const request = enqueueBoardAction(context, data, undefined, onReused);
   void context.drainConversationQueue();
   return request;
 };
@@ -32,6 +36,7 @@ export const enqueueBoardAction = (
   context: CrewContext,
   data: unknown,
   external?: true,
+  onReused?: () => void,
 ): ChatRequest => {
   const input = queueBoardInput.parse(data);
   const card = context.board.get<Card>('card', input.cardId);
@@ -62,7 +67,10 @@ export const enqueueBoardAction = (
   const skip = input.action === 'review' ? workflowStateSkip(role, card) : undefined;
   if (skip) throw new Error(skip);
   const existing = queueRequests(context, queue.id).find((r) => r.boardAction === input.action);
-  if (existing && !input.repeat) return existing;
+  if (existing && !input.repeat) {
+    onReused?.();
+    return existing;
+  }
   const request: ChatRequest = {
     ...(external ? { external } : {}),
     id: randomUUID(),
@@ -134,7 +142,10 @@ export const requestProblem = async (
     }
     if (context.configuring.has(role.id)) return 'Agent settings are being updated.';
     if (context.runtimeMaintenance.held(config))
-      return 'Waiting for runtime authentication or maintenance.';
+      return (
+        context.runtimeMaintenance.limit(config.runtime)?.detail ??
+        'Waiting for runtime authentication or maintenance.'
+      );
   }
   if (request.submissionApprovalId) {
     try {

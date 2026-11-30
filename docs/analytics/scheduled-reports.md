@@ -29,7 +29,7 @@ Supply a private JSON object with these fields after every feature is integrated
 
 - `projectId: 295060`, `featuresReady: true`.
 - `user`: the `email` and `is_email_verified` fields from authenticated `user-get @me`.
-- `schedule`: explicit `confirmed: true`, `weekday: "sunday"`, `timeZone: "UTC"`, and `startDate: "2026-10-18T06:00:00Z"` for the approved first occurrence. `recurrenceVerified: true` now means the user-approved fixed UTC schedule; it must not imply Jerusalem DST preservation. For future setup, use an anchor more than 16 minutes in the future.
+- `schedule`: explicit `confirmed: true`, `weekday: "sunday"`, `timeZone: "UTC"`, and `startDate: "2026-10-18T06:00:00Z"` for the approved first occurrence. `recurrenceVerified: true` attests to the user-approved fixed UTC schedule. Use the saved anchor to audit existing subscriptions. If the plan creates any subscription, use a matching anchor more than 16 minutes in the future.
 - `existingSubscriptionsComplete: true`, `existingSubscriptions`: the complete paginated subscription list, including paused subscriptions.
 - `subscriptionLimit`: the verified numeric limit, or a conservative documented baseline when actual plan capacity is unavailable; use `null` only when unlimited has been verified. For this activation, billing details were unavailable without `billing:read`, so planning used five and backend acceptance confirmed at least five slots.
 - `reports`: one entry per manifest key. Each entry needs `dashboardId`, `periodDays: 7`, `filterTestAccounts: true`, `coverageReviewed: true`, and `tiles` selected from the final live dashboard.

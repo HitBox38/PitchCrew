@@ -1,5 +1,15 @@
-import { conversationHistory, searchConversationMessages } from '@pitchcrew/board';
-import { roleIdSchema, runtimeIds, chatAttachmentLimits, type ChatMessage } from '@pitchcrew/core';
+import {
+  conversationHistory,
+  findStoredEntity,
+  searchConversationMessages,
+} from '@pitchcrew/board';
+import {
+  roleIdSchema,
+  runtimeIds,
+  chatAttachmentLimits,
+  type AgentTask,
+  type ChatMessage,
+} from '@pitchcrew/core';
 import { readAttachment } from '../../crew/attachments/storage.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -9,9 +19,12 @@ import { CrewService } from '../../service.ts';
 export const registerCrewRoutes = (app: FastifyInstance, service: CrewService) => {
   app.get('/api/queue', () => service.queue());
   app.put('/api/queue/settings', (req) => service.configureQueue(req.body));
-  app.post('/api/queue/actions', (req, res) =>
-    res.status(202).send(service.queueBoardAction(req.body)),
-  );
+  app.post('/api/queue/actions', (req, res) => {
+    const action = service.queueBoardAction(req.body, () =>
+      res.header('x-pitchcrew-action-reused', '1'),
+    );
+    return res.status(202).send(action);
+  });
   app.put<IdRoute>('/api/queue/:id', (req) => service.updateQueue(req.params.id, req.body));
   app.put<IdRoute>('/api/queue/requests/:id/order', (req) =>
     service.moveQueueRequest(
@@ -19,6 +32,22 @@ export const registerCrewRoutes = (app: FastifyInstance, service: CrewService) =
       z.object({ beforeId: z.uuid().nullable() }).parse(req.body).beforeId,
     ),
   );
+  app.get('/api/tasks/content', (req, res) => {
+    const { ids } = z
+      .object({
+        ids: z
+          .string()
+          .max(443)
+          .transform((value) => value.split(','))
+          .pipe(z.array(z.uuid()).min(1).max(12)),
+      })
+      .parse(req.query);
+    const contents = ids.flatMap((id) => {
+      const task = findStoredEntity<AgentTask>(service.board, 'task', id);
+      return task ? [[id, task.content] as const] : [];
+    });
+    return res.header('Cache-Control', 'private, no-store').send(Object.fromEntries(contents));
+  });
   app.post<IdRoute>('/api/user-input/:id/answer', (req, res) =>
     res.status(202).send(service.answerUserQuestion(req.params.id, req.body)),
   );
@@ -47,8 +76,12 @@ export const registerCrewRoutes = (app: FastifyInstance, service: CrewService) =
   app.post<IdRoute>(
     '/api/conversations/:id/messages',
     { bodyLimit: Math.ceil(chatAttachmentLimits.bytes / 3) * 4 + 64 * 1024 },
-    async (req, res) =>
-      res.status(202).send(await service.sendConversation(req.params.id, req.body)),
+    async (req, res) => {
+      const request = await service.sendConversation(req.params.id, req.body, () =>
+        res.header('x-pitchcrew-action-reused', '1'),
+      );
+      return res.status(202).send(request);
+    },
   );
   app.get<{ Params: { id: string; clientRequestId: string } }>(
     '/api/conversations/:id/messages/receipts/:clientRequestId',

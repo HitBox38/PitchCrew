@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { UserInputRequest } from '@pitchcrew/core';
 import { X } from 'lucide-react';
 import { Button } from '@pitchcrew/design-system/button';
@@ -22,11 +22,13 @@ export const QuestionDock = ({
   next,
   dock,
   question,
+  children,
 }: {
   model: CardDetailsModel;
   next: JobNextAction;
   dock: JobDock;
   question: UserInputRequest;
+  children?: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
   // While answering, the form carries the question; the dock keeps only what happens next.
@@ -60,8 +62,11 @@ export const QuestionDock = ({
           </CollapsibleContent>
         }
       >
-        {open ? null : (
+        {open ? (
+          children
+        ) : (
           <>
+            {children}
             <Button variant="ghost" onClick={next.perform}>
               {next.label}
             </Button>

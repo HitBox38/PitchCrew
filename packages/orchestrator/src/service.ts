@@ -42,7 +42,7 @@ import {
 import type { BrowserDriver } from '@pitchcrew/mcp/computer';
 import { access, mkdir } from 'node:fs/promises';
 import { createCrewContext } from './crew/context.ts';
-import type { CrewContext } from './crew/types.ts';
+import type { CrewContext, SnapshotOptions } from './crew/types.ts';
 import { decideProfileProposal } from './profile-sources/proposals.ts';
 import {
   deleteProfileNote,
@@ -112,8 +112,8 @@ export class CrewService {
   queue = () => {
     return workspaceQueue(this.context);
   };
-  queueBoardAction = (data: unknown) => {
-    return queueBoardAction(this.context, data);
+  queueBoardAction = (data: unknown, onReused?: () => void) => {
+    return queueBoardAction(this.context, data, onReused);
   };
   configureQueue = (data: unknown) => {
     return configureQueue(this.context, data);
@@ -142,8 +142,8 @@ export class CrewService {
   deleteConversation = (id: string) => {
     return deleteConversation(this.context, id);
   };
-  sendConversation = (id: string, data: unknown) => {
-    return sendConversation(this.context, id, data);
+  sendConversation = (id: string, data: unknown, onReused?: () => void) => {
+    return sendConversation(this.context, id, data, { onReused });
   };
   delegateConversation = (id: string, data: unknown) => {
     return sendDelegation(this.context, id, data);
@@ -259,7 +259,7 @@ export class CrewService {
   snapshotRevision = (): Promise<string> => {
     return snapshotRevision(this.context);
   };
-  snapshot = (options?: { workspace?: boolean }): Promise<Snapshot> => {
+  snapshot = (options?: SnapshotOptions): Promise<Snapshot> => {
     return this.context.snapshot(options);
   };
   routines = () => {

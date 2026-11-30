@@ -1,6 +1,6 @@
 {
   "name": "@pitchcrew/landing",
-  "version": "0.28.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,6 @@
     "@fontsource-variable/fraunces": "^5.3.0",
     "@fontsource/source-sans-3": "^5.2.8",
     "@pitchcrew/design-system": "workspace:*",
-    "@pitchcrew/session-replay": "workspace:*",
     "lucide-react": "1.49.0",
     "next": "16.4.6",
     "posthog-js": "^1.435.8",

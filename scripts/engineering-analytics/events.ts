@@ -57,34 +57,33 @@ export const runEvents = (raw: unknown, rawJobs: unknown[]): EngineeringEvent[] 
   if (run.name !== 'CI' || run.status !== 'completed' || !id(run.id) || !id(run.run_attempt))
     return [];
   const completed = rawJobs.map(object).filter((job) => job.status === 'completed' && id(job.id));
-  const starts = completed
-    .map((job) => time(job.started_at))
-    .filter((value): value is number => value !== undefined);
-  const finishes = completed
-    .map((job) => time(job.completed_at))
-    .filter((value): value is number => value !== undefined);
+  const timings = completed.flatMap((job) => {
+    const start = time(job.started_at);
+    const finish = time(job.completed_at);
+    return start !== undefined && finish !== undefined && finish >= start
+      ? [{ start, finish }]
+      : [];
+  });
   const output: EngineeringEvent[] = [];
   const common = {
     workflow: 'ci',
     trigger: typeof run.event === 'string' && triggers.has(run.event) ? run.event : 'other',
     attempt: run.run_attempt,
   };
-  if (starts.length && finishes.length) {
-    const start = Math.min(...starts);
-    const finish = Math.max(...finishes);
-    if (finish >= start) {
-      const item = event(
-        'pitchcrew_ci_run_completed',
-        `run:${run.id}:${run.run_attempt}`,
-        new Date(finish).toISOString(),
-        {
-          ...common,
-          conclusion: conclusion(run.conclusion),
-          job_span_seconds: (finish - start) / 1000,
-        },
-      );
-      if (item) output.push(item);
-    }
+  if (timings.length) {
+    const start = Math.min(...timings.map((timing) => timing.start));
+    const finish = Math.max(...timings.map((timing) => timing.finish));
+    const item = event(
+      'pitchcrew_ci_run_completed',
+      `run:${run.id}:${run.run_attempt}`,
+      new Date(finish).toISOString(),
+      {
+        ...common,
+        conclusion: conclusion(run.conclusion),
+        job_span_seconds: (finish - start) / 1000,
+      },
+    );
+    if (item) output.push(item);
   }
   for (const job of completed) {
     const duration = seconds(job.started_at, job.completed_at);

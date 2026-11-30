@@ -1,17 +1,167 @@
 import type {
+  AgentTask,
   ChatMessage,
   ChatRequest,
   ConversationHistoryPage,
+  FormAssessment,
   Role,
   Run,
   Snapshot,
+  UserInputRequest,
 } from '@pitchcrew/core';
+import { workspaceDeltaHeader } from '@pitchcrew/core/workspace-delta';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 
 afterEach(cleanup);
+const deltaHeaders = { [workspaceDeltaHeader]: '1' };
+
+it('keeps the latest form selectors, retry instructions and exact Work pane text without repeating large history', async () => {
+  const { daemon, request } = await setup();
+  const { board } = daemon.service;
+  const card = board.createCard({
+    company: 'Fictional',
+    title: 'Designer',
+    description: '',
+    location: '',
+    salary: '',
+    url: '',
+    tags: [],
+  });
+  const runId = randomUUID();
+  const field = {
+    selector: '#first-name',
+    label: 'First name',
+    type: 'text',
+    required: true,
+    visible: true,
+    disabled: false,
+    accept: '',
+    options: [],
+    assessed: true,
+    condition: '',
+    missingAnswer: '',
+  };
+  const assessment: FormAssessment = {
+    id: randomUUID(),
+    cardId: card.id,
+    roleId: 'scout',
+    runId,
+    createdAt: card.createdAt,
+    page: {
+      url: 'https://fictional.example/apply',
+      title: 'Apply',
+      digest: 'fixture',
+      text: 'Fictional capture '.repeat(4000),
+      controls: [field],
+    },
+    fields: [field],
+    blockers: ['Fictional blocker'],
+    uninspected: ['Another page'],
+  };
+  const previous = { ...assessment, id: randomUUID() };
+  const savedCard = board.updateCard(
+    card.id,
+    { formAssessments: [previous, assessment], packet },
+    'scout',
+    'Inspected a fictional form',
+  );
+  const task: AgentTask = {
+    id: randomUUID(),
+    runId,
+    rootRunId: runId,
+    parentRunId: runId,
+    roleId: 'scout',
+    cardId: card.id,
+    mode: 'chat',
+    threadId: 'scout',
+    trigger: 'invoke',
+    content: 'Fictional follow-up instruction',
+    status: 'completed',
+    error: '',
+    createdAt: card.createdAt,
+  };
+  const retryable = {
+    ...task,
+    id: randomUUID(),
+    status: 'failed',
+    error: 'Fictional failure',
+  } as const;
+  const delegate: AgentTask = {
+    ...task,
+    id: randomUUID(),
+    roundId: randomUUID(),
+    roundPart: 'delegate',
+    content: 'Fictional delegation card instruction',
+  };
+  board.record('task', task, 'scout', 'Saved a follow-up');
+  board.record('task', retryable, 'scout', 'Recorded a failed follow-up');
+  board.record('task', delegate, 'scout', 'Completed a delegation subtask');
+  const question: UserInputRequest = {
+    id: randomUUID(),
+    runId,
+    cardId: card.id,
+    roleId: 'scout',
+    threadId: 'scout',
+    sourceThreadId: 'scout',
+    messageId: randomUUID(),
+    createdAt: card.createdAt,
+    status: 'pending',
+    question: 'What should we do?',
+    reason: 'Fictional reason',
+    options: [],
+    multiSelect: false,
+    continuationNotes: 'Resume the fictional review verbatim.',
+  };
+  board.record('user_input', question, 'scout', 'Asked for input');
+
+  const full = (await request<Snapshot>('/snapshot')).result;
+  const legacy = (await request<Snapshot>('/snapshot?view=workspace')).result;
+  const workspace = (
+    await request<Snapshot>('/snapshot?view=workspace', 'GET', undefined, deltaHeaders)
+  ).result;
+  expect(full.cards).toContainEqual(savedCard);
+  expect(full.tasks).toEqual([task, retryable, delegate]);
+  expect(full.userInputs).toEqual([question]);
+  expect(legacy.cards.find(({ id }) => id === card.id)?.formAssessments).toEqual([
+    previous,
+    assessment,
+  ]);
+  expect(legacy.tasks).toEqual(full.tasks);
+  expect(legacy.userInputs).toEqual(full.userInputs);
+  const { controls: _controls, ...page } = assessment.page;
+  expect(workspace.cards.find(({ id }) => id === card.id)?.formAssessments).toEqual([
+    { ...assessment, page: { ...page, text: '' } },
+  ]);
+  expect(workspace.tasks).toEqual([
+    { ...task, content: '', contentDeferred: true },
+    retryable,
+    delegate,
+  ]);
+  expect(workspace.userInputs).toEqual([{ ...question, continuationNotes: '' }]);
+  expect(workspace.events.find((event) => event.kind === 'card')?.data).not.toHaveProperty(
+    'formAssessments',
+  );
+  expect(workspace.events.find((event) => event.kind === 'task')?.data).toMatchObject({
+    content: '',
+  });
+  expect((await request(`/cards/${card.id}`)).result).toEqual(savedCard);
+  const missing = randomUUID();
+  const contentsPath = `/tasks/content?ids=${task.id},${missing},${retryable.id}`;
+  const contents = await request(contentsPath);
+  expect(contents.response.status).toBe(200);
+  expect(contents.result).toEqual({
+    [task.id]: task.content,
+    [retryable.id]: retryable.content,
+  });
+  expect((await request(`/tasks/content?ids=${missing}`)).result).toEqual({});
+  const anonymous = await fetch(`${daemon.url}/api${contentsPath}`);
+  expect(anonymous.status).toBe(403);
+  await anonymous.body?.cancel();
+});
+
 it('compacts recent card and run events while preserving milestones, effective settings and stored history', async () => {
   const { daemon, request } = await setup();
   const { board } = daemon.service;
@@ -35,6 +185,8 @@ it('compacts recent card and run events while preserving milestones, effective s
     runtime: 'demo',
     status: 'completed',
     message: 'Finished the fictional review',
+    inputPacketDigest: 'fictional-input-digest',
+    profileDigest: 'fictional-profile-digest',
     startedAt: card.createdAt,
     finishedAt: card.createdAt,
     configuration: {
@@ -55,18 +207,35 @@ it('compacts recent card and run events while preserving milestones, effective s
     ],
   };
   const runEvent = board.record('run', run, 'scout', 'Fictional review');
-  const { configuration: _configuration, activity: _activity, ...smallRun } = run;
+  const {
+    configuration: _configuration,
+    activity: _activity,
+    inputPacketDigest: _input,
+    profileDigest: _profile,
+    ...smallRun
+  } = run;
   const legacy: Run = { ...smallRun, id: randomUUID() };
   const legacyEvent = board.record('run', legacy, 'scout', 'Legacy turn');
   const full = (await request<Snapshot>('/snapshot')).result;
-  const compact = (await request<Snapshot>('/snapshot?view=workspace')).result;
+  const compact = (
+    await request<Snapshot>('/snapshot?view=workspace', 'GET', undefined, deltaHeaders)
+  ).result;
   expect(full.events.slice(0, 3)).toEqual([legacyEvent, runEvent, cardEvent]);
   const { sourceHtml: _sourceHtml, ...smallCard } = card;
   expect(compact.events.slice(0, 3)).toEqual([
     legacyEvent,
     { ...runEvent, data: { ...smallRun, model: 'fixture-model', reasoning: 'high' } },
-    { ...cardEvent, data: { ...smallCard, description: '' } },
+    {
+      ...cardEvent,
+      data: {
+        ...smallCard,
+        description: '',
+        packet: { resume: packet.resume, coverLetter: '', formAnswers: '', note: '', claims: [] },
+      },
+    },
   ]);
+  expect(full.runs).toContainEqual(run);
+  expect(compact.runs).toContainEqual({ ...smallRun, model: 'fixture-model', reasoning: 'high' });
   expect(board.history(run.id)).toEqual([runEvent]);
   expect((await request(`/cards/${card.id}`)).result).toEqual(card);
 });

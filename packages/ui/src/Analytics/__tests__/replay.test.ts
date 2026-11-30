@@ -71,9 +71,25 @@ describe('app replay transport', () => {
       { _url: 'https://eu.i.posthog.com/s/', _noTruncate: true },
     );
     const beforeSend = sdk.init.mock.calls[0][1].before_send;
-    expect(
-      JSON.stringify(beforeSend({ event: '$snapshot', properties: sdk.capture.mock.calls[0][1] })),
-    ).not.toContain(secret);
+    const timestamp = new Date('2026-11-30T12:00:00.000Z');
+    const event = beforeSend({
+      uuid: 'fixture-snapshot-id',
+      timestamp,
+      event: '$snapshot',
+      $set: { email: secret },
+      properties: sdk.capture.mock.calls[0][1],
+    });
+    expect(event).toEqual({
+      uuid: 'fixture-snapshot-id',
+      timestamp,
+      event: '$snapshot',
+      properties: expect.objectContaining({
+        $session_id: 'session',
+        $window_id: 'window',
+        renderer: 'browser',
+      }),
+    });
+    expect(JSON.stringify(event)).not.toContain(secret);
     consent = false;
     expect(beforeSend({ event: '$snapshot', properties: sdk.capture.mock.calls[0][1] })).toBeNull();
     await client.setEnabled(true, null);

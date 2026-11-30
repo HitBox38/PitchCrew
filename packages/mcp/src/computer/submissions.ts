@@ -158,7 +158,7 @@ export const assertNoUncertainSubmission = (
   }
   if (uncertain.length)
     throw new Error(
-      'Submission outcome is uncertain. Inspect and capture confirmation, then ask the user to resolve it before any further browser interaction. Only an exact approved dialog continuation bound to this attempt is permitted.',
+      'Submission outcome is uncertain. Inspect and capture confirmation, then ask the user to resolve it before any further browser interaction. To handle a dialog opened by this attempt, request a dialog action with its submissionAttemptId.',
     );
 };
 

@@ -151,20 +151,20 @@ it('rejects invalid stage reordering, deduplicates shortcuts and permits explici
   const draft = (
     await request<ChatRequest>('/queue/actions', 'POST', { cardId: card.id, action: 'draft' })
   ).result;
-  const review = (
-    await request<ChatRequest>('/queue/actions', 'POST', { cardId: card.id, action: 'review' })
-  ).result;
-  expect(
-    (await request<ChatRequest>('/queue/actions', 'POST', { cardId: card.id, action: 'review' }))
-      .result.id,
-  ).toBe(review.id);
-  const repeated = (
-    await request<ChatRequest>('/queue/actions', 'POST', {
-      cardId: card.id,
-      action: 'review',
-      repeat: true,
-    })
-  ).result;
+  const reviewInput = { cardId: card.id, action: 'review' };
+  const fresh = await request<ChatRequest>('/queue/actions', 'POST', reviewInput);
+  const review = fresh.result;
+  expect(fresh.response.headers.get('x-pitchcrew-action-reused')).toBeNull();
+  const reused = await request<ChatRequest>('/queue/actions', 'POST', reviewInput);
+  expect(reused.response.status).toBe(202);
+  expect(reused.response.headers.get('x-pitchcrew-action-reused')).toBe('1');
+  expect(reused.result.id).toBe(review.id);
+  const explicit = await request<ChatRequest>('/queue/actions', 'POST', {
+    ...reviewInput,
+    repeat: true,
+  });
+  expect(explicit.response.headers.get('x-pitchcrew-action-reused')).toBeNull();
+  const repeated = explicit.result;
   expect(repeated.id).not.toBe(review.id);
   const invalid = await request(`/queue/requests/${review.id}/order`, 'PUT', {
     beforeId: draft.id,

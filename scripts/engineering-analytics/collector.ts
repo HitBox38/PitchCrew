@@ -40,7 +40,6 @@ export const collect = async (
   const output: EngineeringEvent[] = [];
   for (const raw of runs) {
     const run = object(raw);
-    if (run.status !== 'completed') continue;
     if (
       !Number.isSafeInteger(run.id) ||
       !Number.isSafeInteger(run.run_attempt) ||
@@ -48,7 +47,8 @@ export const collect = async (
       Number(run.run_attempt) > 10
     )
       throw new Error('Unsupported GitHub run attempt');
-    for (let attempt = 1; attempt <= Number(run.run_attempt); attempt++) {
+    const completedAttempts = Number(run.run_attempt) - (run.status === 'completed' ? 0 : 1);
+    for (let attempt = 1; attempt <= completedAttempts; attempt++) {
       const path = `${prefix}/actions/runs/${run.id}/attempts/${attempt}`;
       const data = await read(path);
       const jobs = await pages(read, `${path}/jobs`, 'jobs');

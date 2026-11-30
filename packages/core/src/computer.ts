@@ -5,13 +5,12 @@ import type { RoleId } from './states.ts';
 
 /**
  * How often an agent's browser asks the user. `autonomous` (Autonomous preparation) needs task site
- * grants and recognized forms; `edits` (Accept edits), `auto` (Auto) and `full` (Full access) let
- * the server approve actions by class on any public site. A marked final submission, and whatever the
- * server recognizes as sending (best effort), always asks.
+ * grants and recognized forms. `edits` (Accept edits) and `auto` (Auto) use action classes.
+ * `full` (Full access) automatically approves every valid browser action.
  */
 export const browserModeSchema = z.enum(['supervised', 'autonomous', 'edits', 'auto', 'full']);
 export type BrowserMode = z.infer<typeof browserModeSchema>;
-/** Modes whose automatic approvals come from the server's action classes rather than site grants. */
+/** Modes whose automatic approvals need no task site grant. */
 export type BrowserAccessMode = Extract<BrowserMode, 'edits' | 'auto' | 'full'>;
 export interface BrowserSitePermission {
   id: string;
@@ -275,6 +274,14 @@ export interface BrowserSnapshot {
   uninspected?: string[];
 }
 export interface ComputerApproval {
+  /** Workspace summaries retain the action label and list the evidence available on demand. */
+  compact?: true;
+  evidenceFiles?: (
+    | 'captured-page.jpg'
+    | 'captured-page.txt'
+    | 'upload-preview.txt'
+    | 'upload-content.txt'
+  )[];
   id: string;
   runId: string;
   roleId: RoleId;

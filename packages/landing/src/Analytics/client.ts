@@ -1,21 +1,11 @@
-import {
-  createReplay,
-  loadLocalRecorder,
-  sanitizeReplayProperties,
-} from '@pitchcrew/session-replay';
 import type { PostHog, PostHogConfig } from 'posthog-js';
 import type { Installer } from '../Downloads/types';
 import { analyticsConfig, analyticsConfigured } from './config';
-import { analyticsAllowed, replayAllowed, sanitizeEvent } from './helpers';
+import { analyticsPreference, sanitizeEvent } from './helpers';
 import { analyticsContext } from './context';
 import { heatmapConfig } from './heatmaps';
 
-export const createAnalytics = (
-  load: () => Promise<Sdk>,
-  allowed = () => true,
-  replayConsent = () => false,
-  loadRecorder = loadLocalRecorder,
-) => {
+export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) => {
   let sdk: Sdk | undefined;
   let loading: Promise<Sdk> | undefined;
   let initialized = false;
@@ -23,43 +13,10 @@ export const createAnalytics = (
   let generation = 0;
   let pageCaptured = false;
   let nativePageCaptured = false;
-  let replaySession: string | undefined;
-  const replay = createReplay(
-    loadRecorder,
-    () => enabled && allowed() && replayConsent(),
-    (events) => {
-      const ids = sdk?.sessionManager?.checkAndGetSessionAndWindowId(true);
-      if (!sdk || !ids) return;
-      if (replaySession && replaySession !== ids.sessionId) {
-        // A new native session needs its own meta/full snapshot, not old-session mutations.
-        replaySession = ids.sessionId;
-        replay.stop();
-        void replay.setEnabled(replayConsent());
-        return;
-      }
-      replaySession = ids.sessionId;
-      const properties = sanitizeReplayProperties({
-        $snapshot_data: events,
-        $session_id: ids.sessionId,
-        $window_id: ids.windowId,
-      });
-      if (properties)
-        sdk.capture(
-          '$snapshot',
-          { ...properties, ...analyticsContext },
-          { _url: `${analyticsConfig.host}/s/`, _noTruncate: true },
-        );
-    },
-  );
   return {
-    setReplayEnabled: (next: boolean) => {
-      return replay.setEnabled(next && enabled);
-    },
     setEnabled: async (next: boolean) => {
       const current = ++generation;
       enabled = false;
-      replay.stop();
-      replaySession = undefined;
       if (!next || !allowed()) {
         nativePageCaptured = false;
         try {
@@ -77,21 +34,24 @@ export const createAnalytics = (
         if (current !== generation || !allowed()) return;
         sdk = loaded;
         if (!initialized) {
+          const send = sdk._send_request?.bind(sdk);
+          if (send) {
+            // SDK retries reuse the serialized event without running before_send again.
+            sdk._send_retriable_request = (request, transport) => {
+              if (enabled && allowed() && typeof fetch === 'function')
+                send({ ...request, transport: transport ?? request.transport });
+            };
+          }
           sdk.init(analyticsConfig.token, {
             ...sdkConfig,
             api_host: analyticsConfig.host,
             ui_host: 'https://eu.posthog.com',
             before_send: (event) => {
               if (!enabled || !allowed()) return null;
-              if (event?.event === '$snapshot') {
-                const properties = replayConsent()
-                  ? sanitizeReplayProperties(event.properties)
-                  : null;
-                return properties
-                  ? { ...event, properties: { ...properties, ...analyticsContext } }
-                  : null;
-              }
-              return sanitizeEvent(event);
+              const clean = sanitizeEvent(event);
+              if (!clean) return null;
+              const { uuid, timestamp, event: name, properties } = clean;
+              return { uuid, timestamp, event: name, properties };
             },
           });
           initialized = true;
@@ -103,7 +63,6 @@ export const createAnalytics = (
         sdk.opt_in_capturing({ captureEventName: false });
         enabled = true;
         sdk.set_config(heatmapConfig);
-        void replay.setEnabled(replayConsent());
         if (!nativePageCaptured) {
           sdk.capture('$pageview', analyticsContext);
           nativePageCaptured = true;
@@ -160,9 +119,17 @@ type Sdk = Pick<
   PostHog,
   'init' | 'capture' | 'set_config' | 'opt_in_capturing' | 'opt_out_capturing'
 > &
-  Partial<Pick<PostHog, 'sessionManager'>> & {
+  Partial<Pick<PostHog, '_send_request' | '_send_retriable_request'>> & {
     heatmaps?: Pick<NonNullable<PostHog['heatmaps']>, 'getAndClearBuffer'>;
   };
+
+const privateFetchOptions: RequestInit = {
+  cache: 'no-store',
+  credentials: 'omit',
+  referrerPolicy: 'no-referrer',
+  redirect: 'error',
+};
+
 export const sdkConfig: Partial<PostHogConfig> = {
   autocapture: false,
   capture_pageview: false,
@@ -188,6 +155,10 @@ export const sdkConfig: Partial<PostHogConfig> = {
   persistence: 'localStorage',
   opt_out_persistence_by_default: true,
   request_batching: false,
+  // Beacon attaches same-origin cookies and can forward the page's query to /relay.
+  // The bundled SDK falls back to keepalive fetch for small unload events.
+  disable_beacon: true,
+  fetch_options: privateFetchOptions,
 };
 
 export const analytics = createAnalytics(
@@ -199,22 +170,5 @@ export const analytics = createAnalytics(
     ]);
     return new PostHog();
   },
-  () => {
-    try {
-      return (
-        analyticsConfigured() &&
-        window.location.pathname === '/' &&
-        analyticsAllowed(window.localStorage, navigator.doNotTrack)
-      );
-    } catch {
-      return false;
-    }
-  },
-  () => {
-    try {
-      return replayAllowed(window.localStorage, navigator.doNotTrack);
-    } catch {
-      return false;
-    }
-  },
+  () => analyticsConfigured() && window.location.pathname === '/' && analyticsPreference.allowed(),
 );

@@ -22,8 +22,8 @@ export const ApprovalIntroduction = () => (
       ))}
     </ol>
     <p>
-      You approve the exact files before export. Browser actions follow the permissions you choose,
-      and an agent asks before the final application submission.
+      You approve the exact files before export. The browser starts in Supervised mode, where agents
+      ask before every interaction. Full access lets them submit without asking.
     </p>
     <p className="onboarding-local">
       Your profile, board and drafts are saved on this device. AI runs share the context they need

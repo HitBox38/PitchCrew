@@ -44,6 +44,7 @@ export type RuntimeActivity = Pick<
   failure?: RuntimeToolFailure;
 };
 export interface Run {
+  runtimeLimit?: import('./run-limits.ts').RuntimeUsageLimit;
   writingGuide?: Pick<import('./application-quality.ts').WritingGuide, 'revision' | 'preferences'>;
   writingCorrectionId?: string;
   documentRepair?: boolean;
@@ -108,6 +109,8 @@ export interface AgentTask {
   trigger: 'message' | 'invoke';
   threadId: RoleId | 'crew';
   content: string;
+  /** The workspace view loads a finished follow-up's instruction when its Work pane opens. */
+  contentDeferred?: true;
   status: 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled';
   runId: string | null;
   error: string;

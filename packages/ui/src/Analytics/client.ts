@@ -8,6 +8,7 @@ import {
 import { sanitizeDiagnostic } from './diagnostics.ts';
 import { sanitizeEvent } from './helpers.ts';
 import { analyticsContext } from './context.ts';
+import { createSdkTransport } from './sdk-transport.ts';
 import type { AnalyticsConfig, AnalyticsEvent, AnalyticsProperties } from './types.ts';
 
 /** No event queue: disabling consent drops all subsequent captures, including pending imports. */
@@ -28,6 +29,11 @@ export const createAnalytics = (
   let activeConfig: AnalyticsConfig | null = null;
   let initializedConfig: AnalyticsConfig | null = null;
   let replaySession: string | undefined;
+  const transport = createSdkTransport({
+    usage: () => enabled && consent(),
+    diagnostics: () => enabled && consent() && diagnosticsConsent(),
+    replay: () => enabled && consent() && replayConsent(),
+  });
   const replay = createReplay(
     loadRecorder,
     () => enabled && consent() && replayConsent(),
@@ -56,8 +62,9 @@ export const createAnalytics = (
     },
   );
   return {
-    setReplayEnabled: (next: boolean) => {
-      return replay.setEnabled(next && enabled);
+    updateConsent: () => {
+      transport.abort();
+      return replay.setEnabled(enabled && consent() && replayConsent());
     },
     getDistinctId: (): string | undefined => {
       if (!enabled || !sdk || !consent() || !diagnosticsConsent()) return;
@@ -83,6 +90,7 @@ export const createAnalytics = (
     setEnabled: async (next: boolean, config: AnalyticsConfig | null): Promise<boolean> => {
       const current = ++generation;
       enabled = false;
+      transport.abort(true);
       activeConfig = config;
       replay.stop();
       replaySession = undefined;
@@ -102,20 +110,20 @@ export const createAnalytics = (
         if (current !== generation || !consent()) return false;
         sdk = loaded;
         if (!initialized) {
+          transport.install(sdk);
           sdk.init(config.token, {
             ...sdkConfig,
             api_host: config.host,
             before_send: (event) => {
-              if (!enabled || !consent()) return null;
-              if (event?.event === '$snapshot') {
-                const properties = replayConsent()
-                  ? sanitizeReplayProperties(event.properties)
-                  : null;
-                return properties
-                  ? { ...event, properties: { ...properties, ...analyticsContext() } }
-                  : null;
-              }
-              return sanitizeEvent(event, diagnosticsConsent());
+              if (!event || !enabled || !consent()) return null;
+              const { uuid, timestamp, event: name } = event;
+              const snapshot = name === '$snapshot';
+              const clean = snapshot
+                ? replayConsent() && sanitizeReplayProperties(event.properties)
+                : sanitizeEvent(event, diagnosticsConsent())?.properties;
+              if (!clean) return null;
+              const properties = snapshot ? { ...clean, ...analyticsContext() } : clean;
+              return { uuid, timestamp, event: name, properties };
             },
           });
           initialized = true;
@@ -180,7 +188,17 @@ export const createAnalytics = (
 };
 
 type Sdk = Pick<PostHog, 'init' | 'capture' | 'opt_in_capturing' | 'opt_out_capturing'> &
-  Partial<Pick<PostHog, 'get_distinct_id' | 'get_session_id' | 'sessionManager' | 'set_config'>>;
+  Partial<
+    Pick<
+      PostHog,
+      | 'get_distinct_id'
+      | 'get_session_id'
+      | 'sessionManager'
+      | 'set_config'
+      | '_send_request'
+      | '_send_retriable_request'
+    >
+  >;
 
 export const sdkConfig: Partial<PostHogConfig> = {
   autocapture: false,
@@ -201,7 +219,6 @@ export const sdkConfig: Partial<PostHogConfig> = {
   opt_out_capturing_persistence_type: 'localStorage',
   opt_out_persistence_by_default: true,
   request_batching: false,
-  before_send: sanitizeEvent,
 };
 
 export const analytics = createAnalytics(
@@ -214,7 +231,12 @@ export const analytics = createAnalytics(
   () => useDevicePreferences.getState().replay,
 );
 
-// Consent changes stop the recorder synchronously, before React effects run.
-useDevicePreferences.subscribe((state) => {
-  void analytics.setReplayEnabled(state.analytics && state.replay);
+// Consent changes stop the recorder and abort requests before React effects run.
+useDevicePreferences.subscribe((state, previous) => {
+  if (
+    state.analytics !== previous.analytics ||
+    state.diagnostics !== previous.diagnostics ||
+    state.replay !== previous.replay
+  )
+    void analytics.updateConsent();
 });

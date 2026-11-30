@@ -7,8 +7,10 @@ import { Button } from '@pitchcrew/design-system/button';
 import { timeAgo } from '@/lib/time.ts';
 import { GitBranch } from 'lucide-react';
 import { StatusBead } from '@/ClayInterface/components/StatusBead.tsx';
+import { useTaskContents } from '../hooks/useTaskContents.ts';
 
 export const CrewTasks = ({ tasks, data, name, onOpenCard, working, act }: CrewTasksProps) => {
+  const { contents, loading, retry } = useTaskContents(tasks);
   return (
     <WorkSection className="chat-work-section">
       <div className="chat-work-heading">
@@ -25,10 +27,17 @@ export const CrewTasks = ({ tasks, data, name, onOpenCard, working, act }: CrewT
         </div>
         <GitBranch size={18} />
       </div>
+      {loading ? <output>Loading saved follow-ups…</output> : null}
+      {retry ? (
+        <Button size="sm" variant="outline" onClick={retry}>
+          Retry loading saved follow-ups
+        </Button>
+      ) : null}
       {tasks.length ? (
         <ol className="chat-task-list">
           {tasks.map((task) => {
             const job = data.cards.find((card) => card.id === task.cardId);
+            const text = task.error || contents?.[task.id] || task.content;
             return (
               <li className={`chat-task ${task.status}`} key={task.id}>
                 <span className="chat-task-marker" aria-hidden="true">
@@ -47,9 +56,11 @@ export const CrewTasks = ({ tasks, data, name, onOpenCard, working, act }: CrewT
                         : taskLabels[task.status]}
                     </span>
                   </header>
-                  <MessageResponse mode="static" components={noRemoteImages}>
-                    {task.error || task.content}
-                  </MessageResponse>
+                  {text ? (
+                    <MessageResponse mode="static" components={noRemoteImages}>
+                      {text}
+                    </MessageResponse>
+                  ) : null}
                   <footer>
                     {job ? (
                       <Button

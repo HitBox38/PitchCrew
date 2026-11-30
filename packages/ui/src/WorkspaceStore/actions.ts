@@ -1,19 +1,18 @@
 import { pendingJobAction } from './job-actions.ts';
 import { api } from '@/api.ts';
-import type { Snapshot } from '@pitchcrew/core';
 import type { WorkspaceGet, WorkspaceSet, WorkspaceState } from './types.ts';
 import { ActionRefreshError } from './action-errors.ts';
 
 export const createWorkspaceActions = (
   set: WorkspaceSet,
   get: WorkspaceGet,
-  applySnapshot: (snapshot: Snapshot) => void,
+  refresh: () => Promise<void>,
 ): Pick<WorkspaceState, 'reload' | 'action' | 'act'> => {
   let pendingActions = 0;
   return {
     reload: async () => {
       try {
-        applySnapshot(await api<Snapshot>('/snapshot?view=workspace'));
+        await refresh();
       } catch (error) {
         set({
           error: error instanceof Error ? error.message : 'Could not connect to the daemon.',

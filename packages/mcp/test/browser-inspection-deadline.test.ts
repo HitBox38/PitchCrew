@@ -3,6 +3,80 @@ import { chromium } from 'playwright';
 import { expect, it, vi } from 'vitest';
 import { createBrowserDriver } from '../src/computer/driver.ts';
 
+it('includes time spent behind another inspection in the read deadline', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  try {
+    await page.setContent('<label>Work sample<input required></label>');
+    const stalled = vi
+      .spyOn(page, 'evaluate')
+      .mockImplementationOnce(() => new Promise<never>(() => {}))
+      .mockImplementationOnce(() => new Promise<never>(() => {}));
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const options = { includeImage: false };
+    const firstFailure = vi.fn();
+    const first = driver.snapshot(options).catch(firstFailure);
+    await vi.waitFor(() => expect(stalled).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(10000);
+    const secondFailure = vi.fn();
+    const second = driver.snapshot(options).catch(secondFailure);
+    await vi.advanceTimersByTimeAsync(15000);
+    const timeout = expect.objectContaining({
+      message: expect.stringContaining('Browser inspection timed out'),
+    });
+    expect(firstFailure).toHaveBeenCalledWith(timeout);
+    expect(secondFailure).toHaveBeenCalledWith(timeout);
+    expect(stalled).toHaveBeenCalledTimes(2);
+    await Promise.all([first, second]);
+    vi.useRealTimers();
+    const recovered = await driver.snapshot(options);
+    expect(recovered.controls).toMatchObject([{ label: 'Work sample', required: true }]);
+  } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    await driver.close();
+  }
+});
+
+it('skips an expired inspection while preserving the render queue order', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  let finishResize!: () => void;
+  const resize = new Promise<void>((resolve) => {
+    finishResize = resolve;
+  });
+  try {
+    const sizing = vi.spyOn(page, 'setViewportSize').mockReturnValueOnce(resize);
+    const evaluate = vi.spyOn(page, 'evaluate');
+    const resizeResult = driver.resize!({ width: 1000, height: 700 });
+    await vi.waitFor(() => expect(sizing).toHaveBeenCalled());
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const options = { includeImage: false };
+    const onTimeout = vi.fn();
+    const expired = driver.snapshot(options).catch(onTimeout);
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(onTimeout).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('Browser inspection timed out') }),
+    );
+    await expired;
+    const next = driver.snapshot(options);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(evaluate).not.toHaveBeenCalled();
+    vi.useRealTimers();
+    finishResize();
+    await resizeResult;
+    await next;
+    expect(evaluate).toHaveBeenCalledTimes(1);
+  } finally {
+    finishResize();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    await driver.close();
+  }
+});
+
 it.each(['document', 'frame text'] as const)(
   'bounds stalled %s reads without saving incomplete evidence or blocking later inspection',
   async (stage) => {

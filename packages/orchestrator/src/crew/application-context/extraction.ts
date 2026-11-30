@@ -1,3 +1,4 @@
+import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { sourceArguments } from '../../process.ts';
 import { QueueBusyError, reserveLaunch } from '../queue/admission.ts';
 import { relatedConversation } from '../conversations.ts';
@@ -199,12 +200,16 @@ const extractApplicationContextPrepared = async (
     })();
   })()
     .catch((error) => {
+      const runtimeLimit =
+        !controller.signal.aborted && error instanceof RuntimeLimitError ? error.limit : undefined;
+      if (runtimeLimit) context.runtimeMaintenance.holdLimit(runtimeLimit);
       ai.fail(error);
       context.board.record(
         'run',
         {
           ...run,
           status: controller.signal.aborted ? 'cancelled' : 'failed',
+          ...(runtimeLimit ? { runtimeLimit } : {}),
           message:
             error instanceof Error
               ? error.message

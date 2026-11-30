@@ -10,12 +10,22 @@ it('enables valid production configuration and keeps normal development offline'
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_TOKEN', 'phc_fictional123');
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_HOST', 'https://eu.i.posthog.com');
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_DEV', '');
+  vi.stubEnv('NEXT_PUBLIC_VERCEL_ENV', 'production');
   const { analyticsConfigured } = await import('../config');
   expect(analyticsConfigured()).toBe(true);
   vi.stubEnv('NODE_ENV', 'development');
   expect(analyticsConfigured()).toBe(false);
   vi.stubEnv('NEXT_PUBLIC_POSTHOG_DEV', '1');
   expect(analyticsConfigured()).toBe(true);
+});
+
+it('keeps Vercel preview builds from reporting as the public homepage', async () => {
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('NEXT_PUBLIC_VERCEL_ENV', 'preview');
+  vi.stubEnv('NEXT_PUBLIC_POSTHOG_TOKEN', 'phc_fictional123');
+  vi.stubEnv('NEXT_PUBLIC_POSTHOG_HOST', '/relay');
+  const { analyticsConfigured } = await import('../config');
+  expect(analyticsConfigured()).toBe(false);
 });
 
 it.each([

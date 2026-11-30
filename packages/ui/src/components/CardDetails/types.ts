@@ -1,4 +1,5 @@
 import type { useCardDetails } from './hooks/useCardDetails.ts';
+import type { usePacketFolder } from './hooks/usePacketFolder.ts';
 import type { Action } from '@/WorkspaceStore/index.ts';
 import type { Card, Run, Snapshot } from '@pitchcrew/core';
 
@@ -16,6 +17,7 @@ export interface CardDetailsProps {
   onChat: (thread: string, runId: string) => void;
 }
 export type CardDetailsModel = ReturnType<typeof useCardDetails>;
+export type PacketFolder = ReturnType<typeof usePacketFolder>;
 export type JobActionsProps = CardDetailsModel;
 export type JobHeadingProps = Pick<CardDetailsModel, 'card'>;
 export type JobMetadataProps = Pick<CardDetailsModel, 'card'>;

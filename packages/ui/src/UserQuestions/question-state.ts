@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { UserInputRequest } from '@pitchcrew/core';
+import { questionPreview } from '@/lib/question-preview.ts';
 
 type QuestionPhase = 'idle' | 'sending' | 'checking' | 'uncertain';
 export type QuestionAnswerSnapshot = { text: string; selected: string[] };
@@ -174,7 +175,7 @@ export const reconcileQuestions = (
       recoveries[question.id] = {
         id: question.id,
         threadId: draft.threadId,
-        question: question.question ?? 'Question',
+        question: question.question ? questionPreview(question) : 'Question',
         status: question.status,
         text: draft.text,
         selected: draft.selected.map(

@@ -20,6 +20,7 @@ export const RuntimeSummary = ({
   );
   return (
     <div className="settings-runtime-facts">
+      {runtime.usageLimit ? <output>{runtime.usageLimit.detail}</output> : null}
       {facts.map((fact) => (
         <span
           key={fact.label}

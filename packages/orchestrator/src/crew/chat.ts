@@ -1,3 +1,4 @@
+import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { sourceArguments } from '../process.ts';
 import { failureDetails } from '@pitchcrew/core/operational-logs';
 import { reserveLaunch } from './queue/admission.ts';
@@ -466,11 +467,15 @@ const startChatRunPrepared = async (
           : failureDetails(error)),
       });
       const message = error instanceof Error ? error.message : 'Chat failed.';
+      const runtimeLimit =
+        !controller.signal.aborted && error instanceof RuntimeLimitError ? error.limit : undefined;
+      if (runtimeLimit) context.runtimeMaintenance.holdLimit(runtimeLimit);
       context.board.record(
         'run',
         {
           ...context.board.get<Run>('run', run.id),
           status: controller.signal.aborted ? 'cancelled' : 'failed',
+          ...(runtimeLimit ? { runtimeLimit } : {}),
           message,
           finishedAt: new Date().toISOString(),
         },

@@ -29,6 +29,7 @@ export interface RuntimeModelCatalog {
   modelDetail: string;
 }
 export interface RuntimeInfo extends RuntimeHealth, RuntimeModelCatalog {
+  usageLimit?: import('./run-limits.ts').RuntimeUsageLimit;
   /** Adapter traits copied by the daemon for the UI. Absent means false. */
   applicationIsolation?: boolean;
   customReasoning?: boolean;

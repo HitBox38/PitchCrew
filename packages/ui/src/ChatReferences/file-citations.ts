@@ -4,7 +4,9 @@ import type { ReferenceCatalog } from './types.ts';
 import type { ViewerFile } from '@/FileViewer/types.ts';
 import { fileNotes } from '@/lib/document-findings.ts';
 
-export const citationFile = (url: string, catalog: ReferenceCatalog): ViewerFile | undefined => {
+type CitationFile = ViewerFile & { needsApprovalDetail?: boolean };
+
+export const citationFile = (url: string, catalog: ReferenceCatalog): CitationFile | undefined => {
   const target = parseFileCitation(url);
   if (!target || target.kind === 'attachment') return;
   const [id, name] = target.ids;
@@ -32,6 +34,7 @@ export const citationFile = (url: string, catalog: ReferenceCatalog): ViewerFile
       kind: artifact.mimeType === 'application/pdf' ? 'pdf' : 'docx',
       mimeType: artifact.mimeType,
       bytes: artifact.bytes,
+      needsApprovalDetail: approval.compact,
       text: approval.packet[artifact.source],
       downloadAllowed,
       findings: fileNotes(

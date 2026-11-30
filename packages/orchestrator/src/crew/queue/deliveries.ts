@@ -1,3 +1,4 @@
+import { holdLimitedRun } from './runtime-limits.ts';
 import type { ChatRequest, Conversation, Run } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 import { runIsDelegate } from '../delegation-rounds.ts';
@@ -29,7 +30,8 @@ const finishQueueRun = (context: CrewContext, run: Run): void => {
     context.queueChains.delete(scope);
   if (scope.startsWith('routine:')) return;
   const queue = ensureQueue(context, thread, run.rootRunId);
-  if (finished.status === 'failed' && !delegate)
+  if (finished.runtimeLimit && !delegate) holdLimitedRun(context, finished);
+  else if (finished.status === 'failed' && !delegate)
     patchQueue(context, queue.id, { paused: true, pauseKind: 'failed', reason: finished.message });
   else if (!activeQueues(context).has(queue.id))
     patchQueue(context, queue.id, { order: nextOrder(context) });
@@ -44,15 +46,18 @@ export const finishDelivery = (context: CrewContext, run: Run): void => {
   if (delivery?.status === 'running') {
     const prepared = finished.status === 'completed' && run.purpose === 'source-extraction';
     if (prepared) delivery.runId = null;
-    delivery.status = prepared
+    if (finished.runtimeLimit) delivery.runId = null;
+    delivery.status = finished.runtimeLimit
       ? 'queued'
-      : finished.status === 'waiting'
-        ? 'waiting'
-        : finished.status === 'completed'
-          ? 'completed'
-          : finished.status === 'cancelled'
-            ? 'paused'
-            : 'failed';
+      : prepared
+        ? 'queued'
+        : finished.status === 'waiting'
+          ? 'waiting'
+          : finished.status === 'completed'
+            ? 'completed'
+            : finished.status === 'cancelled'
+              ? 'paused'
+              : 'failed';
     delivery.error = finished.status === 'failed' ? finished.message : '';
     saveRequest(context, request);
     const head = queueRequests(context, laneId(context, request.threadId, request.rootRunId))[0];
