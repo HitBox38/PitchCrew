@@ -22,7 +22,7 @@ export const registerComputerTools = (
         'pitchcrew_assess_form',
         {
           description:
-            'Persist requirements for the attached application using current server-inspected control selectors/frame selectors only. Required flags, declared constraints, group semantics, choice completeness and accepted formats come from browser evidence. Unknown upload size limits stay unknown. Annotate conditional/missing answers and explicitly uninspected sections. Writer receives this on the card; use crew messages for handoff.',
+            'Persist requirements for the attached application using current server-inspected control selectors/frame selectors only. Required flags, declared constraints, group semantics, choice completeness and accepted formats come from browser evidence. Unknown upload size limits stay unknown. Annotate conditional/missing answers and explicitly uninspected sections. If briefReview is required, point the user to Brief and requirements in your final reply and end the turn. Writer receives the form after user confirmation.',
           inputSchema: { input: formAssessmentInput },
           annotations: { ...readOnly, readOnlyHint: false, idempotentHint: false },
         },

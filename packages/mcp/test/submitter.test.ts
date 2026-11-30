@@ -23,6 +23,7 @@ import { packet } from '../../board/test/fixtures/packet.ts';
 import { exportApprovedPacket } from '../src/index.ts';
 import { ComputerManager, resolveSubmission } from '../src/computer.ts';
 import type { ActionTarget } from '../src/computer/access-modes.ts';
+import { currentExport } from '../src/computer/submissions.ts';
 const fixture = async (formats: ('pdf' | 'docx')[] = []) => {
   const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-submitter-'));
   const board = new Board(join(directory, 'board.db'));
@@ -90,7 +91,7 @@ afterEach(async () => {
 });
 
 it('preserves approval for unchanged requirements and expires it when inspected upload formats change', async () => {
-  const { board, card, manager, scope, page } = await fixture();
+  const { board, card, exported, manager, scope, page } = await fixture();
   await manager.assess(scope, {
     fields: [{ selector: '#resume', missingAnswer: 'Reviewed resume file' }],
   });
@@ -127,6 +128,24 @@ it('preserves approval for unchanged requirements and expires it when inspected 
   expect(board.get<Card>('card', card.id).packetReview).toBeUndefined();
   expect(() => assertConfirmedContext(board.get<Card>('card', card.id))).toThrow(
     'Review the latest form inspection',
+  );
+  const changed = board.get<Card>('card', card.id);
+  saveApplicationContext(
+    board,
+    card.id,
+    jobSourceRevision(changed),
+    changed.applicationContext!.revision,
+    {
+      brief: context.brief,
+      requirements: context.requirements,
+      flagged: context.flagged,
+      form: inspectedApplicationForm(changed),
+    },
+    true,
+  );
+  reviewFixturePacket(board, card.id);
+  expect(() => currentExport(board, card.id, exported.id)).toThrow(
+    'Exported application context is stale',
   );
   board.rebuild();
   expect(board.get<{ status: string }>('approval', approval.id).status).toBe('rejected');

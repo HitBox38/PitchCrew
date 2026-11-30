@@ -350,10 +350,22 @@ it('cancels the full blocked continuation chain when a later question is cancell
       question: 'Which project?',
     })
   ).question as UserInputRequest;
-  await waitForSnapshot(request, (s) => s.runs.every((r) => r.status === 'waiting'));
-  await request(`/user-input/${second.id}/cancel`, 'POST', {});
+  const waiting = await waitForSnapshot(request, (s) =>
+    s.runs.every((r) => r.status === 'waiting'),
+  );
+  expect(waiting.userInputs?.find((q) => q.id === second.id)?.status).toBe('pending');
+  const cancelledAt = new Date(Date.now() + 60_000);
+  vi.setSystemTime(cancelledAt);
+  try {
+    expect((await request(`/user-input/${second.id}/cancel`, 'POST', {})).response.status).toBe(
+      200,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
   const cancelled = await waitForSnapshot(request, (s) => s.tasks[0].status === 'cancelled');
   expect(cancelled.runs.every((r) => r.status === 'cancelled')).toBe(true);
+  expect(cancelled.runs.map((r) => r.finishedAt)).toEqual(Array(2).fill(cancelledAt.toISOString()));
   expect(cancelled.userInputs?.every((q) => q.status === 'cancelled')).toBe(true);
 });
 it('restores a pending question after a real daemon restart without starting dependent work', async () => {

@@ -30,6 +30,8 @@ When a job needs a user answer, its queue pauses and the job releases its worksp
 
 Answering makes the job eligible to resume without interrupting running jobs; it joins the workspace waiting line as described below.
 
+An unanswered question parks its run as waiting. If the question is later cancelled, the affected waiting runs record the cancellation time as their finish time.
+
 ## Workspace queue and scheduling
 
 The **workspace queue** orders eligible job queues and standalone conversation queues waiting for a free slot. By default, the longest-waiting eligible queue gets the next available slot. After an ordinary request finishes, a job or standalone conversation with more queued work rejoins the end of the waiting line. A job becoming eligible after a user answer also joins the waiting line; it does not interrupt running work.

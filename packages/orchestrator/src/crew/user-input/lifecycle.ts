@@ -116,6 +116,7 @@ export const cancelUserQuestions = (
       }
     }
   }
+  const cancelledAt = new Date().toISOString();
   for (const q of questions) {
     if (!selected.has(q.id) || q.status === 'cancelled') continue;
     // Read fresh: earlier iterations may have cancelled this run.
@@ -137,8 +138,8 @@ export const cancelUserQuestions = (
             ...report,
             status: 'cancelled',
             summary: reason,
-            finishedAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
+            finishedAt: cancelledAt,
+            updatedAt: cancelledAt,
           },
           'user',
           reason,
@@ -146,7 +147,7 @@ export const cancelUserQuestions = (
         const parent = context.board.get<Run>('run', report.runId);
         context.board.record(
           'run',
-          { ...parent, status: 'cancelled', message: reason },
+          { ...parent, status: 'cancelled', message: reason, finishedAt: cancelledAt },
           'user',
           reason,
         );
@@ -162,7 +163,12 @@ export const cancelUserQuestions = (
       context.board.record('chat_request', request, 'user', reason);
     }
     if (run.status === 'waiting') {
-      const cancelled: Run = { ...run, status: 'cancelled', message: reason };
+      const cancelled: Run = {
+        ...run,
+        status: 'cancelled',
+        message: reason,
+        finishedAt: cancelledAt,
+      };
       context.board.record('run', cancelled, 'user', reason);
       settleOrigin(context, cancelled, 'cancelled');
     }

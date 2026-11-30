@@ -20,7 +20,11 @@ export const registerPacketTools = (
     {
       title: 'Current application',
       description:
-        'Read the assigned application, packet and feedback. A large card lists omittedFields. Request a field by name or dotted path (such as packet.resume or applicationContext.requirements.0). For a long value, append text pages using nextCursor as cursor with the same field.',
+        'Read the assigned application, packet and feedback. A large card lists omittedFields. Request a field by name or dotted path (such as packet.resume or applicationContext.requirements.0).' +
+        (isolated
+          ? ''
+          : ' When a brief decision is pending, briefDecision.context includes the proposed form. applicationContext is the saved brief.') +
+        ' For a long value, append text pages using nextCursor as cursor with the same field.',
       inputSchema: readFieldQuery.shape,
       annotations: readOnly,
     },

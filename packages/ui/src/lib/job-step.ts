@@ -48,13 +48,14 @@ export const packetNeedsReview = (card: Card) =>
     (!card.packetReview || card.packetReview.contextRevision !== card.applicationContext?.revision),
   );
 
-/** The current packet left Pitchcrew through a consumed export approval. */
+/** The current packet and brief revision left Pitchcrew through a consumed export approval. */
 export const packetExported = (card: Card, approvals: Approval[]) =>
   approvals.some(
     (approval) =>
       approval.cardId === card.id &&
       approval.status === 'consumed' &&
       !!approval.exportDirectory &&
+      approval.contextRevision === card.applicationContext?.revision &&
       JSON.stringify(approval.packet) === JSON.stringify(card.packet),
   );
 

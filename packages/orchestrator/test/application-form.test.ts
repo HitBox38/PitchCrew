@@ -1,6 +1,12 @@
 import { adapters } from '@pitchcrew/adapters';
 import {
+  assertConfirmedContext,
+  jobSourceRevision,
+  saveApplicationContext,
+} from '@pitchcrew/board';
+import {
   cardInput,
+  inspectedApplicationForm,
   type Card,
   type ComputerApproval,
   type ExtractedJob,
@@ -14,6 +20,104 @@ import { formAssessment } from '../../board/test/fixtures/form.ts';
 import { reviewSummary } from './helpers/review-summary.ts';
 
 afterEach(cleanup);
+it('offers a replacement form in the pending brief and adopts it with one confirmation', async () => {
+  const fields = formAssessment('fixture').fields;
+  const { daemon, request } = await setup(false, {
+    browserLaunch: async () => ({
+      snapshot: async () => ({
+        ...formAssessment('fixture').page,
+        screenshot: '',
+        controls: fields,
+      }),
+      perform: async () => {},
+      close: async () => {},
+    }),
+  });
+  const { service } = daemon;
+  const { board } = service;
+  const card = service.createCard({
+    company: 'Fictional',
+    title: 'Engineer',
+    url: 'https://example.com/apply',
+  });
+  board.move(card.id, 'shortlisted', 'user');
+  board.updateCard(
+    card.id,
+    {
+      formAssessments: [
+        { ...formAssessment(card.id), fields: [], blockers: ['No structured controls'] },
+      ],
+    },
+    'submitter',
+    'Saved empty fixture inspection',
+  );
+  const old = saveApplicationContext(
+    board,
+    card.id,
+    jobSourceRevision(card),
+    null,
+    {
+      brief: { companyContext: '', responsibilities: [], qualifications: [], constraints: [] },
+      requirements: [],
+      flagged: [],
+      form: inspectedApplicationForm(board.get<Card>('card', card.id)),
+    },
+    true,
+  ).applicationContext!;
+  const thread = service.createConversation({
+    title: 'Inspect again',
+    participants: ['submitter'],
+    cardId: card.id,
+  });
+  const chat = vi.spyOn(adapters.demo, 'chat').mockImplementation(async (context) => {
+    const token = context.mcp.env.PITCHCREW_RUN_TOKEN!;
+    await service.agentCall(token, 'computer_inspect', {});
+    await expect(
+      service.agentCall(token, 'assess_form', {
+        input: { fields: fields.map(({ selector }) => ({ selector })) },
+      }),
+    ).resolves.toMatchObject({ briefReview: 'required' });
+    await expect(
+      service.agentCall(token, 'card', {
+        input: { field: 'briefDecision.context.form' },
+      }),
+    ).resolves.toMatchObject({
+      value: {
+        status: 'inspected',
+        fields: [{ type: 'file' }, { type: 'textarea' }],
+        blockers: [],
+      },
+    });
+    expect(board.get<Card>('card', card.id).applicationContext).toEqual(old);
+    return { reply: 'Review the changed inspection in Brief and requirements.' };
+  });
+  const send = await request(`/conversations/${thread.id}/messages`, 'POST', {
+    content: 'Inspect the form again.',
+  });
+  expect(send.response.status).toBe(202);
+  const inspected = await waitForSnapshot(request, (s) =>
+    s.runs.some((run) => run.threadId === thread.id && run.status !== 'running'),
+  );
+  const run = inspected.runs.find((entry) => entry.threadId === thread.id)!;
+  expect(run.status, run.message).toBe('completed');
+  expect(chat).toHaveBeenCalledOnce();
+  const { briefDecision } = (await service.externalCall('read_job', { cardId: card.id })) as {
+    briefDecision: { context: ExtractedJob };
+  };
+  const confirmed = await request(`/cards/${card.id}/application-context/confirm`, 'POST', {
+    sourceRevision: old.sourceRevision,
+    expectedRevision: old.revision,
+    context: briefDecision.context,
+  });
+  expect(confirmed.response.status).toBe(200);
+  const adopted = assertConfirmedContext(board.get<Card>('card', card.id));
+  expect(adopted.form).toEqual(briefDecision.context.form);
+  expect(adopted.revision).not.toBe(old.revision);
+  expect(await service.externalCall('read_job', { cardId: card.id })).toMatchObject({
+    briefDecision: null,
+  });
+});
+
 it('inspects before drafting and carries confirmed fields through isolated extraction, Writer and Reviewer tools', async () => {
   const fields = formAssessment('fixture').fields;
   const driver = {

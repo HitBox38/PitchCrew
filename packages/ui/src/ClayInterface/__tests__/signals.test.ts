@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Card, Snapshot } from '@pitchcrew/core';
+import type { Approval, Card, Snapshot } from '@pitchcrew/core';
 import { decisions, jobSignals } from '../signals.ts';
 import { timelineRuns } from '../helpers.ts';
 
@@ -77,6 +77,35 @@ describe('clay decisions', () => {
     const signal = jobSignals(data).get('job');
     expect(signal?.run?.id).toBe('r');
     expect(signal?.decision?.kind).toBe('question');
+  });
+
+  it('shows the changed brief ahead of an old export and preserves submission verification', () => {
+    const job = card('job', {
+      state: 'awaiting_approval',
+      applicationContext: {
+        revision: 'old-form',
+        confirmedRevision: 'old-form',
+        confirmedAt: '2026-10-30T09:00:00.000Z',
+        form: { status: 'manual' },
+      } as Card['applicationContext'],
+      formAssessments: [{}] as Card['formAssessments'],
+      packet: { resume: 'Same packet' } as Card['packet'],
+    });
+    const approval = {
+      id: 'old-export',
+      cardId: job.id,
+      contextRevision: 'old-form',
+      status: 'consumed',
+      packet: job.packet,
+      createdAt: '2026-10-30T08:00:00.000Z',
+    } as Approval;
+    const data = snapshot({ cards: [job], approvals: [approval] });
+    expect(decisions(data).map(({ kind }) => kind)).toEqual(['brief']);
+
+    job.submissionAttempts = [
+      { exportApprovalId: approval.id, status: 'uncertain' },
+    ] as Card['submissionAttempts'];
+    expect(decisions(data)).toContainEqual(expect.objectContaining({ stage: 'verify' }));
   });
 });
 
