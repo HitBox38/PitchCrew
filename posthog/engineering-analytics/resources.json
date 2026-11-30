@@ -1,17 +1,17 @@
 {
   "project_id": 295060,
-  "activation": "live_manual_import_dashboard_verified",
+  "activation": "live_scheduled_import_dashboard_verified",
   "definition_status": "noncanonical",
   "validation": "All eight native saved visualizations validated on genuine imported data and force-recalculated; recorded in activation.json",
   "dashboard": {
     "name": "Engineering delivery (repository metadata)",
-    "description": "Public repository CI/PR observations over rolling seven days; refreshed manually. Custom, noncanonical event metrics. No actors, log content, test-flake classifications or runner costs. Native Engineering Analytics source is unavailable; missing imported data means unknown coverage."
+    "description": "Public repository CI/PR observations over rolling seven days, refreshed by an opt-in daily collector and manual backfills. Recent coverage can lag GitHub scheduling. Custom, noncanonical event metrics. No actors, log content, test-flake classifications or runner costs. Native Engineering Analytics source is unavailable; missing imported data means unknown coverage."
   },
   "insights": [
     {
       "key": "ci_attempt_outcomes",
       "name": "CI attempt outcomes by week",
-      "description": "Noncanonical. Rolling 7 days; manual import coverage. SQL ignores dashboard date overrides. All observed completed attempts, including retries, cancelled, skipped and unknown conclusions. UUID deduplication; only CI workflow, not Release.",
+      "description": "Noncanonical. Rolling 7 days; scheduled and manual import coverage. SQL ignores dashboard date overrides. All observed completed attempts, including retries, cancelled, skipped and unknown conclusions. UUID deduplication; only CI workflow, not Release.",
       "query": {
         "kind": "DataVisualizationNode",
         "source": {
@@ -38,7 +38,7 @@
     {
       "key": "ci_attempt_success",
       "name": "Observed completed CI attempt success (%)",
-      "description": "Noncanonical. Rolling 7 days; manual import coverage. SQL ignores dashboard date overrides. Success divided by all completed observed CI attempts, including cancellations/skips and retries. A run without valid completed-job timestamps is omitted.",
+      "description": "Noncanonical. Rolling 7 days; scheduled and manual import coverage. SQL ignores dashboard date overrides. Success divided by all completed observed CI attempts, including cancellations/skips and retries. A run without valid completed-job timestamps is omitted.",
       "query": {
         "kind": "DataVisualizationNode",
         "source": {
@@ -71,7 +71,7 @@
     {
       "key": "ci_job_span",
       "name": "CI completed-job span p50/p95 (seconds)",
-      "description": "Noncanonical. Rolling 7 days; manual import coverage. SQL ignores dashboard date overrides. Earliest completed job start through latest completed job finish, including dependency gaps; initial queue time excluded. All conclusions included; one row per attempt UUID.",
+      "description": "Noncanonical. Rolling 7 days; scheduled and manual import coverage. SQL ignores dashboard date overrides. Earliest completed job start through latest completed job finish, including dependency gaps; initial queue time excluded. All conclusions included; one row per attempt UUID.",
       "query": {
         "kind": "DataVisualizationNode",
         "source": {
@@ -114,7 +114,7 @@
     {
       "key": "ci_job_timings",
       "name": "CI job duration p50/p95 (seconds)",
-      "description": "Noncanonical. Rolling 7 days; manual import coverage. SQL ignores dashboard date overrides. Fixed job classes only; unknown job names become other. All completed conclusions with valid timings included. Parallel job durations are not workflow duration.",
+      "description": "Noncanonical. Rolling 7 days; scheduled and manual import coverage. SQL ignores dashboard date overrides. Fixed job classes only; unknown job names become other. All completed conclusions with valid timings included. Parallel job durations are not workflow duration.",
       "query": {
         "kind": "DataVisualizationNode",
         "source": {
@@ -157,7 +157,7 @@
     {
       "key": "ci_build_timings",
       "name": "App, landing and installer build duration p50/p95 (seconds)",
-      "description": "Noncanonical. Rolling 7 days; manual import coverage. SQL ignores dashboard date overrides. Allowlisted build steps only; skipped steps excluded, failed/cancelled durations included. Not billed runner time or build cache hit rate.",
+      "description": "Noncanonical. Rolling 7 days; scheduled and manual import coverage. SQL ignores dashboard date overrides. Allowlisted build steps only; skipped steps excluded, failed/cancelled durations included. Not billed runner time or build cache hit rate.",
       "query": {
         "kind": "DataVisualizationNode",
         "source": {
@@ -170,7 +170,7 @@
     {
       "key": "ci_repeat_attempt_share",
       "name": "Repeat CI attempt share (%) \u2014 not a flaky-test rate",
-      "description": "Noncanonical. Rolling 7 days; manual import coverage. SQL ignores dashboard date overrides. Attempts numbered greater than one divided by all observed completed attempts. Retries may reflect infrastructure, cancellation or code changes; no test-level classification.",
+      "description": "Noncanonical. Rolling 7 days; scheduled and manual import coverage. SQL ignores dashboard date overrides. Attempts numbered greater than one divided by all observed completed attempts. Retries may reflect infrastructure, cancellation or code changes; no test-level classification.",
       "query": {
         "kind": "DataVisualizationNode",
         "source": {
@@ -203,7 +203,7 @@
     {
       "key": "pr_throughput",
       "name": "Merged PRs by target branch and week",
-      "description": "Noncanonical. Rolling 7 days; manual import coverage. SQL ignores dashboard date overrides. Bots and currently draft PRs excluded. Separate dev feature work from main release PRs. No per-author breakdown or ranking.",
+      "description": "Noncanonical. Rolling 7 days; scheduled and manual import coverage. SQL ignores dashboard date overrides. Bots and currently draft PRs excluded. Separate dev feature work from main release PRs. No per-author breakdown or ranking.",
       "query": {
         "kind": "DataVisualizationNode",
         "source": {
@@ -230,7 +230,7 @@
     {
       "key": "pr_open_to_merge",
       "name": "PR open-to-merge p50/p95 (hours)",
-      "description": "Noncanonical. Rolling 7 days; manual import coverage. SQL ignores dashboard date overrides. Merged timestamp minus created timestamp; includes any former draft time and review waiting. Never call this review time or cycle time. Bots/current drafts excluded.",
+      "description": "Noncanonical. Rolling 7 days; scheduled and manual import coverage. SQL ignores dashboard date overrides. Merged timestamp minus created timestamp; includes any former draft time and review waiting. Never call this review time or cycle time. Bots/current drafts excluded.",
       "query": {
         "kind": "DataVisualizationNode",
         "source": {
