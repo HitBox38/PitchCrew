@@ -669,14 +669,20 @@ export class ComputerManager {
   ): Promise<{ mode?: BrowserAccessMode } | null> => {
     const session = this.browsers.forRun(runId);
     const mode = session?.info.mode;
-    if (mode === 'full') return { mode };
-    if (mode === 'edits' || mode === 'auto') {
+    if (mode === 'full' && (!cardId || (action.kind !== 'click' && action.kind !== 'press')))
+      return { mode };
+    if (isBrowserAccessMode(mode)) {
       const target = needsTarget(action) ? await driver.actionTarget?.(action) : undefined;
-      if (!accessModeAllows(mode, classifyAction(action, target, page.dialog))) return null;
+      if (mode !== 'full' && !accessModeAllows(mode, classifyAction(action, target, page.dialog)))
+        return null;
       const choices = choiceAnswers(action, target);
-      return !cardId || !choices.length || (await this.reviewedChoices(cardId, choices))
-        ? { mode }
-        : null;
+      if (!cardId || !choices.length || (await this.reviewedChoices(cardId, choices)))
+        return { mode };
+      if (mode === 'full')
+        throw new Error(
+          'Application choice contains an unreviewed answer. Save your answer in the confirmed brief or select it privately with manual takeover.',
+        );
+      return null;
     }
     if (!session || mode !== 'autonomous' || isSubmission(action)) return null;
     const origin =
@@ -700,8 +706,7 @@ export class ComputerManager {
   };
   /**
    * On a job's application a ticked box or picked option is an answer: the server gives one on its
-   * own only when its label or value is a reviewed answer, as for a chosen select option. Anything
-   * else, including an unconfirmed brief, asks the user.
+   * own only when its label or value is a reviewed answer, as for a chosen select option.
    */
   private reviewedChoices = async (cardId: string, choices: readonly ActionTarget[]) => {
     try {
