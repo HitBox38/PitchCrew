@@ -1,4 +1,4 @@
-import { browserReadDeadline } from './read-deadline.ts';
+import { browserReadDeadline, type BrowserRead } from './read-deadline.ts';
 import { randomUUID } from 'node:crypto';
 import { browserViewportSchema, type BrowserSnapshot } from '@pitchcrew/core';
 import type { Browser, BrowserContext, Page, Dialog } from 'playwright';
@@ -113,12 +113,11 @@ const contextDriver = async (
   const diagnostics = browserDiagnostics();
   let viewport = { width: 1280, height: 800 };
   let rendering = Promise.resolve();
-  const render = <T>(operation: () => Promise<T>) => {
-    const result = rendering.then(operation);
-    rendering = result.then(
-      () => {},
-      () => {},
-    );
+  const render = <T>(operation: () => Promise<T>, read?: BrowserRead) => {
+    const previous = rendering;
+    const result = (read ? read(() => previous) : previous).then(operation);
+    // An expired waiter can return before the active operation releases the queue.
+    rendering = Promise.allSettled([previous, result]).then(() => {});
     return result;
   };
   const sizePage = async (current: Page) => {
@@ -419,8 +418,9 @@ const contextDriver = async (
         for (const value of after) if (!before.has(value)) manualFields.add(value);
       }
     },
-    snapshot: (options = {}) =>
-      render(async () => {
+    snapshot: (options = {}) => {
+      const read = browserReadDeadline();
+      const inspect = async () => {
         if (await native?.policy(guard.automatic)) guard.block();
         if (pendingDialog) {
           const dialog = { type: pendingDialog.type(), message: pendingDialog.message() };
@@ -443,7 +443,6 @@ const contextDriver = async (
         }
         const current = page;
         await sizePage(current);
-        const read = browserReadDeadline();
         const snapshotViewport = current.viewportSize()!;
         const screenshot =
           options.includeImage === false
@@ -513,7 +512,9 @@ const contextDriver = async (
           }),
         };
         return previous;
-      }),
+      };
+      return render(inspect, read);
+    },
     validate: async (action) => {
       if (action.kind === 'navigate') return;
       if (action.kind === 'dialog') {
