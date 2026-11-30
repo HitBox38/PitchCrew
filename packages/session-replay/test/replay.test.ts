@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createReplay } from '@pitchcrew/session-replay';
 import { sanitizeReplayEvent, sanitizeReplayProperties } from '../src/privacy.ts';
@@ -151,6 +152,7 @@ describe('wireframe replay privacy', () => {
     await replay.setEnabled(true);
     const [oldRecord, newRecord] = record.mock.calls;
     const input = { type: 4, timestamp, data: { href: secret, width: 800, height: 600 } } as const;
+    assert(oldRecord[0].emit && newRecord[0].emit, 'Both recorders must receive an emit callback');
     newRecord[0].emit(input);
     oldRecord[0].emit(input);
     vi.advanceTimersByTime(5000);
