@@ -98,7 +98,7 @@ export const sendConversation = async (
   context: CrewContext,
   id: string,
   data: unknown,
-  origin: { external?: boolean } = {},
+  origin: { external?: boolean; onReused?: () => void } = {},
 ): Promise<ChatRequest> => {
   const input = chatInput.parse(data);
   const { intent } = z
@@ -110,8 +110,14 @@ export const sendConversation = async (
     references: input.references ?? [],
     attachments: input.attachments,
   };
-  return submitChatOnce(context, id, clientRequestId, { ...payload, intent }, (submission) =>
-    sendConversationPrepared(context, id, input, intent, submission, origin.external === true),
+  return submitChatOnce(
+    context,
+    id,
+    clientRequestId,
+    { ...payload, intent },
+    (submission) =>
+      sendConversationPrepared(context, id, input, intent, submission, origin.external === true),
+    origin.onReused,
   );
 };
 const sendConversationPrepared = async (

@@ -62,10 +62,17 @@ it('counts current conversation sends only after acceptance and never captures a
       .fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ queued: true }), { status: 202 }))
       .mockResolvedValueOnce(
+        new Response(JSON.stringify({ queued: true }), {
+          status: 202,
+          headers: { 'x-pitchcrew-action-reused': '1' },
+        }),
+      )
+      .mockResolvedValueOnce(
         new Response(JSON.stringify({ error: 'Private failure' }), { status: 400 }),
       ),
   );
   const body = { content: 'Private', attachments: [{ name: 'private.pdf', data: 'secret' }] };
+  await api('/conversations/private-thread/messages', 'POST', body);
   await api('/conversations/private-thread/messages', 'POST', body);
   await expect(api('/conversations/private-thread/messages', 'POST', body)).rejects.toThrow();
   expect(capture).toHaveBeenCalledExactlyOnceWith('chat_sent', undefined);

@@ -54,7 +54,7 @@ Only successful UI API mutations emit action events. Polling, failed actions, pr
 
 Every chat thread becomes `/chat`; query strings and filters are excluded. Repeated renders, search changes and switching chat threads do not duplicate the same page view. `/` reports `page: 'home'` and `/pipeline` reports `pipeline`. Through version 0.24.0 the board was at `/` and reported `board`; later builds never send `board`, so that series ends there and `$pathname` `/` now means Home.
 
-`chat_sent` covers the current conversation message route and the legacy role-chat route. It counts accepted user messages, including queued turns, rather than responses. `chat_continued` counts a user's explicit continuation request. Question events count successful answer/cancel decisions without choices or answer text. `pipeline_followup_saved` counts a saved review follow-up, not a completed pipeline assessment.
+`chat_sent` covers new acceptances on the current conversation message route and the legacy role-chat route, including queued turns. Reusing an in-flight send or a saved receipt does not count again. A lost initial acknowledgment can lose the capture. `chat_continued` counts a user's explicit continuation request. Question events count successful answer/cancel decisions without choices or answer text. `pipeline_followup_saved` counts a saved review follow-up, not a completed pipeline assessment.
 
 Browser events count successful UI open/close and take/release control requests. Query parameters are stripped before matching routes; thread IDs never become properties. Manual browser inputs, navigation, sites, screenshots, streams, viewport changes and periodic control renewals are excluded. These events do not count agent-triggered browser use.
 
