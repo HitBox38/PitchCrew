@@ -148,11 +148,15 @@ it('keeps the latest form selectors, retry instructions and exact Work pane text
     content: '',
   });
   expect((await request(`/cards/${card.id}`)).result).toEqual(savedCard);
-  const contentsPath = `/tasks/content?ids=${task.id},${retryable.id}`;
-  expect((await request(contentsPath)).result).toEqual({
+  const missing = randomUUID();
+  const contentsPath = `/tasks/content?ids=${task.id},${missing},${retryable.id}`;
+  const contents = await request(contentsPath);
+  expect(contents.response.status).toBe(200);
+  expect(contents.result).toEqual({
     [task.id]: task.content,
     [retryable.id]: retryable.content,
   });
+  expect((await request(`/tasks/content?ids=${missing}`)).result).toEqual({});
   const anonymous = await fetch(`${daemon.url}/api${contentsPath}`);
   expect(anonymous.status).toBe(403);
   await anonymous.body?.cancel();

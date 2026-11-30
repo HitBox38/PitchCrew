@@ -1,8 +1,8 @@
 import type { AgentTask } from '@pitchcrew/core';
 import { useEffect, useState } from 'react';
-import { loadTaskContents } from '../api.ts';
+import { loadTaskContents, type TaskContents } from '../api.ts';
 
-type Result = { ids: string; attempt: number; contents: Record<string, string> | null };
+type Result = { ids: string; attempt: number; contents: TaskContents | null };
 
 export const useTaskContents = (tasks: readonly AgentTask[]) => {
   const ids = tasks

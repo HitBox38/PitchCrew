@@ -1,9 +1,6 @@
 import { api } from '@/api.ts';
 
+export type TaskContents = Partial<Record<string, string>>;
+
 export const loadTaskContents = (ids: string, signal: AbortSignal) =>
-  api<Record<string, string>>(
-    `/tasks/content?${new URLSearchParams({ ids })}`,
-    'GET',
-    undefined,
-    signal,
-  );
+  api<TaskContents>(`/tasks/content?${new URLSearchParams({ ids })}`, 'GET', undefined, signal);

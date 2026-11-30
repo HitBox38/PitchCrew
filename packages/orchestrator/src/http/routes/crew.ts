@@ -1,4 +1,8 @@
-import { conversationHistory, searchConversationMessages } from '@pitchcrew/board';
+import {
+  conversationHistory,
+  findStoredEntity,
+  searchConversationMessages,
+} from '@pitchcrew/board';
 import {
   roleIdSchema,
   runtimeIds,
@@ -35,11 +39,11 @@ export const registerCrewRoutes = (app: FastifyInstance, service: CrewService) =
           .pipe(z.array(z.uuid()).min(1).max(12)),
       })
       .parse(req.query);
-    return res
-      .header('Cache-Control', 'private, no-store')
-      .send(
-        Object.fromEntries(ids.map((id) => [id, service.board.get<AgentTask>('task', id).content])),
-      );
+    const contents = ids.flatMap((id) => {
+      const task = findStoredEntity<AgentTask>(service.board, 'task', id);
+      return task ? [[id, task.content] as const] : [];
+    });
+    return res.header('Cache-Control', 'private, no-store').send(Object.fromEntries(contents));
   });
   app.post<IdRoute>('/api/user-input/:id/answer', (req, res) =>
     res.status(202).send(service.answerUserQuestion(req.params.id, req.body)),
