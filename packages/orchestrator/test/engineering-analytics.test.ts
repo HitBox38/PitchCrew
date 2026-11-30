@@ -157,6 +157,20 @@ describe('content-free engineering analytics', () => {
     ).toHaveLength(100);
     expect(paged).toHaveBeenCalledTimes(1);
   });
+  it('collects a completed attempt while its retry is still running', async () => {
+    const read = vi.fn(async (path: string) => {
+      if (path === 'repos/HitBox38/PitchCrew') return { private: false };
+      if (path.includes('/workflows/')) {
+        return { workflow_runs: [{ ...run, run_attempt: 2, status: 'in_progress' }] };
+      }
+      if (path.includes('/attempts/1/jobs')) return { jobs: [job] };
+      if (path.endsWith('/attempts/1')) return run;
+      if (path.includes('/pulls?')) return [];
+      throw new Error(`Unexpected request ${path}`);
+    });
+    const events = await collect(read, new Date('2026-10-11'), new Date('2026-10-13'));
+    expect(events).toEqual(runEvents(run, [job]));
+  });
   it('fails rather than silently claiming a complete backfill at the hard page cap', async () => {
     await expect(pages(async () => Array.from({ length: 100 }, () => pr), 'pulls')).rejects.toThrow(
       'limit reached',
