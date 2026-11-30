@@ -34,6 +34,14 @@ export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) 
         if (current !== generation || !allowed()) return;
         sdk = loaded;
         if (!initialized) {
+          const send = sdk._send_request?.bind(sdk);
+          if (send) {
+            // SDK retries reuse the serialized event without running before_send again.
+            sdk._send_retriable_request = (request, transport) => {
+              if (enabled && allowed())
+                send({ ...request, transport: transport ?? request.transport });
+            };
+          }
           sdk.init(analyticsConfig.token, {
             ...sdkConfig,
             api_host: analyticsConfig.host,
@@ -107,9 +115,10 @@ export const captureDownload = (installer: Installer) => {
 type Sdk = Pick<
   PostHog,
   'init' | 'capture' | 'set_config' | 'opt_in_capturing' | 'opt_out_capturing'
-> & {
-  heatmaps?: Pick<NonNullable<PostHog['heatmaps']>, 'getAndClearBuffer'>;
-};
+> &
+  Partial<Pick<PostHog, '_send_request' | '_send_retriable_request'>> & {
+    heatmaps?: Pick<NonNullable<PostHog['heatmaps']>, 'getAndClearBuffer'>;
+  };
 export const sdkConfig: Partial<PostHogConfig> = {
   autocapture: false,
   capture_pageview: false,
