@@ -115,16 +115,15 @@ export const createAnalytics = (
             ...sdkConfig,
             api_host: config.host,
             before_send: (event) => {
-              if (!enabled || !consent()) return null;
-              if (event?.event === '$snapshot') {
-                const properties = replayConsent()
-                  ? sanitizeReplayProperties(event.properties)
-                  : null;
-                return properties
-                  ? { ...event, properties: { ...properties, ...analyticsContext() } }
-                  : null;
-              }
-              return sanitizeEvent(event, diagnosticsConsent());
+              if (!event || !enabled || !consent()) return null;
+              const { uuid, timestamp, event: name } = event;
+              const snapshot = name === '$snapshot';
+              const clean = snapshot
+                ? replayConsent() && sanitizeReplayProperties(event.properties)
+                : sanitizeEvent(event, diagnosticsConsent())?.properties;
+              if (!clean) return null;
+              const properties = snapshot ? { ...clean, ...analyticsContext() } : clean;
+              return { uuid, timestamp, event: name, properties };
             },
           });
           initialized = true;
@@ -220,7 +219,6 @@ export const sdkConfig: Partial<PostHogConfig> = {
   opt_out_capturing_persistence_type: 'localStorage',
   opt_out_persistence_by_default: true,
   request_batching: false,
-  before_send: sanitizeEvent,
 };
 
 export const analytics = createAnalytics(

@@ -9,10 +9,10 @@ export const analyticsPage = (path: string): View | undefined => {
 };
 
 /** Rebuild properties from a closed vocabulary, including SDK-generated properties. */
-export const sanitizeEvent = <T extends { event: string; properties: Record<string, unknown> }>(
-  event: T | null,
+export const sanitizeEvent = (
+  event: { event: string; properties: Record<string, unknown> } | null,
   diagnosticsAllowed = true,
-): T | null => {
+) => {
   if (!event) return null;
   const usage = isUsageEvent(event.event);
   const diagnostic =
@@ -67,7 +67,7 @@ export const sanitizeEvent = <T extends { event: string; properties: Record<stri
       properties.status = input.status;
     if (input.step === 0 || input.step === 1) properties.step = input.step;
   }
-  return { ...event, properties };
+  return { event: event.event, properties };
 };
 
 export const actionEvent = (

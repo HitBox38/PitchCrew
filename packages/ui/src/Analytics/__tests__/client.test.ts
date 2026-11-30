@@ -19,21 +19,32 @@ describe('analytics lifecycle', () => {
       renderer: 'browser',
     });
     const beforeSend = sdk.init.mock.calls[0][1].before_send;
+    const timestamp = new Date('2026-11-30T12:00:00.000Z');
     expect(
       beforeSend({
+        uuid: 'fixture-event-id',
+        timestamp,
         event: 'chat_sent',
+        $set: { name: 'Private' },
+        $set_once: { email: 'private@example.invalid' },
+        unknown: 'private',
         properties: {
           ...sdk.capture.mock.calls[0][1],
           content: 'private',
           $current_url: 'private',
         },
-      }).properties,
+      }),
     ).toEqual({
-      app_version: metadata.version,
-      analytics_schema: 2,
-      renderer: 'browser',
-      $process_person_profile: false,
-      $geoip_disable: true,
+      uuid: 'fixture-event-id',
+      timestamp,
+      event: 'chat_sent',
+      properties: {
+        app_version: metadata.version,
+        analytics_schema: 2,
+        renderer: 'browser',
+        $process_person_profile: false,
+        $geoip_disable: true,
+      },
     });
   });
   it('does not load the SDK without a configured project or after opting out', async () => {
