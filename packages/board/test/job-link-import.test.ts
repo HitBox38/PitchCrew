@@ -103,7 +103,7 @@ it('invalidates source-dependent evidence and unused approvals atomically while 
     provenance: link,
     target: { cardId: card.id, runId: 'chat', expectedSource: jobSourceRevision(ready) },
   }).card!;
-  expect(saved).toMatchObject({ id: card.id, state: 'awaiting_approval', packet, fit: null });
+  expect(saved).toMatchObject({ id: card.id, state: 'changes_requested', packet, fit: null });
   expect(saved.applicationContext).toBeUndefined();
   expect(saved.packetReview).toBeUndefined();
   expect(saved.packetContextRevision).toBeUndefined();

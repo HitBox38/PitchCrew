@@ -143,6 +143,7 @@ it('preserves approval for unchanged requirements and expires it when inspected 
     },
     true,
   );
+  expect(board.get<Card>('card', card.id).state).toBe('changes_requested');
   reviewFixturePacket(board, card.id);
   expect(() => currentExport(board, card.id, exported.id)).toThrow(
     'Exported application context is stale',

@@ -42,6 +42,7 @@ export const recordJobSourceChange = (
   const now = new Date().toISOString();
   const saved: Card = {
     ...next,
+    state: card.state === 'awaiting_approval' ? 'changes_requested' : next.state,
     updatedAt: now,
     fit: null,
     packetFit: undefined,
@@ -50,7 +51,8 @@ export const recordJobSourceChange = (
     packetReview: undefined,
     formAssessments: undefined,
   };
-  board.record('card', saved, actor, reason);
+  if (saved.state !== card.state) board.crewMove(saved, actor, reason);
+  else board.record('card', saved, actor, reason);
   for (const approval of board.list<Approval>('approval'))
     if (approval.cardId === card.id && approvalLifecycle.is('open', approval.status))
       board.record(

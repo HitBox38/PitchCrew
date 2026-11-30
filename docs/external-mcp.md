@@ -61,7 +61,7 @@ The crew's `pitchcrew_read_submission_attempts` is an internal run-scoped tool, 
 | --------------------------- | ------------------------------------------------------------------------------- |
 | `status`                    | Job counts by status and crew IDs/availability                                  |
 | `list_jobs`                 | Paginated company/title/location search with optional status filter             |
-| `read_job`                  | Saved posting, brief, current brief decision, fit score and latest fit delivery |
+| `read_job`                  | Saved posting, brief, pending decision, fit status, and current export approval |
 | `prepare_application_brief` | Write: return the saved brief or start isolated posting extraction              |
 | `confirm_application_brief` | Write: adopt the reviewed brief using a saved, exact user authorization         |
 | `evaluate_job_fit`          | Write: queue Scout's fit evaluation for an unscored lead with a brief           |
