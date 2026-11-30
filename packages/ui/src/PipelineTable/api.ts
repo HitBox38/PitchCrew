@@ -13,7 +13,7 @@ export const queueFit = (cardId: string) =>
 /**
  * Sends the batch one call at a time, in selection order, through `api` rather than the store's
  * action (which would reload and toast for every job). The server answers a duplicate with the
- * existing request, the same 202 and no flag, so a returned id that was already in the job's queue
+ * existing request and the same 202, so a returned id that was already in the job's queue
  * before the call means "already queued". An HTTP error is the daemon refusing the job; any other
  * failure (the network, a reply that cannot be read) may come after the daemon queued it, so that
  * call keeps the queue's request ids from before it for the batch to check against the refreshed

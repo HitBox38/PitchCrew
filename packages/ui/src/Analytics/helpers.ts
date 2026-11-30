@@ -88,6 +88,7 @@ export const actionEvent = (
       '/routines': 'routine_saved',
       '/job-sources/scan': 'job_sources_scanned',
       '/conversations': 'conversation_created',
+      '/queue/actions': 'workflow_started',
     };
     if (exact[path]) return { event: exact[path] };
     if (/^\/cards\/[^/]+\/(?:move|status)$/.test(path))

@@ -18,6 +18,8 @@ No backend transport or live production events are created by this foundation.
 
 ## Activation and adoption
 
+`workflow_started` includes newly queued board actions and direct workflow launches from the UI. An explicit repeated queue action counts when it creates a new request. Reusing an existing request emits no additional usage event.
+
 `workspace_setup_observed` records only `profile_ready`, `crew_ready` and `job_ready` booleans. It reuses the app's onboarding checklist: a nonblank saved profile, enabled/available agents in all three workflow seats and a non-demo job. The client deduplicates identical readiness observations within each enabled session, including repeated snapshot refreshes. A new session observes the current saved state; it does not manufacture profile-save, onboarding-complete or workflow events. Opt-out drops observations immediately.
 
 `posthog/product-analytics/resources.json` prepares eight native insights for the existing Adoption dashboard (999571): core actions, crew/conversation adoption, browser/pipeline use, observed readiness, job-to-export funnel, explicit onboarding completion funnel, weekly workflow retention and onboarding decisions. All eight queries were accepted by the connected project's native read-only query runners on October 12, 2026. No live dashboard or insight writes were made during initial preparation. The later authorized activation is recorded below.

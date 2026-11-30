@@ -48,6 +48,7 @@ export const httpFailureOperation = (
     case '/api/approvals/:id/export':
       return 'packet_exported';
     case '/api/cards/:id/run':
+    case '/api/queue/actions':
       return 'workflow_started';
     default:
       return undefined;

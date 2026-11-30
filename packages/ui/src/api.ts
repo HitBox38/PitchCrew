@@ -67,7 +67,8 @@ export const api = (async <T>(
           : undefined,
         { body: data },
       );
-    if (tracked) analytics.capture(tracked.event, tracked.properties);
+    if (tracked && response.headers.get('x-pitchcrew-action-reused') !== '1')
+      analytics.capture(tracked.event, tracked.properties);
     result = 'success';
     conditional?.updateEtag(response.headers.get('etag'));
     return data as T;

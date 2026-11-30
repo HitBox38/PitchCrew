@@ -19,9 +19,12 @@ import { CrewService } from '../../service.ts';
 export const registerCrewRoutes = (app: FastifyInstance, service: CrewService) => {
   app.get('/api/queue', () => service.queue());
   app.put('/api/queue/settings', (req) => service.configureQueue(req.body));
-  app.post('/api/queue/actions', (req, res) =>
-    res.status(202).send(service.queueBoardAction(req.body)),
-  );
+  app.post('/api/queue/actions', (req, res) => {
+    const action = service.queueBoardAction(req.body, () =>
+      res.header('x-pitchcrew-action-reused', '1'),
+    );
+    return res.status(202).send(action);
+  });
   app.put<IdRoute>('/api/queue/:id', (req) => service.updateQueue(req.params.id, req.body));
   app.put<IdRoute>('/api/queue/requests/:id/order', (req) =>
     service.moveQueueRequest(

@@ -84,6 +84,7 @@ it('identifies export and workflow failures without recording request content', 
   const cases = [
     [`/cards/${id}/approval`, 'packet_export_requested', 400, 'other'],
     [`/cards/${id}/run`, 'workflow_started', 400, 'validation'],
+    ['/queue/actions', 'workflow_started', 400, 'validation'],
     [`/approvals/${id}/export`, 'packet_exported', 503, 'timeout'],
   ] as const;
   vi.spyOn(daemon.service, 'exportPacket').mockRejectedValueOnce(

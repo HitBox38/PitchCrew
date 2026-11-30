@@ -112,8 +112,8 @@ export class CrewService {
   queue = () => {
     return workspaceQueue(this.context);
   };
-  queueBoardAction = (data: unknown) => {
-    return queueBoardAction(this.context, data);
+  queueBoardAction = (data: unknown, onReused?: () => void) => {
+    return queueBoardAction(this.context, data, onReused);
   };
   configureQueue = (data: unknown) => {
     return configureQueue(this.context, data);

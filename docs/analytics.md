@@ -31,7 +31,7 @@ The daemon never uploads diagnostics itself. Configured daemons keep a bounded, 
 
 ## Events and data boundaries
 
-Only successful UI API mutations emit action events. Polling, failed actions, previews, and independent agent or routine actions do not emit events. `workflow_started` and `chat_sent` count accepted launches, not completed agent runs.
+Only successful UI API mutations emit action events. Polling, failed actions, previews, and independent agent or routine actions do not emit events. `workflow_started` counts direct launches and newly accepted board actions queued from the UI, including fit, reevaluation, drafting, review and deep review. Returning an existing queue entry does not count again. These events measure acceptance before the agent runs.
 
 | Event                                                              | Allowed feature properties                              |
 | ------------------------------------------------------------------ | ------------------------------------------------------- |
