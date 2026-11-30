@@ -2,6 +2,7 @@ import { CircleAlert, FileWarning, Info, Lock } from 'lucide-react';
 import type { FileViewerModel } from '../hooks/useFileViewer.ts';
 import { ViewerFindings } from './ViewerFindings.tsx';
 import { wordLayoutNotice } from '@/lib/document-findings.ts';
+import { Button } from '@pitchcrew/design-system/button';
 
 export const downloadNoticeId = (model: Pick<FileViewerModel, 'id'>) => `${model.id}-download`;
 
@@ -39,6 +40,11 @@ export const ViewerNotice = ({ model }: { model: FileViewerModel }) => {
           <CircleAlert size={15} aria-hidden="true" />
           {error}
         </p>
+      ) : null}
+      {model.retryFile ? (
+        <Button variant="outline" size="sm" onClick={model.retryFile}>
+          Retry attachment
+        </Button>
       ) : null}
       {lines.map(({ key, icon: Icon, id, text }) => (
         <p key={key} id={id}>

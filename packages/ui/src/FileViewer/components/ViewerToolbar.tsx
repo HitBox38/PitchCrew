@@ -23,7 +23,7 @@ export const ViewerToolbar = ({ model, close }: { model: FileViewerModel; close:
         aria-label={`Download ${model.file.name}`}
         aria-describedby={model.file.downloadAllowed ? undefined : downloadNoticeId(model)}
         title={model.file.downloadAllowed ? `Download ${model.file.name}` : undefined}
-        disabled={!model.file.downloadAllowed}
+        disabled={!model.file.downloadAllowed || !model.fileReady}
         focusableWhenDisabled
         onClick={model.download}
       >

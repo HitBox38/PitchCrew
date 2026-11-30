@@ -1,18 +1,61 @@
 import {
+  computerApprovalLifecycle,
   decodeEvent,
+  type AgentTask,
+  type Approval,
   type BoardEvent,
   type Card,
+  type ComputerApproval,
   deliveryLifecycle,
   type ChatRequest,
   type Run,
+  type UserInputRequest,
 } from '@pitchcrew/core';
 import type { Board } from '@pitchcrew/board';
 
-/** Large source documents and saved turn bodies are fetched only by their open views. */
-export const workspaceCards = (board: Board): Card[] => {
+// Pending decisions still carry their evidence so the exact action can be reviewed immediately.
+const compactBrowserApproval = (path: '$' | '$.data') => {
+  const screenshot = `coalesce(json_extract(json,'${path}.page.screenshot'),'')`;
+  return `json_set(json,
+      '${path}.page.screenshot','', '${path}.page.text','',
+      '${path}.evidence',json_object(
+        'screenshotBytes',length(${screenshot})*3/4 - (substr(${screenshot},-1)='=') - (substr(${screenshot},-2,1)='='),
+        'textBytes',length(CAST(coalesce(json_extract(json,'${path}.page.text'),'') AS BLOB))))`;
+};
+
+export const workspaceComputerApprovals = (board: Board): ComputerApproval[] => {
+  const open = computerApprovalLifecycle.groups.open;
   return (
     board.db
-      .prepare(`SELECT json_set(json_remove(json,'$.sourceHtml'),'$.description','') AS json
+      .prepare(`SELECT CASE WHEN json_extract(json,'$.status') IN (${open.map(() => '?').join(',')})
+        THEN json ELSE ${compactBrowserApproval('$')} END AS json
+        FROM entities WHERE kind='computer_approval' ORDER BY rowid DESC`)
+      .all(...open) as { json: string }[]
+  ).map(({ json }) => JSON.parse(json) as ComputerApproval);
+};
+
+export const workspacePacketApproval = (approval: Approval): Approval =>
+  approval.artifacts?.length
+    ? {
+        ...approval,
+        artifacts: approval.artifacts.map((artifact) => ({
+          ...artifact,
+          bytes: '',
+          byteSize: Buffer.byteLength(artifact.bytes, 'base64'),
+        })),
+      }
+    : approval;
+
+/** Large source documents and saved turn bodies are fetched only by their open views. */
+export const workspaceCards = (board: Board): Card[] => {
+  const card = `json_set(json_remove(json,'$.sourceHtml'), '$.description','')`;
+  const latestAssessment = `json_extract(json,'$.formAssessments[#-1]')`;
+  return (
+    board.db
+      .prepare(`SELECT CASE WHEN json_array_length(json,'$.formAssessments') > 0
+        THEN json_set(${card}, '$.formAssessments', json_array(json_set(json_remove(${latestAssessment},
+          '$.page.controls','$.page.diagnostics','$.page.elements','$.page.uninspected'), '$.page.text','')))
+        ELSE ${card} END AS json
     FROM entities WHERE kind='card' ORDER BY rowid`)
       .all() as { json: string }[]
   ).map((row) => JSON.parse(row.json) as Card);
@@ -30,7 +73,25 @@ export const compactRunRow = ({ json, model, reasoning }: CompactRunRow): Run =>
   ...(model ? { model } : {}),
   ...(reasoning ? { reasoning } : {}),
 });
-const compactRunSql = `SELECT id, json_remove(json,'$.configuration','$.activity') AS json,
+const runDetails = [
+  'configuration',
+  'activity',
+  'inputPacketDigest',
+  'outputPacketDigest',
+  'profileDigest',
+  'contextRevision',
+  'writingGuide',
+  'writingCorrectionId',
+  'documentRepair',
+  'memoryIds',
+  'deepReviewSelection',
+  'reviewSubagentId',
+  'reviewBudgetRequest',
+  'reviewStage',
+];
+const withoutRunDetails = (path: '$' | '$.data') =>
+  `json_remove(json, ${runDetails.map((field) => `'${path}.${field}'`).join(',')})`;
+const compactRunSql = `SELECT id, ${withoutRunDetails('$')} AS json,
     ${compactRunColumns} FROM entities WHERE kind='run'`;
 type CompactRunCache = { cursor: number; runs: Map<string, Run> };
 const compactRunCaches = new WeakMap<Board, CompactRunCache>();
@@ -75,23 +136,62 @@ export const workspaceRuns = (board: Board): Run[] => {
 
 /** Recent activity keeps the event envelope and milestones; large source and turn bodies live in detail views. */
 export const workspaceEvents = (board: Board): BoardEvent[] => {
+  const card = `json_set(json_remove(json,'$.data.sourceHtml','$.data.formAssessments',
+    '$.data.applicationContext'), '$.data.description','')`;
   const rows = board.db
     .prepare(
       `SELECT id, CASE
          WHEN json_extract(json,'$.kind')='card'
-           THEN json_set(json_remove(json,'$.data.sourceHtml'),'$.data.description','')
+           THEN CASE WHEN json_type(json,'$.data.packet')='object'
+             THEN json_set(${card}, '$.data.packet.coverLetter','', '$.data.packet.formAnswers','',
+               '$.data.packet.note','', '$.data.packet.claims',json('[]'))
+             ELSE ${card} END
          WHEN json_extract(json,'$.kind')='run'
-           THEN json_patch(json_remove(json,'$.data.configuration','$.data.activity'),
+           THEN json_patch(${withoutRunDetails('$.data')},
              json_object('data',json_object(
                'model',coalesce(nullif(json_extract(json,'$.data.configuration.role.model'),''),json_extract(json,'$.data.model')),
                'reasoning',coalesce(nullif(json_extract(json,'$.data.configuration.role.reasoning'),''),json_extract(json,'$.data.reasoning')))))
          WHEN json_extract(json,'$.kind') IN ('deep_review','review_subagent')
            THEN json_remove(json,'$.data.originalResume','$.data.finalResume','$.data.before','$.data.after','$.data.assessment')
+         WHEN json_extract(json,'$.kind')='computer_approval'
+           THEN ${compactBrowserApproval('$.data')}
+         WHEN json_extract(json,'$.kind') IN ('task','message','chat_request')
+           THEN json_set(json,'$.data.content','')
+         WHEN json_extract(json,'$.kind')='user_input'
+           THEN json_set(json,'$.data.continuationNotes','')
          ELSE json END AS json FROM events ORDER BY id DESC LIMIT 100`,
     )
     .all() as { id: number; json: string }[];
-  return rows.map((row) => ({ ...decodeEvent(row.json), id: row.id }));
+  return rows.map(({ id, json }) => {
+    const event = decodeEvent(json);
+    return {
+      ...event,
+      id,
+      data:
+        event.kind === 'approval' ? workspacePacketApproval(event.data as Approval) : event.data,
+    };
+  });
 };
+
+/** The queue still receives complete instructions for work that can run or be retried. */
+export const workspaceTasks = (board: Board): AgentTask[] =>
+  (
+    board.db
+      .prepare(`SELECT CASE WHEN json_extract(json,'$.status') IN ('completed','cancelled')
+        AND json_extract(json,'$.content') <> ''
+        THEN json_set(json,'$.content','','$.contentDeferred',json('true')) ELSE json END AS json
+        FROM entities WHERE kind='task' ORDER BY rowid`)
+      .all() as { json: string }[]
+  ).map(({ json }) => JSON.parse(json) as AgentTask);
+
+/** Continuation instructions belong to the resumed agent, not the question UI. */
+export const workspaceUserInputs = (board: Board): UserInputRequest[] =>
+  (
+    board.db
+      .prepare(`SELECT json_set(json,'$.continuationNotes','') AS json
+        FROM entities WHERE kind='user_input' ORDER BY rowid`)
+      .all() as { json: string }[]
+  ).map(({ json }) => JSON.parse(json) as UserInputRequest);
 
 /**
  * Settled requests (every delivery completed or cancelled) keep identity, order and delivery

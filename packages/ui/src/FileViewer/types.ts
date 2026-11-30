@@ -5,6 +5,8 @@ export interface ViewerFile {
   mimeType: string;
   bytes?: string;
   text?: string;
+  contentPath?: string;
+  byteSize?: number;
   downloadAllowed: boolean;
   pages?: number;
   findings?: import('@pitchcrew/core').DocumentFinding[];

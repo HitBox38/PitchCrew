@@ -1,4 +1,10 @@
 import type { ChatMessage, Run, Snapshot } from '@pitchcrew/core';
+import { setCardWeight } from '@pitchcrew/board';
+import {
+  applyWorkspaceDelta,
+  workspaceDeltaHeader,
+  type WorkspaceDelta,
+} from '@pitchcrew/core/workspace-delta';
 import Fastify from 'fastify';
 import Database from 'better-sqlite3';
 import { mkdtemp, mkdir, rm, writeFile, unlink, rename, stat, utimes } from 'node:fs/promises';
@@ -44,6 +50,92 @@ const get = (etag?: string) =>
     url: '/api/snapshot',
     headers: etag ? { 'if-none-match': etag } : {},
   });
+
+const getDelta = (etag?: string, server = app) =>
+  server.inject({
+    url: '/api/snapshot?view=workspace',
+    headers: { [workspaceDeltaHeader]: '1', ...(etag ? { 'if-none-match': etag } : {}) },
+  });
+
+it('sends changed workspace fields and event rows, with a full fallback for an unknown base', async () => {
+  const card = context.board.createCard({
+    company: 'Fictional employer',
+    title: 'Designer',
+    description: '',
+    url: '',
+    salary: '',
+    location: '',
+    tags: [],
+  });
+  await writeFile(join(directory, 'profile', 'fictional.md'), 'Unchanged profile '.repeat(12_000));
+  snapshot.mockImplementation(() => context.snapshot({ workspace: true }));
+  const initial = await getDelta();
+  const base = initial.json() as Snapshot;
+  const etag = String(initial.headers.etag);
+  expect(base.workspace).toBe(true);
+  expect((await getDelta(etag)).statusCode).toBe(304);
+  expect(snapshot).toHaveBeenCalledOnce();
+
+  setCardWeight(context.board, card.id, { weight: 1 });
+  const response = await getDelta(etag);
+  const delta = response.json() as WorkspaceDelta;
+  expect(delta).toMatchObject({ kind: 'workspace-delta', base: etag });
+  expect(response.body).not.toContain('Unchanged profile');
+  expect(response.body.length).toBeLessThan(5000);
+  const legacy = await app.inject({ url: '/api/snapshot?view=workspace' });
+  expect(applyWorkspaceDelta(base, delta)).toEqual(legacy.json());
+  const previousProcess = await getDelta('W/"previous-daemon"');
+  expect(previousProcess.json()).toEqual(legacy.json());
+  expect((await getDelta(String(response.headers.etag))).statusCode).toBe(304);
+});
+
+it('patches inserts, deletions, ordering and nested fields and recovers an evicted base', async () => {
+  const body = await context.snapshot({ workspace: true });
+  let revision = 0;
+  const profile = (name: string, content = 'Fictional') => ({ name, content });
+  const before = { ...body, profile: [profile('a.md'), profile('b.md'), profile('c.md')] };
+  let projection = before;
+  await app.close();
+  app = Fastify();
+  registerSnapshot(app, {
+    snapshot: async () => projection,
+    snapshotRevision: async () => String(revision),
+  });
+  const original = await getDelta();
+  const base = String(original.headers.etag);
+  const { onboarding: _onboarding, ...withoutOnboarding } = before;
+  projection = {
+    ...withoutOnboarding,
+    profile: [profile('c.md'), profile('new.md'), profile('a.md', 'Updated fictional note')],
+  };
+  revision += 1;
+  const patch = await getDelta(base);
+  expect(applyWorkspaceDelta(original.json(), patch.json())).toEqual(
+    JSON.parse(JSON.stringify(projection)),
+  );
+  for (let i = 0; i < 4; i += 1) {
+    revision += 1;
+    projection = { ...projection, demoAvailable: i % 2 === 0 };
+    await getDelta();
+  }
+  expect((await getDelta(base)).json()).toEqual(JSON.parse(JSON.stringify(projection)));
+});
+
+it('never reuses a version across a mutation that crossed an asynchronous projection read', async () => {
+  const original = await getDelta();
+  context.board.record('message', message, 'scout', 'Fictional reply');
+  snapshot.mockImplementationOnce(async () => {
+    const data = await context.snapshot();
+    context.onboarding.save({ version: 1, status: 'completed', step: 1 });
+    return data;
+  });
+  const raced = await getDelta(String(original.headers.etag));
+  const recovered = await getDelta(String(raced.headers.etag));
+  const partial = applyWorkspaceDelta(original.json(), raced.json());
+  expect(partial.onboarding?.status).not.toBe('completed');
+  expect(recovered.statusCode).toBe(200);
+  expect(applyWorkspaceDelta(partial, recovered.json()).onboarding?.status).toBe('completed');
+});
 
 it('returns a full initial/default snapshot and skips all projection reads and serialization for unchanged polls', async () => {
   context.board.record(

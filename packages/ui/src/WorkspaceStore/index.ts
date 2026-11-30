@@ -12,7 +12,7 @@ export type { Action } from './types.ts';
 /** Each store owns one snapshot poller, one chat stream and its pending-action count. */
 export const createWorkspaceStore = () => {
   return create<WorkspaceState>()((set, get) => {
-    const { applySnapshot, startSync } = createWorkspaceSync(set);
+    const { refresh, startSync } = createWorkspaceSync(set);
     return {
       data: null,
       error: '',
@@ -47,7 +47,7 @@ export const createWorkspaceStore = () => {
       closePanels: () =>
         set({ selectedId: null, roleId: null, add: false, creatingConversation: false }),
       startSync,
-      ...createWorkspaceActions(set, get, applySnapshot),
+      ...createWorkspaceActions(set, get, refresh),
       ...createAppUpdateActions(set, get),
       ...createSkillUpdateActions(set, get),
       ...createProfileSourcesActions(set, get),

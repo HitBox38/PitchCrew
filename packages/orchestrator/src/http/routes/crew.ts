@@ -1,5 +1,11 @@
 import { conversationHistory, searchConversationMessages } from '@pitchcrew/board';
-import { roleIdSchema, runtimeIds, chatAttachmentLimits, type ChatMessage } from '@pitchcrew/core';
+import {
+  roleIdSchema,
+  runtimeIds,
+  chatAttachmentLimits,
+  type AgentTask,
+  type ChatMessage,
+} from '@pitchcrew/core';
 import { readAttachment } from '../../crew/attachments/storage.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -19,6 +25,22 @@ export const registerCrewRoutes = (app: FastifyInstance, service: CrewService) =
       z.object({ beforeId: z.uuid().nullable() }).parse(req.body).beforeId,
     ),
   );
+  app.get('/api/tasks/content', (req, res) => {
+    const { ids } = z
+      .object({
+        ids: z
+          .string()
+          .max(443)
+          .transform((value) => value.split(','))
+          .pipe(z.array(z.uuid()).min(1).max(12)),
+      })
+      .parse(req.query);
+    return res
+      .header('Cache-Control', 'private, no-store')
+      .send(
+        Object.fromEntries(ids.map((id) => [id, service.board.get<AgentTask>('task', id).content])),
+      );
+  });
   app.post<IdRoute>('/api/user-input/:id/answer', (req, res) =>
     res.status(202).send(service.answerUserQuestion(req.params.id, req.body)),
   );

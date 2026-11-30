@@ -5,12 +5,14 @@ import type { ErrorCategory } from './Analytics/error-sanitizer.ts';
 import { beginApiMetric } from './Analytics/metrics/runtime.ts';
 import { ApiHttpError } from './api-errors.ts';
 import { sessionFetch } from './session.ts';
+import { workspaceDeltaHeader } from '@pitchcrew/core/workspace-delta';
 
 export { ApiHttpError } from './api-errors.ts';
 
 export interface ConditionalRequest {
   etag: string | null;
   updateEtag: (etag: string | null) => void;
+  workspaceDelta?: true;
 }
 
 export const api = (async <T>(
@@ -33,6 +35,7 @@ export const api = (async <T>(
       ...(conditional ? ({ cache: 'no-store' } as const) : {}),
       headers: {
         ...(conditional?.etag ? { 'if-none-match': conditional.etag } : {}),
+        ...(conditional?.workspaceDelta ? { [workspaceDeltaHeader]: '1' } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),

@@ -1,6 +1,7 @@
 import { api } from '@/api.ts';
 import { subscribeChatStream } from '@/chat-stream.ts';
 import type { ChatMessage, ChatStreamState, Snapshot } from '@pitchcrew/core';
+import type { WorkspaceDelta } from '@pitchcrew/core/workspace-delta';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorkspaceStore } from '../index.ts';
 import { ActionRefreshError } from '../action-errors.ts';
@@ -81,7 +82,10 @@ describe('workspace store', () => {
       createdAt: '',
       decidedAt: null,
     };
-    vi.mocked(api).mockResolvedValue({ ...snapshot, computerApprovals: [approval] });
+    vi.mocked(api).mockImplementationOnce(async (...args) => {
+      args[4]?.updateEtag('W/"before"');
+      return { ...snapshot, computerApprovals: [approval] };
+    });
     const store = createWorkspaceStore();
     stop = store.getState().startSync();
     await vi.advanceTimersByTimeAsync(0);
@@ -91,9 +95,23 @@ describe('workspace store', () => {
     const decided = { ...approval, status: 'approved' as const };
     vi.mocked(api)
       .mockResolvedValueOnce(decided)
-      .mockResolvedValueOnce({
-        ...snapshot,
-        computerApprovals: [decided],
+      .mockImplementationOnce(async (...args) => {
+        expect(args[4]).toMatchObject({ etag: 'W/"before"', workspaceDelta: true });
+        args[4]?.updateEtag('W/"after"');
+        return {
+          kind: 'workspace-delta',
+          base: 'W/"before"',
+          patch: {
+            fields: {
+              computerApprovals: {
+                rows: { update: [[0, { fields: { status: { value: 'approved' } } }]] },
+              },
+              streamingMessages: {
+                rows: { insert: [[0, { ...message, id: 'persisted-overlay' }]] },
+              },
+            },
+          },
+        } satisfies WorkspaceDelta;
       });
     await store.getState().action('/computer-approvals/approval-fixture/decide', 'POST', {
       approved: true,
@@ -323,6 +341,90 @@ describe('workspace store', () => {
     expect(store.getState().error).toBe('');
     expect(store.getState().data).toBe(initial);
     unsubscribeStore();
+  });
+
+  it('ignores an older poll after an action applies a newer delta from the same base', async () => {
+    const late = deferred<WorkspaceDelta>();
+    vi.mocked(api).mockImplementationOnce(async (...args) => {
+      args[4]?.updateEtag('W/"before"');
+      return snapshot;
+    });
+    const store = createWorkspaceStore();
+    stop = store.getState().startSync();
+    await vi.advanceTimersByTimeAsync(0);
+    vi.mocked(api).mockImplementationOnce(async (...args) => {
+      const response = await late.promise;
+      args[4]?.updateEtag('W/"late"');
+      return response;
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    vi.mocked(api)
+      .mockResolvedValueOnce({})
+      .mockImplementationOnce(async (...args) => {
+        args[4]?.updateEtag('W/"saved"');
+        return {
+          kind: 'workspace-delta',
+          base: 'W/"before"',
+          patch: { fields: { demoAvailable: { value: false } } },
+        } satisfies WorkspaceDelta;
+      });
+    await store.getState().action('/save');
+    late.resolve({
+      kind: 'workspace-delta',
+      base: 'W/"before"',
+      patch: { fields: { dataDirectory: { value: '/fictional/stale' } } },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getState().data).toEqual({ ...snapshot, demoAvailable: false });
+    vi.mocked(api).mockResolvedValueOnce(undefined);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(vi.mocked(api).mock.calls.at(-1)?.[4]?.etag).toBe('W/"saved"');
+  });
+
+  it('recovers an inapplicable delta with one full read and does not repeat an accepted write', async () => {
+    const store = createWorkspaceStore();
+    vi.mocked(api).mockImplementationOnce(async (...args) => {
+      args[4]?.updateEtag('W/"before"');
+      return snapshot;
+    });
+    await store.getState().reload();
+    const complete = { ...snapshot, demoAvailable: false };
+    vi.mocked(api)
+      .mockResolvedValueOnce({ id: 'accepted' })
+      .mockResolvedValueOnce({
+        kind: 'workspace-delta',
+        base: 'W/"wrong"',
+      })
+      .mockResolvedValueOnce(complete);
+    await expect(store.getState().action('/save')).resolves.toEqual({ id: 'accepted' });
+    expect(store.getState().data).toEqual(complete);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
+      '/snapshot?view=workspace',
+      '/save',
+      '/snapshot?view=workspace',
+      '/snapshot?view=workspace',
+    ]);
+    expect(vi.mocked(api).mock.calls.at(-1)?.[4]?.etag).toBeNull();
+  });
+
+  it('treats an unchanged validation of the current base as newer than an earlier read', async () => {
+    const store = createWorkspaceStore();
+    vi.mocked(api).mockImplementationOnce(async (...args) => {
+      args[4]?.updateEtag('W/"before"');
+      return snapshot;
+    });
+    await store.getState().reload();
+    const late = deferred<WorkspaceDelta>();
+    vi.mocked(api).mockReturnValueOnce(late.promise).mockResolvedValueOnce(undefined);
+    const earlier = store.getState().reload();
+    await store.getState().reload();
+    late.resolve({
+      kind: 'workspace-delta',
+      base: 'W/"before"',
+      patch: { fields: { demoAvailable: { value: false } } },
+    });
+    await earlier;
+    expect(store.getState().data).toEqual(snapshot);
   });
 
   it('forces full polling after stream disconnect even when an old request finishes later', async () => {

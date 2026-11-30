@@ -296,6 +296,8 @@ export interface ComputerApproval {
   uploadMimeType?: string;
   uploadPreview?: string;
   page: BrowserSnapshot;
+  /** The workspace view uses this metadata when captured files are loaded separately. */
+  evidence?: { screenshotBytes: number; textBytes: number };
   digest: string;
   status: 'pending' | 'approved' | 'rejected' | 'consumed' | 'failed';
   error: string;

@@ -15,6 +15,8 @@ Automatic browser approvals are not decisions. When the agent's browser mode or 
 
 Attachment viewing, approval placement and the submission handoff below are unchanged.
 
+Frozen PDF and DOCX files and historical browser captures load when their attachment opens. The history list still has the saved attachment names and counts. See [workspace synchronization](workspace-synchronization.md).
+
 ## Agreed direction
 
 - Use an email-style, full-width request list. Each row shows the agent, subject, job, time and attachment indicator.

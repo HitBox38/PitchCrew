@@ -4,8 +4,12 @@ import { activeRuns } from './queue/queries.ts';
 import {
   workspaceCards,
   workspaceChatRequests,
+  workspaceComputerApprovals,
+  workspacePacketApproval,
   workspaceRuns,
   workspaceEvents,
+  workspaceTasks,
+  workspaceUserInputs,
 } from './workspace-projection.ts';
 import { workspaceMessages, runsWithStatus } from '@pitchcrew/board';
 import { activityRuns, finishChatActivity, restoreActivityCheckpoints } from './chat-activity.ts';
@@ -227,10 +231,13 @@ export const snapshot = async (
 ): Promise<Snapshot> => {
   // Finish filesystem reads before collecting board state, so no run can advance between entities.
   const profile = await readProfile(context.directory);
+  const approvals = context.board.list<Approval>('approval').reverse();
   const snapshot: Snapshot = {
     quality: qualitySnapshot(context, profile),
     queue: workspaceQueue(context),
-    userInputs: context.board.list('user_input'),
+    userInputs: options?.workspace
+      ? workspaceUserInputs(context.board)
+      : context.board.list('user_input'),
     conversations: conversations(context),
     chatRequests: options?.workspace
       ? workspaceChatRequests(context.board)
@@ -252,8 +259,10 @@ export const snapshot = async (
     runs: options?.workspace
       ? workspaceRuns(context.board)
       : context.board.list<Run>('run').reverse(),
-    approvals: context.board.list<Approval>('approval').reverse(),
-    computerApprovals: context.board.list<ComputerApproval>('computer_approval').reverse(),
+    approvals: options?.workspace ? approvals.map(workspacePacketApproval) : approvals,
+    computerApprovals: options?.workspace
+      ? workspaceComputerApprovals(context.board)
+      : context.board.list<ComputerApproval>('computer_approval').reverse(),
     events: options?.workspace ? workspaceEvents(context.board) : context.board.events(),
     profileProposals: context.board.list('profile_proposal'),
     profile,
@@ -269,14 +278,16 @@ export const snapshot = async (
     activityRuns: activityRuns(context),
     proposals: context.board.list<RoleProposal>('proposal'),
     pipelineReviews: context.board.list<PipelineReview>('pipeline_review').reverse(),
-    tasks: context.board.list<AgentTask>('task'),
+    tasks: options?.workspace
+      ? workspaceTasks(context.board)
+      : context.board.list<AgentTask>('task'),
     delegationRounds:
       context.board.list<import('@pitchcrew/core').DelegationRound>('delegation_round'),
     routines: routines(context),
     connectors: context.connectors.status(),
   };
   // Derived from the approvals collected above, after all board reads.
-  const artifacts = snapshot.approvals.flatMap((approval) => approval.artifacts ?? []);
+  const artifacts = approvals.flatMap((approval) => approval.artifacts ?? []);
   return { ...snapshot, artifactPages: await artifactPages(artifacts) };
 };
 export const close = async (context: CrewContext): Promise<void> => {

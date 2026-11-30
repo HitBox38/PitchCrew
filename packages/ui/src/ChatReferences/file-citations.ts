@@ -2,7 +2,7 @@ import { packetSourceNames, parseFileCitation } from '@pitchcrew/core/chat-citat
 import { packetExportFileName } from '@pitchcrew/core/packet-files';
 import type { ReferenceCatalog } from './types.ts';
 import type { ViewerFile } from '@/FileViewer/types.ts';
-import { fileNotes } from '@/lib/document-findings.ts';
+import { packetArtifactFile } from '@/FileViewer/attachments.ts';
 
 export const citationFile = (url: string, catalog: ReferenceCatalog): ViewerFile | undefined => {
   const target = parseFileCitation(url);
@@ -25,22 +25,7 @@ export const citationFile = (url: string, catalog: ReferenceCatalog): ViewerFile
   if (!approval) return;
   const downloadAllowed = approval.status === 'consumed' && !!approval.exportDirectory;
   const artifact = approval.artifacts?.find((file) => file.name === name);
-  if (artifact)
-    return {
-      id: url,
-      name: packetExportFileName(approval.packet.resume, artifact.name),
-      kind: artifact.mimeType === 'application/pdf' ? 'pdf' : 'docx',
-      mimeType: artifact.mimeType,
-      bytes: artifact.bytes,
-      text: approval.packet[artifact.source],
-      downloadAllowed,
-      findings: fileNotes(
-        (
-          approval.documentVerification?.find((report) => report.name === artifact.name) ??
-          artifact.verification
-        )?.findings,
-      ),
-    };
+  if (artifact) return { ...packetArtifactFile(approval, artifact), id: url };
   const source = Object.entries(packetSourceNames).find(([, file]) => file === name)?.[0] as
     | keyof typeof packetSourceNames
     | undefined;

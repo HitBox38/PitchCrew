@@ -1,4 +1,4 @@
-import type { Card } from '@pitchcrew/core';
+import type { Approval, Card, ComputerApproval } from '@pitchcrew/core';
 import { assertReviewedContext, digestPacket } from '@pitchcrew/board';
 import { prepareVerifiedArtifacts, systemFonts } from '@pitchcrew/packet';
 import { resolveSubmission } from '@pitchcrew/mcp/computer';
@@ -88,6 +88,32 @@ export const registerApprovalsRoutes = (app: FastifyInstance, service: CrewServi
         z.object({ approved: z.boolean() }).parse(req.body).approved,
       ),
     ),
+  );
+  app.get<{ Params: { id: string; digest: string } }>(
+    '/api/approvals/:id/artifacts/:digest',
+    (req, res) => {
+      const { id, digest } = z
+        .object({ id: z.uuid(), digest: z.string().regex(/^[0-9a-f]{64}$/) })
+        .parse(req.params);
+      const approval = service.board.get<Approval>('approval', id);
+      const artifact = approval.artifacts?.find((item) => item.digest === digest);
+      res.header('cache-control', 'private, no-store');
+      if (!artifact) return res.status(404).send({ error: 'Reviewed file not found.' });
+      return res.send({ bytes: artifact.bytes });
+    },
+  );
+  app.get<{ Params: { id: string; file: string } }>(
+    '/api/computer-approvals/:id/evidence/:file',
+    (req, res) => {
+      const { id, file } = z
+        .object({ id: z.uuid(), file: z.enum(['screenshot', 'text']) })
+        .parse(req.params);
+      const { page } = service.board.get<ComputerApproval>('computer_approval', id);
+      res.header('cache-control', 'private, no-store');
+      if (file === 'text') return res.send({ text: page.text });
+      if (!page.screenshot) return res.status(404).send({ error: 'No screenshot was captured.' });
+      return res.send({ bytes: page.screenshot });
+    },
   );
   // Where a waiting browser request's element sits, so the panel can ring it on the live page.
   app.get<IdRoute>('/api/computer-approvals/:id/target', (req) => ({

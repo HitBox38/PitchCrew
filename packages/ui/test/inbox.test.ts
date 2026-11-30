@@ -104,8 +104,18 @@ test('shows the waiting packet as a decision with the Reviewer summary before hi
     .waitFor();
 });
 test('searches actual PDF text, zooms sharply and keeps approval out of attachment dialogs', async () => {
+  const artifactPath = `**/api/approvals/${approval.id}/artifacts/*`;
+  await page.route(
+    artifactPath,
+    (route) => route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } }),
+    {
+      times: 1,
+    },
+  );
   await page.getByRole('button', { name: /^Example_Candidate_CV.pdf PDF/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Example_Candidate_CV.pdf', exact: true });
+  await dialog.getByRole('alert').getByText('Could not load the saved attachment.').waitFor();
+  await dialog.getByRole('button', { name: 'Retry attachment', exact: true }).click();
   await dialog
     .locator('.textLayer')
     .getByText('Built React interfaces.', { exact: false })
@@ -391,7 +401,13 @@ test.each([
       cardId: card.id,
       action: { kind: 'navigate', url: card.url },
       reason: 'Open the application page for inspection',
-      page: { url: 'about:blank', title: '', text: '', screenshot: '', digest: 'historical-page' },
+      page: {
+        url: 'about:blank',
+        title: '',
+        text: 'Fictional page evidence',
+        screenshot: '',
+        digest: 'historical-page',
+      },
       digest: 'historical-action',
       status: 'failed',
       error,
@@ -419,6 +435,12 @@ test.each([
     expect(await source.textContent()).not.toContain('\u001b');
     expect(await source.textContent()).not.toMatch(/\[2m|\[22m/);
     expect(await sheet.getByRole('button', { name: /^Approve / }).count()).toBe(0);
+    const evidence = page.waitForResponse(`**/api/computer-approvals/${saved.id}/evidence/text`);
+    await sheet.getByRole('button', { name: /^captured-page.txt Text/ }).click();
+    expect((await evidence).ok()).toBe(true);
+    const viewer = page.getByRole('dialog', { name: 'captured-page.txt' });
+    await viewer.getByText(saved.page.text, { exact: true }).waitFor();
+    await viewer.getByRole('button', { name: 'Close viewer', exact: true }).click();
     expect(host.daemon.service.board.get<ComputerApproval>('computer_approval', saved.id)).toEqual(
       saved,
     );

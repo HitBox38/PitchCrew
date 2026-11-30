@@ -65,6 +65,8 @@ export interface PacketArtifact {
   mimeType: string;
   digest: string;
   bytes: string;
+  /** The decoded size when the workspace view defers the frozen bytes. */
+  byteSize?: number;
   source: 'resume' | 'coverLetter';
   layout?: ArtifactLayout;
   verification?: DocumentVerification;
