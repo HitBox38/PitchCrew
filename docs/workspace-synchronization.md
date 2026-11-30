@@ -8,7 +8,7 @@ The workspace includes the exact evidence for pending and approved requests. Con
 
 The ordinary `GET /api/snapshot` and chat stream retain their full-history contracts. In responses marked `workspace: true`, consumers load job source, conversation history and settled approval evidence from their respective detail endpoints. Job packets and unsettled approvals still contribute to the workspace size.
 
-In an opted-in workspace, each card carries the latest form assessment's fields, selectors, blockers and page URL. The full card endpoint retains all inspections and their captured evidence. The workspace question list leaves continuation instructions with the daemon, and the Work pane loads finished follow-up text in one session-protected `GET /api/tasks/content` request for the visible entries. Queued, running, waiting and retryable tasks keep their instructions in the workspace and queue views.
+In an opted-in workspace, each card carries the latest form assessment's fields, selectors, blockers and page URL. The full card endpoint retains all inspections and their captured evidence. The workspace question list leaves continuation instructions with the daemon, and the Work pane loads finished standalone follow-up text in one session-protected `GET /api/tasks/content` request for the visible entries. Delegation cards keep subtask instructions inline. Queued, running, waiting and retryable tasks keep their instructions in the workspace and queue views.
 
 ## Conversation history and search
 

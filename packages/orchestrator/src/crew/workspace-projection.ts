@@ -106,11 +106,12 @@ export const workspaceEvents = (board: Board, deferDetails = false): BoardEvent[
   return rows.map((row) => ({ ...decodeEvent(row.json), id: row.id }));
 };
 
-/** The queue still receives complete instructions for work that can run or be retried. */
+/** Retryable work and the subtask rows on delegation cards still need their instructions. */
 export const workspaceTasks = (board: Board): AgentTask[] =>
   (
     board.db
       .prepare(`SELECT CASE WHEN json_extract(json,'$.status') IN ('completed','cancelled')
+        AND json_extract(json,'$.roundId') IS NULL
         AND json_extract(json,'$.content') <> ''
         THEN json_set(json,'$.content','','$.contentDeferred',json('true')) ELSE json END AS json
         FROM entities WHERE kind='task' ORDER BY rowid`)

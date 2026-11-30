@@ -89,8 +89,16 @@ it('keeps the latest form selectors, retry instructions and exact Work pane text
     status: 'failed',
     error: 'Fictional failure',
   } as const;
+  const delegate: AgentTask = {
+    ...task,
+    id: randomUUID(),
+    roundId: randomUUID(),
+    roundPart: 'delegate',
+    content: 'Fictional delegation card instruction',
+  };
   board.record('task', task, 'scout', 'Saved a follow-up');
   board.record('task', retryable, 'scout', 'Recorded a failed follow-up');
+  board.record('task', delegate, 'scout', 'Completed a delegation subtask');
   const question: UserInputRequest = {
     id: randomUUID(),
     runId,
@@ -115,7 +123,7 @@ it('keeps the latest form selectors, retry instructions and exact Work pane text
     await request<Snapshot>('/snapshot?view=workspace', 'GET', undefined, deltaHeaders)
   ).result;
   expect(full.cards).toContainEqual(savedCard);
-  expect(full.tasks).toEqual([task, retryable]);
+  expect(full.tasks).toEqual([task, retryable, delegate]);
   expect(full.userInputs).toEqual([question]);
   expect(legacy.cards.find(({ id }) => id === card.id)?.formAssessments).toEqual([
     previous,
@@ -127,7 +135,11 @@ it('keeps the latest form selectors, retry instructions and exact Work pane text
   expect(workspace.cards.find(({ id }) => id === card.id)?.formAssessments).toEqual([
     { ...assessment, page: { ...page, text: '' } },
   ]);
-  expect(workspace.tasks).toEqual([{ ...task, content: '', contentDeferred: true }, retryable]);
+  expect(workspace.tasks).toEqual([
+    { ...task, content: '', contentDeferred: true },
+    retryable,
+    delegate,
+  ]);
   expect(workspace.userInputs).toEqual([{ ...question, continuationNotes: '' }]);
   expect(workspace.events.find((event) => event.kind === 'card')?.data).not.toHaveProperty(
     'formAssessments',
