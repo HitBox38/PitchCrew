@@ -8,6 +8,8 @@ While enabled, PostHog stores a random anonymous website device ID and session s
 
 Every event passes an allowlist. The public host and path are fixed literals, `pitch-crew.tomer-norman.dev` and `/`; raw URLs, queries, fragments, referrers, campaign attribution, browser strings, geography and private content remain excluded. SDK-generated session, window and pageview IDs are retained for native session measurements. Only bounded numeric previous-page duration is allowed for pageleave. SDK referrer/campaign saving and debug logging are explicitly disabled.
 
+Analytics requests omit cookies and the HTTP `Referer` header, including when the request goes through the first-party `/relay` path. The SDK uses keepalive fetch for small unload events such as `$pageleave`.
+
 Next's documented `useReportWebVitals` reports LCP, CLS, INP and FCP through a stable callback. Only name and finite bounded numeric value are read from its callback; entries, DOM elements, attribution, navigation IDs and URLs never enter analytics. Each accepted value is emitted as `$web_vitals_<name>_value` on a native `$web_vitals` event. Millisecond metrics are bounded to 15 minutes; CLS is unitless. Metrics observed before capture is ready or while disabled are dropped, so dashboards describe observed consented samples rather than every visit. Browsers without a supported metric contribute no sample, and INP normally needs an interaction.
 
 ## Native configuration and dashboard publication

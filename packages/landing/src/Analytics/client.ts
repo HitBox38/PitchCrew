@@ -38,7 +38,7 @@ export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) 
           if (send) {
             // SDK retries reuse the serialized event without running before_send again.
             sdk._send_retriable_request = (request, transport) => {
-              if (enabled && allowed())
+              if (enabled && allowed() && typeof fetch === 'function')
                 send({ ...request, transport: transport ?? request.transport });
             };
           }
@@ -119,6 +119,14 @@ type Sdk = Pick<
   Partial<Pick<PostHog, '_send_request' | '_send_retriable_request'>> & {
     heatmaps?: Pick<NonNullable<PostHog['heatmaps']>, 'getAndClearBuffer'>;
   };
+
+const privateFetchOptions: RequestInit = {
+  cache: 'no-store',
+  credentials: 'omit',
+  referrerPolicy: 'no-referrer',
+  redirect: 'error',
+};
+
 export const sdkConfig: Partial<PostHogConfig> = {
   autocapture: false,
   capture_pageview: false,
@@ -144,6 +152,10 @@ export const sdkConfig: Partial<PostHogConfig> = {
   persistence: 'localStorage',
   opt_out_persistence_by_default: true,
   request_batching: false,
+  // Beacon attaches same-origin cookies and can forward the page's query to /relay.
+  // The bundled SDK falls back to keepalive fetch for small unload events.
+  disable_beacon: true,
+  fetch_options: privateFetchOptions,
 };
 
 export const analytics = createAnalytics(
