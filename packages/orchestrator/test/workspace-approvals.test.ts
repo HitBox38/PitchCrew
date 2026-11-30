@@ -1,4 +1,5 @@
 import type { Approval, ComputerApproval, Snapshot } from '@pitchcrew/core';
+import { applyWorkspaceDelta, workspaceDeltaHeader } from '@pitchcrew/core/workspace-delta';
 import { renderArtifacts } from '@pitchcrew/packet';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
@@ -66,11 +67,28 @@ it('keeps active approval evidence exact and loads settled evidence through its 
   const active = await workspace();
   expect(active.approvals).toEqual([approved]);
   expect(active.computerApprovals).toEqual([granted]);
+  const activeBase = await request<Snapshot>('/snapshot?view=workspace', 'GET', undefined, {
+    [workspaceDeltaHeader]: '1',
+  });
   const consumed = { ...approved, status: 'consumed' as const };
   const used = { ...granted, status: 'consumed' as const };
   board.record('approval', consumed, 'user', 'Fictional export');
   board.record('computer_approval', used, 'user', 'Fictional browser action');
   const compact = await workspace();
+  const delta = await request<Parameters<typeof applyWorkspaceDelta>[1]>(
+    '/snapshot?view=workspace',
+    'GET',
+    undefined,
+    {
+      [workspaceDeltaHeader]: '1',
+      'if-none-match': activeBase.response.headers.get('etag')!,
+    },
+  );
+  const current = await request<Snapshot>('/snapshot?view=workspace', 'GET', undefined, {
+    [workspaceDeltaHeader]: '1',
+  });
+  expect(delta.result.kind).toBe('workspace-delta');
+  expect(applyWorkspaceDelta(activeBase.result, delta.result)).toStrictEqual(current.result);
   expect(compact.artifactPages).toEqual({});
   expect(compact.approvals).toEqual([
     { ...consumed, compact: true, artifacts: artifacts.map((file) => ({ ...file, bytes: '' })) },

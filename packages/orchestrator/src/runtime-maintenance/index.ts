@@ -78,6 +78,9 @@ export class RuntimeMaintenance {
   revision = () => {
     return {
       state: this.store.state,
+      limits: Object.values(this.store.state.limits)
+        .filter((limit) => this.limit(limit.runtime))
+        .map(({ runtime }) => runtime),
       checking: this.checking,
       authentication: [...this.authentication.values()],
       active: [...this.active.keys()],

@@ -42,7 +42,7 @@ import {
 import type { BrowserDriver } from '@pitchcrew/mcp/computer';
 import { access, mkdir } from 'node:fs/promises';
 import { createCrewContext } from './crew/context.ts';
-import type { CrewContext } from './crew/types.ts';
+import type { CrewContext, SnapshotOptions } from './crew/types.ts';
 import { decideProfileProposal } from './profile-sources/proposals.ts';
 import {
   deleteProfileNote,
@@ -259,7 +259,7 @@ export class CrewService {
   snapshotRevision = (): Promise<string> => {
     return snapshotRevision(this.context);
   };
-  snapshot = (options?: { workspace?: boolean }): Promise<Snapshot> => {
+  snapshot = (options?: SnapshotOptions): Promise<Snapshot> => {
     return this.context.snapshot(options);
   };
   routines = () => {

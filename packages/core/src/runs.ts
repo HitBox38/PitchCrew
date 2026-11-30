@@ -109,6 +109,8 @@ export interface AgentTask {
   trigger: 'message' | 'invoke';
   threadId: RoleId | 'crew';
   content: string;
+  /** The workspace view loads a finished follow-up's instruction when its Work pane opens. */
+  contentDeferred?: true;
   status: 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled';
   runId: string | null;
   error: string;

@@ -1,6 +1,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Conversation } from '@pitchcrew/core';
+import type { AgentTask, Conversation } from '@pitchcrew/core';
+import { randomUUID } from 'node:crypto';
 import { setup, cleanup } from './helpers/daemon.ts';
 
 let host: Awaited<ReturnType<typeof setup>>;
@@ -46,6 +47,49 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await cleanup();
+});
+
+test('loads finished follow-up instructions together when the Work pane opens', async () => {
+  const parentRunId = randomUUID();
+  const contents = ['Review fictional follow-up one.', 'Review fictional follow-up two.'];
+  for (const content of contents) {
+    const saved: AgentTask = {
+      id: randomUUID(),
+      parentRunId,
+      rootRunId: parentRunId,
+      roleId: 'scout',
+      cardId: null,
+      mode: 'chat',
+      trigger: 'invoke',
+      threadId: conversation.id,
+      content,
+      status: 'completed',
+      runId: null,
+      error: '',
+      createdAt: new Date().toISOString(),
+    };
+    host.daemon.service.board.record('task', saved, 'scout', 'Fictional saved follow-up');
+  }
+  const matchesTaskContents = (url: URL) => url.pathname === '/api/tasks/content';
+  let requests = 0;
+  await page.route(matchesTaskContents, async (route) => {
+    requests += 1;
+    if (requests === 1) await route.fulfill({ status: 503, json: { error: 'Fixture failure' } });
+    else await route.continue();
+  });
+  try {
+    await page.goto(`${host.daemon.url}/chat/${conversation.id}`);
+    const work = page.getByRole('tab', { name: /^Crew work/ });
+    await work.waitFor();
+    expect(requests).toBe(0);
+    await work.click();
+    await page.getByRole('button', { name: 'Retry loading saved follow-ups' }).click();
+    for (const content of contents) await page.getByText(content, { exact: true }).waitFor();
+    expect(requests).toBe(2);
+  } finally {
+    await page.unroute(matchesTaskContents);
+    await page.goto(host.daemon.url);
+  }
 });
 
 test('right-click conversation actions preserve the page and retain deletion confirmation', async () => {

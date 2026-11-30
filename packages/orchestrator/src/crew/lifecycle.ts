@@ -6,6 +6,8 @@ import {
   workspaceChatRequests,
   workspaceRuns,
   workspaceEvents,
+  workspaceTasks,
+  workspaceUserInputs,
 } from './workspace-projection.ts';
 import { workspaceMessages, runsWithStatus } from '@pitchcrew/board';
 import { workspaceApprovals, workspaceComputerApprovals } from './workspace-approvals.ts';
@@ -35,7 +37,7 @@ import { artifactPages, readProfile } from '@pitchcrew/packet';
 import { qualitySnapshot } from '../quality/snapshot.ts';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { CrewContext } from './types.ts';
+import type { CrewContext, SnapshotOptions } from './types.ts';
 import { refreshOpenRounds, taskParentRun } from './delegation-rounds.ts';
 import { migrateConversations, conversations } from './conversations.ts';
 import { routines } from './routines/index.ts';
@@ -224,14 +226,17 @@ export const initialize = async (
 };
 export const snapshot = async (
   context: CrewContext,
-  options?: { workspace?: boolean },
+  options?: SnapshotOptions,
 ): Promise<Snapshot> => {
   // Finish filesystem reads before collecting board state, so no run can advance between entities.
   const profile = await readProfile(context.directory);
+  const deferDetails = options?.workspace && options.deferWorkspaceDetails === true;
   const snapshot: Snapshot = {
     quality: qualitySnapshot(context, profile),
     queue: workspaceQueue(context),
-    userInputs: context.board.list('user_input'),
+    userInputs: deferDetails
+      ? workspaceUserInputs(context.board)
+      : context.board.list('user_input'),
     conversations: conversations(context),
     chatRequests: options?.workspace
       ? workspaceChatRequests(context.board)
@@ -245,13 +250,15 @@ export const snapshot = async (
     skillUpdates: context.skillUpdateChecks.current(context),
     trackingSignals: context.board.list<TrackingSignal>('tracking_signal'),
     trackingScans: context.board.list<TrackingScan>('tracking_scan'),
-    cards: options?.workspace ? workspaceCards(context.board) : context.board.list<Card>('card'),
+    cards: options?.workspace
+      ? workspaceCards(context.board, deferDetails)
+      : context.board.list<Card>('card'),
     roles: context.board.list<Role>('role'),
     skills: context.skills(),
     starterSkillErrors: context.starterSkillErrors,
     skillProposals: context.board.list<SkillProposal>('skill_proposal'),
     runs: options?.workspace
-      ? workspaceRuns(context.board)
+      ? workspaceRuns(context.board, deferDetails)
       : context.board.list<Run>('run').reverse(),
     approvals: options?.workspace
       ? workspaceApprovals(context.board)
@@ -259,7 +266,9 @@ export const snapshot = async (
     computerApprovals: options?.workspace
       ? workspaceComputerApprovals(context.board)
       : context.board.list<ComputerApproval>('computer_approval').reverse(),
-    events: options?.workspace ? workspaceEvents(context.board) : context.board.events(),
+    events: options?.workspace
+      ? workspaceEvents(context.board, deferDetails)
+      : context.board.events(),
     profileProposals: context.board.list('profile_proposal'),
     profile,
     profileOrganization: context.profileOrganization.get(),
@@ -277,7 +286,7 @@ export const snapshot = async (
     activityRuns: activityRuns(context),
     proposals: context.board.list<RoleProposal>('proposal'),
     pipelineReviews: context.board.list<PipelineReview>('pipeline_review').reverse(),
-    tasks: context.board.list<AgentTask>('task'),
+    tasks: deferDetails ? workspaceTasks(context.board) : context.board.list<AgentTask>('task'),
     delegationRounds:
       context.board.list<import('@pitchcrew/core').DelegationRound>('delegation_round'),
     routines: routines(context),

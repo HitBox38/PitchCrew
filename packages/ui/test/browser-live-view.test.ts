@@ -12,6 +12,8 @@ let website: Page;
 let host: Awaited<ReturnType<typeof setup>>;
 let subscriptions = 0;
 const errors: string[] = [];
+const samples = 12;
+const markerStep = 16;
 beforeAll(async () => {
   computerBrowser = await chromium.launch({ headless: true });
   const driver = await createBrowserDriver(computerBrowser);
@@ -26,9 +28,10 @@ beforeAll(async () => {
   };
   website = computerBrowser.contexts()[0].pages()[0];
   await website.setContent(`<title>Fictional application</title><style>
-    body{margin:0} #marker{position:fixed;left:0;top:0;width:64px;height:64px;background:rgb(0,0,0)}
+    body{margin:0} #track{position:fixed;left:0;top:0;width:${samples * markerStep}px;height:48px;background:black}
+    #marker{width:0;height:100%;background:white}
     input{position:fixed;left:100px;top:80px;width:200px} main{height:20000px;background:repeating-linear-gradient(#fff 0 40px,#bbb 40px 80px)}
-    </style><div id="marker"></div><input id="name" oninput="document.querySelector('#marker').style.background='rgb('+(this.value.length*10)+',0,0)'"><main></main>`);
+    </style><div id="track"><div id="marker"></div></div><input id="name" oninput="document.querySelector('#marker').style.width=(this.value.length*${markerStep})+'px'"><main></main>`);
   host = await setup(false, { browserLaunch: async () => driver });
   const service = host.daemon.service;
   const role = service.board.get<Role>('role', 'writer');
@@ -59,16 +62,25 @@ afterAll(async () => {
 });
 
 const marker = () =>
-  page.locator('.browser-live-view img').evaluate((element) => {
-    const image = element as HTMLImageElement;
-    if (!image.complete || !image.naturalWidth) return -1;
-    const canvas = document.createElement('canvas');
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
-    const context = canvas.getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    return Math.round(context.getImageData(8, 8, 1, 1).data[0] / 10);
-  });
+  page.locator('.browser-live-view img').evaluate(
+    (element, { samples, markerStep }) => {
+      const image = element as HTMLImageElement;
+      if (!image.complete || image.naturalWidth < samples * markerStep) return -1;
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      // Sample the center of each step. Black and white survive lossy screencast frames.
+      const { data } = context.getImageData(0, 8, samples * markerStep, 1);
+      let filled = 0;
+      for (let i = 0; i < samples; i += 1) {
+        if (data[(i * markerStep + markerStep / 2) * 4] > 128) filled += 1;
+      }
+      return filled;
+    },
+    { samples, markerStep },
+  );
 
 /** Explicit takeover while the agent is idle lives under Browser options. */
 const takeControl = async () => {
@@ -76,6 +88,10 @@ const takeControl = async () => {
   await page.getByRole('menuitem', { name: 'Keep control until I return it', exact: true }).click();
 };
 const controlReleased = () => page.locator('.browser-state-chip[data-tone="idle"]').waitFor();
+const returnControl = async () => {
+  await page.getByRole('button', { name: 'Return to agent', exact: true }).click();
+  await controlReleased();
+};
 
 test('takes private control, presents typed changes through the real HTTP stream and resumes cleanly', async () => {
   await takeControl();
@@ -94,11 +110,15 @@ test('takes private control, presents typed changes through the real HTTP stream
     ).toBe(true),
   );
   const latencies: number[] = [];
-  for (let i = 1; i <= 12; i++) {
-    const started = performance.now();
-    await page.keyboard.type('x');
-    await vi.waitFor(async () => expect(await marker()).toBe(i), { interval: 5, timeout: 5000 });
-    latencies.push(performance.now() - started);
+  try {
+    for (let i = 1; i <= samples; i++) {
+      const started = performance.now();
+      await page.keyboard.type('x');
+      await vi.waitFor(async () => expect(await marker()).toBe(i), { interval: 5, timeout: 5000 });
+      latencies.push(performance.now() - started);
+    }
+  } finally {
+    await returnControl();
   }
   const sorted = latencies.toSorted((a, b) => a - b);
   await writeFile(
@@ -112,8 +132,6 @@ test('takes private control, presents typed changes through the real HTTP stream
     }),
   );
   expect(JSON.stringify(host.daemon.service.board.events())).not.toContain('xxxxxxxxxxxx');
-  await page.getByRole('button', { name: 'Return to agent', exact: true }).click();
-  await controlReleased();
   expect(host.daemon.service.computer.browsers.list()[0].manual).toBe(false);
   expect(errors).toEqual([]);
 });
@@ -127,7 +145,7 @@ test('unsubscribes when the panel is hidden and reconnects without changing manu
   await page.locator('button[aria-controls="agent-browser-panel"]').click();
   await page.locator('.browser-live-view img').waitFor();
   await vi.waitFor(() => expect(subscriptions).toBe(1));
-  await page.getByRole('button', { name: 'Return to agent', exact: true }).click();
+  await returnControl();
   expect(errors).toEqual([]);
 });
 
@@ -149,7 +167,7 @@ test('suspends viewing while the app document is hidden without releasing privat
   });
   await page.locator('.browser-live-view img').waitFor();
   await vi.waitFor(() => expect(subscriptions).toBe(1));
-  await page.getByRole('button', { name: 'Return to agent', exact: true }).click();
+  await returnControl();
   expect(errors).toEqual([]);
 });
 
