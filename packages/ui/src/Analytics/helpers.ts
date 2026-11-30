@@ -14,7 +14,7 @@ export const sanitizeEvent = <T extends { event: string; properties: Record<stri
   diagnosticsAllowed = true,
 ): T | null => {
   if (!event) return null;
-  const usage = events.includes(event.event as AnalyticsEvent);
+  const usage = isUsageEvent(event.event);
   const diagnostic =
     !usage && diagnosticsAllowed ? sanitizeDiagnostic(event.event, event.properties) : null;
   if (!usage && !diagnostic) return null;
@@ -149,6 +149,8 @@ export const actionEvent = (
       event: `${path.startsWith('/skills/') ? 'skill' : 'routine'}_${method === 'DELETE' ? 'deleted' : 'saved'}`,
     };
 };
+
+export const isUsageEvent = (event: string) => events.includes(event as AnalyticsEvent);
 
 const events: AnalyticsEvent[] = [
   '$pageview',
