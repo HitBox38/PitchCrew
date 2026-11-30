@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAnalytics, sdkConfig } from '../client';
-import { analyticsAllowed, preferenceKey, sanitizeEvent } from '../helpers';
+import {
+  analyticsAllowed,
+  createAnalyticsPreference,
+  preferenceKey,
+  sanitizeEvent,
+} from '../helpers';
 import { parseRelease } from '../../Downloads/helpers';
 import { analyticsContext } from '../context';
 import { publicLandingUrl } from '../heatmaps';
@@ -62,6 +67,38 @@ describe('landing analytics privacy', () => {
         null,
       ),
     ).toBe(false);
+  });
+
+  it('keeps capture off when storage is readable but cannot save a preference', () => {
+    const storage = {
+      getItem: () => null,
+      setItem: vi.fn(() => {
+        throw new Error('storage is full');
+      }),
+      removeItem: vi.fn(),
+    };
+    const preference = createAnalyticsPreference(
+      () => storage,
+      () => null,
+    );
+    expect(preference.available()).toBe(false);
+    expect(preference.allowed()).toBe(false);
+    expect(storage.setItem).toHaveBeenCalledOnce();
+  });
+
+  it('honors opt-out in the current page if preference writes stop working', () => {
+    const storage = { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() };
+    const preference = createAnalyticsPreference(
+      () => storage,
+      () => null,
+    );
+    expect(preference.allowed()).toBe(true);
+    storage.setItem.mockImplementation(() => {
+      throw new Error('storage is full');
+    });
+    preference.set(false);
+    expect(storage.setItem).toHaveBeenLastCalledWith(preferenceKey, 'off');
+    expect(preference.allowed()).toBe(false);
   });
 
   it('rejects replay snapshots even when website analytics is enabled', async () => {

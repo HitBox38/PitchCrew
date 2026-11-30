@@ -1,7 +1,7 @@
 import type { PostHog, PostHogConfig } from 'posthog-js';
 import type { Installer } from '../Downloads/types';
 import { analyticsConfig, analyticsConfigured } from './config';
-import { analyticsAllowed, sanitizeEvent } from './helpers';
+import { analyticsPreference, sanitizeEvent } from './helpers';
 import { analyticsContext } from './context';
 import { heatmapConfig } from './heatmaps';
 
@@ -170,15 +170,5 @@ export const analytics = createAnalytics(
     ]);
     return new PostHog();
   },
-  () => {
-    try {
-      return (
-        analyticsConfigured() &&
-        window.location.pathname === '/' &&
-        analyticsAllowed(window.localStorage, navigator.doNotTrack)
-      );
-    } catch {
-      return false;
-    }
-  },
+  () => analyticsConfigured() && window.location.pathname === '/' && analyticsPreference.allowed(),
 );

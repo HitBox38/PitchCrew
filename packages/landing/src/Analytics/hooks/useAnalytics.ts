@@ -3,15 +3,7 @@
 import { useEffect, useState } from 'react';
 import { analytics } from '../client';
 import { analyticsConfigured } from '../config';
-import { analyticsAllowed, preferenceKey } from '../helpers';
-
-const allowed = (): boolean => {
-  try {
-    return analyticsAllowed(window.localStorage, navigator.doNotTrack);
-  } catch {
-    return false;
-  }
-};
+import { analyticsPreference, preferenceKey } from '../helpers';
 
 /** Website analytics is on by default when configured; visitors can opt out on this device. */
 export const useAnalytics = () => {
@@ -19,9 +11,8 @@ export const useAnalytics = () => {
   const [available, setAvailable] = useState(false);
   useEffect(() => {
     const sync = () => {
-      const configured =
-        analyticsConfigured() && !['1', 'yes'].includes(navigator.doNotTrack ?? '');
-      const next = configured && allowed();
+      const configured = analyticsConfigured() && analyticsPreference.available();
+      const next = configured && analyticsPreference.allowed();
       setAvailable(configured);
       setEnabled(next);
       void analytics.setEnabled(next);
@@ -45,11 +36,7 @@ export const useAnalytics = () => {
   }, []);
   const toggle = () => {
     if (!available) return;
-    try {
-      window.localStorage.setItem(preferenceKey, enabled ? 'off' : 'on');
-    } catch {
-      return;
-    }
+    analyticsPreference.set(!enabled);
     window.dispatchEvent(new Event('pitchcrew-landing-consent'));
   };
   return { enabled, available, toggle };
