@@ -100,6 +100,17 @@ const briefReviewAction = ({
 export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   const { card, brief, data, run, agents, openApplication, setTab, runRole, act } = model;
   const goBrief = () => openApplication('brief');
+  // The loaded context also compares the source revision, which the snapshot cannot.
+  const applicationStep = () =>
+    jobStep(card, {
+      hasBrief: !!brief.loaded?.context,
+      briefConfirmed: brief.confirmed,
+      formMissing: !!card.url && !brief.draft.form,
+      missingAnswers: brief.draft.requirements.some(
+        (entry) => entry.required && entry.personal && !entry.answer.trim(),
+      ),
+      exported: model.exported,
+    });
   const launch = (label: string, perform: () => void, roleId = runRole): JobNextAction => ({
     label,
     perform,
@@ -146,9 +157,9 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
     const canReviewBrief =
       asked &&
       brief.loaded &&
-      (brief.editing || (brief.loaded.context && !brief.confirmed)) &&
       !uncertain &&
-      !postSubmissionStates.has(card.state);
+      !postSubmissionStates.has(card.state) &&
+      (brief.editing || applicationStep() === 'confirm-brief');
     return {
       kind: 'waiting',
       label: asked ? 'Answer in job chat' : 'Open job chat',
@@ -239,16 +250,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
     acts: true,
     perform: () => act(`/cards/${card.id}/move`, { state: 'shortlisted' }, 'Shortlisted'),
   };
-  // The loaded context also compares the source revision, which the snapshot cannot.
-  const step = jobStep(card, {
-    hasBrief: !!brief.loaded.context,
-    briefConfirmed: brief.confirmed,
-    formMissing: !!card.url && !brief.draft.form,
-    missingAnswers: brief.draft.requirements.some(
-      (entry) => entry.required && entry.personal && !entry.answer.trim(),
-    ),
-    exported: model.exported,
-  });
+  const step = applicationStep();
   const at = (action: JobNextAction): JobNextAction => ({ kind: step ?? 'view', ...action });
   switch (step) {
     case 'prepare-brief': {

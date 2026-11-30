@@ -1,6 +1,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import { jobSourceRevision, saveApplicationContext } from '../../board/src/index.ts';
+import { formAssessment } from '../../board/test/fixtures/form.ts';
 import type { Card, Run, UserInputRequest } from '@pitchcrew/core';
 import { cleanup, setup } from './helpers/daemon.ts';
 
@@ -197,14 +198,23 @@ test('can confirm the brief while an agent question is still open', async () => 
   await page.getByRole('button', { name: 'Job', exact: true }).click();
   const dock = sheet().locator('.detail-footer');
   await dock.getByRole('button', { name: 'Answer here', exact: true }).waitFor();
-  await dock.getByRole('button', { name: 'Review brief', exact: true }).click({ timeout: 3000 });
+  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).waitFor();
+  expect(await dock.getByRole('button', { name: /^Confirm brief/ }).count()).toBe(0);
+  await sheet().getByRole('tab', { name: 'Job', exact: true }).click();
+  const review = dock.getByRole('button', { name: 'Review brief', exact: true });
+  expect(await review.count()).toBe(0);
+
+  service.board.updateCard(
+    card.id,
+    { formAssessments: [formAssessment(card.id)] },
+    'submitter',
+    'Inspected fictional form',
+  );
+  await review.click();
   await sheet().getByRole('textbox', { name: 'Company context', exact: true }).waitFor();
   const confirm = dock.getByRole('button', { name: 'Confirm brief', exact: true });
-  await confirm.waitFor({ timeout: 3000 });
-  expect(await confirm.isEnabled()).toBe(false);
-  await sheet()
-    .getByRole('checkbox', { name: /I’ll check the form’s required fields/ })
-    .check();
+  expect(await confirm.isEnabled()).toBe(true);
   await dock.getByRole('button', { name: 'Answer here', exact: true }).click();
   const answer = dock.getByRole('textbox');
   await answer.fill('An unsent answer.');
@@ -223,7 +233,6 @@ test('can confirm the brief while an agent question is still open', async () => 
       .isVisible();
     const busyButtons = await dock.locator('button[aria-busy="true"]').allTextContents();
     await sheet().getByRole('tab', { name: 'Job', exact: true }).click();
-    const review = dock.getByRole('button', { name: 'Review brief', exact: true });
     expect({
       continuationVisible,
       busyButtons,
@@ -237,6 +246,9 @@ test('can confirm the brief while an agent question is still open', async () => 
   await expect
     .poll(() => service.board.get<Card>('card', card.id).applicationContext?.confirmedAt)
     .toBeTruthy();
+  expect(service.board.get<Card>('card', card.id).applicationContext?.form?.status).toBe(
+    'inspected',
+  );
   await dock
     .getByRole('button', { name: /^(Confirm brief|Saving job…)$/ })
     .waitFor({ state: 'hidden' });
