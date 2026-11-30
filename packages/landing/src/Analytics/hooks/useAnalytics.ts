@@ -24,7 +24,6 @@ export const useAnalytics = () => {
       const next = configured && allowed();
       setAvailable(configured);
       setEnabled(next);
-      void analytics.setReplayEnabled(false);
       void analytics.setEnabled(next);
     };
     const storage = (event: StorageEvent) => {

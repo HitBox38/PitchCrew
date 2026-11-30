@@ -1,21 +1,11 @@
-import {
-  createReplay,
-  loadLocalRecorder,
-  sanitizeReplayProperties,
-} from '@pitchcrew/session-replay';
 import type { PostHog, PostHogConfig } from 'posthog-js';
 import type { Installer } from '../Downloads/types';
 import { analyticsConfig, analyticsConfigured } from './config';
-import { analyticsAllowed, replayAllowed, sanitizeEvent } from './helpers';
+import { analyticsAllowed, sanitizeEvent } from './helpers';
 import { analyticsContext } from './context';
 import { heatmapConfig } from './heatmaps';
 
-export const createAnalytics = (
-  load: () => Promise<Sdk>,
-  allowed = () => true,
-  replayConsent = () => false,
-  loadRecorder = loadLocalRecorder,
-) => {
+export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) => {
   let sdk: Sdk | undefined;
   let loading: Promise<Sdk> | undefined;
   let initialized = false;
@@ -23,43 +13,10 @@ export const createAnalytics = (
   let generation = 0;
   let pageCaptured = false;
   let nativePageCaptured = false;
-  let replaySession: string | undefined;
-  const replay = createReplay(
-    loadRecorder,
-    () => enabled && allowed() && replayConsent(),
-    (events) => {
-      const ids = sdk?.sessionManager?.checkAndGetSessionAndWindowId(true);
-      if (!sdk || !ids) return;
-      if (replaySession && replaySession !== ids.sessionId) {
-        // A new native session needs its own meta/full snapshot, not old-session mutations.
-        replaySession = ids.sessionId;
-        replay.stop();
-        void replay.setEnabled(replayConsent());
-        return;
-      }
-      replaySession = ids.sessionId;
-      const properties = sanitizeReplayProperties({
-        $snapshot_data: events,
-        $session_id: ids.sessionId,
-        $window_id: ids.windowId,
-      });
-      if (properties)
-        sdk.capture(
-          '$snapshot',
-          { ...properties, ...analyticsContext },
-          { _url: `${analyticsConfig.host}/s/`, _noTruncate: true },
-        );
-    },
-  );
   return {
-    setReplayEnabled: (next: boolean) => {
-      return replay.setEnabled(next && enabled);
-    },
     setEnabled: async (next: boolean) => {
       const current = ++generation;
       enabled = false;
-      replay.stop();
-      replaySession = undefined;
       if (!next || !allowed()) {
         nativePageCaptured = false;
         try {
@@ -83,14 +40,6 @@ export const createAnalytics = (
             ui_host: 'https://eu.posthog.com',
             before_send: (event) => {
               if (!enabled || !allowed()) return null;
-              if (event?.event === '$snapshot') {
-                const properties = replayConsent()
-                  ? sanitizeReplayProperties(event.properties)
-                  : null;
-                return properties
-                  ? { ...event, properties: { ...properties, ...analyticsContext } }
-                  : null;
-              }
               return sanitizeEvent(event);
             },
           });
@@ -103,7 +52,6 @@ export const createAnalytics = (
         sdk.opt_in_capturing({ captureEventName: false });
         enabled = true;
         sdk.set_config(heatmapConfig);
-        void replay.setEnabled(replayConsent());
         if (!nativePageCaptured) {
           sdk.capture('$pageview', analyticsContext);
           nativePageCaptured = true;
@@ -159,10 +107,9 @@ export const captureDownload = (installer: Installer) => {
 type Sdk = Pick<
   PostHog,
   'init' | 'capture' | 'set_config' | 'opt_in_capturing' | 'opt_out_capturing'
-> &
-  Partial<Pick<PostHog, 'sessionManager'>> & {
-    heatmaps?: Pick<NonNullable<PostHog['heatmaps']>, 'getAndClearBuffer'>;
-  };
+> & {
+  heatmaps?: Pick<NonNullable<PostHog['heatmaps']>, 'getAndClearBuffer'>;
+};
 export const sdkConfig: Partial<PostHogConfig> = {
   autocapture: false,
   capture_pageview: false,
@@ -206,13 +153,6 @@ export const analytics = createAnalytics(
         window.location.pathname === '/' &&
         analyticsAllowed(window.localStorage, navigator.doNotTrack)
       );
-    } catch {
-      return false;
-    }
-  },
-  () => {
-    try {
-      return replayAllowed(window.localStorage, navigator.doNotTrack);
     } catch {
       return false;
     }

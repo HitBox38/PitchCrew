@@ -37,7 +37,7 @@ it('ships useful wireframe snapshots and pointer interactions without private DO
     response.setHeader('content-type', 'text/html');
     response.end(`<!doctype html><title>${secret}</title><style>body{margin:0}nav{width:220px;height:600px}a{display:block;width:180px;height:42px}main{position:absolute;left:230px;top:0;width:600px;height:600px}</style>
       <nav><a id="nav" data-replay-surface="home" href="/?${secret}" aria-label="${secret}" title="${secret}">Home ${secret}</a></nav>
-      <main><section id="${secret}" data-company="${secret}">${secret}<input type="hidden" value="${secret}"><input type="file" aria-label="${secret}"><img src="/${secret}"></section></main>
+      <main data-replay-public><section id="${secret}" data-replay-surface="profile" data-company="${secret}">${secret}<input type="hidden" value="${secret}"><input type="file" aria-label="${secret}"><img src="/${secret}"></section></main>
       <script type="importmap">{"imports":{"posthog-js/rrweb":"/rrweb.js"}}</script>
       <script type="module">
       import {Replayer} from 'posthog-js/rrweb'; window.Replayer=Replayer;
@@ -89,6 +89,7 @@ it('ships useful wireframe snapshots and pointer interactions without private DO
     expect(events.some((event) => event.type === 3 && event.data.source === 0)).toBe(true);
     expect(events.some((event) => event.type === 3 && event.data.source === 2)).toBe(true);
     expect(serialized).toContain('data-replay-surface');
+    expect(serialized).not.toContain('"data-replay-surface":"profile"');
     expect(serialized).toContain('width:180px');
     expect(await page.locator('#nav').getAttribute('aria-label')).toBe(secret + '_mutated');
     expect(await page.locator('#nav').textContent()).toBe(secret + '_mutated');

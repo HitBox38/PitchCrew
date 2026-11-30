@@ -17,7 +17,7 @@ const LandingPage = async () => {
     <>
       <SEO />
       <Header />
-      <main id="main" data-replay-public data-replay-surface="landing">
+      <main id="main">
         <Hero />
         <Packet />
         <Gates />

@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAnalytics, sdkConfig } from '../client';
-import {
-  analyticsAllowed,
-  preferenceKey,
-  replayAllowed,
-  replayPreferenceKey,
-  sanitizeEvent,
-} from '../helpers';
+import { analyticsAllowed, preferenceKey, sanitizeEvent } from '../helpers';
 import { parseRelease } from '../../Downloads/helpers';
 import { analyticsContext } from '../context';
 import { publicLandingUrl } from '../heatmaps';
@@ -70,14 +64,18 @@ describe('landing analytics privacy', () => {
     ).toBe(false);
   });
 
-  it('makes website replay separately opt-in and respects master opt-out and DNT', () => {
-    const storage = { getItem: vi.fn((_key: string) => null as string | null) };
-    expect(replayAllowed(storage, null)).toBe(false);
-    storage.getItem.mockImplementation((key) => (key === replayPreferenceKey ? 'on' : null));
-    expect(replayAllowed(storage, null)).toBe(true);
-    expect(replayAllowed(storage, '1')).toBe(false);
-    storage.getItem.mockImplementation((key) => (key === replayPreferenceKey ? 'on' : 'off'));
-    expect(replayAllowed(storage, null)).toBe(false);
+  it('rejects replay snapshots even when website analytics is enabled', async () => {
+    const sdk = makeSdk();
+    const analytics = createAnalytics(async () => sdk);
+    await analytics.setEnabled(true);
+    const config = sdk.init.mock.calls[0][1];
+    expect(config.disable_session_recording).toBe(true);
+    expect(
+      config.before_send({
+        event: '$snapshot',
+        properties: { $snapshot_data: [{ type: 0, timestamp: 1900000000000 }] },
+      }),
+    ).toBeNull();
   });
 
   it('does not initialize a pending SDK when the user opts out during import', async () => {

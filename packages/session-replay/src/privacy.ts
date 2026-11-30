@@ -159,10 +159,9 @@ const replaySurfaces = [
   'insights',
   'activity',
   'settings',
-  'landing',
 ] as const;
 export const replayBlockSelector = [
-  'main:not([data-replay-public])',
+  'main',
   '[data-replay-block]',
   '#agent-browser-panel',
   '.sidebar-conversations',

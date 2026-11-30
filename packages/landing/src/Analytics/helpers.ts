@@ -2,16 +2,6 @@ import { installerDefinitions } from '../Downloads/constants';
 import { analyticsConfig } from './config';
 import { analyticsContext } from './context';
 import { heatmapMeasurements, publicLandingUrl, sanitizeHeatmap } from './heatmaps';
-export const replayAllowed = (
-  storage: Pick<Storage, 'getItem'>,
-  doNotTrack: string | null,
-): boolean => {
-  try {
-    return analyticsAllowed(storage, doNotTrack) && storage.getItem(replayPreferenceKey) === 'on';
-  } catch {
-    return false;
-  }
-};
 
 export const sanitizeEvent = <T extends { event: string; properties: Record<string, unknown> }>(
   event: T | null,
@@ -105,7 +95,5 @@ export const analyticsAllowed = (
     return false;
   }
 };
-
-export const replayPreferenceKey = 'pitchcrew-landing-replay-v1';
 
 export const preferenceKey = 'pitchcrew-landing-analytics-v1';
