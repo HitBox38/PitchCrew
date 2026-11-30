@@ -78,6 +78,38 @@ describe('landing analytics privacy', () => {
     ).toBeNull();
   });
 
+  it('sends only the event envelope and properties needed for anonymous ingestion', async () => {
+    const sdk = makeSdk();
+    const analytics = createAnalytics(async () => sdk);
+    await analytics.setEnabled(true);
+    const { before_send: beforeSend } = sdk.init.mock.calls[0][1];
+    const envelope = {
+      event: '$pageview',
+      uuid: '019a019a-019a-7000-8000-019a019a019a',
+      timestamp: new Date(1900000000000),
+    };
+    expect(
+      beforeSend({
+        ...envelope,
+        properties: { $set: { email: 'private' }, $current_url: 'private' },
+        $set: { email: 'private' },
+        $set_once: { name: 'private' },
+        $unset: ['private'],
+      }),
+    ).toEqual({
+      ...envelope,
+      properties: {
+        ...analyticsContext,
+        $process_person_profile: false,
+        $geoip_disable: true,
+        $host: 'pitch-crew.tomer-norman.dev',
+        $lib_custom_api_host: `${publicLandingUrl}relay`,
+        $current_url: publicLandingUrl,
+        $pathname: '/',
+      },
+    });
+  });
+
   it('does not initialize a pending SDK when the user opts out during import', async () => {
     const sdk = makeSdk();
     let resolve!: (value: typeof sdk) => void;

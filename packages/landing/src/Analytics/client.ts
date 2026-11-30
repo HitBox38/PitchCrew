@@ -48,7 +48,10 @@ export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) 
             ui_host: 'https://eu.posthog.com',
             before_send: (event) => {
               if (!enabled || !allowed()) return null;
-              return sanitizeEvent(event);
+              const clean = sanitizeEvent(event);
+              if (!clean) return null;
+              const { uuid, timestamp, event: name, properties } = clean;
+              return { uuid, timestamp, event: name, properties };
             },
           });
           initialized = true;
