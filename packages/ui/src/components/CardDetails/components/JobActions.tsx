@@ -13,21 +13,24 @@ export const JobActions = (model: JobActionsProps) => {
   const dock = jobDock(model, next);
   const spinning = !!model.work.pending || (model.work.starting && model.work.spinning);
   const { question } = next.kind === 'waiting' ? pendingQuestion(model) : {};
-  const alternates = next.alternates?.map((alternate) => (
-    <Button
-      key={alternate.label}
-      variant={alternate.quiet ? 'ghost' : 'outline'}
-      aria-busy={spinning}
-      disabled={
-        alternate.quiet && !alternate.acts
-          ? alternate.disabled
-          : model.busy || model.working || alternate.disabled
-      }
-      onClick={alternate.perform}
-    >
-      {alternate.label}
-    </Button>
-  ));
+  const alternates = next.alternates?.map((alternate) => {
+    const pending = alternate.acts ? model.work.pending : undefined;
+    return (
+      <Button
+        key={alternate.label}
+        variant={alternate.quiet ? 'ghost' : 'outline'}
+        aria-busy={pending ? true : undefined}
+        disabled={
+          alternate.quiet && !alternate.acts
+            ? alternate.disabled
+            : model.busy || model.working || alternate.disabled
+        }
+        onClick={alternate.perform}
+      >
+        {pending?.label ?? alternate.label}
+      </Button>
+    );
+  });
   if (question)
     return (
       <QuestionDock model={model} next={next} dock={dock} question={question}>

@@ -210,12 +210,38 @@ test('can confirm the brief while an agent question is still open', async () => 
   await dock.getByRole('button', { name: 'Answer here', exact: true }).click();
   const answer = dock.getByRole('textbox');
   await answer.fill('An unsent answer.');
-  await confirm.click();
+  let releaseSave!: () => void;
+  const saveGate = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  await page.route('**/application-context/confirm', async (route) => {
+    await saveGate;
+    await route.continue();
+  });
+  try {
+    await confirm.click();
+    const continuationVisible = await dock
+      .getByText('Writer continues after you answer.', { exact: true })
+      .isVisible();
+    const busyButtons = await dock.locator('button[aria-busy="true"]').allTextContents();
+    await sheet().getByRole('tab', { name: 'Job', exact: true }).click();
+    const review = dock.getByRole('button', { name: 'Review brief', exact: true });
+    expect({
+      continuationVisible,
+      busyButtons,
+      reviewBusy: await review.getAttribute('aria-busy'),
+    }).toEqual({ continuationVisible: true, busyButtons: ['Saving job…'], reviewBusy: null });
+    await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  } finally {
+    releaseSave();
+  }
 
   await expect
     .poll(() => service.board.get<Card>('card', card.id).applicationContext?.confirmedAt)
     .toBeTruthy();
-  await confirm.waitFor({ state: 'hidden' });
+  await dock
+    .getByRole('button', { name: /^(Confirm brief|Saving job…)$/ })
+    .waitFor({ state: 'hidden' });
   expect(service.board.get<UserInputRequest>('user_input', question.id).status).toBe('pending');
   expect(await answer.inputValue()).toBe('An unsent answer.');
 });

@@ -37,7 +37,7 @@ export type JobNextAction = {
   secondary?: boolean;
   /** Shown as a quiet text button: navigation or a less common route. */
   quiet?: boolean;
-  /** Starts work or moves the card, so it waits while a request is in flight even when quiet. */
+  /** Starts work or saves a change, so it waits while a request is in flight even when quiet. */
   acts?: boolean;
   /** Other valid moves at this step, shown before the primary action. */
   alternates?: JobNextAction[];
@@ -81,6 +81,7 @@ const briefEditingAction = ({
         kind: 'brief-editing',
         label: 'Confirm brief',
         hint: brief.confirmationHint || confirmsWhat(brief.draft.form),
+        acts: true,
         disabled: brief.confirmDisabled,
         perform: () => void brief.confirm(),
       }

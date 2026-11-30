@@ -120,11 +120,9 @@ export const jobDock = (model: CardDetailsModel, next: JobNextAction): JobDock =
         ? `${name} asks: “${questionPreview(question)}”`
         : `${name} is waiting for you`,
       // Only a question promises a continuation; other waits are explained in the chat.
-      detail:
-        model.work?.pending?.label ??
-        (question
-          ? `${name} continues after you answer.`
-          : 'Open the job chat to see what it needs.'),
+      detail: question
+        ? `${name} continues after you answer.`
+        : 'Open the job chat to see what it needs.',
     };
   }
   if (kind === 'uncertain') {
