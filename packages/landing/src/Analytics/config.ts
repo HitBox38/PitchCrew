@@ -1,4 +1,5 @@
 export const analyticsConfigured = (): boolean => {
+  if (process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview') return false;
   if (process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_POSTHOG_DEV !== '1')
     return false;
   if (!/^phc_[a-zA-Z0-9_-]{8,200}$/.test(analyticsConfig.token)) return false;
