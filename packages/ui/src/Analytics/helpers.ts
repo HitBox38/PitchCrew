@@ -9,12 +9,12 @@ export const analyticsPage = (path: string): View | undefined => {
 };
 
 /** Rebuild properties from a closed vocabulary, including SDK-generated properties. */
-export const sanitizeEvent = <T extends { event: string; properties: Record<string, unknown> }>(
-  event: T | null,
+export const sanitizeEvent = (
+  event: { event: string; properties: Record<string, unknown> } | null,
   diagnosticsAllowed = true,
-): T | null => {
+) => {
   if (!event) return null;
-  const usage = events.includes(event.event as AnalyticsEvent);
+  const usage = isUsageEvent(event.event);
   const diagnostic =
     !usage && diagnosticsAllowed ? sanitizeDiagnostic(event.event, event.properties) : null;
   if (!usage && !diagnostic) return null;
@@ -67,7 +67,7 @@ export const sanitizeEvent = <T extends { event: string; properties: Record<stri
       properties.status = input.status;
     if (input.step === 0 || input.step === 1) properties.step = input.step;
   }
-  return { ...event, properties };
+  return { event: event.event, properties };
 };
 
 export const actionEvent = (
@@ -88,6 +88,7 @@ export const actionEvent = (
       '/routines': 'routine_saved',
       '/job-sources/scan': 'job_sources_scanned',
       '/conversations': 'conversation_created',
+      '/queue/actions': 'workflow_started',
     };
     if (exact[path]) return { event: exact[path] };
     if (/^\/cards\/[^/]+\/(?:move|status)$/.test(path))
@@ -149,6 +150,8 @@ export const actionEvent = (
       event: `${path.startsWith('/skills/') ? 'skill' : 'routine'}_${method === 'DELETE' ? 'deleted' : 'saved'}`,
     };
 };
+
+export const isUsageEvent = (event: string) => events.includes(event as AnalyticsEvent);
 
 const events: AnalyticsEvent[] = [
   '$pageview',

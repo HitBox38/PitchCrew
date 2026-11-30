@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createReplay } from '@pitchcrew/session-replay';
 import { sanitizeReplayEvent, sanitizeReplayProperties } from '../src/privacy.ts';
@@ -132,5 +133,57 @@ describe('wireframe replay privacy', () => {
     vi.advanceTimersByTime(10000);
     expect(cleanup).toHaveBeenCalledOnce();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps a restarted recorder running when a stopped recorder emits a late callback', async () => {
+    vi.useFakeTimers();
+    const cleanup = vi.fn();
+    const record = vi.fn<Awaited<ReturnType<Parameters<typeof createReplay>[0]>>['record']>();
+    record.mockReturnValueOnce(vi.fn()).mockReturnValueOnce(cleanup);
+    const send = vi.fn();
+    const replay = createReplay(
+      async () => ({ record, node: () => null }),
+      () => true,
+      send,
+    );
+
+    await replay.setEnabled(true);
+    replay.stop();
+    await replay.setEnabled(true);
+    const [oldRecord, newRecord] = record.mock.calls;
+    const input = { type: 4, timestamp, data: { href: secret, width: 800, height: 600 } } as const;
+    assert(oldRecord[0].emit && newRecord[0].emit, 'Both recorders must receive an emit callback');
+    newRecord[0].emit(input);
+    oldRecord[0].emit(input);
+    vi.advanceTimersByTime(5000);
+
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledOnce();
+    replay.stop();
+  });
+
+  it('keeps a restarted recorder running when a superseded import rejects', async () => {
+    vi.useFakeTimers();
+    let reject!: (error: Error) => void;
+    const cleanup = vi.fn();
+    const load = vi
+      .fn<Parameters<typeof createReplay>[0]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, fail) => {
+            reject = fail;
+          }),
+      )
+      .mockResolvedValueOnce({ record: () => cleanup, node: () => null });
+    const replay = createReplay(load, () => true, vi.fn());
+
+    const oldImport = replay.setEnabled(true);
+    replay.stop();
+    await replay.setEnabled(true);
+    reject(new Error('import failed'));
+    await oldImport;
+
+    expect(cleanup).not.toHaveBeenCalled();
+    replay.stop();
   });
 });

@@ -137,6 +137,24 @@ test('existing matching endpoints are noops; duplicates, settings and query drif
     );
 });
 
+test('reuses the CI v1 endpoint with its equivalent implicit UUID alias', () => {
+  const desired = buildEndpointDefinition('ci_attempt_health', variable);
+  const native = {
+    ...desired,
+    is_active: true,
+    current_version: 1,
+    query: {
+      ...desired.query,
+      query: desired.query.query.replace('SELECT uuid AS uuid,', 'SELECT uuid,'),
+    },
+  };
+  assert.notEqual(native.query.query, desired.query.query);
+  assert.equal(
+    planEndpointDeployment('ci_attempt_health', { ...snapshot(), results: [native] }).action,
+    'noop',
+  );
+});
+
 test('native readback defaults and tag order remain idempotent; changed variable defaults still drift', () => {
   const desired = buildEndpointDefinition('action_mix', variable);
   const native = {

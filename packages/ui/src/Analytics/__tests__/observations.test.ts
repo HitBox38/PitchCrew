@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import type { TelemetryBatch } from '@pitchcrew/core';
 import { createObservationRelay } from '../observations.ts';
+import { onDiagnosticConsentRevoked } from '../consent.ts';
+import { useDevicePreferences } from '../../lib/device-preferences.ts';
 
 const batch = (streamId: string, cursor: number): TelemetryBatch => ({
   enabled: true,
@@ -66,4 +68,37 @@ it('deduplicates a batch and rejects regressed cursors without replaying observa
   for (let turn = 0; turn < 4; turn++) await relay.poll();
   expect(capture).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenLastCalledWith(2);
+});
+
+it('resets the relay across an opt-out and opt-in before React could re-render', async () => {
+  let finish!: (value: TelemetryBatch) => void;
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(batch('one', 1))
+    .mockImplementationOnce(
+      () =>
+        new Promise<TelemetryBatch>((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(batch('one', 3))
+    .mockResolvedValueOnce(batch('one', 4));
+  const capture = vi.fn();
+  const relay = createObservationRelay({ allowed: () => true, read, capture });
+  const stop = onDiagnosticConsentRevoked(relay.reset);
+  try {
+    await relay.poll();
+    const pending = relay.poll();
+    useDevicePreferences.setState({ diagnostics: false });
+    useDevicePreferences.setState({ diagnostics: true });
+    finish(batch('one', 2));
+    await pending;
+    await relay.poll();
+    expect(read).toHaveBeenLastCalledWith(undefined);
+    expect(capture).not.toHaveBeenCalled();
+    await relay.poll();
+    expect(capture).toHaveBeenCalledExactlyOnceWith('fixture', { count: 1 });
+  } finally {
+    stop();
+  }
 });

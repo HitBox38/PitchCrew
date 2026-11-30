@@ -23,7 +23,12 @@ it('sends documented numeric OTLP only, with fixed dimensions and no user contex
   expect(send).toHaveBeenCalledTimes(1);
   const [endpoint, request] = send.mock.calls[0];
   expect(endpoint).toBe('https://eu.i.posthog.com/i/v1/metrics');
-  expect(request).toMatchObject({ credentials: 'omit', redirect: 'error', keepalive: false });
+  expect(request).toMatchObject({
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    keepalive: false,
+  });
   const body = JSON.parse(request.body);
   expect(body.resourceMetrics[0].resource.attributes).toEqual([
     { key: 'service.name', value: { stringValue: 'pitchcrew-renderer' } },

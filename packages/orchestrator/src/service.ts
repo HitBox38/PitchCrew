@@ -112,8 +112,8 @@ export class CrewService {
   queue = () => {
     return workspaceQueue(this.context);
   };
-  queueBoardAction = (data: unknown) => {
-    return queueBoardAction(this.context, data);
+  queueBoardAction = (data: unknown, onReused?: () => void) => {
+    return queueBoardAction(this.context, data, onReused);
   };
   configureQueue = (data: unknown) => {
     return configureQueue(this.context, data);
@@ -142,8 +142,8 @@ export class CrewService {
   deleteConversation = (id: string) => {
     return deleteConversation(this.context, id);
   };
-  sendConversation = (id: string, data: unknown) => {
-    return sendConversation(this.context, id, data);
+  sendConversation = (id: string, data: unknown, onReused?: () => void) => {
+    return sendConversation(this.context, id, data, { onReused });
   };
   delegateConversation = (id: string, data: unknown) => {
     return sendDelegation(this.context, id, data);

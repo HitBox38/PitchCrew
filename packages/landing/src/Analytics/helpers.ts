@@ -2,16 +2,6 @@ import { installerDefinitions } from '../Downloads/constants';
 import { analyticsConfig } from './config';
 import { analyticsContext } from './context';
 import { heatmapMeasurements, publicLandingUrl, sanitizeHeatmap } from './heatmaps';
-export const replayAllowed = (
-  storage: Pick<Storage, 'getItem'>,
-  doNotTrack: string | null,
-): boolean => {
-  try {
-    return analyticsAllowed(storage, doNotTrack) && storage.getItem(replayPreferenceKey) === 'on';
-  } catch {
-    return false;
-  }
-};
 
 export const sanitizeEvent = <T extends { event: string; properties: Record<string, unknown> }>(
   event: T | null,
@@ -94,11 +84,10 @@ export const sanitizeEvent = <T extends { event: string; properties: Record<stri
   return { ...event, properties };
 };
 
-export const analyticsAllowed = (
-  storage: Pick<Storage, 'getItem'>,
-  doNotTrack: string | null,
-): boolean => {
-  if (doNotTrack === '1' || doNotTrack === 'yes') return false;
+const trackingBlocked = (doNotTrack: string | null) => doNotTrack === '1' || doNotTrack === 'yes';
+
+export const analyticsAllowed = (storage: Pick<Storage, 'getItem'>, doNotTrack: string | null) => {
+  if (trackingBlocked(doNotTrack)) return false;
   try {
     return storage.getItem(preferenceKey) !== 'off';
   } catch {
@@ -106,6 +95,47 @@ export const analyticsAllowed = (
   }
 };
 
-export const replayPreferenceKey = 'pitchcrew-landing-replay-v1';
-
 export const preferenceKey = 'pitchcrew-landing-analytics-v1';
+
+export const createAnalyticsPreference = (
+  getStorage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
+  getDoNotTrack: () => string | null,
+) => {
+  let writable: boolean | undefined;
+  const available = () => {
+    if (trackingBlocked(getDoNotTrack())) return false;
+    if (writable !== undefined) return writable;
+    try {
+      const storage = getStorage();
+      const probe = `${preferenceKey}-probe`;
+      storage.setItem(probe, '1');
+      storage.removeItem(probe);
+      writable = true;
+    } catch {
+      writable = false;
+    }
+    return writable;
+  };
+  return {
+    available,
+    allowed: () => {
+      try {
+        return available() && analyticsAllowed(getStorage(), getDoNotTrack());
+      } catch {
+        return false;
+      }
+    },
+    set: (enabled: boolean) => {
+      try {
+        getStorage().setItem(preferenceKey, enabled ? 'on' : 'off');
+      } catch {
+        writable = false;
+      }
+    },
+  };
+};
+
+export const analyticsPreference = createAnalyticsPreference(
+  () => window.localStorage,
+  () => navigator.doNotTrack,
+);

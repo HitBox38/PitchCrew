@@ -43,6 +43,7 @@ export const submitChatOnce = async (
   id: string | undefined,
   payload: unknown,
   send: (submission?: ChatRequest['submission']) => Promise<ChatRequest>,
+  onReused?: () => void,
 ): Promise<ChatRequest> => {
   if (!id) return send();
   const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
@@ -58,8 +59,12 @@ export const submitChatOnce = async (
       ),
       { statusCode: 409 },
     );
-  if (saved) return saved;
-  if (existing) return existing.result;
+  const reused = saved ?? existing?.result;
+  if (reused) {
+    const request = await reused;
+    onReused?.();
+    return request;
+  }
   // Defer execution until the promise is registered, including synchronous failures.
   const result = Promise.resolve().then(() => send({ id, digest }));
   inflight.set(key, { digest, result });

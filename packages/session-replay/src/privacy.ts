@@ -101,7 +101,7 @@ export const sanitizeReplayEvent = (
     fields.adds = Array.isArray(data.adds)
       ? data.adds.map((value) => ({
           parentId: id(object(value).parentId),
-          nextId: id(object(value).nextId),
+          nextId: object(value).nextId === null ? null : id(object(value).nextId),
           node: node(object(value).node, geometry),
         }))
       : [];
@@ -159,10 +159,9 @@ const replaySurfaces = [
   'insights',
   'activity',
   'settings',
-  'landing',
 ] as const;
 export const replayBlockSelector = [
-  'main:not([data-replay-public])',
+  'main',
   '[data-replay-block]',
   '#agent-browser-panel',
   '.sidebar-conversations',

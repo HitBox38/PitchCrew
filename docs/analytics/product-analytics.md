@@ -1,6 +1,6 @@
 # Product analytics and diagnostic consent
 
-The existing device-local Usage analytics switch remains the master consent gate. Diagnostics is a separate device preference, enabled by default only when the master gate permits capture. Masked session replay has a separate preference and starts off. All three preferences synchronize on same-origin storage events without writing consent changes back to the other tab. Disabling either diagnostic consent or master consent also drops in-flight diagnostic events at the SDK's `before_send` boundary.
+The existing device-local Usage analytics switch remains the master consent gate. Diagnostics is a separate device preference, enabled by default only when the master gate permits capture. Masked session replay has a separate preference and starts off. All three preferences synchronize on same-origin storage events without writing consent changes back to the other tab. Turning off a preference drops new captures and aborts pending SDK requests for that preference. The app sends SDK events without referrers, beacons or a retry queue.
 
 The client exposes `analytics.captureDiagnostic(event, properties)` for reviewed feature integrations. `packages/ui/src/Analytics/diagnostics.ts` is a static sanitizer registry. Initially empty, it drops every unregistered diagnostic event, including automatic exception or performance payloads. The coordinator adds feature sanitizer imports and event mappings. Each sanitizer must rebuild properties from fixed enums, bounded numbers and explicitly approved native product fields; it must reject malformed required fields. Registering an event does not authorize raw data, prompts, private content, URLs or local paths.
 
@@ -17,6 +17,8 @@ Integration contract:
 No backend transport or live production events are created by this foundation.
 
 ## Activation and adoption
+
+`workflow_started` includes newly queued board actions and direct workflow launches from the UI. An explicit repeated queue action counts when it creates a new request. Reusing an existing request emits no additional usage event.
 
 `workspace_setup_observed` records only `profile_ready`, `crew_ready` and `job_ready` booleans. It reuses the app's onboarding checklist: a nonblank saved profile, enabled/available agents in all three workflow seats and a non-demo job. The client deduplicates identical readiness observations within each enabled session, including repeated snapshot refreshes. A new session observes the current saved state; it does not manufacture profile-save, onboarding-complete or workflow events. Opt-out drops observations immediately.
 

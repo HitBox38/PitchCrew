@@ -104,6 +104,12 @@ const stable = (value: unknown): unknown => {
 const comparableEndpoint = (value: EndpointRecord, variable: { id: string }) => {
   const query = { ...value.query };
   for (const [name, field] of Object.entries(query)) if (field === null) delete query[name];
+  // The CI v1 endpoint predates the explicit UUID alias required by reusable warehouse views.
+  if (typeof query.query === 'string')
+    query.query = query.query.replace(
+      'SELECT uuid AS uuid, min(timestamp) AS completed_at,',
+      'SELECT uuid, min(timestamp) AS completed_at,',
+    );
   if (query.variables?.[variable.id]) {
     query.variables = { ...query.variables, [variable.id]: { ...query.variables[variable.id] } };
     const binding = query.variables[variable.id];

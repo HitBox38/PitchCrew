@@ -103,6 +103,7 @@ it('protects receipt lookup, disables caching, validates identifiers and preserv
     payload: { clientRequestId: id, content: 'Original' },
   });
   expect(replay.statusCode).toBe(202);
+  expect(replay.headers['x-pitchcrew-action-reused']).toBe('1');
   expect(replay.json()).toEqual(request);
   expect(daemon.service.board.list('run')).toEqual([]);
 });

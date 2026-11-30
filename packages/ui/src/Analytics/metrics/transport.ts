@@ -109,6 +109,7 @@ export const createMetricTransport = (
           signal: controller.signal,
           credentials: 'omit',
           redirect: 'error',
+          referrerPolicy: 'no-referrer',
           keepalive: false,
         })
           .catch(() => {})

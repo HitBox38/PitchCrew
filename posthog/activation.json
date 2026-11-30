@@ -65,6 +65,15 @@
       "name": "Observed MCP tool quality \u00b7 noncanonical"
     }
   ],
+  "mcp_quality_update": {
+    "id": 6518722,
+    "short_id": "cUsgdtf4",
+    "updated_at": "2026-11-30T17:36:55.797812Z",
+    "definition_file": "mcp-analytics/resources.json",
+    "definition_key": "tool-quality",
+    "saved_query_executed_at": "2026-11-30T17:37:11.347921Z",
+    "verification": "Saved SQL and description match the repository definition. The saved query returned named tools meeting the row filter, with all six expected columns."
+  },
   "application_metric_insights": [
     {
       "id": 6355552,
