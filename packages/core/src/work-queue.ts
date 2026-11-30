@@ -51,7 +51,9 @@ export interface WorkQueue {
   threadId: string;
   order: number;
   paused: boolean;
-  pauseKind?: 'user' | 'failed' | 'interrupted';
+  pauseKind?: 'user' | 'failed' | 'interrupted' | 'limit';
+  limitRoleId?: string;
+  limitThreadId?: string;
   reason: string;
   updatedAt: string;
 }
@@ -62,6 +64,11 @@ export interface QueueSettings {
 export interface WorkQueueView extends WorkQueue {
   title: string;
   state: 'running' | 'waiting' | 'paused' | 'blocked' | 'ready';
+  runtimeHold?: {
+    runtime: import('./states.ts').RuntimeId;
+    roleId: string;
+    conversationOverrideId?: string;
+  };
   requests: ChatRequest[];
   runs: Run[];
   tasks: AgentTask[];

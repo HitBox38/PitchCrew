@@ -23,6 +23,18 @@ export const RuntimeDetails = ({
     update?.operation?.stage === 'failed' || update?.operation?.stage === 'interrupted';
   return (
     <div className="settings-runtime-details wrap-anywhere">
+      {runtime.usageLimit ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={working || running}
+          onClick={() =>
+            act(`/runtimes/${runtime.id}/limit/clear`, 'POST', {}, 'Runtime limit cleared')
+          }
+        >
+          Retry now
+        </Button>
+      ) : null}
       {authentication
         .filter((entry) => entry.result.status === 'missing')
         .map((entry) => (

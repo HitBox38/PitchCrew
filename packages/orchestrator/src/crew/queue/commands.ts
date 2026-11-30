@@ -1,3 +1,4 @@
+import { assertQueueRuntimeReady } from './runtime-limits.ts';
 import { z } from 'zod';
 import {
   deliveryLifecycle,
@@ -41,6 +42,8 @@ export const updateQueue = (context: CrewContext, id: string, data: unknown) => 
     })
     .parse(data);
   const queue = context.board.get<WorkQueue>('work_queue', id);
+  if (input.action === 'resume' || input.action === 'retry-follow-up')
+    assertQueueRuntimeReady(context, queue);
   if (input.action === 'retry-follow-up' || input.action === 'skip-follow-up') {
     const task = context.board.get<AgentTask>('task', input.taskId!);
     if (taskLane(context, task) !== id || !taskAwaitsRecovery(context, task))

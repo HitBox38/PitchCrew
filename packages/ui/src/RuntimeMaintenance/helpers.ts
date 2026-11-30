@@ -20,7 +20,7 @@ export const runtimeNeedsAttention = (
   state?: RuntimeMaintenanceState,
 ): boolean => {
   if (runtime.id === 'demo') return false;
-  if (runtime.configurationError) return true;
+  if (runtime.configurationError || runtime.usageLimit) return true;
   const operation = state?.updates.find((entry) => entry.id === runtime.id)?.operation;
   if (operation?.stage === 'failed' || operation?.stage === 'interrupted') return true;
   if (!runtime.available && !runtime.version) return false;
@@ -64,6 +64,7 @@ export const runtimeStatus = (
   runtime: RuntimeInfo,
   update?: RuntimeUpdateInfo,
 ): { label: string; tone: RuntimeTone } => {
+  if (runtime.usageLimit) return { label: 'Usage limit reached', tone: 'ochre' };
   if (runtime.id === 'demo') return { label: 'Scripted demo', tone: '' };
   if (runtime.configurationError)
     return { label: 'Recover authentication settings', tone: 'ochre' };
