@@ -224,6 +224,18 @@ try {
   const reopened = await createDaemon({ directory, port, seedSkills: false, ui: false });
   try {
     assert.equal(reopened.service.board.get<Card>('card', card.id).company, 'Bun fixture');
+    await new Promise<void>((resolve) => reopened.http.listen(port, '127.0.0.1', resolve));
+    const restartedPage = await fetch(reopened.url);
+    const restartedCookie = restartedPage.headers.get('set-cookie')?.split(';')[0];
+    await restartedPage.body?.cancel();
+    assert.ok(restartedCookie);
+    const restored = await request('/snapshot?view=workspace', {
+      headers: { ...deltaHeaders, cookie: restartedCookie, 'if-none-match': baseTag },
+    });
+    assert.equal(restored.status, 200);
+    const restoredSnapshot = (await restored.json()) as Snapshot;
+    assert.equal(restoredSnapshot.workspace, true);
+    assert.ok(restoredSnapshot.cards.some(({ id }) => id === card.id));
   } finally {
     await reopened.close();
   }
@@ -262,7 +274,7 @@ try {
       checks: [
         'SQLite persistence',
         'HTTP session/Host/Origin gates',
-        'conditional snapshot',
+        'conditional snapshot and workspace delta round trip after restart',
         'SSE flush/disconnect',
         'Node-bounded attachment/database/document helpers',
         'MCP stdio',
