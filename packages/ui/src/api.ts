@@ -1,4 +1,5 @@
 import { analytics } from './Analytics/client.ts';
+import { beginActionObservation } from './Analytics/consent.ts';
 import { actionEvent } from './Analytics/helpers.ts';
 import { apiErrorAction, reportErrorDiagnostic } from './Analytics/error-tracking.ts';
 import type { ErrorCategory } from './Analytics/error-sanitizer.ts';
@@ -23,6 +24,7 @@ export const api = (async <T>(
   conditional?: ConditionalRequest,
 ): Promise<T | undefined> => {
   const tracked = actionEvent(path, method, body);
+  const observation = tracked ? beginActionObservation() : undefined;
   const finishMetric = beginApiMetric(path, method, body);
   let result: 'success' | 'http_error' | 'network_error' | 'invalid_response' | 'aborted' =
     'network_error';
@@ -67,7 +69,11 @@ export const api = (async <T>(
           : undefined,
         { body: data },
       );
-    if (tracked && response.headers.get('x-pitchcrew-action-reused') !== '1')
+    if (
+      tracked &&
+      observation?.usage() &&
+      response.headers.get('x-pitchcrew-action-reused') !== '1'
+    )
       analytics.capture(tracked.event, tracked.properties);
     result = 'success';
     conditional?.updateEtag(response.headers.get('etag'));
@@ -76,7 +82,7 @@ export const api = (async <T>(
     const aborted = signal?.aborted || (error instanceof Error && error.name === 'AbortError');
     if (aborted) result = 'aborted';
     const action = apiErrorAction(tracked?.event);
-    if (action && category && !aborted)
+    if (action && category && !aborted && observation?.diagnostics())
       reportErrorDiagnostic('api_action', error, category, action);
     throw error;
   } finally {
