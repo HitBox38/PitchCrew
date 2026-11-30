@@ -20,12 +20,12 @@ For an explicit local send, supply the same environment variables and append `--
 
 ## Measurements
 
-| Event                         | Definition                                                                                                                                                                               |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pitchcrew_ci_run_completed`  | One observed completed `CI` attempt. `job_span_seconds` is earliest completed job start through latest completed job finish, including dependency gaps but excluding initial queue time. |
-| `pitchcrew_ci_job_completed`  | One completed job with valid start/end timestamps, fixed job class, fixed conclusion, and `duration_seconds`.                                                                            |
-| `pitchcrew_ci_step_completed` | One completed allowlisted check/build/test step, fixed step/job classes, conclusion, and `duration_seconds`. Commands and arbitrary step names are excluded.                             |
-| `pitchcrew_pr_merged`         | One non-bot, non-draft PR merged into `dev` or `main`. `open_to_merge_seconds` includes any earlier draft and review time; it is not review time or cycle time.                          |
+| Event                         | Definition                                                                                                                                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pitchcrew_ci_run_completed`  | One observed completed `CI` attempt. `job_span_seconds` spans the earliest start and latest finish among completed jobs with valid timestamp pairs, including dependency gaps and excluding initial queue time. |
+| `pitchcrew_ci_job_completed`  | One completed job with valid start/end timestamps, fixed job class, fixed conclusion, and `duration_seconds`.                                                                                                   |
+| `pitchcrew_ci_step_completed` | One completed allowlisted check/build/test step, fixed step/job classes, conclusion, and `duration_seconds`. Commands and arbitrary step names are excluded.                                                    |
+| `pitchcrew_pr_merged`         | One non-bot, non-draft PR merged into `dev` or `main`. `open_to_merge_seconds` includes any earlier draft and review time; it is not review time or cycle time.                                                 |
 
 No actor identities, PR titles/bodies, log bodies, SHAs, branches other than the fixed `dev`/`main` target enum, URLs, run/PR numbers or runner names become properties. Unknown job/conclusion/trigger classifications use `other`. Person profiles are disabled and sender IP enrichment is suppressed. A single fixed repository distinct ID is used, so **unique users are meaningless for engineering events**; every prepared query selects only engineering events.
 

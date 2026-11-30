@@ -89,6 +89,12 @@ describe('content-free engineering analytics', () => {
       ),
     ).toEqual([]);
   });
+  it('computes the attempt span only from jobs with valid timestamp pairs', () => {
+    const missingEnd = { ...job, id: 1, started_at: '2026-10-12T10:00:00Z', completed_at: null };
+    const missingStart = { ...job, id: 2, started_at: null, completed_at: '2026-10-12T16:00:00Z' };
+    expect(runEvents(run, [missingEnd, missingStart])).toEqual([]);
+    expect(runEvents(run, [missingEnd, job, missingStart])).toEqual(runEvents(run, [job]));
+  });
   it('classifies the current sharded test and Bun integration jobs', () => {
     const jobClasses = (names: string[]) =>
       runEvents(
