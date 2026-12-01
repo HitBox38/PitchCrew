@@ -1,12 +1,17 @@
 import * as packet from '@pitchcrew/packet';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Approval, Card, ChatRequest, Role, Run } from '@pitchcrew/core';
+import type { Approval, Card, ChatRequest, Role, Run, TelemetryBatch } from '@pitchcrew/core';
 import { cleanup, confirmFixtureApplication, finish, setup } from './helpers/daemon.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 afterEach(cleanup);
+const publishedExport = [
+  { event: 'packet_exported', properties: { observed_at_ms: expect.any(Number) } },
+];
 const prepare = async () => {
-  const host = await setup();
+  const host = await setup(false, {
+    analytics: { token: 'phc_fixture', host: 'https://analytics.example.invalid' },
+  });
   await host.request('/profile', 'PUT', {
     name: 'profile.md',
     content: '# Example Candidate\n\n- Built React interfaces.\n',
@@ -28,11 +33,18 @@ const prepare = async () => {
     'POST',
     {},
   );
-  return { ...host, card, approval };
+  const { result: baseline } = await host.request<TelemetryBatch>('/telemetry/funnel');
+  const usages = async () => {
+    const { result } = await host.request<TelemetryBatch>(
+      `/telemetry/funnel?after=${baseline.cursor}`,
+    );
+    return result.observations.map(({ event, properties }) => ({ event, properties }));
+  };
+  return { ...host, card, approval, usages };
 };
 describe('user-only post-approval submission handoff', { timeout: 60000 }, () => {
   it('requires approval, exports once, and leaves a manual application unsubmitted', async () => {
-    const { request, daemon, approval, card } = await prepare();
+    const { request, daemon, approval, card, usages } = await prepare();
     expect(
       (await request(`/approvals/${approval.id}/submit`, 'POST', { method: 'manual' })).response
         .status,
@@ -52,6 +64,7 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
       method: 'manual',
     });
     expect(repeat.result.exportDirectory).toBe(result.exportDirectory);
+    expect(await usages()).toEqual(publishedExport);
     expect(daemon.service.board.get<Card>('card', card.id).state).toBe('awaiting_approval');
     expect(daemon.service.board.list<ChatRequest>('chat_request')).toHaveLength(0);
     daemon.service.board.rebuild();
@@ -64,7 +77,7 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
     expect(daemon.service.board.list<ChatRequest>('chat_request')).toHaveLength(0);
   });
   it('recovers an interrupted export without consuming a second approval', async () => {
-    const { request, daemon, approval } = await prepare();
+    const { request, daemon, approval, usages } = await prepare();
     await request(`/approvals/${approval.id}/decide`, 'POST', { approved: true });
     const write = vi
       .spyOn(packet, 'writePacket')
@@ -76,6 +89,7 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
     expect(daemon.service.board.get<Approval>('approval', approval.id)).toMatchObject({
       status: 'consumed',
     });
+    expect(await usages()).toEqual([]);
     write.mockRestore();
     const resumed = await request<Approval>(`/approvals/${approval.id}/submit`, 'POST', {
       method: 'manual',
@@ -86,9 +100,60 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
       method: 'manual',
     });
     expect(again.result.exportDirectory).toBe(resumed.result.exportDirectory);
+    expect(await usages()).toEqual(publishedExport);
+  });
+  it('counts published files even when the agent handoff fails and later reuses them', async () => {
+    const { request, daemon, approval, usages } = await prepare();
+    await request(`/approvals/${approval.id}/decide`, 'POST', { approved: true });
+    vi.spyOn(packet, 'matchingPacketExport').mockRejectedValueOnce(
+      new Error('Fictional handoff failure'),
+    );
+    const path = `/approvals/${approval.id}/submit`;
+    const failed = await request(path, 'POST', { method: 'agent', roleId: 'submitter' });
+    expect(failed.response.status).toBe(400);
+    const saved = daemon.service.board.get<Approval>('approval', approval.id);
+    expect(saved.submission).toBeUndefined();
+    expect(
+      await readFile(join(saved.exportDirectory!, 'Example_Candidate_CV.md'), 'utf8'),
+    ).toContain('Built React interfaces.');
+    expect(await usages()).toEqual(publishedExport);
+
+    expect((await request(path, 'POST', { method: 'manual' })).response.status).toBe(200);
+    expect(await usages()).toEqual(publishedExport);
+  });
+  it('reuses published files without another event when saving the export record fails', async () => {
+    const { request, daemon, approval, usages } = await prepare();
+    await request(`/approvals/${approval.id}/decide`, 'POST', { approved: true });
+    const board = daemon.service.board;
+    const record = board.record;
+    let publishedDirectory: string | undefined;
+    const failExportRecord = vi.spyOn(board, 'record').mockImplementation((kind, data, ...args) => {
+      if (kind === 'approval' && 'exportDirectory' in data && data.exportDirectory) {
+        publishedDirectory = data.exportDirectory;
+        throw new Error('Fictional approval persistence failure');
+      }
+      return record(kind, data, ...args);
+    });
+
+    const path = `/approvals/${approval.id}/submit`;
+    const failed = await request<{ error: string }>(path, 'POST', { method: 'manual' });
+    expect(failed.response.status).toBe(400);
+    expect(failed.result.error).toBe('Fictional approval persistence failure');
+    expect(board.get<Approval>('approval', approval.id).exportDirectory).toBeUndefined();
+    expect(publishedDirectory).toBeDefined();
+    expect(await readFile(join(publishedDirectory!, 'Example_Candidate_CV.md'), 'utf8')).toContain(
+      'Built React interfaces.',
+    );
+    expect(await usages()).toEqual(publishedExport);
+
+    failExportRecord.mockRestore();
+    const recovered = await request<Approval>(path, 'POST', { method: 'manual' });
+    expect(recovered.response.status).toBe(200);
+    expect(recovered.result.exportDirectory).toBe(publishedDirectory);
+    expect(await usages()).toEqual(publishedExport);
   });
   it('checks agent setup before exporting and deduplicates concurrent preparation requests', async () => {
-    const { request, daemon, approval, card } = await prepare();
+    const { request, daemon, approval, card, usages } = await prepare();
     await request(`/approvals/${approval.id}/decide`, 'POST', { approved: true });
     const role = daemon.service.board.get<Role>('role', 'submitter');
     daemon.service.board.record(
@@ -116,6 +181,7 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
       ),
     );
     expect(responses.map((item) => item.response.status)).toEqual([200, 200, 200]);
+    expect(await usages()).toEqual(publishedExport);
     const ids = responses.map((item) => item.result.submission?.requestId);
     expect(new Set(ids).size).toBe(1);
     const saved = daemon.service.board

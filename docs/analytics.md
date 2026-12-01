@@ -31,7 +31,9 @@ The daemon never uploads diagnostics itself. Configured daemons keep a bounded, 
 
 ## Events and data boundaries
 
-Only successful UI API mutations emit action events. Polling, failed actions, previews, and independent agent or routine actions do not emit events. `workflow_started` counts direct launches and newly accepted board actions queued from the UI, including fit, reevaluation, drafting, review and deep review. Returning an existing queue entry does not count again. These events measure acceptance before the agent runs.
+Most action events come from successful UI API mutations. `workflow_started` counts direct UI launches and the first workflow dispatch for each user-queued Board request, including fit, reevaluation, drafting, review and deep review. Waiting or blocked requests, reused queue entries and later dispatches of the same request add no count. Preparing a job brief does not count as dispatching its queued draft. `packet_exported` counts the first publication of new files for an approved packet through either Inbox submission choice or direct UI export. Reusing files adds no count. A subsequent handoff error leaves that export counted.
+
+The Board dispatch and file publication milestones use a separate bounded daemon buffer. The renderer uses the observation time as the event timestamp. These events carry no feature properties. A renderer with usage consent holds an origin-wide Web Lock and reads fresh events through `/api/telemetry/funnel`, starting at the current cursor. Diagnostics consent is independent. Opt-out discards the cursor and pending reads. Observer startup, handover, a closed renderer or buffer expiry can lose observations. Independent agent and routine actions are excluded. Request latency and failure diagnostics describe the HTTP operation even when its response carries no new funnel milestone.
 
 | Event                                                              | Allowed feature properties                              |
 | ------------------------------------------------------------------ | ------------------------------------------------------- |

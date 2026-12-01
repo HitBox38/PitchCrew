@@ -4,6 +4,7 @@ import { briefDecision, isBriefAuthorization } from './application-context/decis
 import { preparesDraftBrief } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
+import { observeBoardDispatch } from '../telemetry/funnel.ts';
 import { findEntity, queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
@@ -455,6 +456,8 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
                   current.attachments,
                   { requestId: current.id, rootRunId: current.rootRunId ?? current.id },
                 );
+          if (current.boardAction && !current.external)
+            observeBoardDispatch(context, current.id, run.id);
           const latest = context.board.get<ChatRequest>('chat_request', current.id);
           const entry = latest.deliveries.find((entry) => entry.roleId === role.id)!;
           entry.runId = run.id;

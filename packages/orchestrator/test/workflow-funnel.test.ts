@@ -1,0 +1,63 @@
+import { adapters } from '@pitchcrew/adapters';
+import type { Card, ChatRequest, Run, TelemetryBatch } from '@pitchcrew/core';
+import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, confirmFixtureApplication, setup, waitForSnapshot } from './helpers/daemon.ts';
+
+afterEach(cleanup);
+
+it('counts the first Board dispatch when an accepted request waits, is reused, and is retried', async () => {
+  const { daemon, request } = await setup(false, {
+    analytics: { token: 'phc_fixture', host: 'https://analytics.example.invalid' },
+  });
+  const baseline = (await request<TelemetryBatch>('/telemetry/funnel')).result;
+  const observations = async () =>
+    (await request<TelemetryBatch>(`/telemetry/funnel?after=${baseline.cursor}`)).result
+      .observations;
+  expect(baseline.enabled).toBe(true);
+  await request('/profile', 'PUT', {
+    name: 'profile.md',
+    content: '# Example Candidate\n\n- Built React interfaces.\n',
+  });
+  const { result: card } = await request<Card>('/cards', 'POST', {
+    company: 'Fictional Funnel',
+    title: 'React Engineer',
+    description: 'Build React interfaces.',
+  });
+  await confirmFixtureApplication(request, card.id);
+
+  const limit = { runtime: 'demo', resetAt: null, detail: 'Fictional quota hold' } as const;
+  daemon.service.runtimeMaintenance.holdLimit(limit);
+  const launch = vi.spyOn(adapters.demo, 'run').mockRejectedValueOnce(new RuntimeLimitError(limit));
+  const input = { cardId: card.id, action: 'fit' };
+  const accepted = await request<ChatRequest>('/queue/actions', 'POST', input);
+  const duplicate = await request<ChatRequest>('/queue/actions', 'POST', input);
+  expect(accepted.response.status).toBe(202);
+  expect(duplicate.response.status).toBe(202);
+  expect(duplicate.result.id).toBe(accepted.result.id);
+  expect(duplicate.response.headers.get('x-pitchcrew-action-reused')).toBe('1');
+  expect(launch).not.toHaveBeenCalled();
+  expect(await observations()).toEqual([]);
+
+  expect((await request('/runtimes/demo/limit/clear', 'POST', {})).response.status).toBe(200);
+  await waitForSnapshot(
+    request,
+    (s) => s.queue?.queues.some((q) => q.pauseKind === 'limit') === true,
+  );
+  expect(launch).toHaveBeenCalledTimes(1);
+  expect(await observations()).toEqual([
+    {
+      event: 'workflow_started',
+      sequence: baseline.cursor + 1,
+      properties: { observed_at_ms: expect.any(Number) },
+    },
+  ]);
+
+  expect((await request('/runtimes/demo/limit/clear', 'POST', {})).response.status).toBe(200);
+  await waitForSnapshot(request, (s) => s.cards.some((c) => c.id === card.id && c.fit !== null));
+  expect(launch).toHaveBeenCalledTimes(2);
+  expect(
+    daemon.service.board.list<Run>('run').filter((r) => r.requestId === accepted.result.id),
+  ).toHaveLength(2);
+  expect(await observations()).toHaveLength(1);
+});

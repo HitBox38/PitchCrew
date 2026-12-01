@@ -165,7 +165,7 @@ export const createAnalytics = (
         /* Diagnostics are best effort and never interrupt user actions. */
       }
     },
-    capture: (event: AnalyticsEvent, properties: AnalyticsProperties = {}) => {
+    capture: (event: AnalyticsEvent, properties: AnalyticsProperties = {}, timestamp?: Date) => {
       if (!enabled || !sdk || !consent()) return;
       if (event === 'workspace_setup_observed') {
         const values = [properties.profile_ready, properties.crew_ready, properties.job_ready];
@@ -179,7 +179,9 @@ export const createAnalytics = (
         lastPage = properties.page;
       }
       try {
-        sdk.capture(event, { ...properties, ...analyticsContext() });
+        const input = { ...properties, ...analyticsContext() };
+        if (timestamp) sdk.capture(event, input, { timestamp });
+        else sdk.capture(event, input);
       } catch {
         /* Analytics is best effort. */
       }
