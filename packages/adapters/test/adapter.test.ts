@@ -38,6 +38,17 @@ const context: RunContext = {
   signal: new AbortController().signal,
   onMessage: () => {},
 };
+it('tells Submitter to use the current job approval and wait through the browser tool', () => {
+  const prompt = chatPromptFor({
+    ...context,
+    role: { ...context.role, id: 'submitter' },
+    messages: [],
+  });
+  expect(prompt).toContain('Pass its id to pitchcrew_export_packet as approvalId.');
+  expect(prompt).toContain(
+    'If the browser tool returns pending, keep the turn alive and wait through that tool.',
+  );
+});
 it('normalizes a headless JSONL subprocess without using a provider account', async () => {
   const result = await runCli(
     process.execPath,
