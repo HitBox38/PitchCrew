@@ -162,7 +162,16 @@ export const externalCall = async (
       context.board.get<Card>('card', cardId);
       if (activeRuns(context).some((run) => run.cardId === cardId))
         throw new Error('Job run active. Wait for it to finish before starting a deep review.');
-      const run = await startDeepReview(context, cardId, options);
+      const run = await startDeepReview(
+        context,
+        cardId,
+        options,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        actor,
+      );
       return { runId: run.id, reviewId: run.deepReviewId, threadId: run.threadId };
     }
     case 'read_profile':

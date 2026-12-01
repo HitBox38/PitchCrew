@@ -44,6 +44,9 @@ it('creates an initial draft, applies seven perspectives and rechecks without ex
     await request<{ report: DeepReview }>(`/cards/${card.id}/deep-reviews/${reports[0]!.id}`)
   ).result.report;
   expect(report.before?.perspectives).toHaveLength(7);
+  expect(daemon.service.board.history(report.id)).toContainEqual(
+    expect.objectContaining({ actor: 'user', message: 'Requested deep resume review' }),
+  );
   expect(report.after?.perspectives).toHaveLength(7);
   expect(report.originalResume).toContain('Built a React interface.');
   expect(report.finalResume).toBe(report.originalResume);

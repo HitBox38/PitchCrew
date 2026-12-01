@@ -168,6 +168,15 @@ it('starts an isolated deep review over stdio with all 11 optional opinions', as
     status: 'completed',
     options: { secondOpinions: true, requestedPerspectives },
   });
+  expect(board.history(reviewId)).toContainEqual(
+    expect.objectContaining({ actor: 'external-mcp', message: 'Requested deep resume review' }),
+  );
+  expect(board.history(threadId)).toContainEqual(
+    expect.objectContaining({
+      actor: 'external-mcp',
+      message: 'Included Writer in the requested deep review',
+    }),
+  );
   const opinions = board.list<ReviewSubagent>('review_subagent');
   expect(opinions).toHaveLength(11);
   expect(opinions.map((opinion) => opinion.perspective).sort()).toEqual(
