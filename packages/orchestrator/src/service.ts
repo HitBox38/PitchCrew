@@ -99,6 +99,7 @@ export class CrewService {
     dev = false,
     browserLaunch?: (profile?: string) => Promise<BrowserDriver>,
     diagnostics?: DiagnosticSink,
+    funnelUsage?: DiagnosticSink,
   ) {
     this.context = createCrewContext(
       directory,
@@ -107,6 +108,7 @@ export class CrewService {
       dev,
       browserLaunch,
       diagnostics,
+      funnelUsage,
     );
   }
   queue = () => {
@@ -403,7 +405,9 @@ export class CrewService {
     return this.context.decideSkillProposal(id, approved);
   };
   exportPacket = (id: string): Promise<string> => {
-    return this.context.exportPacket(id);
+    return this.context.exportPacket(id, undefined, () =>
+      this.context.funnelUsage?.record('packet_exported', {}),
+    );
   };
   agentCall = (
     token: string,

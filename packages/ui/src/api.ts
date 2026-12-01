@@ -71,6 +71,7 @@ export const api = (async <T>(
       );
     if (
       tracked &&
+      !tracked.observedByBackend &&
       observation?.usage() &&
       response.headers.get('x-pitchcrew-action-reused') !== '1'
     )

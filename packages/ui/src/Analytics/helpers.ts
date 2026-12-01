@@ -74,7 +74,9 @@ export const actionEvent = (
   path: string,
   method: string,
   body: unknown,
-): { event: AnalyticsEvent; properties?: AnalyticsProperties } | undefined => {
+):
+  | { event: AnalyticsEvent; properties?: AnalyticsProperties; observedByBackend?: true }
+  | undefined => {
   // Match only the route. Thread IDs and all other query values never enter event properties.
   path = path.split('?')[0];
   const input = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
@@ -88,9 +90,9 @@ export const actionEvent = (
       '/routines': 'routine_saved',
       '/job-sources/scan': 'job_sources_scanned',
       '/conversations': 'conversation_created',
-      '/queue/actions': 'workflow_started',
     };
     if (exact[path]) return { event: exact[path] };
+    if (path === '/queue/actions') return { event: 'workflow_started', observedByBackend: true };
     if (/^\/cards\/[^/]+\/(?:move|status)$/.test(path))
       return {
         event: 'application_status_changed',
@@ -114,7 +116,8 @@ export const actionEvent = (
     if (/^\/roles\/[^/]+\/retire$/.test(path)) return { event: 'agent_retired' };
     if (/^\/roles\/[^/]+\/restore$/.test(path)) return { event: 'agent_restored' };
     if (/^\/cards\/[^/]+\/approval$/.test(path)) return { event: 'packet_export_requested' };
-    if (/^\/approvals\/[^/]+\/export$/.test(path)) return { event: 'packet_exported' };
+    if (/^\/approvals\/[^/]+\/(export|submit)$/.test(path))
+      return { event: 'packet_exported', observedByBackend: true };
     const decision =
       /^\/(approvals|computer-approvals|proposals|skill-proposals)\/[^/]+\/decide$/.exec(path);
     if (decision)

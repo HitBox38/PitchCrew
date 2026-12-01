@@ -64,6 +64,7 @@ export const createCrewContext = (
   dev = false,
   browserLaunch?: (profile?: string) => Promise<BrowserDriver>,
   diagnostics?: import('@pitchcrew/core').DiagnosticSink,
+  funnelUsage?: import('@pitchcrew/core').DiagnosticSink,
 ): CrewContext => {
   const onboarding = new OnboardingPreferences(directory);
   const board = new Board(join(directory, 'pitchcrew.db'));
@@ -79,6 +80,7 @@ export const createCrewContext = (
   const connectors = new ConnectorManager(directory);
   const context: CrewContext = {
     diagnostics,
+    funnelUsage,
     directory,
     dev,
     daemonUrl,

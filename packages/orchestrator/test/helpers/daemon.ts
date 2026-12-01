@@ -92,7 +92,7 @@ export const setup = async (
   {
     nativeRuntimes = [],
     ...options
-  }: Pick<DaemonOptions, 'dev' | 'browserLaunch' | 'ui' | 'uiCache'> & {
+  }: Pick<DaemonOptions, 'dev' | 'browserLaunch' | 'ui' | 'uiCache' | 'analytics'> & {
     /** Runtimes whose installed CLI this test deliberately detects; all others are isolated. */
     nativeRuntimes?: readonly RuntimeId[];
   } = {},

@@ -90,7 +90,9 @@ export const startSubmission = async (
     approval.status === 'approved' ||
     (approval.status === 'consumed' && !approval.exportDirectory)
   )
-    await context.exportPacket(id);
+    await context.exportPacket(id, undefined, () =>
+      context.funnelUsage?.record('packet_exported', {}),
+    );
   approval = context.board.get<Approval>('approval', id);
   if (approval.status !== 'consumed' || !approval.exportDirectory)
     throw new Error('Export did not complete. Retry export before continuing.');

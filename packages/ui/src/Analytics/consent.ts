@@ -9,11 +9,14 @@ export const onDiagnosticConsentRevoked = (reset: () => void) =>
     if (!diagnosticsAllowed(state) && diagnosticsAllowed(previous)) reset();
   });
 
+export const onUsageConsentRevoked = (reset: () => void) =>
+  useDevicePreferences.subscribe((state, previous) => {
+    if (!usageAllowed(state) && usageAllowed(previous)) reset();
+  });
+
 let usageRevision = 0;
 let diagnosticRevision = 0;
-useDevicePreferences.subscribe((state, previous) => {
-  if (!usageAllowed(state) && usageAllowed(previous)) usageRevision++;
-});
+onUsageConsentRevoked(() => usageRevision++);
 onDiagnosticConsentRevoked(() => diagnosticRevision++);
 
 /** API outcomes belong to the same consent period in which the request started. */

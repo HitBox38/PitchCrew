@@ -20,6 +20,7 @@ export const writePacket = async (
   packet: Packet,
   artifacts: PacketArtifact[] = [],
   exportId?: string,
+  onWritten?: () => void,
 ) => {
   const parent = join(directory, 'packets', cardId);
   await mkdir(parent, { recursive: true });
@@ -35,6 +36,7 @@ export const writePacket = async (
     Object.entries(files).map(([name, bytes]) => writeFile(join(staging, name), bytes)),
   );
   await rename(staging, output);
+  onWritten?.();
   return output;
 };
 
