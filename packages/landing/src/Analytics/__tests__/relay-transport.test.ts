@@ -24,7 +24,8 @@ it('preserves native pageleave while keeping relay requests private and disablin
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
-    const attempts: { event: string; properties: Record<string, unknown> }[] = [];
+    type Event = { event: string; uuid: string; properties: Record<string, unknown> };
+    const attempts: (Event & { retry: string | null })[] = [];
     const relayHeaders: Record<string, string>[] = [];
     await page
       .context()
@@ -46,10 +47,11 @@ it('preserves native pageleave while keeping relay requests private and disablin
                 ).toString(),
               )
             : request.postDataJSON();
-        const events: typeof attempts = body.batch ?? [body];
-        attempts.push(...events);
+        const events: Event[] = body.batch ?? [body];
+        const retry = searchParams.get('retry_count');
+        attempts.push(...events.map((event) => ({ ...event, retry })));
         return route.fulfill({
-          status: events.some(({ event }) => event === '$web_vitals') ? 503 : 200,
+          status: !retry && events.some(({ event }) => event === '$pageview') ? 503 : 200,
           body: '{}',
         });
       }
@@ -80,11 +82,15 @@ it('preserves native pageleave while keeping relay requests private and disablin
       const client = await import('/client.js');
       client.sdkConfig.disable_compression = true;
       client.sdkConfig.opt_out_useragent_filter = true;
+      client.sdkConfig.on_request_error = ({ statusCode }) => window.fixtureStatus = statusCode;
       window.fixtureAnalytics = client.createAnalytics(async () => window.posthog);
       await window.fixtureAnalytics.setEnabled(true);
       window.fixtureAnalytics.captureWebVital({ name: 'LCP', value: 1200 });
     })()`);
-    await expect.poll(() => attempts.map(({ event }) => event)).toContain('$web_vitals');
+    await page.waitForFunction(() => Reflect.get(window, 'fixtureStatus') === 503);
+    const pageviews = () => attempts.filter(({ event }) => event === '$pageview');
+    const original = pageviews();
+    expect(original).toEqual([expect.objectContaining({ uuid: expect.any(String), retry: null })]);
     await page.clock.runFor(1000);
     const keepalive = await page.evaluate(async () => {
       let keepalive: boolean | undefined;
@@ -107,13 +113,15 @@ it('preserves native pageleave while keeping relay requests private and disablin
     }
     expect(keepalive).toBe(true);
     await page.evaluate('window.fixtureAnalytics.setEnabled(false)');
-    await page.clock.runFor(7000);
+    await page.evaluate('window.fixtureAnalytics.capturePageview()');
+    await page.clock.runFor(12_000);
     await page.evaluate("fetch('/barrier')");
-    expect(attempts.map(({ event }) => event)).toEqual([
-      '$pageview',
-      'landing_page_viewed',
-      '$web_vitals',
+    expect(pageviews()).toEqual(original);
+    expect(attempts.map(({ event }) => event).sort()).toEqual([
       '$pageleave',
+      '$pageview',
+      '$web_vitals',
+      'landing_page_viewed',
     ]);
   } finally {
     await browser.close();
