@@ -7,6 +7,7 @@ import {
 } from '@pitchcrew/core';
 import { agentDm, conversation } from './conversations.ts';
 import { requireRole } from './role-lookup.ts';
+import { assertSubmitterQueueable } from './queue/submitter.ts';
 import type { CrewContext } from './types.ts';
 
 export interface RoundRequest {
@@ -23,6 +24,7 @@ export interface RoundRequest {
 export const startRound = (context: CrewContext, input: RoundRequest): DelegationRound => {
   if (!input.delegates.length || input.delegates.length > delegationRoundLimits.delegates)
     throw new Error(`A delegation round holds 1 to ${delegationRoundLimits.delegates} delegates.`);
+  assertSubmitterQueueable(context, input.leadId, input.cardId);
   const seen = new Set<string>();
   for (const delegate of input.delegates) {
     if (delegate.roleId === input.leadId)
@@ -35,6 +37,7 @@ export const startRound = (context: CrewContext, input: RoundRequest): Delegatio
     if (!role.enabled) throw new Error(`${role.name} is paused. Resume it in Crew first.`);
     if (!context.runtimes.find((runtime) => runtime.id === role.runtime)?.available)
       throw new Error(`${role.name}'s runtime is not available.`);
+    assertSubmitterQueueable(context, role.id, input.cardId);
     if (delegate.conversationId) {
       const target = conversation(context, delegate.conversationId);
       if (
