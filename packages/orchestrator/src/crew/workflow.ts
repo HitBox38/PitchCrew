@@ -8,6 +8,7 @@ import {
   finishChatActivity,
 } from './chat-activity.ts';
 import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
+import { assertSubmitterExport } from './queue/submitter.ts';
 import { ensureQueue, patchQueue, runLane } from './queue/state.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { documentReviewCycle } from '../quality/repair.ts';
@@ -208,6 +209,7 @@ const startRunPrepared = async (
     JSON.stringify(requireRole(crewContext, roleId)) !== JSON.stringify(storedRole)
   )
     throw new Error('This application changed or was claimed by another run. Refresh and retry.');
+  if (task) assertSubmitterExport(crewContext, roleId, cardId);
   const controller = new AbortController();
   crewContext.controllers.set(run.id, controller);
   const token = randomUUID();

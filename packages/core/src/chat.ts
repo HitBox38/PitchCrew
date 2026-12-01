@@ -41,20 +41,21 @@ export interface ChatStreamUpdate extends Partial<WorkspaceMessages> {
   messages?: ChatMessage[];
   streamingMessages: ChatMessage[];
 }
+export const chatMessageLimit = 8000;
 export const chatReferenceInput = z
   .object({
     kind: z.enum(['agent', 'skill', 'action']),
     id: z.string().min(1).max(128),
     token: z.string().min(2).max(200),
-    start: z.number().int().min(0).max(8000),
-    end: z.number().int().min(1).max(8000),
+    start: z.number().int().min(0).max(chatMessageLimit),
+    end: z.number().int().min(1).max(chatMessageLimit),
     revision: z.string().max(100).optional(),
   })
   .strict();
 export const chatInput = z
   .object({
     clientRequestId: z.uuid().optional(),
-    content: z.string().trim().max(8000).default(''),
+    content: z.string().trim().max(chatMessageLimit).default(''),
     references: z.array(chatReferenceInput).max(32).optional(),
     attachments: z
       .array(

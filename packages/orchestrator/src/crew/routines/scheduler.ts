@@ -1,5 +1,10 @@
 import { launchProblem } from '../queue/admission.ts';
 import { queueMayStart } from '../queue/dispatch.ts';
+import {
+  assertSubmitterExport,
+  SubmitterExportRequiredError,
+  submitterJobPaused,
+} from '../queue/submitter.ts';
 import { reportDrainFailure } from '../queue/drain-failure.ts';
 import { unsettledChatRequests } from '../queue/queries.ts';
 import { randomUUID } from 'node:crypto';
@@ -144,6 +149,8 @@ export const tickRoutines = async (context: CrewContext, now = new Date()): Prom
           `Dispatched routine: ${routine.name}`,
         );
       try {
+        if (role.id === 'submitter' && submitterJobPaused(context, routine.cardId)) continue;
+        assertSubmitterExport(context, role.id, routine.cardId);
         if (routine.cardId) {
           const request: ChatRequest = {
             id: randomUUID(),
@@ -195,6 +202,7 @@ export const tickRoutines = async (context: CrewContext, now = new Date()): Prom
         const message =
           error instanceof Error ? error.message : 'Could not start the scheduled action.';
         const latest = context.board.get<Routine>('routine', routine.id);
+        if (error instanceof SubmitterExportRequiredError && latest.error === message) continue;
         context.board.record(
           'routine',
           { ...latest, error: message },

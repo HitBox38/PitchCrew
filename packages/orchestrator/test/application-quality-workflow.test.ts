@@ -78,13 +78,18 @@ it('queues the full rewrite brief once from a group delivery into an isolated dr
     card.id,
     null,
   );
-  const quote = 'lead with the supported React work';
+  const quote = [
+    'lead with the supported React work and explain why it is relevant.',
+    'Tie each section to the confirmed role requirements and preserve verified facts.\n'
+      .repeat(25)
+      .trimEnd(),
+  ].join('\n');
   const brief = [
     'Rewrite the whole packet from scratch using the verified profile.',
-    'Explain how the verified experience applies to this role. '.repeat(30),
-    `In the opening, ${quote} and explain why it is relevant.`,
+    `In the opening, ${quote}`,
     'Write a new handoff note for the replacement packet.',
   ].join('\n\n');
+  const preference = 'Prefer role-specific evidence and concrete openings. '.repeat(25).trim();
   const delivery = (
     await request<ChatRequest>(`/conversations/${group.id}/messages`, 'POST', {
       content: brief,
@@ -96,7 +101,7 @@ it('queues the full rewrite brief once from a group delivery into an isolated dr
       action: 'writing_correct',
       messageId: delivery.messageId,
       quote,
-      preference: 'Remove generic openings',
+      preference,
       scope: 'resume',
       writerId: 'writer',
     },
@@ -171,7 +176,7 @@ it('queues the full rewrite brief once from a group delivery into an isolated dr
   expect(JSON.stringify(launches[0])).not.toContain('RAW-SOURCE-DO-NOT-PASS');
   expect(JSON.stringify(launches[0])).not.toContain('RAW-CHAT-DATA-SHOULD-NOT-BE-DRAFT-CONTEXT');
   const evidence = daemon.service.board.list<WritingCorrection>('writing_correction')[0];
-  expect(evidence.instruction).toBe(quote);
+  expect(evidence).toMatchObject({ instruction: quote, preference, eligible: false });
   expect(evidence.before.resume).toBe(before.resume);
   expect(evidence.after?.resume).toBe(packet.resume);
   const snapshot = (await request<Snapshot>('/snapshot')).result;

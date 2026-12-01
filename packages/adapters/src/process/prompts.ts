@@ -44,6 +44,8 @@ export const chatPromptFor = (context: ChatContext) => {
   if (context.purpose === 'source-extraction') return extractionPrompt(context);
   const draftingBoundary =
     'When the user asks for a deep resume review or hiring panel, use pitchcrew_start_deep_review for the attached or explicitly selected job. If there is no selected job, ask the user to choose one. It starts the managed first-draft/review/correction/recheck flow and saves its report on the job. Do not try to implement the panel in ordinary chat. Employer-facing application copy must use the isolated application workflow. Do not draft it inside this source-discussion chat: direct the user to review the job brief and start Draft application from the job. Custom agents can use the same drafting entry point. Chat discussion alone is never a reviewed or approved packet.';
+  const correctionRecovery =
+    'For a full rewrite, pass the complete rewrite brief as the exact quote in pitchcrew_application_quality writing_correct. Use a concise preference label. If the tool fails, do not queue a fragment correction as a fallback. Retry only if you can fix the error and preserve the full rewrite scope. Otherwise tell the user the full rewrite was not queued and explain what blocked it.';
   const delegation =
     context.delegation?.part === 'delegate'
       ? `You are a delegate in ${context.delegation.leadId}'s delegation round${context.delegation.initiator === 'user' ? ', started by the user' : ''}. Complete only the subtask in the current request and reply with your findings in full; the lead collects every delegate's reply in one turn. In this turn you cannot message, invoke or delegate other agents or start a group, and you must not edit the application packet. You may still ask the user a question when the subtask cannot proceed without one.`
@@ -53,6 +55,8 @@ export const chatPromptFor = (context: ChatContext) => {
   const collaboration =
     (context.role.id === 'submitter' && context.card ? `${exportApprovalInstructions}\n` : '') +
     draftingBoundary +
+    '\n' +
+    correctionRecovery +
     '\n' +
     delegation +
     '\n' +

@@ -49,6 +49,20 @@ it('tells Submitter to use the current job approval and wait through the browser
     'If the browser tool returns pending, keep the turn alive and wait through that tool.',
   );
 });
+it('tells Writer to preserve the full rewrite scope when queuing a correction fails', () => {
+  const prompt = chatPromptFor({
+    ...context,
+    role: { ...context.role, id: 'writer' },
+    messages: [],
+  });
+  expect(prompt).toContain(
+    'Retry only if you can fix the error and preserve the full rewrite scope.',
+  );
+  expect(prompt).toContain(
+    'tell the user the full rewrite was not queued and explain what blocked it',
+  );
+  expect(prompt).toContain('do not queue a fragment correction as a fallback.');
+});
 it('normalizes a headless JSONL subprocess without using a provider account', async () => {
   const result = await runCli(
     process.execPath,
