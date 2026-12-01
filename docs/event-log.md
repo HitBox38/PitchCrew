@@ -45,3 +45,5 @@ The crew's `pitchcrew_get_history` reads an 8 KiB page of event IDs, actors, tim
 Every card, role, skill, skill proposal, run, approval, computer approval, message, role proposal, task and routine update appends a versioned event and changes its projection atomically. Rebuild replays events in order.
 
 Version 43 adds optional `runtimeLimit` metadata to runs and the `limit` queue pause kind with `limitRoleId` and `limitThreadId`. Versions 1-42 remain decodable; stored events are never rewritten.
+
+Version 44 records the job status when a Writer workflow follow-up is queued. Versions 1–43 remain decodable. Follow-ups without this status can still wait for review.

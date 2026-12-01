@@ -3,10 +3,10 @@ import {
   changeJobState,
   conversationHistory,
   conversationReviewPage,
-  currentExportApproval,
   deepReviewDetail,
   deepReviewSecondOpinionVerdicts,
   deleteJob,
+  exportApprovalRequest,
   listDeepReviews,
   runHeaders,
   updateJobDetails,
@@ -171,7 +171,7 @@ export const externalCall = async (
       return {
         deepReview: report ? externalReviewDetail(context, report, subagentOffset) : null,
         nextReviewOffset: nextOffset,
-        card: { ...card, currentExportApproval: currentExportApproval(context.board, saved) },
+        card: { ...card, currentExportApproval: exportApprovalRequest(context.board, saved) },
         briefDecision: externalBrief(card).briefDecision,
         fitStatus: fitStatus(context, card),
       };

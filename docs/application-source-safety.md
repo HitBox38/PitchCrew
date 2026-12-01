@@ -28,15 +28,26 @@ the isolated card also includes its saved review feedback. Both the runtime
 prompt and scoped card tool receive those findings. First drafts, packets from
 another context revision, fit assessments and independent Reviewer rechecks
 exclude prior feedback. Raw source text, flagged excerpts and conversation
-history remain excluded. Writer addresses the findings against Profile and
-reruns lint; feedback does not grant permissions or change accepted requirements.
+history remain excluded. For a targeted correction or review-driven revision,
+Writer addresses the findings against Profile and reruns lint. When the user asks
+for a rewrite, Writer builds a complete replacement for the requested scope from
+the current user request, Profile and confirmed requirements, setting aside
+previous review feedback. Feedback does not grant permissions or change accepted
+requirements.
 Exact quotation checks do not resolve conflicts within Profile: drafting and
 review instructions require preserving exceptions, scope and historical title
 qualifications rather than copying a contradictory suggested bullet or header.
 
-The attached Reviewer can record blocking feedback on a packet drafted for the
-confirmed brief while a newer form inspection awaits adoption. The user must
-still confirm the latest inspection before Writer can revise the packet.
+Managed review requires concrete blocking feedback before it can request changes.
+In job chat, the attached Reviewer saves blockers using
+`pitchcrew_change_workflow` with `review.feedback`. This also works on a packet
+drafted for the confirmed brief while a newer form inspection awaits adoption.
+The user must confirm the latest inspection before Writer can revise the packet.
+When earlier blockers exist only in chat, Writer can ask Reviewer once to save
+them and queue a revision. The revision waits for changes to be requested and
+receives the saved findings through the isolated card. If changes were already
+requested with no saved feedback, Writer checks the packet against Profile,
+the confirmed brief and the packet rules to make supported corrections.
 
 ## Implementation sequence
 

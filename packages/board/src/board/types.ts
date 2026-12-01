@@ -61,6 +61,7 @@ export interface BoardContext {
     cardId: string,
     artifacts?: PacketArtifact[],
     documentVerification?: Approval['documentVerification'],
+    actor?: string,
   ): Approval;
   decideApproval(id: string, approved: boolean): Approval;
   consumeApproval(id: string, cardId: string, digest: string): Packet;

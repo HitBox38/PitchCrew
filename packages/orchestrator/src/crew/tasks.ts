@@ -58,7 +58,12 @@ export const enqueue = (
   if (mode === 'workflow' && !capability.cardId)
     throw new Error('Attach a job before invoking a workflow.');
   assertSubmitterQueueable(context, roleId, capability.cardId);
+  const queuedCardState =
+    mode === 'workflow' && capability.cardId && workflowSeat(role) === 'writer'
+      ? context.board.get<Card>('card', capability.cardId).state
+      : undefined;
   const task: AgentTask = {
+    ...(queuedCardState ? { queuedCardState } : {}),
     id: randomUUID(),
     parentRunId: parent.id,
     rootRunId,
@@ -232,7 +237,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         task.mode === 'workflow' && task.cardId
           ? context.board.get<Card>('card', task.cardId)
           : undefined;
-      const skip = card && queuedWorkflowStateSkip(taskRole, card);
+      const skip = card && queuedWorkflowStateSkip(taskRole, card, task);
       if (skip) {
         skipTask(context, task, skip, workflowSkipNotices);
         continue;
@@ -246,7 +251,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
             'task',
             { ...task, error: prerequisite },
             'system',
-            'Held crew follow-up for application brief',
+            'Held crew follow-up for unmet prerequisite',
           );
         continue;
       }
@@ -260,6 +265,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
           const skip = queuedWorkflowStateSkip(
             requireRole(context, queued.roleId),
             context.board.get<Card>('card', queued.cardId),
+            queued,
           );
           if (skip) {
             skipTask(context, queued, skip, workflowSkipNotices);

@@ -48,6 +48,13 @@ export interface PacketChanges {
 
 // Formatted exports lay out headings, lists and links; plain exports print the Markdown literally.
 export type ArtifactLayout = 'formatted' | 'plain';
+export const exportApprovalOptions = z.object({
+  formats: z
+    .array(z.enum(['pdf', 'docx']))
+    .max(2)
+    .optional(),
+  layout: z.enum(['formatted', 'plain']).default('formatted'),
+});
 export interface DocumentFinding {
   severity: 'error' | 'warn';
   check: 'readability' | 'content' | 'layout' | 'render';

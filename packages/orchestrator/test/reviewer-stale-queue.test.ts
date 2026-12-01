@@ -105,6 +105,7 @@ it('skips every queued Writer follow-up made stale by a draft and runs the Revie
   expect(board.list<AgentTask>('task').map((task) => task.status)).toEqual(
     Array(12).fill('queued'),
   );
+  board.rebuild();
   turns[0]!.complete();
 
   const writerTasks = () =>

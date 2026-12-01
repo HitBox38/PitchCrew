@@ -235,13 +235,14 @@ learning. If queuing fails, preserve the full rewrite scope on retry. If it stil
 cannot be queued, tell the user what blocked it. Participants replying to the same
 group message can queue one correction between them. A current card owner or a run
 for a different request still blocks it.
-The gateway records its packet digest and queues an isolated Writer task;
-launch rejects a changed draft. Only the quoted correction, permitted Profile,
-structured application context and guide enter drafting, rather than the source
-conversation or raw posting. The exact before/after text remains local board
-history and is exposed to the configured provider only when requested through
-scoped tools. Workspace snapshots carry bounded metadata, with full examples
-loaded on demand in Settings.
+The gateway records the packet digest and queues an isolated Writer task with the
+full current user message. The tool quote is kept as correction evidence. Launch
+rejects a changed draft and supplies the saved request, permitted Profile,
+structured application context and guide. Earlier conversation messages,
+attachments and raw posting data remain outside the isolated run. The exact
+before/after text remains local board history and is exposed to the configured
+provider only when requested through scoped tools. Workspace snapshots carry
+bounded metadata, with full examples loaded on demand in Settings.
 
 Automatic activation compares normalized preference labels within the same
 scope across two distinct application IDs with changed output. The agent labels
