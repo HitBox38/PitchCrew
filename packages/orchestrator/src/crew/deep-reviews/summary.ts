@@ -1,13 +1,13 @@
 import type { DeepReview } from '@pitchcrew/core';
 import { reviewPerspectives } from '@pitchcrew/core/deep-review-labels';
+export const deepReviewSummaryHeading = '**Deep resume review:**';
 export const reviewSummaryMessage = (report: DeepReview) => {
   const assessment = report.after ?? report.before;
-  const lines = [`**Deep resume review:** ${report.summary}`];
+  const lines = [`${deepReviewSummaryHeading} ${report.summary}`];
   if (assessment) {
     lines.push(
       ...assessment.perspectives.map(
-        (p) =>
-          `- ${reviewPerspectives[p.perspective]}: ${p.verdict} — ${p.rationale.slice(0, 180)}`,
+        (p) => `- ${reviewPerspectives[p.perspective]}: ${p.verdict} — ${p.rationale}`,
       ),
     );
     const findings = (report.before ?? assessment).findings.slice(0, 5);
@@ -16,7 +16,7 @@ export const reviewSummaryMessage = (report: DeepReview) => {
         '\n**Initial priority findings**',
         ...findings.map(
           (f, i) =>
-            `${i + 1}. ${f.severity === 'blocking' ? 'Blocker' : 'Suggestion'}: ${f.reason.slice(0, 250)}`,
+            `${i + 1}. ${f.severity === 'blocking' ? 'Blocker' : 'Suggestion'}: ${f.reason}`,
         ),
       );
     const before = report.before?.perspectives.find((p) => p.perspective === 'screen')?.verdict;
