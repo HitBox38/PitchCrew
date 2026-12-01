@@ -1,6 +1,6 @@
 import { assessment, deepReviewFixture as fixture } from './helpers/deep-reviews.ts';
 import { adapters } from '@pitchcrew/adapters';
-import type { DeepReview, Run, RunContext } from '@pitchcrew/core';
+import type { ChatMessage, DeepReview, Run, RunContext } from '@pitchcrew/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, finish, setup } from './helpers/daemon.ts';
 import { reviewSummary } from './helpers/review-summary.ts';
@@ -53,17 +53,20 @@ it('creates an initial draft, applies seven perspectives and rechecks without ex
   expect(daemon.service.controllers.size).toBe(0);
 });
 it('keeps advisory findings from blocking the final packet and runs Writer corrections', async () => {
-  const { request, card } = await fixture();
+  const { daemon, request, card } = await fixture();
   const originalRun = adapters.demo.run.bind(adapters.demo);
   const stages: string[] = [];
+  const rationale = `${'The supplied profile supports the role. '.repeat(45)}Keep this final sentence.`;
+  const reason = `${'The achievement is supported by the supplied profile. '.repeat(6)}Keep this finding intact.`;
   vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
     stages.push(context.deepReview!.stage);
     if (context.role.workflow === 'reviewer') {
       const result = assessment();
+      for (const perspective of result.perspectives) perspective.rationale = rationale;
       result.findings.push({
         severity: 'advisory',
         quote: 'Built a React interface.',
-        reason: 'Could emphasize this experience earlier.',
+        reason,
         correction: 'Keep the supported achievement near the top.',
         perspectives: ['recruiter'],
       });
@@ -81,6 +84,14 @@ it('keeps advisory findings from blocking the final packet and runs Writer corre
   const snapshot = await finish(request, run.id);
   expect(stages).toEqual(['draft', 'review', 'correction', 'recheck']);
   expect(snapshot.cards.find((c) => c.id === card.id)?.state).toBe('agreed');
+  const summary = daemon.service.board
+    .list<ChatMessage>('message')
+    .find(
+      (message) => message.runId === run.id && message.content.startsWith('**Deep resume review:'),
+    );
+  expect(summary?.content.split(rationale)).toHaveLength(8);
+  expect(summary?.content).toContain(reason);
+  expect(summary?.content).toContain('Browser submission follows the selected browser mode.');
 });
 it('rejects unconfirmed context without starting any review', async () => {
   const { daemon, request } = await setup();

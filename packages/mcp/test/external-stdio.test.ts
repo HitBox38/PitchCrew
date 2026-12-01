@@ -108,6 +108,74 @@ it('connects from another working directory, advertises read-only tools and revo
   expect(daemon.service.board.list('card')).toHaveLength(0);
 }, 30000);
 
+it('reads the same deep review report and before/after resume as the UI over read-only stdio', async () => {
+  const { daemon, directory, port, request, card } = await deepReviewFixture();
+  const demoRun = adapters.demo.run;
+  vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+    const result = await demoRun(context);
+    if (
+      result.role === 'reviewer' &&
+      result.assessment &&
+      context.deepReview?.stage === 'review' &&
+      !context.deepReview.subagent
+    ) {
+      result.assessment.findings.push({
+        severity: 'advisory',
+        quote: 'Built a React interface.',
+        reason: 'Make the experience heading more specific.',
+        correction: 'Rename the section Relevant Experience.',
+        perspectives: ['recruiter'],
+      });
+    }
+    if (result.role === 'writer' && context.deepReview?.stage === 'correction')
+      result.packet.resume = result.packet.resume.replace(
+        '## Application for',
+        '## Relevant Experience for',
+      );
+    return result;
+  });
+  const { result: run } = await request<Run>(`/cards/${card.id}/deep-reviews`, 'POST', {
+    secondOpinions: true,
+  });
+  await finish(request, run.id);
+  const { result: detail } = await request<{
+    report: DeepReview;
+    subagents: ReviewSubagent[];
+    nextOffset: number | null;
+  }>(`/cards/${card.id}/deep-reviews/${run.deepReviewId}`);
+  expect(detail.report.before?.perspectives).toHaveLength(7);
+  expect(detail.report.after?.perspectives).toHaveLength(7);
+  expect(detail.report.originalResume).toContain('## Application for');
+  expect(detail.report.finalResume).toContain('## Relevant Experience for');
+  expect(detail.subagents).toHaveLength(2);
+
+  await enableExternalAccess(directory, false);
+  const client = await connect(directory, port);
+  const call = async (tool: string, args: Record<string, string | number>) => {
+    const result = await client.callTool({ name: `pitchcrew_${tool}`, arguments: args });
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    return result.structuredContent;
+  };
+  expect(await call('read_job', { cardId: card.id })).toMatchObject({
+    deepReview: detail,
+    nextReviewOffset: null,
+  });
+  expect(await call('read_run', { runId: run.id })).toMatchObject({ deepReview: detail });
+  expect(await call('read_run', { runId: run.id, subagentOffset: 1 })).toMatchObject({
+    deepReview: { report: detail.report, subagents: detail.subagents.slice(1), nextOffset: null },
+  });
+  expect(await call('read_conversation', { conversationId: detail.report.threadId })).toMatchObject(
+    {
+      deepReviews: [detail],
+    },
+  );
+  expect(await call('read_job', { cardId: card.id, reviewOffset: 1 })).toMatchObject({
+    deepReview: null,
+    nextReviewOffset: null,
+  });
+  expect(daemon.service.board.list('approval')).toHaveLength(0);
+}, 30000);
+
 it('starts an isolated deep review over stdio with all 11 optional opinions', async () => {
   const { daemon, directory, port, request, card } = await deepReviewFixture();
   await enableExternalAccess(directory, true);

@@ -3,11 +3,14 @@ import {
   changeJobState,
   conversationHistory,
   currentExportApproval,
+  deepReviewDetail,
   deleteJob,
+  listDeepReviews,
+  runHeaders,
   updateJobDetails,
   runsWithStatus,
 } from '@pitchcrew/board';
-import type { Card, Conversation, Role, Run, RunActivity } from '@pitchcrew/core';
+import type { Card, Conversation, DeepReview, Role, Run, RunActivity } from '@pitchcrew/core';
 import { externalTools } from '@pitchcrew/mcp/external/tools';
 import { readProfile } from '@pitchcrew/packet';
 import { z } from 'zod';
@@ -136,13 +139,17 @@ export const externalCall = async (
       );
     }
     case 'read_job': {
-      const { cardId } = externalTools.read_job.schema.parse(data);
+      const { cardId, reviewOffset, subagentOffset } = externalTools.read_job.schema.parse(data);
       const saved = context.board.get<Card>('card', cardId);
       const { sourceHtml: _sourceHtml, ...card } = saved;
+      const { reviews, nextOffset } = listDeepReviews(context.board, cardId, reviewOffset, 1);
+      const report = reviews[0] && context.board.get<DeepReview>('deep_review', reviews[0].id);
       return {
         card: { ...card, currentExportApproval: currentExportApproval(context.board, saved) },
         briefDecision: externalBrief(card).briefDecision,
         fitStatus: fitStatus(context, card),
+        deepReview: report ? deepReviewDetail(context.board, report, subagentOffset) : null,
+        nextReviewOffset: nextOffset,
       };
     }
     case 'prepare_application_brief':
@@ -206,16 +213,39 @@ export const externalCall = async (
       const input = externalTools.read_conversation.schema.parse(data);
       context.board.get<Conversation>('conversation', input.conversationId);
       const history = conversationHistory(context.board, input.conversationId, input.anchor);
+      const runIds = history.items.flatMap((item) =>
+        item.kind === 'turn' ? [item.run.id] : item.message.runId ? [item.message.runId] : [],
+      );
+      const reviewIds = new Set(
+        [...runHeaders(context.board, runIds).values()].flatMap((run) =>
+          run.deepReviewId ? [run.deepReviewId] : [],
+        ),
+      );
+      const deepReviews = [...reviewIds]
+        .map((id) => context.board.get<DeepReview>('deep_review', id))
+        .filter(
+          (report) =>
+            report.threadId === input.conversationId ||
+            report.sourceThreadId === input.conversationId,
+        )
+        .map((report) => deepReviewDetail(context.board, report));
       return {
         ...history,
         items: history.items.map((item) =>
           item.kind === 'turn' ? { ...item, run: visibleRun(context, item.run) } : item,
         ),
+        deepReviews,
       };
     }
     case 'read_run': {
-      const { runId } = externalTools.read_run.schema.parse(data);
-      return { run: visibleRun(context, context.board.get<Run>('run', runId)) };
+      const { runId, subagentOffset } = externalTools.read_run.schema.parse(data);
+      const run = context.board.get<Run>('run', runId);
+      const report =
+        run.deepReviewId && context.board.get<DeepReview>('deep_review', run.deepReviewId);
+      return {
+        run: visibleRun(context, run),
+        deepReview: report ? deepReviewDetail(context.board, report, subagentOffset) : null,
+      };
     }
     case 'read_message_receipt': {
       const { conversationId, clientRequestId } =
