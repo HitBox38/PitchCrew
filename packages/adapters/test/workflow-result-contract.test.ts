@@ -140,6 +140,12 @@ describe('workflow prompt result examples', () => {
       );
       expect(prompt).toContain('instead of appending to an earlier note');
       expect(prompt).toContain('use "" when there is nothing to add');
+      expect(prompt).toContain(
+        'Replace LaTeX formatting copied from source notes or earlier drafts',
+      );
+      expect(prompt).toContain(
+        'use a dash before dates instead of \\hfill and write & instead of \\&',
+      );
     }
     for (const name of ['reviewer', 'scout'] as const)
       expect(variants[name]).not.toContain('formAnswers 12,000');

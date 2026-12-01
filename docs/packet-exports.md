@@ -66,6 +66,8 @@ source isolation and writing preferences.
 
 **Plain text** prints the Markdown literally, syntax included, in Helvetica. It is the layout every export used before formatted layouts existed. For the same packet, plain PDF bytes match those earlier exports exactly.
 
+Writer prompts ask for standard Markdown in new drafts and revisions, including converting LaTeX from source notes or earlier drafts to readable Markdown or plain text.
+
 ## What the parser accepts
 
 Pandoc resumes often carry settings for another renderer, so the parser removes them:

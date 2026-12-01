@@ -4,7 +4,7 @@ import { extractApplicationContext } from './application-context/extraction.ts';
 import { needsFirstDraftBrief, workflowContextProblem } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
-import { cardBusyFor } from './queue/queries.ts';
+import { cardBusyFor, hasWorkflowSkipNotice } from './queue/queries.ts';
 import { patchQueue, taskLane } from './queue/state.ts';
 import { launchProblem, QueueBusyError } from './queue/admission.ts';
 import {
@@ -38,7 +38,7 @@ import {
 import { findRunAdmission, tasksWithStatus } from '@pitchcrew/board';
 import { randomUUID } from 'node:crypto';
 import type { CrewContext } from './types.ts';
-import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
+import { StaleWorkflowError, queuedWorkflowStateSkip } from './workflow-state.ts';
 
 export const enqueue = (
   context: CrewContext,
@@ -58,7 +58,12 @@ export const enqueue = (
   if (mode === 'workflow' && !capability.cardId)
     throw new Error('Attach a job before invoking a workflow.');
   assertSubmitterQueueable(context, roleId, capability.cardId);
+  const queuedCardState =
+    mode === 'workflow' && capability.cardId && workflowSeat(role) === 'writer'
+      ? context.board.get<Card>('card', capability.cardId).state
+      : undefined;
   const task: AgentTask = {
+    ...(queuedCardState ? { queuedCardState } : {}),
     id: randomUUID(),
     parentRunId: parent.id,
     rootRunId,
@@ -231,6 +236,11 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         task.mode === 'workflow' && task.cardId
           ? context.board.get<Card>('card', task.cardId)
           : undefined;
+      const skip = card && queuedWorkflowStateSkip(taskRole, card, task);
+      if (skip) {
+        skipTask(context, task, skip, true);
+        continue;
+      }
       const prepare = card && workflowSeat(taskRole) === 'writer' && needsFirstDraftBrief(card);
       const prerequisite = card ? workflowContextProblem(taskRole, card, prepare) : '';
       if (prerequisite) {
@@ -251,12 +261,13 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       try {
         assertSubmitterExport(context, queued.roleId, queued.cardId);
         if (queued.mode === 'workflow' && queued.cardId) {
-          const skip = workflowStateSkip(
+          const skip = queuedWorkflowStateSkip(
             requireRole(context, queued.roleId),
             context.board.get<Card>('card', queued.cardId),
+            queued,
           );
           if (skip) {
-            skipTask(context, queued, skip);
+            skipTask(context, queued, skip, true);
             continue;
           }
         }
@@ -295,7 +306,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         const latest = context.board.get<AgentTask>('task', task.id);
         if (latest.status === 'cancelled') continue;
         if (error instanceof StaleWorkflowError || error instanceof SubmitterExportRequiredError) {
-          skipTask(context, latest, error.message);
+          skipTask(context, latest, error.message, error instanceof StaleWorkflowError);
           continue;
         }
         const message = error instanceof Error ? error.message : 'Could not start crew task.';
@@ -337,9 +348,15 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
 };
 
 /** Finish inapplicable follow-ups so later work on the job can continue. */
-const skipTask = (context: CrewContext, task: AgentTask, message: string): void => {
+const skipTask = (
+  context: CrewContext,
+  task: AgentTask,
+  message: string,
+  staleWorkflow: boolean,
+): void => {
   context.board.record('task', { ...task, status: 'cancelled', error: message }, 'system', message);
   if (task.roundId) refreshRound(context, task.roundId);
+  if (staleWorkflow && hasWorkflowSkipNotice(context, task, message)) return;
   context.addMessage(task.threadId, 'system', task.roleId, message, task.cardId, task.parentRunId);
 };
 

@@ -9,7 +9,12 @@ import { findEntity, queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
 import { QueueBusyError, launchProblem } from './queue/admission.ts';
-import { StaleWorkflowError, workflowStateSkip, writerAwaitsReview } from './workflow-state.ts';
+import {
+  StaleWorkflowError,
+  queuedWorkflowStateSkip,
+  workflowStateSkip,
+  writerAwaitsReview,
+} from './workflow-state.ts';
 import {
   ensureQueue,
   patchQueue,
@@ -359,9 +364,10 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           const role =
             applicationDraft && assigned ? { ...assigned, workflow: 'writer' as const } : assigned;
           if (card && role) {
+            const skipForState = current.boardAction ? workflowStateSkip : queuedWorkflowStateSkip;
             const skip = writerAwaitsReview(role, card)
               ? 'The packet still needs review. Queue Review packet before drafting changes.'
-              : workflowStateSkip(role, card);
+              : skipForState(role, card);
             if (skip) {
               skipStaleWorkflowDelivery(context, current, delivery.roleId, skip);
               continue;

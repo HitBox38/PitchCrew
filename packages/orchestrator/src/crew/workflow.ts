@@ -56,7 +56,14 @@ import { assertApplicationRuntime } from './application-context/runtime.ts';
 import { applicationUserAnswers } from './application-context/answers.ts';
 import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
-import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
+import {
+  StaleWorkflowError,
+  queuedWorkflowStateSkip,
+  writerAwaitsReview,
+} from './workflow-state.ts';
+
+const strandedDraftMessage =
+  'The job is still marked as drafting. Move it to Changes requested, then retry the draft.';
 
 const startRunPrepared = async (
   crewContext: CrewContext,
@@ -103,7 +110,12 @@ const startRunPrepared = async (
     throw new Error('Choose a Scout and draft a packet before reevaluating.');
   if (card.owner) throw new Error('This application is owned by another run.');
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
+  if (seat === 'writer' && card.state === 'drafting') throw new Error(strandedDraftMessage);
   assertApplicationRuntime(role);
+  const skip = !packetEvaluation && queuedWorkflowStateSkip(role, card, task);
+  if (skip) throw new StaleWorkflowError(skip);
+  if (task && writerAwaitsReview(role, card))
+    throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
   const applicationContext =
     seat === 'scout' ? assertExtractedContext(card) : assertConfirmedContext(card);
   const userAnswers = applicationUserAnswers(
@@ -123,11 +135,8 @@ const startRunPrepared = async (
     writer: cardLifecycle.is('draftable', card.state),
     reviewer: cardLifecycle.is('reviewable', card.state),
   };
-  if (!packetEvaluation && !allowed[seat]) {
-    const skip = workflowStateSkip(role, card);
-    if (skip) throw new StaleWorkflowError(skip);
+  if (!packetEvaluation && !allowed[seat])
     throw new Error(`The ${roleId} cannot run on a card in ${card.state}.`);
-  }
   const sourceThread =
     task?.threadId ??
     (delivery
@@ -191,6 +200,21 @@ const startRunPrepared = async (
   await crewContext.writeRunInstructions(dir, role, skills);
   if (ensureQueue(crewContext, run.threadId!, run.rootRunId).paused)
     throw new QueueBusyError('This queue was paused while the action was starting.');
+  const currentCard = crewContext.board.get<Card>('card', cardId);
+  const hasActiveRun = crewContext.board.hasActiveRun(cardId);
+  if (!packetEvaluation && currentCard.state !== card.state) {
+    if (seat === 'writer' && currentCard.state === 'drafting') {
+      if (hasActiveRun)
+        throw new Error(
+          'Another run started drafting this job during setup. Wait for it to finish, then retry the draft.',
+        );
+      if (!currentCard.owner) throw new Error(strandedDraftMessage);
+    }
+    const skip = queuedWorkflowStateSkip(role, currentCard, task);
+    if (skip) throw new StaleWorkflowError(skip);
+    if (task && writerAwaitsReview(role, currentCard))
+      throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
+  }
   if (
     crewContext.closing ||
     crewContext.profileWriting ||
@@ -198,13 +222,11 @@ const startRunPrepared = async (
     (task &&
       (crewContext.board.get<AgentTask>('task', task.id).status !== 'queued' ||
         !crewContext.taskPermissionsAllow(task))) ||
-    crewContext.board.hasActiveRun(cardId) ||
-    crewContext.board.get<Card>('card', cardId).state !== card.state ||
-    Boolean(crewContext.board.get<Card>('card', cardId).owner) ||
-    (packetEvaluation &&
-      packetDigest(crewContext.board.get<Card>('card', cardId)) !== run.inputPacketDigest) ||
-    crewContext.board.get<Card>('card', cardId).applicationContext?.revision !==
-      applicationContext.revision ||
+    hasActiveRun ||
+    currentCard.state !== card.state ||
+    Boolean(currentCard.owner) ||
+    (packetEvaluation && packetDigest(currentCard) !== run.inputPacketDigest) ||
+    currentCard.applicationContext?.revision !== applicationContext.revision ||
     crewContext.configuring.has(roleId) ||
     JSON.stringify(requireRole(crewContext, roleId)) !== JSON.stringify(storedRole)
   )

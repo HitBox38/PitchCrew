@@ -6,7 +6,7 @@ import type { Skill } from './skills.ts';
 import type { ReasoningLevel } from './reasoning.ts';
 import type { ActivityToolKind } from './tool-activity.ts';
 import type { ToolFailureReason } from './tool-failures.ts';
-import { type RoleId, type RuntimeId } from './states.ts';
+import { type CardState, type RoleId, type RuntimeId } from './states.ts';
 
 /**
  * User-visible turn activity. A tool step may carry its kind, one line of public detail (a
@@ -100,6 +100,8 @@ export const compactRun = ({ configuration, ...run }: Run): Run => ({
 });
 export interface AgentTask {
   writingCorrectionId?: string;
+  /** The job status when a Writer workflow was queued. */
+  queuedCardState?: CardState;
   id: string;
   parentRunId: string;
   rootRunId: string;

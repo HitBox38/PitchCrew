@@ -62,7 +62,7 @@ Routines without a job remain outside this view as specified below.
 
 Agent-requested follow-ups needed to complete the current action remain grouped with that action and run before the job's next queued user request. Show them beneath the initiating action; there is no per-chain follow-up count limit. For example, corrections requested from Writer by Reviewer finish before the next queued user action begins.
 
-A Writer follow-up for a packet in review waits with a reason in Queue and leaves the job free to run a review. Saving blockers releases the revision with the saved feedback. If the packet passes, the revision is skipped and the conversation explains why.
+A Writer follow-up requested while the packet is in review waits with a reason in Queue and leaves the job free to run a review. Saving blockers releases the revision with the saved feedback. If the packet passes, the revision is skipped and the conversation explains why. A draft queued before the job reached review is skipped at dispatch once the packet is in review.
 
 Delegates of one [delegation round](delegation-rounds.md) run concurrently within the job's single slot, since they are chat turns that never write the packet; other work on the job still waits. The action is complete for workspace scheduling only after its related follow-up chain finishes. It retains the job's slot while that work is executing; waiting for user input, failure and explicit Stop retain the queue behavior described elsewhere in this document. Existing capability and prerequisite checks still govern each follow-up.
 
@@ -71,6 +71,8 @@ Delegates of one [delegation round](delegation-rounds.md) run concurrently withi
 A failed request pauses only its own job or standalone conversation queue and releases its workspace slot. The remaining requests stay saved. Other queues continue independently.
 
 The failed entry offers **Retry** or **Skip and continue**. Codex gets one additional launch within the same run if the required Pitchcrew MCP handshake times out before the CLI emits any session or turn events. If that attempt fails, the queue pauses as usual. Continuing after a skip still checks the remaining requests' prerequisites and approval gates.
+
+A skipped Writer follow-up records the reason and the queue continues. Identical workflow skips for the same job, initiating action, agent and conversation share a conversation notice across dispatch passes. If the job is stuck in Drafting with no active run before or during setup, the queue pauses so the user can move the job to Changes requested and retry. If another run starts drafting during setup, the pause explains that the user can retry after it finishes. A lead still waits for shortlisting. If the job is withdrawn during setup, the draft is recorded as skipped and the queue continues.
 
 ## Stop and resume
 
