@@ -14,6 +14,8 @@ The daemon checks schedules every second while listening. Routines do not run wh
 
 Job-attached occurrences enter the visible [job queue](board-action-queue.md). Job-free routines remain outside the Queue page, share the configurable workspace capacity (five by default), and wait behind eligible visible queued work.
 
+Submitter routines require a current approved or exported packet on an attached job. A user pause postpones queueing, and dispatch rechecks the approval before starting the turn.
+
 ## Execution and permissions
 
 Each occurrence starts an isolated chat turn with the current role, runtime, model, instructions and assigned skills. For example, a Scout routine with `discoverJobs` enabled can scan saved job sources every few hours; see [job discovery](job-discovery.md). Its request is saved as a system message in one persistent conversation per routine by default. The user may choose an existing writable conversation containing the assigned agent and the same attached application. Dispatch rechecks compatibility, invokes only that agent, and keeps its saved runtime/model/reasoning rather than chat overrides. Posting into a group does not automatically invoke every member. Validated outcomes use the usual notifications. Runs carry `routineId` and `scheduledFor`. The scheduled agent can request workflow runs through its existing tools, with the usual card transitions, follow-up permissions and outward-action approvals. Each occurrence's chain has no follow-up count limit.

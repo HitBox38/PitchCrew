@@ -10,6 +10,7 @@ import {
   type WorkQueue,
 } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
+import { assertSubmitterExport } from './submitter.ts';
 import { refreshRound, taskAwaitsRecovery } from '../delegation-rounds.ts';
 import {
   laneId,
@@ -48,6 +49,8 @@ export const updateQueue = (context: CrewContext, id: string, data: unknown) => 
     const task = context.board.get<AgentTask>('task', input.taskId!);
     if (taskLane(context, task) !== id || !taskAwaitsRecovery(context, task))
       throw new Error('Choose a failed follow-up in this queue.');
+    if (input.action === 'retry-follow-up')
+      assertSubmitterExport(context, task.roleId, task.cardId);
     context.board.db.transaction(() => {
       context.board.record(
         'task',
