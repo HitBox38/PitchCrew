@@ -17,6 +17,12 @@ import { heldTurns } from './helpers/held-turns.ts';
 
 afterEach(cleanup);
 
+const legacyExportWaits = [
+  ['approved', 'Before exporting, please paste the export approval ID.'],
+  ['queued follow-up', 'To export the packet I need you to provide the approval ID.'],
+  ['exported', 'I need the export approval ID to continue.'],
+] as const;
+
 const fixture = async () => {
   const workspace = await setup(false, {
     browserLaunch: async () => ({
@@ -89,6 +95,7 @@ it('exposes the same current approval to read_job and the attached Submitter, wi
     for (const question of [
       'Can you paste the approval ID?',
       'Please paste the **export approval ID**.',
+      ...legacyExportWaits.map(([, question]) => question),
     ]) {
       await expect(call('ask_user', { question })).rejects.toThrow(
         'Read currentExportApproval with pitchcrew_get_card',
@@ -156,12 +163,16 @@ const waitingSubmitter = async (questionText = 'Are you willing to relocate for 
   return { ...workspace, turns, thread, original, question };
 };
 
-const legacyQuestion = (board: Board, q: UserInputRequest) =>
+const legacyQuestion = (
+  board: Board,
+  q: UserInputRequest,
+  question = 'Please paste the export approval ID.',
+) =>
   board.record(
     'user_input',
     {
       ...q,
-      question: 'Please paste the export approval ID.',
+      question,
       continuationNotes: 'I inspected the application form and identified the resume field.',
     },
     'submitter',
@@ -193,6 +204,8 @@ it.each([
   'Are you willing to relocate for this job?',
   "I couldn't find the export approval ID — want to re-review the packet?",
   'Can you share feedback on the packet that has an export approval ID?',
+  'I need the export approval ID, but can you re-review the packet?',
+  'Before exporting, please share feedback on the export approval ID.',
 ])('keeps the ordinary question pending: %s', async (questionText) => {
   const { service, board, approval, question, thread, turns } =
     await waitingSubmitter(questionText);
@@ -210,9 +223,9 @@ it.each([
   expect(turns).toHaveLength(1);
 });
 
-it.each(['approved', 'queued follow-up', 'exported'] as const)(
+it.each(legacyExportWaits)(
   'recovers a legacy export wait at restart with %s',
-  async (scenario) => {
+  async (scenario, legacyQuestionText) => {
     const { daemon, directory, port, approval, question, thread, original, turns, service } =
       await waitingSubmitter();
     if (scenario === 'exported') {
@@ -222,7 +235,7 @@ it.each(['approved', 'queued follow-up', 'exported'] as const)(
     await daemon.close();
     const board = new Board(join(directory, 'pitchcrew.db'));
     try {
-      legacyQuestion(board, question);
+      legacyQuestion(board, question, legacyQuestionText);
       if (scenario !== 'exported') board.decideApproval(approval.id, true);
       if (scenario === 'queued follow-up') {
         const id = randomUUID();

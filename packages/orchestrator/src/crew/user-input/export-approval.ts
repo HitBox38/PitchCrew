@@ -16,8 +16,12 @@ type ExportQuestion = Pick<
   | 'profileEditConfirmation'
 >;
 
+const exportPurpose =
+  /(^|[.!?\n])\s*(?:before exporting|to export)(?:\s+(?:(?:the|this)\s+)?packet)?(?:\s*,\s*|\s+)/gi;
 const approvalIdRequest =
-  /(?:^|[.!?\n])\s*(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:paste|provide|share|send|give|tell me|what(?: is|['’]s)|which)\s+(?:(?:me|us|with|the|an?|this|that|current|matching|exact|existing|saved|(?:user-)?approved|packet(?:['’]s)?|export(?:['’]s)?)\s+)*["_]*(?:exportApprovalId|approval[\s_-]*(?:id|uuid))\b/i;
+  /(?:^|[.!?\n])\s*(?:(?:(?:can|could|would|will) you|i need you to)\s+)?(?:please\s+)?(?:paste|provide|share|send|give|tell me|what(?: is|['’]s)|which)\s+(?:(?:me|us|with|the|an?|this|that|current|matching|exact|existing|saved|(?:user-)?approved|packet(?:['’]s)?|export(?:['’]s)?)\s+)*["_]*(?:exportApprovalId|approval[\s_-]*(?:id|uuid))\b/i;
+const exportIdNeeded =
+  /^\s*i need (?:the )?(?:current )?(?:exportApprovalId|(?:packet )?export[\s_-]+approval[\s_-]+(?:id|uuid))(?: to (?:continue|proceed))?[.!?]?\s*$/i;
 
 export const asksForExportApprovalId = (input: ExportQuestion): boolean => {
   if (
@@ -29,8 +33,9 @@ export const asksForExportApprovalId = (input: ExportQuestion): boolean => {
   )
     return false;
   const question = input.question.replace(/[`*]/g, '');
+  const request = question.replace(exportPurpose, '$1');
   return (
-    approvalIdRequest.test(question) &&
+    (approvalIdRequest.test(request) || exportIdNeeded.test(request)) &&
     !/\b(?:browser|click|dialog|final (?:action|submission))[\s_-]+approval[\s_-]*(?:id|uuid)\b/i.test(
       question,
     ) &&
