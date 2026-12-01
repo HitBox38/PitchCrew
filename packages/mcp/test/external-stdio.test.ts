@@ -213,6 +213,77 @@ it('reads the same deep review report and before/after resume as the UI over rea
   expect(daemon.service.board.list('approval')).toHaveLength(0);
 }, 30000);
 
+it('pages full conversation reviews and keeps review errors local', async () => {
+  const { daemon, directory, port, request, card } = await deepReviewFixture();
+  const path = `/cards/${card.id}/deep-reviews`;
+  const { result: first } = await request<Run>(path, 'POST', {});
+  await finish(request, first.id);
+
+  const parentError = 'Fixture parent stderr: C:/private/parent.log';
+  const childError = 'Fixture opinion stderr: C:/private/opinion.log';
+  const demoRun = adapters.demo.run;
+  vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+    if (context.deepReview?.stage === 'review')
+      throw new Error(context.deepReview.subagent ? childError : parentError);
+    return demoRun(context);
+  });
+  const { result: second } = await request<Run>(path, 'POST', {
+    requestedPerspectives: ['relevance'],
+  });
+  const board = daemon.service.board;
+  await expect.poll(() => board.get<Run>('run', second.id).status).toBe('failed');
+  const { result: localDetail } = await request<{
+    report: DeepReview;
+    subagents: ReviewSubagent[];
+  }>(`${path}/${second.deepReviewId}`);
+  expect(localDetail.report.error).toBe(parentError);
+  expect(localDetail.subagents).toMatchObject([{ error: childError }]);
+
+  await enableExternalAccess(directory, false);
+  const client = await connect(directory, port);
+  const call = async (tool: string, args: Record<string, string | number>) => {
+    const result = await client.callTool({ name: `pitchcrew_${tool}`, arguments: args });
+    const serialized = JSON.stringify(result);
+    expect(result.isError, serialized).not.toBe(true);
+    expect(serialized).not.toContain('C:/private/');
+    return result.structuredContent;
+  };
+  const failure = {
+    report: { id: second.deepReviewId, status: 'failed', error: 'Deep review failed.' },
+    summaryMessage: expect.stringContaining('Deep review failed.'),
+    subagents: [{ status: 'failed', error: 'Second opinion did not complete.' }],
+  };
+  expect(await call('read_job', { cardId: card.id })).toMatchObject({ deepReview: failure });
+  expect(await call('read_run', { runId: second.id })).toMatchObject({
+    deepReview: failure,
+    run: { message: 'Deep review failed.' },
+  });
+  const conversationId = localDetail.report.threadId;
+  expect(await call('read_conversation', { conversationId })).toMatchObject({
+    deepReviews: [failure],
+    nextReviewOffset: 1,
+    items: expect.arrayContaining([
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: expect.stringContaining(
+            '**Deep resume review:** Deep review failed.\n\nOpen this job',
+          ),
+        }),
+      }),
+    ]),
+  });
+  expect(await call('read_conversation', { conversationId, subagentOffset: 1 })).toMatchObject({
+    deepReviews: [{ ...failure, subagents: [] }],
+    nextReviewOffset: 1,
+  });
+  expect(await call('read_conversation', { conversationId, reviewOffset: 1 })).toMatchObject({
+    deepReviews: [
+      { report: { id: first.deepReviewId, status: 'completed', after: expect.any(Object) } },
+    ],
+    nextReviewOffset: null,
+  });
+}, 30000);
+
 it('starts an isolated deep review over stdio with all 11 optional opinions', async () => {
   const { daemon, directory, port, request, card } = await deepReviewFixture();
   await enableExternalAccess(directory, true);

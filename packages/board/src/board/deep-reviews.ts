@@ -15,6 +15,22 @@ export const listDeepReviews = (board: Board, cardId: string, offset: number, li
   return { reviews: rows.slice(0, limit), nextOffset: rows.length > limit ? offset + limit : null };
 };
 
+export const conversationReviewPage = (
+  board: Board,
+  conversationId: string,
+  reviewIds: string[],
+  offset: number,
+) => {
+  const rows = board.db
+    .prepare(
+      `SELECT id FROM entities WHERE kind='deep_review' AND id IN (SELECT value FROM json_each(?))
+        AND (json_extract(json,'$.threadId')=? OR json_extract(json,'$.sourceThreadId')=?)
+      ORDER BY rowid DESC LIMIT 2 OFFSET ?`,
+    )
+    .all(JSON.stringify(reviewIds), conversationId, conversationId, offset) as { id: string }[];
+  return { reviewId: rows[0]?.id, nextReviewOffset: rows.length > 1 ? offset + 1 : null };
+};
+
 export const deepReviewDetail = (board: Board, report: DeepReview, offset = 0) => {
   const children = board.db
     .prepare(

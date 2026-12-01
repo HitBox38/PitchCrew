@@ -1,8 +1,9 @@
 import type { DeepReview } from '@pitchcrew/core';
 import { reviewPerspectives } from '@pitchcrew/core/deep-review-labels';
+export const deepReviewSummaryHeading = '**Deep resume review:**';
 export const reviewSummaryMessage = (report: DeepReview) => {
   const assessment = report.after ?? report.before;
-  const lines = [`**Deep resume review:** ${report.summary}`];
+  const lines = [`${deepReviewSummaryHeading} ${report.summary}`];
   if (assessment) {
     lines.push(
       ...assessment.perspectives.map(

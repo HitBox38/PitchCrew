@@ -93,8 +93,15 @@ export const externalTools = {
   },
   read_conversation: {
     description:
-      'Read 50 saved message/activity entries. Omit anchor for latest; pass the returned older/newer anchor to page. Includes public turn activity and deepReviews for report runs on this page, with summaryMessage, secondOpinionVerdicts, both full assessments, and original/final resume Markdown.',
-    schema: z.object({ conversationId, anchor: z.string().max(200).optional() }).strict(),
+      'Read 50 saved message/activity entries. Omit anchor for latest; pass older/newer anchor to page. deepReviews contains at most one full review referenced on that page, with summaryMessage, secondOpinionVerdicts, both assessments, and original/final resume Markdown. Keep the same anchor and pass nextReviewOffset as reviewOffset for older reviews, or deepReviews[0].nextOffset as subagentOffset for more detailed opinions.',
+    schema: z
+      .object({
+        conversationId,
+        anchor: z.string().max(200).optional(),
+        reviewOffset: page.offset,
+        subagentOffset: page.offset,
+      })
+      .strict(),
   },
   read_run: {
     description:

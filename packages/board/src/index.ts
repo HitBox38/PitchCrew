@@ -19,6 +19,7 @@ export type { LifecycleMode } from './board/lifecycle.ts';
 export { digestPacket, digestArtifacts } from './board/helpers.ts';
 export { currentExportApproval } from './board/approvals.ts';
 export {
+  conversationReviewPage,
   deepReviewDetail,
   deepReviewSecondOpinionVerdicts,
   listDeepReviews,
