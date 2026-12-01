@@ -114,7 +114,7 @@ it('skips every queued Writer follow-up made stale by a draft and runs the Revie
       { status: 'completed', error: '' },
       ...Array(10).fill({
         status: 'cancelled',
-        error: 'The queued draft was skipped because the job is now in in_review.',
+        error: 'The queued draft was skipped because the job status is in review.',
       }),
     ]);
   expect(
@@ -138,7 +138,7 @@ it.each([
   {
     withdrawn: true,
     status: 'cancelled',
-    error: 'The queued draft was skipped because the job is now in withdrawn.',
+    error: 'The queued draft was skipped because the job status is withdrawn.',
   },
   { withdrawn: false, status: 'failed', error: 'Could not write run instructions.' },
 ])(
