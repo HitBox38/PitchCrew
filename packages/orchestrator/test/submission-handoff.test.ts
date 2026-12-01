@@ -121,6 +121,37 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
     expect((await request(path, 'POST', { method: 'manual' })).response.status).toBe(200);
     expect(await usages()).toEqual(publishedExport);
   });
+  it('reuses published files without another event when saving the export record fails', async () => {
+    const { request, daemon, approval, usages } = await prepare();
+    await request(`/approvals/${approval.id}/decide`, 'POST', { approved: true });
+    const board = daemon.service.board;
+    const record = board.record;
+    let publishedDirectory: string | undefined;
+    const failExportRecord = vi.spyOn(board, 'record').mockImplementation((kind, data, ...args) => {
+      if (kind === 'approval' && 'exportDirectory' in data && data.exportDirectory) {
+        publishedDirectory = data.exportDirectory;
+        throw new Error('Fictional approval persistence failure');
+      }
+      return record(kind, data, ...args);
+    });
+
+    const path = `/approvals/${approval.id}/submit`;
+    const failed = await request<{ error: string }>(path, 'POST', { method: 'manual' });
+    expect(failed.response.status).toBe(400);
+    expect(failed.result.error).toBe('Fictional approval persistence failure');
+    expect(board.get<Approval>('approval', approval.id).exportDirectory).toBeUndefined();
+    expect(publishedDirectory).toBeDefined();
+    expect(await readFile(join(publishedDirectory!, 'Example_Candidate_CV.md'), 'utf8')).toContain(
+      'Built React interfaces.',
+    );
+    expect(await usages()).toEqual(publishedExport);
+
+    failExportRecord.mockRestore();
+    const recovered = await request<Approval>(path, 'POST', { method: 'manual' });
+    expect(recovered.response.status).toBe(200);
+    expect(recovered.result.exportDirectory).toBe(publishedDirectory);
+    expect(await usages()).toEqual(publishedExport);
+  });
   it('checks agent setup before exporting and deduplicates concurrent preparation requests', async () => {
     const { request, daemon, approval, card, usages } = await prepare();
     await request(`/approvals/${approval.id}/decide`, 'POST', { approved: true });
