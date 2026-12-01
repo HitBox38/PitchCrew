@@ -2,12 +2,17 @@ import { runLifecycle } from '@pitchcrew/core';
 import {
   changeJobState,
   conversationHistory,
-  exportApprovalRequest,
+  conversationReviewPage,
+  deepReviewDetail,
+  deepReviewSecondOpinionVerdicts,
   deleteJob,
+  exportApprovalRequest,
+  listDeepReviews,
+  runHeaders,
   updateJobDetails,
   runsWithStatus,
 } from '@pitchcrew/board';
-import type { Card, Conversation, Role, Run, RunActivity } from '@pitchcrew/core';
+import type { Card, Conversation, DeepReview, Role, Run, RunActivity } from '@pitchcrew/core';
 import { externalTools } from '@pitchcrew/mcp/external/tools';
 import { readProfile } from '@pitchcrew/packet';
 import { z } from 'zod';
@@ -16,6 +21,7 @@ import { createConversation } from '../crew/conversations.ts';
 import { sendConversation } from '../crew/conversation-queue.ts';
 import { chatSubmissionIdentity } from '../crew/chat-submissions.ts';
 import { startDeepReview } from '../crew/deep-reviews/index.ts';
+import { deepReviewSummaryHeading, reviewSummaryMessage } from '../crew/deep-reviews/summary.ts';
 import { workspaceQueue } from '../crew/queue/projection.ts';
 import { activeRuns } from '../crew/queue/queries.ts';
 import { assertProfileReady, changeProfile } from '../profile-sources/mutation.ts';
@@ -52,6 +58,12 @@ const visibleActivity = (entries: RunActivity[] | undefined) =>
     startedAt,
     finishedAt,
   }));
+const reviewFailure = (status: DeepReview['status'] | Run['status']) => {
+  if (status === 'failed') return 'Deep review failed.';
+  if (status === 'cancelled') return 'Deep review cancelled.';
+};
+const reviewRunFailure = (run: Pick<Run, 'deepReviewId' | 'status'>) =>
+  run.deepReviewId ? reviewFailure(run.status) : undefined;
 const visibleRun = (context: CrewContext, run: Run) => ({
   id: run.id,
   cardId: run.cardId,
@@ -59,12 +71,27 @@ const visibleRun = (context: CrewContext, run: Run) => ({
   roleId: run.roleId,
   status: run.status,
   mode: run.mode,
-  message: run.message,
+  message: reviewRunFailure(run) ?? run.message,
   startedAt: run.startedAt,
   finishedAt: run.finishedAt,
   activity: visibleActivity(context.runActivities.get(run.id)?.entries ?? run.activity),
   activityTruncated: context.runActivities.get(run.id)?.truncated ?? run.activityTruncated,
 });
+// Keep the summary and verdicts early for clients that preview only the start of a result.
+const externalReviewDetail = (context: CrewContext, report: DeepReview, offset = 0) => {
+  const failure =
+    reviewFailure(report.status) ?? (report.error ? 'Deep review incomplete.' : undefined);
+  const publicReport = failure ? { ...report, error: failure, summary: failure } : report;
+  const detail = deepReviewDetail(context.board, publicReport, offset);
+  return {
+    summaryMessage: reviewSummaryMessage(publicReport),
+    secondOpinionVerdicts: deepReviewSecondOpinionVerdicts(context.board, report.id),
+    ...detail,
+    subagents: detail.subagents.map((child) =>
+      child.error ? { ...child, error: 'Second opinion did not complete.' } : child,
+    ),
+  };
+};
 const idleCard = (context: CrewContext, id: string) => {
   const card = context.board.get<Card>('card', id);
   if (
@@ -136,10 +163,14 @@ export const externalCall = async (
       );
     }
     case 'read_job': {
-      const { cardId } = externalTools.read_job.schema.parse(data);
+      const { cardId, reviewOffset, subagentOffset } = externalTools.read_job.schema.parse(data);
       const saved = context.board.get<Card>('card', cardId);
       const { sourceHtml: _sourceHtml, ...card } = saved;
+      const { reviews, nextOffset } = listDeepReviews(context.board, cardId, reviewOffset, 1);
+      const report = reviews[0] && context.board.get<DeepReview>('deep_review', reviews[0].id);
       return {
+        deepReview: report ? externalReviewDetail(context, report, subagentOffset) : null,
+        nextReviewOffset: nextOffset,
         card: { ...card, currentExportApproval: exportApprovalRequest(context.board, saved) },
         briefDecision: externalBrief(card).briefDecision,
         fitStatus: fitStatus(context, card),
@@ -206,16 +237,55 @@ export const externalCall = async (
       const input = externalTools.read_conversation.schema.parse(data);
       context.board.get<Conversation>('conversation', input.conversationId);
       const history = conversationHistory(context.board, input.conversationId, input.anchor);
+      const runIds = history.items.flatMap((item) =>
+        item.kind === 'turn' ? [item.run.id] : item.message.runId ? [item.message.runId] : [],
+      );
+      const runs = runHeaders(context.board, runIds);
+      const reviewIds = [...runs.values()].flatMap((run) =>
+        run.deepReviewId ? [run.deepReviewId] : [],
+      );
+      const { reviewId, nextReviewOffset } = conversationReviewPage(
+        context.board,
+        input.conversationId,
+        reviewIds,
+        input.reviewOffset,
+      );
+      const report = reviewId && context.board.get<DeepReview>('deep_review', reviewId);
       return {
+        deepReviews: report ? [externalReviewDetail(context, report, input.subagentOffset)] : [],
+        nextReviewOffset,
         ...history,
-        items: history.items.map((item) =>
-          item.kind === 'turn' ? { ...item, run: visibleRun(context, item.run) } : item,
-        ),
+        items: history.items.map((item) => {
+          if (item.kind === 'turn') return { ...item, run: visibleRun(context, item.run) };
+          const { message } = item;
+          const run = message.runId ? runs.get(message.runId) : undefined;
+          const failure = run && reviewRunFailure(run);
+          if (
+            !failure ||
+            message.from !== run?.roleId ||
+            !message.content.startsWith(deepReviewSummaryHeading)
+          )
+            return item;
+          const savedHeading = `${deepReviewSummaryHeading} ${run.message}\n`;
+          const remainder = message.content.startsWith(savedHeading)
+            ? `\n${message.content.slice(savedHeading.length)}`
+            : '';
+          return {
+            ...item,
+            message: { ...message, content: `${deepReviewSummaryHeading} ${failure}${remainder}` },
+          };
+        }),
       };
     }
     case 'read_run': {
-      const { runId } = externalTools.read_run.schema.parse(data);
-      return { run: visibleRun(context, context.board.get<Run>('run', runId)) };
+      const { runId, subagentOffset } = externalTools.read_run.schema.parse(data);
+      const run = context.board.get<Run>('run', runId);
+      const report =
+        run.deepReviewId && context.board.get<DeepReview>('deep_review', run.deepReviewId);
+      return {
+        deepReview: report ? externalReviewDetail(context, report, subagentOffset) : null,
+        run: visibleRun(context, run),
+      };
     }
     case 'read_message_receipt': {
       const { conversationId, clientRequestId } =

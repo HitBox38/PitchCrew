@@ -35,7 +35,7 @@ const prepared = async () => {
 afterEach(cleanup);
 const clearDocuments = { reports: [], errors: [], warnings: [], repairable: [] };
 
-it('queues one correction from a group delivery into an isolated draft with before/after and guide provenance', async () => {
+it('queues one long correction from a group delivery into an isolated draft with before/after and guide provenance', async () => {
   const { daemon, request, card } = await prepared();
   vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue(clearDocuments);
   const writer = daemon.service.board.get<Role>('role', 'writer');
@@ -66,9 +66,16 @@ it('queues one correction from a group delivery into an isolated draft with befo
     participants: ['writer', 'reviewer'],
     cardId: card.id,
   });
+  const brief =
+    'Rewrite the entire resume.\n' +
+    'Tie each section to the confirmed role requirements and preserve verified facts.\n'.repeat(
+      25,
+    ) +
+    'End with a focused skills section.';
+  const preference = 'Prefer role-specific evidence and concrete openings. '.repeat(25).trim();
   const delivery = (
     await request<ChatRequest>(`/conversations/${group.id}/messages`, 'POST', {
-      content: 'Please remove the generic opening. RAW-CHAT-DATA-SHOULD-NOT-BE-DRAFT-CONTEXT',
+      content: `${brief}\nRAW-CHAT-DATA-SHOULD-NOT-BE-DRAFT-CONTEXT`,
     })
   ).result;
   await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(2));
@@ -76,8 +83,8 @@ it('queues one correction from a group delivery into an isolated draft with befo
     input: {
       action: 'writing_correct',
       messageId: delivery.messageId,
-      quote: 'Please remove the generic opening.',
-      preference: 'Remove generic openings',
+      quote: brief,
+      preference,
       scope: 'resume',
       writerId: 'writer',
     },
@@ -142,11 +149,12 @@ it('queues one correction from a group delivery into an isolated draft with befo
   await waitForSnapshot(request, (s) => s.tasks.length === 1 && s.tasks[0].status === 'completed');
   expect(launches).toHaveLength(1);
   expect(launches[0].purpose).toBe('application-draft');
-  expect(launches[0].request).toBe('Please remove the generic opening.');
+  expect(launches[0].request).toBe(brief);
   expect(launches[0].writingGuide?.preferences[0].text).toBe('Prefer concrete openings.');
   expect(JSON.stringify(launches[0])).not.toContain('RAW-SOURCE-DO-NOT-PASS');
   expect(JSON.stringify(launches[0])).not.toContain('RAW-CHAT-DATA-SHOULD-NOT-BE-DRAFT-CONTEXT');
   const evidence = daemon.service.board.list<WritingCorrection>('writing_correction')[0];
+  expect(evidence).toMatchObject({ instruction: brief, preference, eligible: false });
   expect(evidence.before.resume).toBe(before.resume);
   expect(evidence.after?.resume).toBe(packet.resume);
   const snapshot = (await request<Snapshot>('/snapshot')).result;

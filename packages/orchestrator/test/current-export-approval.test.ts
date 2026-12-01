@@ -1,6 +1,8 @@
 import { Board, digestPacket, saveApplicationContext } from '@pitchcrew/board';
+import { adapters } from '@pitchcrew/adapters';
 import {
   cardInput,
+  type AgentTask,
   type Card,
   type ChatRequest,
   type ComputerApproval,
@@ -125,6 +127,97 @@ it.each(['agreed', 'awaiting_approval'] as const)(
     expect(board.list('approval')).toHaveLength(1);
   },
 );
+
+const startReviewer = async () => {
+  const workspace = await fixture();
+  const { service, card, request } = workspace;
+  const turns = heldTurns();
+  const thread = service.createConversation({
+    title: 'Application review',
+    participants: ['reviewer', 'submitter'],
+    cardId: card.id,
+  });
+  const sent = await request(`/conversations/${thread.id}/messages`, 'POST', {
+    content: '@reviewer Check the packet.',
+  });
+  expect(sent.response.status).toBe(202);
+  await vi.waitFor(() => expect(turns).toHaveLength(1));
+  const token = turns[0].token;
+  const handoff = {
+    roleId: 'submitter',
+    conversationId: thread.id,
+    content: 'Check the form answers. No browser action requested.',
+  };
+  return { ...workspace, thread, turns, token, handoff };
+};
+
+it('requires a current approved export for role-initiated Submitter work and respects a user pause', async () => {
+  const { service, board, approval, card, request, turns, token, handoff } = await startReviewer();
+  for (const action of ['message', 'invoke']) {
+    await expect(service.agentCall(token, action, handoff)).rejects.toThrow(
+      'Approve the current packet for export',
+    );
+  }
+  await expect(
+    service.agentCall(token, 'delegate_round', { input: { delegates: [handoff] } }),
+  ).rejects.toThrow('Approve the current packet for export');
+  expect(board.list('task')).toEqual([]);
+
+  board.decideApproval(approval.id, true);
+  const queuePath = `/queue/${encodeURIComponent(`job:${card.id}`)}`;
+  expect((await request(queuePath, 'PUT', { action: 'pause' })).response.ok).toBe(true);
+  await expect(service.agentCall(token, 'message', handoff)).rejects.toThrow(
+    'Resume the job queue',
+  );
+  expect(board.list('task')).toEqual([]);
+  expect((await request(queuePath, 'PUT', { action: 'resume' })).response.ok).toBe(true);
+  const { task } = (await service.agentCall(token, 'message', {
+    ...handoff,
+    content: 'Prepare the approved application.',
+  })) as { task: AgentTask };
+  expect(task).toMatchObject({ status: 'queued', runId: null });
+  turns[0].complete();
+  await vi.waitFor(() => expect(turns).toHaveLength(2));
+  expect(turns[1].context.role.id).toBe('submitter');
+  turns[1].complete();
+});
+
+it('cancels queued Submitter work when the approved packet is no longer current at dispatch', async () => {
+  const { service, board, card, approval, turns, token, handoff } = await startReviewer();
+  board.decideApproval(approval.id, true);
+  const { task } = (await service.agentCall(token, 'message', handoff)) as { task: AgentTask };
+  board.updateCard(card.id, { packet: { ...packet, note: 'Changed packet' } }, 'user', 'Edit');
+  turns[0].complete();
+  await vi.waitFor(() =>
+    expect(board.get<AgentTask>('task', task.id)).toMatchObject({
+      status: 'cancelled',
+      runId: null,
+      error: expect.stringContaining('Approve the current packet for export'),
+    }),
+  );
+  expect(board.list<Run>('run').map((run) => run.roleId)).toEqual(['reviewer']);
+});
+
+it('keeps mentions of Submitter in agent replies informational even after approval', async () => {
+  const { service, board, card, approval, request } = await fixture();
+  board.decideApproval(approval.id, true);
+  vi.spyOn(adapters.demo, 'chat').mockResolvedValue({
+    reply: 'I checked the form answers with @submitter in mind. No browser action requested.',
+  });
+  const thread = service.createConversation({
+    title: 'Application review',
+    participants: ['reviewer', 'submitter'],
+    cardId: card.id,
+  });
+  const sent = await request(`/conversations/${thread.id}/messages`, 'POST', {
+    content: '@reviewer Check the packet.',
+  });
+  expect(sent.response.status).toBe(202);
+  await waitForSnapshot(request, (snapshot) =>
+    snapshot.runs.some((run) => run.roleId === 'reviewer' && run.status === 'completed'),
+  );
+  expect(board.list('task')).toEqual([]);
+});
 
 it('exposes the same current approval to read_job and the attached Submitter, with a separate final decision', async () => {
   const { service, board, card, approval, readJob } = await fixture();
