@@ -4,6 +4,7 @@ import type {
   AgentTask,
   Card,
   ChatContext,
+  ChatMessage,
   ChatRequest,
   ChatResult,
   DeepReview,
@@ -122,6 +123,15 @@ it('skips every queued Writer follow-up made stale by a draft and runs the Revie
       .slice(1)
       .every((task) => task.runId === null),
   ).toBe(true);
+  expect(
+    board
+      .list<ChatMessage>('message')
+      .filter(
+        (message) =>
+          message.from === 'system' &&
+          message.content === 'The queued draft was skipped because the job status is in review.',
+      ),
+  ).toHaveLength(1);
   await expect
     .poll(() => board.list<AgentTask>('task').find((task) => task.roleId === 'reviewer')?.status)
     .toBe('completed');
@@ -133,6 +143,49 @@ it('skips every queued Writer follow-up made stale by a draft and runs the Revie
     'application-review',
   ]);
 }, 20_000);
+
+it('pauses the job queue if a Writer follow-up finds the job stranded in drafting', async () => {
+  const { daemon, request, card } = await shortlistedCard();
+  const { board } = daemon.service;
+  const turns = heldChat();
+  const run = vi.spyOn(adapters.demo, 'run');
+  const thread = daemon.service.createConversation({
+    title: 'Application work',
+    participants: ['scout'],
+    cardId: card.id,
+  });
+  await request(`/conversations/${thread.id}/messages`, 'POST', {
+    content: 'Coordinate drafting.',
+  });
+  await vi.waitFor(() => expect(turns).toHaveLength(1));
+  const token = turns[0]!.context.mcp.env.PITCHCREW_RUN_TOKEN;
+  await daemon.service.agentCall(token, 'invoke', {
+    roleId: 'writer',
+    content: 'Draft the packet.',
+    mode: 'workflow',
+  });
+  await daemon.service.agentCall(token, 'invoke', {
+    roleId: 'reviewer',
+    content: 'Review the saved packet.',
+    mode: 'workflow',
+  });
+  board.move(card.id, 'drafting', 'orchestrator');
+  turns[0]!.complete();
+
+  const reason =
+    'The job is still marked as drafting. Move it to Changes requested, then retry the draft.';
+  await expect
+    .poll(() => board.list<AgentTask>('task').find((task) => task.roleId === 'writer'))
+    .toMatchObject({ status: 'failed', error: reason, runId: null });
+  expect(
+    board.list<WorkQueue>('work_queue').find((queue) => queue.cardId === card.id),
+  ).toMatchObject({ paused: true, pauseKind: 'failed', reason });
+  expect(board.list<AgentTask>('task').find((task) => task.roleId === 'reviewer')).toMatchObject({
+    status: 'queued',
+    runId: null,
+  });
+  expect(run).not.toHaveBeenCalled();
+});
 
 it.each([
   {

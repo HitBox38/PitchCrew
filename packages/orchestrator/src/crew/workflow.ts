@@ -99,6 +99,10 @@ const startRunPrepared = async (
     throw new Error('Choose a Scout and draft a packet before reevaluating.');
   if (card.owner) throw new Error('This application is owned by another run.');
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
+  if (seat === 'writer' && card.state === 'drafting')
+    throw new Error(
+      'The job is still marked as drafting. Move it to Changes requested, then retry the draft.',
+    );
   assertApplicationRuntime(role);
   const skip = !packetEvaluation && queuedWorkflowStateSkip(role, card);
   if (skip) throw new StaleWorkflowError(skip);

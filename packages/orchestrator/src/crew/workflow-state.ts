@@ -21,6 +21,7 @@ export const queuedWorkflowStateSkip = (
   if (
     workflowSeat(role) === 'writer' &&
     card.state !== 'lead' &&
+    card.state !== 'drafting' &&
     !cardLifecycle.is('draftable', card.state)
   )
     return `The queued draft was skipped because the job status is ${card.state.replaceAll('_', ' ')}.`;

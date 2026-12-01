@@ -70,7 +70,7 @@ A failed request pauses only its own job or standalone conversation queue and re
 
 The failed entry offers **Retry** or **Skip and continue**. Codex gets one additional launch within the same run if the required Pitchcrew MCP handshake times out before the CLI emits any session or turn events. If that attempt fails, the queue pauses as usual. Continuing after a skip still checks the remaining requests' prerequisites and approval gates.
 
-When a queued Writer workflow follow-up reaches dispatch after the job has moved past drafting eligibility, it is recorded as skipped with the current job status and the queue continues. A lead still waits for shortlisting. An explicit **Draft application** follows the prerequisite rules below at dispatch. If the job is withdrawn during setup, for example, the delivery is recorded as skipped and the queue continues.
+When a queued Writer workflow follow-up reaches dispatch after the job has moved past drafting eligibility, it is recorded as skipped with the current job status and the queue continues. Identical workflow skips for the same agent and conversation in one dispatch pass share a conversation notice. If the job is stuck in Drafting with no active run when a Writer follow-up tries to launch, the queue pauses so the user can move the job to Changes requested and retry. A lead still waits for shortlisting. An explicit **Draft application** follows the prerequisite rules below at dispatch. If the job is withdrawn during setup, for example, the delivery is recorded as skipped and the queue continues.
 
 ## Stop and resume
 
