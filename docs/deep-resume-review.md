@@ -4,7 +4,7 @@ Pitchcrew offers an optional deep review of a tailored resume for a specific job
 
 ## Start a review
 
-Use **Deep review resume** in job details, or request a deep resume review in chat, including `/hiring-panel`. The job must be shortlisted, awaiting changes, in review, agreed or awaiting export approval. Submitted and closed jobs are not rewritten. Both entry points use the same managed workflow and require the job's confirmed brief and requirements. If chat has no selected job, an inline question asks the user to choose one.
+Use **Deep review resume** in job details, request a deep resume review in Pitchcrew chat (including `/hiring-panel`), or call `pitchcrew_start_deep_review` through a write-enabled external MCP connection. The job must be shortlisted, awaiting changes, in review, agreed or awaiting export approval. All entry points use the same managed workflow and require the job's confirmed brief and requirements. If chat has no selected job, an inline question asks the user to choose one. See [external MCP access](external-mcp.md#tools) for the tool options and run tracking.
 
 Enable an available Writer and Reviewer in Crew. Codex, Claude Code and OpenCode support isolated production application work; development Demo provides deterministic examples. The workflow uses the saved configurations for those workflow seats. It reserves both seats until it completes or waits for user information, preserving ordinary per-role serialization. Temporary child runs and deadline decisions belong to that owning workflow and use fresh isolated CLI executions, not shared native sessions.
 
