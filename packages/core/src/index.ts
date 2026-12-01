@@ -51,7 +51,7 @@ export type { ChatMessage, ChatResult, ChatStreamState, ChatStreamUpdate } from 
 export * from './computer.ts';
 export { currentEventVersion, decodeEvent } from './events.ts';
 export type { BoardEvent } from './events.ts';
-export { packetSchema, resumeReviewPacketSchema } from './packets.ts';
+export { exportApprovalOptions, packetSchema, resumeReviewPacketSchema } from './packets.ts';
 export type {
   ArtifactLayout,
   Packet,

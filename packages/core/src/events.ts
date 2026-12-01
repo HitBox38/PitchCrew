@@ -66,7 +66,8 @@ export const decodeEvent = (raw: string): BoardEvent => {
     event.version !== 40 &&
     event.version !== 41 &&
     event.version !== 42 &&
-    event.version !== 43
+    event.version !== 43 &&
+    event.version !== 44
   )
     throw new Error(`Unsupported event version: ${event.version}`);
   return event;
@@ -117,7 +118,8 @@ export interface BoardEvent {
     | 40
     | 41
     | 42
-    | 43;
+    | 43
+    | 44;
   kind:
     | 'writing_guide'
     | 'writing_correction'
@@ -188,6 +190,7 @@ export interface BoardEvent {
   createdAt: string;
 }
 /**
+ * Version 44 records the job status when a Writer workflow follow-up is queued.
  * Version 43 adds runtime usage-limit metadata to runs and limit pauses to queues.
  * Version 42 adds the optional personal application answer marker to user input requests.
  * Version 41 adds optional exact profile-edit confirmation data to saved user questions.
@@ -195,4 +198,4 @@ export interface BoardEvent {
  * Version 39 adds the Accept edits, Auto and Full access browser modes and the mode that approved an
  * automatic browser action. Versions 1-41 remain readable.
  */
-export const currentEventVersion = 43 as const;
+export const currentEventVersion = 44 as const;

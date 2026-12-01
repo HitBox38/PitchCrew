@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { chatMessageLimit } from './chat.ts';
 
 const writingScope = z.enum(['all', 'resume', 'coverLetter']);
+export const writingGuidePreferenceLimit = 1000;
 export interface WritingPreference {
   id: string;
   text: string;
@@ -99,7 +101,7 @@ export const qualityUserInput = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('preference'),
     revision: z.number().int(),
-    text: z.string().trim().min(1).max(1000),
+    text: z.string().trim().min(1).max(writingGuidePreferenceLimit),
     scope: writingScope,
     id: z.uuid().optional(),
   }),
@@ -150,22 +152,36 @@ export const qualityAgentInput = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('writing_propose'),
     revision: z.number().int(),
-    text: z.string().trim().min(1).max(1000),
+    text: z.string().trim().min(1).max(writingGuidePreferenceLimit),
     scope: writingScope,
     reason: z.string().trim().min(1).max(1500),
   }),
   z.object({
     action: z.literal('writing_correct'),
     messageId: z.uuid(),
-    quote: z.string().trim().min(1).max(1000),
-    preference: z.string().trim().min(1).max(1000),
+    quote: z
+      .string()
+      .trim()
+      .min(1)
+      .max(
+        chatMessageLimit,
+        `quote must be at most ${chatMessageLimit} characters. Ask the user for a shorter complete brief that preserves all requested changes.`,
+      ),
+    preference: z
+      .string()
+      .trim()
+      .min(1)
+      .max(
+        chatMessageLimit,
+        `preference must be at most ${chatMessageLimit} characters. Use a concise preference label. Keep the full rewrite brief in quote.`,
+      ),
     scope: writingScope,
     writerId: z.string().max(48),
   }),
   z.object({
     action: z.literal('writing_explicit'),
     messageId: z.uuid(),
-    text: z.string().trim().min(1).max(1000),
+    text: z.string().trim().min(1).max(writingGuidePreferenceLimit),
     scope: writingScope,
   }),
   z.object({

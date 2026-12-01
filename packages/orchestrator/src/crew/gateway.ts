@@ -1,8 +1,9 @@
-import { currentExportApproval, findRun } from '@pitchcrew/board';
+import { currentExportApproval, exportApprovalRequest, findRun } from '@pitchcrew/board';
 import { briefDecision } from './application-context/decision.ts';
 import { subagentCard } from './deep-reviews/inputs.ts';
 import { qualityAgentAction } from '../quality/agent.ts';
 import { lintRunPacket } from './gateway/packet.ts';
+import { requestExportApproval } from './export-approval.ts';
 import { readCardPage } from './gateway/read-pages.ts';
 import { readCardHistory } from './gateway/card-history.ts';
 import { startDeepReview } from './deep-reviews/index.ts';
@@ -21,6 +22,7 @@ import {
   defaultCapabilities,
   checkLinkedInDraft,
   describePacketRules,
+  exportApprovalOptions,
   workflowSeat,
   draftingCard,
   reviewPerspectiveSchema,
@@ -131,6 +133,24 @@ const conversationRestriction = (
     return 'This turn is waiting for user input. End the turn now.';
 };
 
+const canRequestExportApproval = (
+  context: CrewContext,
+  capability: RunCapability,
+  run: Run | undefined,
+  role: Role,
+) =>
+  !!capability.cardId &&
+  run?.status === 'running' &&
+  run.mode === 'chat' &&
+  !run.purpose &&
+  !run.routineId &&
+  run.cardId === capability.cardId &&
+  run.roleId === capability.roleId &&
+  role.enabled &&
+  workflowSeat(role) === 'reviewer' &&
+  !runIsDelegate(context, run) &&
+  !conversationRestriction(context, capability, run, 'request_export_approval');
+
 const dispatchAgentCall = async (
   context: CrewContext,
   token: string,
@@ -155,6 +175,7 @@ const dispatchAgentCall = async (
     return {
       purpose: activeRun.purpose ?? null,
       delegate: runIsDelegate(context, activeRun),
+      requestExportApproval: canRequestExportApproval(context, capability, activeRun, role),
       // Read discovery grants once. Individual tool calls still check the live role and run.
       toolPermissions:
         isolated ||
@@ -416,6 +437,33 @@ const dispatchAgentCall = async (
       error: state.error,
       summary: describePacketRules(state.rules),
     };
+  }
+  if (action === 'request_export_approval') {
+    const authorize = () => {
+      if (
+        context.capabilities.get(token) !== capability ||
+        context.controllers.get(capability.runId)?.signal.aborted ||
+        !canRequestExportApproval(
+          context,
+          capability,
+          findRun(context.board, capability.runId),
+          requireRole(context, capability.roleId),
+        )
+      )
+        throw new Error(
+          'Export approval requests require an active Reviewer chat for the attached job.',
+        );
+      return capability.roleId;
+    };
+    authorize();
+    const card = context.board.get<Card>('card', capability.cardId!);
+    const { formats, layout } = exportApprovalOptions.parse(toolInput(data));
+    let approval = exportApprovalRequest(context.board, card);
+    if (!approval && formats) {
+      await requestExportApproval(context, card, formats, layout, authorize);
+      approval = exportApprovalRequest(context.board, context.board.get<Card>('card', card.id));
+    }
+    return { approval: approval && { id: approval.id, status: approval.status } };
   }
   if (action === 'export') {
     const approval = context.board.get<Approval>('approval', String(data.approvalId));

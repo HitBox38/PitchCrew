@@ -8,6 +8,7 @@ import {
   finishChatActivity,
 } from './chat-activity.ts';
 import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
+import { assertSubmitterExport } from './queue/submitter.ts';
 import { ensureQueue, patchQueue, runLane } from './queue/state.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { documentReviewCycle } from '../quality/repair.ts';
@@ -33,6 +34,7 @@ import {
   workflowSeat,
   type AgentTask,
   type Card,
+  type ChatMessage,
   type Conversation,
   type ChatRequest,
   type ProfileFile,
@@ -54,7 +56,14 @@ import { assertApplicationRuntime } from './application-context/runtime.ts';
 import { applicationUserAnswers } from './application-context/answers.ts';
 import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
-import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
+import {
+  StaleWorkflowError,
+  queuedWorkflowStateSkip,
+  writerAwaitsReview,
+} from './workflow-state.ts';
+
+const strandedDraftMessage =
+  'The job is still marked as drafting. Move it to Changes requested, then retry the draft.';
 
 const startRunPrepared = async (
   crewContext: CrewContext,
@@ -88,6 +97,9 @@ const startRunPrepared = async (
       correction.after)
   )
     throw new Error('The correction draft changed. Request a fresh correction.');
+  const correctionRequest = correction
+    ? crewContext.board.get<ChatMessage>('message', correction.messageId).content
+    : undefined;
   if (!role.enabled) throw new Error('Enable this role in Crew first.');
   if (!crewContext.runtimes.find((r) => r.id === role.runtime)?.available)
     throw new Error('This runtime is not installed. Check Crew settings.');
@@ -98,7 +110,12 @@ const startRunPrepared = async (
     throw new Error('Choose a Scout and draft a packet before reevaluating.');
   if (card.owner) throw new Error('This application is owned by another run.');
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
+  if (seat === 'writer' && card.state === 'drafting') throw new Error(strandedDraftMessage);
   assertApplicationRuntime(role);
+  const skip = !packetEvaluation && queuedWorkflowStateSkip(role, card, task);
+  if (skip) throw new StaleWorkflowError(skip);
+  if (task && writerAwaitsReview(role, card))
+    throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
   const applicationContext =
     seat === 'scout' ? assertExtractedContext(card) : assertConfirmedContext(card);
   const userAnswers = applicationUserAnswers(
@@ -118,11 +135,8 @@ const startRunPrepared = async (
     writer: cardLifecycle.is('draftable', card.state),
     reviewer: cardLifecycle.is('reviewable', card.state),
   };
-  if (!packetEvaluation && !allowed[seat]) {
-    const skip = workflowStateSkip(role, card);
-    if (skip) throw new StaleWorkflowError(skip);
+  if (!packetEvaluation && !allowed[seat])
     throw new Error(`The ${roleId} cannot run on a card in ${card.state}.`);
-  }
   const sourceThread =
     task?.threadId ??
     (delivery
@@ -186,6 +200,21 @@ const startRunPrepared = async (
   await crewContext.writeRunInstructions(dir, role, skills);
   if (ensureQueue(crewContext, run.threadId!, run.rootRunId).paused)
     throw new QueueBusyError('This queue was paused while the action was starting.');
+  const currentCard = crewContext.board.get<Card>('card', cardId);
+  const hasActiveRun = crewContext.board.hasActiveRun(cardId);
+  if (!packetEvaluation && currentCard.state !== card.state) {
+    if (seat === 'writer' && currentCard.state === 'drafting') {
+      if (hasActiveRun)
+        throw new Error(
+          'Another run started drafting this job during setup. Wait for it to finish, then retry the draft.',
+        );
+      if (!currentCard.owner) throw new Error(strandedDraftMessage);
+    }
+    const skip = queuedWorkflowStateSkip(role, currentCard, task);
+    if (skip) throw new StaleWorkflowError(skip);
+    if (task && writerAwaitsReview(role, currentCard))
+      throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
+  }
   if (
     crewContext.closing ||
     crewContext.profileWriting ||
@@ -193,17 +222,16 @@ const startRunPrepared = async (
     (task &&
       (crewContext.board.get<AgentTask>('task', task.id).status !== 'queued' ||
         !crewContext.taskPermissionsAllow(task))) ||
-    crewContext.board.hasActiveRun(cardId) ||
-    crewContext.board.get<Card>('card', cardId).state !== card.state ||
-    Boolean(crewContext.board.get<Card>('card', cardId).owner) ||
-    (packetEvaluation &&
-      packetDigest(crewContext.board.get<Card>('card', cardId)) !== run.inputPacketDigest) ||
-    crewContext.board.get<Card>('card', cardId).applicationContext?.revision !==
-      applicationContext.revision ||
+    hasActiveRun ||
+    currentCard.state !== card.state ||
+    Boolean(currentCard.owner) ||
+    (packetEvaluation && packetDigest(currentCard) !== run.inputPacketDigest) ||
+    currentCard.applicationContext?.revision !== applicationContext.revision ||
     crewContext.configuring.has(roleId) ||
     JSON.stringify(requireRole(crewContext, roleId)) !== JSON.stringify(storedRole)
   )
     throw new Error('This application changed or was claimed by another run. Refresh and retry.');
+  if (task) assertSubmitterExport(crewContext, roleId, cardId);
   const controller = new AbortController();
   crewContext.controllers.set(run.id, controller);
   const token = randomUUID();
@@ -225,7 +253,7 @@ const startRunPrepared = async (
   startTaskRun(crewContext, run);
   const context = {
     writingGuide: run.writingGuide,
-    request: correction?.instruction,
+    request: correctionRequest,
     deadline: { expiresAt: Date.now() + 30 * 60_000 },
     card: draftingCard(crewContext.board.get<Card>('card', cardId), run.purpose),
     purpose: run.purpose,
@@ -415,33 +443,34 @@ export const applyResult = async (
   }
   if (result.role === 'reviewer') {
     const card = crewContext.board.get<Card>('card', cardId);
-    if (!card.packet) throw new Error('No packet to review.');
-    const check = await crewContext.packetRules.check(card.packet, profile);
+    const packet = card.packet;
+    if (!packet) throw new Error('No packet to review.');
+    const check = await crewContext.packetRules.check(packet, profile);
     assertCurrent();
     if (
       !crewContext.board.get<Card>('card', cardId).packet ||
       digestPacket(cardId, crewContext.board.get<Card>('card', cardId).packet!) !==
-        digestPacket(cardId, card.packet)
+        digestPacket(cardId, packet)
     )
       throw new Error('Packet changed during review.');
     const missing = missingPersonalAnswers(context).map(
       (r) => `Answer required personal question: ${r.question}`,
     );
-    // Reviewer feedback still fails the review; rule warnings are shown without blocking.
-    const passed =
-      result.passed &&
-      check.errors.length === 0 &&
-      result.feedback.length === 0 &&
-      missing.length === 0;
+    const blockers = [
+      ...check.errors,
+      ...missing,
+      ...result.feedback.map((item) => item.trim()).filter(Boolean),
+    ];
+    if (!result.passed && !blockers.length)
+      throw new Error('Reviewer did not include blocking corrections. Run the review again.');
+    const passed = result.passed && blockers.length === 0;
     if (passed && !result.summary)
       throw new Error(
         'Reviewer passed the packet without a summary for you. Run the review again.',
       );
     const feedback = [
       ...new Set([
-        ...check.errors,
-        ...missing,
-        ...result.feedback,
+        ...blockers,
         ...warningFeedback(result.suggestions ?? []),
         ...warningFeedback(check.warnings),
       ]),
@@ -453,27 +482,29 @@ export const applyResult = async (
         // Describe server-enforced blockers when they override the agent's verdict.
         changeSummary: passed === result.passed ? result.changeSummary : undefined,
       },
-      card.packet,
+      packet,
     );
-    crewContext.board.updateCard(
-      cardId,
-      {
-        feedback,
-        packetContextRevision: context.revision,
-        packetReview: passed
-          ? {
-              contextRevision: context.revision,
-              packetDigest: digestPacket(cardId, card.packet),
-              runId: evidence?.runId ?? 'local-review',
-              reviewedAt: new Date().toISOString(),
-              summary: result.summary,
-            }
-          : undefined,
-      },
-      role.id,
-      `${passed ? 'Reviewer approved the packet' : 'Reviewer requested changes'}: ${reviewSummary}`,
-    );
-    crewContext.board.move(cardId, passed ? 'agreed' : 'changes_requested', role.id);
+    crewContext.board.db.transaction(() => {
+      crewContext.board.updateCard(
+        cardId,
+        {
+          feedback,
+          packetContextRevision: context.revision,
+          packetReview: passed
+            ? {
+                contextRevision: context.revision,
+                packetDigest: digestPacket(cardId, packet),
+                runId: evidence?.runId ?? 'local-review',
+                reviewedAt: new Date().toISOString(),
+                summary: result.summary,
+              }
+            : undefined,
+        },
+        role.id,
+        `${passed ? 'Reviewer approved the packet' : 'Reviewer requested changes'}: ${reviewSummary}`,
+      );
+      crewContext.board.move(cardId, passed ? 'agreed' : 'changes_requested', role.id);
+    })();
   }
 };
 export const cancelRun = (context: CrewContext, id: string): void => {

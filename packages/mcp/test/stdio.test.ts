@@ -69,6 +69,7 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
         cardId: card.id,
         roleId: 'reviewer',
         runtime: 'demo',
+        mode: 'chat',
         status: 'running',
         message: 'Fixture capability',
         startedAt: '',
@@ -133,6 +134,10 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
       truncated: false,
     });
     const listed = await client.listTools();
+    expect(
+      (await client.callTool({ name: 'pitchcrew_request_export_approval', arguments: {} }))
+        .structuredContent,
+    ).toEqual({ approval: { id: approval.id, status: 'pending' } });
     expect(listed.tools.map((tool) => tool.name).sort()).toEqual(
       [
         'pitchcrew_check_linkedin_draft',
@@ -145,6 +150,7 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
         'pitchcrew_recall_memory',
         'pitchcrew_save_memory',
         'pitchcrew_export_packet',
+        'pitchcrew_request_export_approval',
         'pitchcrew_list_connectors',
         'pitchcrew_list_roles',
         'pitchcrew_get_card',
@@ -505,6 +511,9 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
       expect(moved.isError, JSON.stringify(moved)).not.toBe(true);
       expect(moved.structuredContent).toMatchObject({ card: { id: disposable.id, state } });
     }
+    // Corrections require ordinary chat even when the original token is still active.
+    const fixtureRun = board.get<import('@pitchcrew/core').Run>('run', 'fixture');
+    board.record('run', { ...fixtureRun, mode: 'workflow' }, 'reviewer', 'Fixture workflow');
     const corrected = await client.callTool({
       name: 'pitchcrew_update_job',
       arguments: {
@@ -513,9 +522,7 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
       },
     });
     expect(corrected.isError, JSON.stringify(corrected)).toBe(true);
-    // The original capability is a workflow fixture; corrections require ordinary chat.
-    const fixtureRun = board.get<import('@pitchcrew/core').Run>('run', 'fixture');
-    board.record('run', { ...fixtureRun, mode: 'chat' }, 'reviewer', 'Fixture chat');
+    board.record('run', fixtureRun, 'reviewer', 'Fixture chat');
     const savedCorrection = await client.callTool({
       name: 'pitchcrew_update_job',
       arguments: {

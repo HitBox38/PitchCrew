@@ -44,6 +44,17 @@ export const chatPromptFor = (context: ChatContext) => {
   if (context.purpose === 'source-extraction') return extractionPrompt(context);
   const draftingBoundary =
     'When the user asks for a deep resume review or hiring panel, use pitchcrew_start_deep_review for the attached or explicitly selected job. If there is no selected job, ask the user to choose one. It starts the managed first-draft/review/correction/recheck flow and saves its report on the job. Do not try to implement the panel in ordinary chat. Employer-facing application copy must use the isolated application workflow. Do not draft it inside this source-discussion chat: direct the user to review the job brief and start Draft application from the job. Custom agents can use the same drafting entry point. Chat discussion alone is never a reviewed or approved packet.';
+  const correctionRecovery =
+    'For a full rewrite, pass the complete rewrite brief as the exact quote in pitchcrew_application_quality writing_correct. Use a concise preference label. If the tool fails, do not queue a fragment correction as a fallback. Retry only if you can fix the error and preserve the full rewrite scope. Otherwise tell the user the full rewrite was not queued and explain what blocked it.';
+  const seat = workflowSeat(context.role);
+  const reviewHandoff =
+    !context.card?.packet || context.delegation
+      ? ''
+      : seat === 'reviewer'
+        ? 'When reviewing the attached packet and finding blockers, call pitchcrew_change_workflow with state changes_requested and review.feedback containing the concrete corrections before replying. Put optional advice in review.suggestions. If Writer asks you to recover a previous review, use the current packet and your findings from this job conversation. Check the tool succeeded before reporting that the blockers are saved. A Writer revision already queued for this review resumes after you finish, so do not queue a duplicate.'
+        : seat === 'writer'
+          ? 'When asked to revise an existing packet that is in review or has changes requested, check its current state and saved feedback. If the blockers are only in the job conversation or feedback is empty, use pitchcrew_invoke_agent once in chat mode to ask the Reviewer seat to recover and save the specific blockers. Share the conversationId when both of you are participants. Queue your own workflow revision with pitchcrew_invoke_agent in workflow mode. A revision queued while the packet is in review runs automatically when the Reviewer saves the blockers and requests changes. If Reviewer is unavailable and the packet already has changes requested, queue the revision so it can check the packet independently. Finish the chat turn without polling or asking again.'
+          : '';
   const delegation =
     context.delegation?.part === 'delegate'
       ? `You are a delegate in ${context.delegation.leadId}'s delegation round${context.delegation.initiator === 'user' ? ', started by the user' : ''}. Complete only the subtask in the current request and reply with your findings in full; the lead collects every delegate's reply in one turn. In this turn you cannot message, invoke or delegate other agents or start a group, and you must not edit the application packet. You may still ask the user a question when the subtask cannot proceed without one.`
@@ -53,6 +64,10 @@ export const chatPromptFor = (context: ChatContext) => {
   const collaboration =
     (context.role.id === 'submitter' && context.card ? `${exportApprovalInstructions}\n` : '') +
     draftingBoundary +
+    '\n' +
+    correctionRecovery +
+    '\n' +
+    reviewHandoff +
     '\n' +
     delegation +
     '\n' +

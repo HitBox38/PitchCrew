@@ -7,7 +7,7 @@ const plainNames =
 const reviewerHandoff =
   'When the packet passes, include summary for the user who decides whether to approve it: assessment is your final verdict in one to three plain sentences; highlights are useful facts about this packet (which requirements it leads with, its strongest evidence, choices the user should know about); limitations are known gaps (unanswered optional questions, manual, hidden or uninspected form sections, documents this packet cannot provide); nextSteps are concrete things the user should do before or after approving (files or fields they must supply themselves, details to check against the posting). Each item is one short sentence. Do not restate packet contents or claim anything was exported or submitted. A passing result without summary is rejected. Omit summary when the packet fails; use feedback instead. In this isolated review the returned result is your board handoff: there is no separate handoff tool to call, so never report its absence. Summary items and feedback describe this application and packet, never tools, permissions or Pitchcrew itself; report a real tool problem with pitchcrew_report_technical_problem instead.';
 const writerHandoff =
-  'When you revise an existing packet, include changes: one to eight short sentences describing what changed from the previous draft and which review finding or user answer each change addresses. Omit changes for a first draft.';
+  'When you revise an existing packet, include changes: one to eight short sentences describing what changed from the previous draft and which review finding or user answer each change addresses. If saved feedback is empty, check the existing packet against Profile, the confirmed brief and packet rules, and continue with supported corrections. Omit changes for a first draft.';
 
 /** What Writer and Reviewer tell the user about a packet, beyond the packet itself. */
 export const packetHandoffInstructions = (seat: string | null, context: RunContext) => {
@@ -34,10 +34,12 @@ const characters = (field: keyof typeof packetTextLimits) =>
 // The schema rejects an oversized or non-string field, so the Writer must know the limits.
 const writerPacketLimits = `Each packet document is one Markdown string within its character limit: ${packetDocuments.map(characters).join(', ')}. packet.note is a concise handoff for the user and Reviewer (drafting decisions, limitations, unanswered questions): write it for this draft instead of appending to an earlier note, keep revision history in changes, and use "" when there is nothing to add.`;
 const exportFileNames = `Start the resume with the user's full name alone as a level-1 heading, copied from Profile and not invented. Export names the resume and cover letter from that heading, for example Ada_Lovelace_CV.pdf and Ada_Lovelace_Cover_Letter.md.`;
+const writerMarkdown =
+  'Use standard Markdown for all packet documents. Replace LaTeX formatting copied from source notes or earlier drafts with Markdown or plain text while preserving the facts. For example, use a dash before dates instead of \\hfill and write & instead of \\&.';
 /** Tells the Writer which packet mode this run is in, so the example and instructions agree. */
 export const writerModeInstructions = (revising: boolean) =>
   `${
     revising
       ? 'This run revises the existing packet: include changes with one to eight non-empty notes.'
       : 'This run writes the first draft: there is no existing packet, so omit the changes field entirely. Never return an empty changes list.'
-  } ${writerPacketLimits} ${exportFileNames}`;
+  } ${writerPacketLimits} ${writerMarkdown} ${exportFileNames}`;

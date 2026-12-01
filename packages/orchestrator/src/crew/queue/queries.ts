@@ -46,6 +46,31 @@ export const findEntity = <T>(
   return findStoredEntity<T>(context.board, kind, id);
 };
 
+const workflowSkipNotice = fixedRead(`
+  SELECT 1 FROM entities AS notice
+  JOIN entities AS parent ON parent.kind = 'run' AND parent.id = json_extract(notice.json, '$.runId')
+  WHERE notice.kind = 'message' AND json_extract(notice.json, '$.threadId') = ?
+    AND json_extract(notice.json, '$.cardId') IS ?
+    AND json_extract(notice.json, '$.from') = 'system'
+    AND json_extract(notice.json, '$.to') = ?
+    AND json_extract(notice.json, '$.content') = ?
+    AND coalesce(json_extract(parent.json, '$.rootRunId'), parent.id) = ?
+  LIMIT 1
+`);
+
+export const hasWorkflowSkipNotice = (
+  context: CrewContext,
+  task: AgentTask,
+  message: string,
+): boolean =>
+  !!workflowSkipNotice(context.board.db).get(
+    task.threadId,
+    task.cardId,
+    task.roleId,
+    message,
+    task.rootRunId,
+  );
+
 /** Only sibling delegates may share this card. Runs without an associated task also block. */
 export const cardBusyFor = (context: CrewContext, task: AgentTask): boolean => {
   if (!task.cardId) return false;

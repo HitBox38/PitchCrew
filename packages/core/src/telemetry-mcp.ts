@@ -68,6 +68,7 @@ export const mcpGatewayTools = Object.freeze({
   history: 'pitchcrew_get_history',
   lint: 'pitchcrew_lint_packet',
   packet_rules: 'pitchcrew_get_packet_rules',
+  request_export_approval: 'pitchcrew_request_export_approval',
   export: 'pitchcrew_export_packet',
   computer_inspect: 'pitchcrew_computer_inspect',
   computer_wait: 'pitchcrew_computer_wait',

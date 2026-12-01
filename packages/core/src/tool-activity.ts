@@ -275,6 +275,12 @@ export const crewToolLabels: Readonly<Record<string, CrewToolLabels>> = Object.f
     'Read packet rules',
     "Couldn't read packet rules",
   ),
+  request_export_approval: crew(
+    'check',
+    'Checking packet export approval',
+    'Checked packet export approval',
+    "Couldn't check packet export approval",
+  ),
   export: crew(
     'edit',
     'Exporting approved packet',

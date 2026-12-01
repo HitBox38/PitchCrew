@@ -93,6 +93,14 @@ const applyJobChange = (
     const description = oneLineChangeSummary(
       `${state ? `Moved to ${state.replaceAll('_', ' ')}` : 'Deleted job'}: ${reason}`,
     );
+    if (
+      !review &&
+      state === 'changes_requested' &&
+      cardId === capability.cardId &&
+      workflowSeat(context.board.get<Role>('role', capability.roleId)) === 'reviewer' &&
+      context.board.get<Card>('card', cardId).packet
+    )
+      throw new Error('Save the blocking corrections in review.feedback when requesting changes.');
     const feedback = review && reviewFeedback(context, capability, cardId, state, review);
     let card = state
       ? changeJobState(context.board, cardId, state, capability.roleId, description)

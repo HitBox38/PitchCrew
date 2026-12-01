@@ -8,9 +8,13 @@ Inbox presents each frozen file as an attachment with a read-only viewer. Packet
 
 A failed export stays on the request for retry. Recovery of an already-consumed approval is limited to its unfinished export, rechecks the current reviewed packet and normal export gates, and writes to one stable directory for that approval. An already-completed matching directory can be recovered after a persistence interruption. Reusing an existing export checks the complete filenames and exact bytes. Changed files require a fresh approval; recovery never grants another application submission.
 
-`pitchcrew_read_job` and the attached agent's ordinary `pitchcrew_get_card` return `card.currentExportApproval`. The summary contains the ID, packet digest, confirmed context revision, approval time and status (`approved` or `exported`). It is derived from the latest saved request and current packet review. Pending, rejected, unfinished and stale approvals return `null`. Submitter uses the ID to export an approved packet or to identify the exported packet in an upload or final submission request. The final browser action still requires its own exact-action approval under the run's browser mode.
+`pitchcrew_read_job` returns `card.currentExportApproval` with the ID and status for a matching `pending` or `export_incomplete` request. Both `pitchcrew_read_job` and the attached agent's ordinary `pitchcrew_get_card` return the ID, packet digest, confirmed context revision, approval time and status for matching `approved` or `exported` requests. Rejected and stale approvals return `null`. The attached agent's `pitchcrew_get_card` also returns `null` for pending and incomplete requests. Submitter uses the ID to export an approved packet or to identify the exported packet in an upload or final submission request. The final browser action still requires its own exact-action approval under the run's browser mode.
+
+In an ordinary job chat, the Reviewer can call `pitchcrew_request_export_approval` without formats to check the current request. For a reviewed job in Agreed or Awaiting approval, passing `formats` (`pdf`, `docx`, both, or an empty array for Markdown only) and an optional layout creates a pending request in Decisions or returns the matching request. An `export_incomplete` status identifies the already-approved request to retry if export stops. The same file verification applies as when you request it from the job. Only you can approve the export.
 
 Submitter reads the ID from the live job record. If the field is `null`, it directs the user to the packet review in Pitchcrew. The question tool redirects requests for pasted export approval IDs to the job record.
+
+Crew handoffs and delegated tasks for Submitter require a current approved or exported packet. A user pause blocks new handoffs. Dispatch cancels a queued follow-up if its export approval is missing or stale. References to `@submitter` in agent replies are informational. Users can launch pre-draft inspection from the job's form inspection control.
 
 Source and brief revisions send a job awaiting approval back to Changes requested in the same transaction that invalidates its review and unused approvals. A changed form inspection makes the approval unavailable immediately. Saving a brief that adopts the new requirements moves the job back for review. The packet and any completed exports remain available. Existing stale records return no current approval on read. Saving their brief also sends them back to Changes requested if the packet lacks review evidence for that revision.
 
@@ -61,6 +65,8 @@ source isolation and writing preferences.
 - Horizontal rules, hard line breaks and pandoc-style `--` and `---` dashes.
 
 **Plain text** prints the Markdown literally, syntax included, in Helvetica. It is the layout every export used before formatted layouts existed. For the same packet, plain PDF bytes match those earlier exports exactly.
+
+Writer prompts ask for standard Markdown in new drafts and revisions, including converting LaTeX from source notes or earlier drafts to readable Markdown or plain text.
 
 ## What the parser accepts
 

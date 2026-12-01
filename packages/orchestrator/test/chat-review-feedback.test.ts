@@ -1,12 +1,18 @@
 import { adapters } from '@pitchcrew/adapters';
-import type { Approval, Card, ExtractedJob, Run } from '@pitchcrew/core';
-import { promptFor } from '../../adapters/src/process.ts';
+import type { AgentTask, Approval, Card, ChatRequest, ExtractedJob, Run } from '@pitchcrew/core';
+import { chatPromptFor, promptFor } from '../../adapters/src/process.ts';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { formAssessment } from '../../board/test/fixtures/form.ts';
 import { reviewFixturePacket } from '../../board/test/fixtures/application-context.ts';
 import { assertConfirmedContext } from '@pitchcrew/board';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, confirmFixtureApplication, finish, setup } from './helpers/daemon.ts';
+import {
+  cleanup,
+  confirmFixtureApplication,
+  finish,
+  setup,
+  waitForSnapshot,
+} from './helpers/daemon.ts';
 import * as documents from '../src/quality/documents.ts';
 import { reviewSummary } from './helpers/review-summary.ts';
 
@@ -118,6 +124,7 @@ it('saves chat Reviewer blocking feedback for the same-context Writer revision o
     [reviewer.token, { state: 'agreed', review }, 'when requesting changes'],
     [reviewer.token, { state: 'changes_requested', review: { feedback: [], suggestions: ['x'] } }],
     [reviewer.token, { state: 'changes_requested', review: { feedback, invented: true } }],
+    [reviewer.token, { state: 'changes_requested' }, 'review.feedback'],
     [reviewer.token, { state: 'changes_requested', review, cardId: other.id }, 'attached job'],
     [scout.token, { state: 'changes_requested', review }, 'Reviewer seat'],
   ] as const;
@@ -204,4 +211,117 @@ it('saves chat Reviewer blocking feedback for the same-context Writer revision o
   expect(result.result.error).toContain('current confirmed brief');
   expect(board.get<Card>('card', card.id)).toEqual(staleBefore);
   stale.end();
+});
+
+const verdicts = ['changes requested', 'agreed'] as const;
+it.each(verdicts)('settles a held Writer revision after %s', async (verdict) => {
+  const { daemon, request } = await setup();
+  const { board } = daemon.service;
+  const profile = [{ name: 'profile.md', content: 'Built React interfaces.' }];
+  await daemon.service.saveProfile(profile[0].name, profile[0].content);
+  const card = daemon.service.createCard({ company: 'Fixture', title: 'Engineer' });
+  daemon.service.moveCard(card.id, 'shortlisted');
+  await confirmFixtureApplication(request, card.id);
+  board.move(card.id, 'drafting', 'user');
+  await daemon.service.applyResult(
+    card.id,
+    board.get('role', 'writer'),
+    { role: 'writer', packet },
+    profile,
+  );
+  const feedback = ['Lead with the React work.'];
+  const thread = daemon.service.createConversation({
+    title: 'Application',
+    participants: ['writer', 'reviewer'],
+    cardId: card.id,
+  });
+  const chat = vi.spyOn(adapters.demo, 'chat').mockImplementation(async (context) => {
+    const token = context.mcp.env.PITCHCREW_RUN_TOKEN;
+    if (context.role.id === 'reviewer') {
+      expect(chatPromptFor(context)).toContain('review.feedback');
+      // Reproduce a Reviewer who put the blockers in the conversation only.
+      return { reply: feedback[0] };
+    }
+    expect(chatPromptFor(context)).toContain('ask the Reviewer seat to recover');
+    await daemon.service.agentCall(token, 'invoke', {
+      roleId: 'reviewer',
+      mode: 'chat',
+      conversationId: thread.id,
+      content: 'Recover and save the blockers.',
+    });
+    await daemon.service.agentCall(token, 'invoke', {
+      roleId: 'writer',
+      mode: 'workflow',
+      content: 'Revise after the blockers are saved.',
+    });
+    return { reply: 'I queued the revision.' };
+  });
+  vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue({
+    reports: [],
+    errors: [],
+    warnings: [],
+    repairable: [],
+  });
+  const run = vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+    if (context.purpose === 'application-review')
+      return { role: 'reviewer', passed: true, feedback: [], summary: reviewSummary() };
+    expect(context.purpose).toBe('application-draft');
+    expect(context.card.feedback).toEqual(feedback);
+    return { role: 'writer', packet };
+  });
+  await request(`/conversations/${thread.id}/messages`, 'POST', {
+    content: '@writer Please revise the packet.',
+  });
+  const held = await waitForSnapshot(request, (snapshot) =>
+    snapshot.tasks.some(
+      (task) =>
+        task.roleId === 'writer' &&
+        task.status === 'queued' &&
+        /save blocking corrections/.test(task.error),
+    ),
+  );
+  const revision = held.tasks.find((task) => task.roleId === 'writer')!;
+  expect(chat.mock.calls.map(([context]) => context.role.id)).toEqual(['writer', 'reviewer']);
+  expect(held.queue?.queues.find((queue) => queue.cardId === card.id)).toMatchObject({
+    paused: false,
+    reason: expect.stringContaining('Run Review packet'),
+  });
+  expect(run).not.toHaveBeenCalled();
+
+  if (verdict === 'agreed') {
+    const draft = daemon.service.queueBoardAction({ cardId: card.id, action: 'draft' });
+    const review = daemon.service.queueBoardAction({ cardId: card.id, action: 'review' });
+    const afterReview = daemon.service.queueBoardAction({
+      cardId: card.id,
+      action: 'draft',
+      repeat: true,
+    });
+    await expect.poll(() => board.get<AgentTask>('task', revision.id).status).toBe('cancelled');
+    await expect
+      .poll(() => board.get<ChatRequest>('chat_request', afterReview.id).deliveries[0])
+      .toMatchObject({ status: 'cancelled', error: expect.stringContaining('passed review') });
+    expect(board.get<ChatRequest>('chat_request', draft.id).deliveries[0]).toMatchObject({
+      status: 'cancelled',
+      error: expect.stringContaining('Queue Review packet'),
+    });
+    expect(board.get<ChatRequest>('chat_request', review.id).deliveries[0].status).toBe(
+      'completed',
+    );
+    expect(board.get<AgentTask>('task', revision.id).error).toContain('passed review');
+    expect(board.get<Card>('card', card.id).state).toBe('agreed');
+    expect(run).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ purpose: 'application-review' }),
+    );
+    return;
+  }
+  const reviewer = chatTurn(daemon, 'reviewer', card.id);
+  await daemon.service.agentCall(reviewer.token, 'workflow', {
+    state: 'changes_requested',
+    reason: feedback[0],
+    review: { feedback },
+  });
+  reviewer.end();
+  await expect.poll(() => board.get<AgentTask>('task', revision.id).status).toBe('completed');
+  expect(run).toHaveBeenCalledOnce();
+  expect(board.get<Card>('card', card.id).state).toBe('in_review');
 });
