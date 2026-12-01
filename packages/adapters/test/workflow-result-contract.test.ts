@@ -104,13 +104,16 @@ describe('workflow prompt result examples', () => {
   });
 
   it('directs a requested rewrite to return a complete replacement packet', () => {
-    const request = 'Rewrite the entire packet from scratch.';
+    const request = 'Reviewer, re-check the dates. Writer, rewrite the entire packet from scratch.';
     const prompt = promptFor({
       ...revision,
       purpose: 'application-draft',
       request,
     });
     expect(prompt).toContain(JSON.stringify(request));
+    expect(prompt).toContain(
+      'Follow only the directions intended for Writer, including shared directions that apply to drafting.',
+    );
     expect(prompt).toContain('return a complete replacement packet');
     expect(prompt).toContain('Set aside the saved review feedback for a rewrite');
     expect(variants['isolated revision']).toContain(
