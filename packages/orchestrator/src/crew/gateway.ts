@@ -458,16 +458,12 @@ const dispatchAgentCall = async (
     authorize();
     const card = context.board.get<Card>('card', capability.cardId!);
     const { formats, layout } = exportApprovalOptions.parse(toolInput(data));
-    const existing = exportApprovalRequest(context.board, card);
-    if (existing) return { approval: { id: existing.id, status: existing.status } };
-    if (!formats) return { approval: null };
-    const approval = await requestExportApproval(context, card, formats, layout, authorize);
-    return {
-      approval: {
-        id: approval.id,
-        status: approval.status === 'consumed' ? 'exported' : approval.status,
-      },
-    };
+    let approval = exportApprovalRequest(context.board, card);
+    if (!approval && formats) {
+      await requestExportApproval(context, card, formats, layout, authorize);
+      approval = exportApprovalRequest(context.board, context.board.get<Card>('card', card.id));
+    }
+    return { approval: approval && { id: approval.id, status: approval.status } };
   }
   if (action === 'export') {
     const approval = context.board.get<Approval>('approval', String(data.approvalId));

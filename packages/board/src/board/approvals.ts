@@ -46,6 +46,8 @@ export const exportApprovalRequest = (board: Pick<BoardContext, 'db'>, card: Car
   const approval = matchingExportApproval(board, card);
   if (!approval) return null;
   if (approval.status === 'pending') return { id: approval.id, status: approval.status };
+  if (approval.status === 'consumed' && !approval.exportDirectory)
+    return { id: approval.id, status: 'export_incomplete' as const };
   const exported = approval.status === 'consumed' && !!approval.exportDirectory;
   if (!(approval.status === 'approved' || exported) || !approval.decidedAt) return null;
   return {
@@ -59,7 +61,7 @@ export const exportApprovalRequest = (board: Pick<BoardContext, 'db'>, card: Car
 
 export const currentExportApproval = (board: Pick<BoardContext, 'db'>, card: Card) => {
   const request = exportApprovalRequest(board, card);
-  return request?.status === 'pending' ? null : request;
+  return request?.status === 'approved' || request?.status === 'exported' ? request : null;
 };
 
 export const requestApproval = (
