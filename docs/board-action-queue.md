@@ -116,7 +116,7 @@ Pending work also follows the current agent settings and applicable conversation
 
 Queue requests, their inner and workspace ordering, and pause states persist across reloads and daemon restarts. Previously paused queues remain paused.
 
-After restart, eligible pending requests that never started resume automatically as slots become available. Requests interrupted during execution pause their own queue and require **Retry** or **Skip and continue**. Recovery does not silently repeat an interrupted request or continue its later queued actions. Waiting questions remain waiting for an answer.
+After restart, eligible pending requests that never started resume automatically as slots become available. Requests interrupted during execution pause their own queue and require **Retry** or **Skip and continue**. Recovery does not silently repeat an interrupted request or continue its later queued actions. Waiting questions remain waiting for an answer, except for legacy [Submitter export ID questions](chat-redesign.md#structured-user-input) that the queue can resolve from the job or a later message.
 
 ## Browser sessions
 

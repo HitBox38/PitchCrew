@@ -1,6 +1,6 @@
 import { workspaceQueue } from './queue/projection.ts';
 import { ensureQueue, patchQueue } from './queue/state.ts';
-import { activeRuns } from './queue/queries.ts';
+import { activeRuns, queuedChatRequests } from './queue/queries.ts';
 import {
   workspaceCards,
   workspaceChatRequests,
@@ -14,6 +14,7 @@ import { workspaceApprovals, workspaceComputerApprovals } from './workspace-appr
 import { activityRuns, finishChatActivity, restoreActivityCheckpoints } from './chat-activity.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { endQuestionTurn } from './user-input/lifecycle.ts';
+import { reconcileExportApprovalQuestions } from './user-input/export-approval.ts';
 import {
   computerApprovalLifecycle,
   deliveryLifecycle,
@@ -216,6 +217,7 @@ export const initialize = async (
           reason: 'Interrupted by daemon restart. Retry or skip this request.',
         });
     }
+    reconcileExportApprovalQuestions(context, queuedChatRequests(context));
   } finally {
     context.initializing = false;
   }

@@ -15,7 +15,9 @@ import type { CrewContext } from '../crew/types.ts';
 import { createConversation } from '../crew/conversations.ts';
 import { sendConversation } from '../crew/conversation-queue.ts';
 import { chatSubmissionIdentity } from '../crew/chat-submissions.ts';
+import { startDeepReview } from '../crew/deep-reviews/index.ts';
 import { workspaceQueue } from '../crew/queue/projection.ts';
+import { activeRuns } from '../crew/queue/queries.ts';
 import { assertProfileReady, changeProfile } from '../profile-sources/mutation.ts';
 import { createExternalJob } from './jobs.ts';
 import {
@@ -155,6 +157,23 @@ export const externalCall = async (
       );
     case 'evaluate_job_fit':
       return evaluateJobFit(context, externalTools.evaluate_job_fit.schema.parse(data));
+    case 'start_deep_review': {
+      const { cardId, ...options } = externalTools.start_deep_review.schema.parse(data);
+      context.board.get<Card>('card', cardId);
+      if (activeRuns(context).some((run) => run.cardId === cardId))
+        throw new Error('Job run active. Wait for it to finish before starting a deep review.');
+      const run = await startDeepReview(
+        context,
+        cardId,
+        options,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        actor,
+      );
+      return { runId: run.id, reviewId: run.deepReviewId, threadId: run.threadId };
+    }
     case 'read_profile':
       externalTools.read_profile.schema.parse(data);
       return { files: await readProfile(context.directory) };

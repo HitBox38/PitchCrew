@@ -14,6 +14,7 @@ import type { CrewContext } from './types.ts';
 
 /** Bump when built-in chat instructions must replace prior native transcript instructions. */
 const chatPromptVersion = 2;
+const submitterJobChatPromptVersion = 3;
 
 export const prepareSession = (
   context: Pick<CrewContext, 'board' | 'directory'>,
@@ -25,7 +26,10 @@ export const prepareSession = (
   const revision = createHash('sha256')
     .update(
       JSON.stringify({
-        chatPromptVersion,
+        chatPromptVersion:
+          role.id === 'submitter' && conversation.cardId
+            ? submitterJobChatPromptVersion
+            : chatPromptVersion,
         skillDeliveryVersion,
         role,
         skills,

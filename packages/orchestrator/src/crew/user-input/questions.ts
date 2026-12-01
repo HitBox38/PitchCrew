@@ -9,6 +9,7 @@ import {
 } from '@pitchcrew/core';
 import { assertConfirmedContext } from '@pitchcrew/board';
 import { canReadConversation, conversations, relatedConversation } from '../conversations.ts';
+import { asksForExportApprovalId } from './export-approval.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
 
 export const askUser = (
@@ -21,6 +22,15 @@ export const askUser = (
   const input = applicationUserQuestionInput.parse(data);
   const run = context.board.get<Run>('run', capability.runId);
   if (run.status !== 'running') throw new Error('This execution is no longer active.');
+  if (
+    run.roleId === 'submitter' &&
+    run.cardId &&
+    run.mode === 'chat' &&
+    asksForExportApprovalId({ ...input, profileEditConfirmation })
+  )
+    throw new Error(
+      'Read currentExportApproval with pitchcrew_get_card. Use its ID for the matching packet. If it is null, direct the user to review the packet in Pitchcrew. Final submission uses the separate browser approval. No question was saved.',
+    );
   const packetRun = run.purpose === 'application-draft' || run.purpose === 'application-review';
   if (
     (input.applicationRequirementId || input.personalApplicationAnswer) &&

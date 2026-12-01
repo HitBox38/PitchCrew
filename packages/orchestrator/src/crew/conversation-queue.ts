@@ -28,6 +28,7 @@ import { startDeepReview } from './deep-reviews/index.ts';
 import { isDeepReviewRequest, queueDeepReviewChat } from './deep-reviews/chat.ts';
 import { questionContinuationAllowed } from './user-input/context.ts';
 import { cancelUserQuestions, waitingOnUser } from './user-input/lifecycle.ts';
+import { reconcileExportApprovalQuestions } from './user-input/export-approval.ts';
 import { randomUUID } from 'node:crypto';
 import {
   chatInput,
@@ -280,7 +281,12 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
   }
   draining.add(context);
   try {
-    for (const request of queuedChatRequests(context)
+    let queuedRequests = queuedChatRequests(context);
+    if (reconcileExportApprovalQuestions(context, queuedRequests)) {
+      context.publishChat(true);
+      queuedRequests = queuedChatRequests(context);
+    }
+    for (const request of queuedRequests
       .filter((request) => openConversation(context, request.threadId))
       .sort(
         (a, b) =>

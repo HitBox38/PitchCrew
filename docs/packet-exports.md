@@ -10,6 +10,8 @@ A failed export stays on the request for retry. Recovery of an already-consumed 
 
 `pitchcrew_read_job` and the attached agent's ordinary `pitchcrew_get_card` return `card.currentExportApproval`. The summary contains the ID, packet digest, confirmed context revision, approval time and status (`approved` or `exported`). It is derived from the latest saved request and current packet review. Pending, rejected, unfinished and stale approvals return `null`. Submitter uses the ID to export an approved packet or to identify the exported packet in an upload or final submission request. The final browser action still requires its own exact-action approval under the run's browser mode.
 
+Submitter reads the ID from the live job record. If the field is `null`, it directs the user to the packet review in Pitchcrew. The question tool redirects requests for pasted export approval IDs to the job record.
+
 Source and brief revisions send a job awaiting approval back to Changes requested in the same transaction that invalidates its review and unused approvals. A changed form inspection makes the approval unavailable immediately. Saving a brief that adopts the new requirements moves the job back for review. The packet and any completed exports remain available. Existing stale records return no current approval on read. Saving their brief also sends them back to Changes requested if the packet lacks review evidence for that revision.
 
 ## Opening saved files
