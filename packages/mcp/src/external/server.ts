@@ -42,6 +42,7 @@ export const createExternalMcpServer = (call: ExternalCall, write: boolean) => {
             action === 'prepare_application_brief' ||
             action === 'confirm_application_brief' ||
             action === 'evaluate_job_fit' ||
+            action === 'start_deep_review' ||
             action === 'sync_profile_from_repo',
         },
       },

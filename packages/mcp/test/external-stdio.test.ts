@@ -1,21 +1,28 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { saveApplicationContext } from '@pitchcrew/board';
-import type {
-  Card,
-  ChatMessage,
-  ChatRequest,
-  Conversation,
-  ExtractedJob,
-  Run,
+import {
+  defaultCapabilities,
+  type Card,
+  type ChatMessage,
+  type ChatRequest,
+  type Conversation,
+  type DeepReview,
+  type ExtractedJob,
+  type ReviewSubagent,
+  type Role,
+  type Run,
 } from '@pitchcrew/core';
+import { reviewPerspectives } from '@pitchcrew/core/deep-review-labels';
 import { execFile } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, expect, it, vi } from 'vitest';
+import { adapters } from '../../adapters/src/index.ts';
 import { cleanup, finish, setup, waitForSnapshot } from '../../orchestrator/test/helpers/daemon.ts';
+import { deepReviewFixture } from '../../orchestrator/test/helpers/deep-reviews.ts';
 import { postingLinks, recordedPostings } from '../../orchestrator/test/helpers/job-links.ts';
 import { rewind } from '../../orchestrator/test/helpers/rewind.ts';
 import {
@@ -87,6 +94,7 @@ it('connects from another working directory, advertises read-only tools and revo
     ['prepare_application_brief', {}],
     ['confirm_application_brief', {}],
     ['evaluate_job_fit', {}],
+    ['start_deep_review', {}],
   ]) {
     const forbiddenWrite = await fetch(`${daemon.url}/api/external-mcp`, {
       method: 'POST',
@@ -98,6 +106,127 @@ it('connects from another working directory, advertises read-only tools and revo
   await command(directory, 'disable');
   expect((await client.callTool({ name: 'pitchcrew_status', arguments: {} })).isError).toBe(true);
   expect(daemon.service.board.list('card')).toHaveLength(0);
+}, 30000);
+
+it('starts an isolated deep review over stdio with all 11 optional opinions', async () => {
+  const { daemon, directory, port, request, card } = await deepReviewFixture();
+  await enableExternalAccess(directory, true);
+  const client = await connect(directory, port);
+  const board = daemon.service.board;
+  for (const id of ['writer', 'reviewer']) {
+    const role = board.get<Role>('role', id);
+    board.record(
+      'role',
+      {
+        ...role,
+        browserMode: 'full',
+        capabilities: { ...defaultCapabilities, computerUse: true, github: true },
+      },
+      'user',
+      'Fixture enables browser and connector access for ordinary turns',
+    );
+  }
+  const demoRun = adapters.demo.run;
+  const stages = vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+    const token = context.mcp.env.PITCHCREW_RUN_TOKEN!;
+    expect(await daemon.service.agentCall(token, 'execution_access', {})).toMatchObject({
+      toolPermissions: null,
+    });
+    for (const action of ['computer_access', 'connector_access', 'export', 'invoke'])
+      await expect(daemon.service.agentCall(token, action, {})).rejects.toThrow(
+        'not available in an isolated application run',
+      );
+    return demoRun(context);
+  });
+
+  const requestedPerspectives = Object.keys(reviewPerspectives);
+  const start = (options: Record<string, unknown>) =>
+    client.callTool({
+      name: 'pitchcrew_start_deep_review',
+      arguments: { cardId: card.id, ...options },
+    });
+  expect((await start({ requestedPerspectives: ['impact', 'impact'] })).isError).toBe(true);
+  expect((await start({ requestedPerspectives: ['unknown'] })).isError).toBe(true);
+  expect((await start({ browserMode: 'full' })).isError).toBe(true);
+  expect(board.list('deep_review')).toHaveLength(0);
+
+  const started = await start({ secondOpinions: false, requestedPerspectives });
+  expect(started.isError, JSON.stringify(started.content)).not.toBe(true);
+  const { runId, reviewId, threadId } = started.structuredContent as {
+    runId: string;
+    reviewId: string;
+    threadId: string;
+  };
+  const snapshot = await finish(request, runId);
+  expect(stages.mock.calls.map(([context]) => context.deepReview?.stage)).toEqual(
+    expect.arrayContaining(['draft', 'review', 'recheck']),
+  );
+  expect(board.get<DeepReview>('deep_review', reviewId)).toMatchObject({
+    runId,
+    threadId,
+    cardId: card.id,
+    status: 'completed',
+    options: { secondOpinions: true, requestedPerspectives },
+  });
+  expect(board.history(reviewId)).toContainEqual(
+    expect.objectContaining({ actor: 'external-mcp', message: 'Requested deep resume review' }),
+  );
+  expect(board.history(threadId)).toContainEqual(
+    expect.objectContaining({
+      actor: 'external-mcp',
+      message: 'Included Writer in the requested deep review',
+    }),
+  );
+  const opinions = board.list<ReviewSubagent>('review_subagent');
+  expect(opinions).toHaveLength(11);
+  expect(opinions.map((opinion) => opinion.perspective).sort()).toEqual(
+    [...requestedPerspectives].sort(),
+  );
+  expect(opinions.every((opinion) => opinion.status === 'completed')).toBe(true);
+  expect(snapshot.approvals).toHaveLength(0);
+  const result = await client.callTool({ name: 'pitchcrew_read_run', arguments: { runId } });
+  expect(result.structuredContent).toMatchObject({
+    run: { id: runId, cardId: card.id, status: 'completed' },
+  });
+}, 30000);
+
+it('rejects a deep review while Writer is active and supports default second opinions after it finishes', async () => {
+  const { daemon, directory, port, request, card } = await deepReviewFixture();
+  await enableExternalAccess(directory, true);
+  const client = await connect(directory, port);
+  const demoRun = adapters.demo.run;
+  let releaseWriter!: () => void;
+  const writerGate = new Promise<void>((resolve) => {
+    releaseWriter = resolve;
+  });
+  vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+    if (context.role.id === 'writer') await writerGate;
+    return demoRun(context);
+  });
+  const start = () =>
+    client.callTool({
+      name: 'pitchcrew_start_deep_review',
+      arguments: { cardId: card.id, secondOpinions: true },
+    });
+  const writer = await request<Run>(`/cards/${card.id}/run`, 'POST', { roleId: 'writer' });
+  try {
+    expect(writer.response.status).toBe(202);
+    expect(daemon.service.board.get<Run>('run', writer.result.id).status).toBe('running');
+    const blocked = await start();
+    expect(blocked.isError).toBe(true);
+    expect(JSON.stringify(blocked.content)).toContain('Job run active');
+    expect(daemon.service.board.list('deep_review')).toHaveLength(0);
+  } finally {
+    releaseWriter();
+  }
+  await finish(request, writer.result.id);
+
+  const started = await start();
+  expect(started.isError, JSON.stringify(started.content)).not.toBe(true);
+  await finish(request, (started.structuredContent as { runId: string }).runId);
+  const opinions = daemon.service.board.list<ReviewSubagent>('review_subagent');
+  expect(opinions.map((opinion) => opinion.perspective).sort()).toEqual(['impact', 'relevance']);
+  expect(opinions.every((opinion) => opinion.status === 'completed')).toBe(true);
 }, 30000);
 
 it('keeps host/origin, run, user and external credentials separate and rejects unadvertised actions', async () => {
@@ -205,7 +334,7 @@ it('manages jobs, preserves busy checks and delegates visible crew work through 
   await command(directory, 'enable', '--write');
   const client = await connect(directory, Number(new URL(daemon.url).port));
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(19);
+  expect(tools).toHaveLength(20);
   expect(tools.map((tool) => tool.name)).toContain('pitchcrew_sync_profile_from_repo');
   const call = async <T>(name: string, input: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: `pitchcrew_${name}`, arguments: input });

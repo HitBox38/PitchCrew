@@ -1,6 +1,7 @@
 import {
   cardInput,
   conversationInput,
+  deepReviewOptionsSchema,
   extractedJobDescription,
   jobDetailsChanges,
   roleIdSchema,
@@ -53,6 +54,14 @@ export const externalTools = {
     schema: z.object({ cardId: z.uuid(), roleId: roleIdSchema.optional() }).strict(),
     write: true,
   },
+  start_deep_review: {
+    description:
+      'Requires write access. Start a managed deep resume review on a shortlisted or reviewable job with a confirmed brief, using the configured Reviewer and Writer. Can spend runtime credits and create or revise the local packet. requestedPerspectives selects targeted second opinions in addition to the seven-perspective parent review. Set secondOpinions without a selection to request relevance and impact. All stages run with browser and connector access disabled. An active job run blocks the request. Follow runId with pitchcrew_read_run and open the saved review in Pitchcrew.',
+    schema: deepReviewOptionsSchema
+      .pick({ secondOpinions: true, requestedPerspectives: true })
+      .extend({ cardId: z.uuid() }),
+    write: true,
+  },
   read_profile: {
     description:
       'Read local Profile Markdown for source-backed work. These files contain private career information.',
@@ -83,7 +92,7 @@ export const externalTools = {
   },
   read_run: {
     description:
-      'Read a crew run status and public activity. Poll after sending a message; completion may require the user to answer or approve something in Pitchcrew.',
+      'Read a crew run status and public activity. Poll after sending a message or starting a deep review; completion may require the user to answer or approve something in Pitchcrew.',
     schema: z.object({ runId: z.uuid() }).strict(),
   },
   read_message_receipt: {
@@ -133,7 +142,7 @@ export const externalTools = {
   },
   send_message: {
     description:
-      'Requires write access. Queue a visibly attributed external-agent message to a crew conversation. Can start paid CLI work using existing agent capabilities. Put immediate @agent recipients at the start. With leading addresses, later mentions are references only and do not queue future work; send a separate message after the prerequisite completes. Without leading addresses, inline mentions target group members. Generate a clientRequestId UUID before sending and retain it with the exact content and conversation. Identical retries with that ID replay acceptance without creating more work; changed content with the same ID is rejected. After an uncertain result use read_message_receipt first; null may mean the original send is still pending. Never retry without the original ID and unchanged payload. Without an ID, inspect the conversation before considering another send. Returns a request with delivery/run IDs; read_queue or read_conversation tracks progress. User questions and approvals remain in Pitchcrew, and runs started this way browse in Supervised mode. External messages always take the ordinary queue: asking for a deep resume review queues an ordinary turn and does not start a deep review.',
+      'Requires write access. Queue a visibly attributed external-agent message to a crew conversation. Can start paid CLI work using existing agent capabilities. Put immediate @agent recipients at the start. With leading addresses, later mentions are references only and do not queue future work; send a separate message after the prerequisite completes. Without leading addresses, inline mentions target group members. Generate a clientRequestId UUID before sending and retain it with the exact content and conversation. Identical retries with that ID replay acceptance without creating more work; changed content with the same ID is rejected. After an uncertain result use read_message_receipt first; null may mean the original send is still pending. Never retry without the original ID and unchanged payload. Without an ID, inspect the conversation before considering another send. Returns a request with delivery/run IDs; read_queue or read_conversation tracks progress. User questions and approvals remain in Pitchcrew, and runs started this way browse in Supervised mode. External messages use the ordinary conversation queue. Use pitchcrew_start_deep_review to start a managed deep resume review.',
     schema: z
       .object({
         conversationId,

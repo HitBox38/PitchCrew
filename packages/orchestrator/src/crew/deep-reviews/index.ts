@@ -48,6 +48,7 @@ const startDeepReviewPrepared = async (
   delivery?: { requestId: string; rootRunId: string },
   sourceThreadId?: string,
   sourceRunId?: string,
+  actor: 'user' | 'external-mcp' = 'user',
 ) => {
   if (sourceRunId) {
     const existing = context.board
@@ -162,7 +163,7 @@ const startDeepReviewPrepared = async (
         participants: [...conversation.participants, writer.id],
         updatedAt: new Date().toISOString(),
       },
-      'user',
+      actor,
       'Included Writer in the requested deep review',
     );
   const id = resumeId ?? randomUUID();
@@ -281,7 +282,7 @@ const startDeepReviewPrepared = async (
     context.board.record(
       'deep_review',
       report,
-      'user',
+      actor,
       original ? 'Resumed deep resume review' : 'Requested deep resume review',
     );
     context.board.record('run', run, reviewer.id, 'Started managed deep review');
