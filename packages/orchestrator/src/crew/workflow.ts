@@ -55,7 +55,7 @@ import { assertApplicationRuntime } from './application-context/runtime.ts';
 import { applicationUserAnswers } from './application-context/answers.ts';
 import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
-import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
+import { StaleWorkflowError, queuedWorkflowStateSkip } from './workflow-state.ts';
 
 const startRunPrepared = async (
   crewContext: CrewContext,
@@ -100,6 +100,8 @@ const startRunPrepared = async (
   if (card.owner) throw new Error('This application is owned by another run.');
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
   assertApplicationRuntime(role);
+  const skip = !packetEvaluation && queuedWorkflowStateSkip(role, card);
+  if (skip) throw new StaleWorkflowError(skip);
   const applicationContext =
     seat === 'scout' ? assertExtractedContext(card) : assertConfirmedContext(card);
   const userAnswers = applicationUserAnswers(
@@ -119,11 +121,8 @@ const startRunPrepared = async (
     writer: cardLifecycle.is('draftable', card.state),
     reviewer: cardLifecycle.is('reviewable', card.state),
   };
-  if (!packetEvaluation && !allowed[seat]) {
-    const skip = workflowStateSkip(role, card);
-    if (skip) throw new StaleWorkflowError(skip);
+  if (!packetEvaluation && !allowed[seat])
     throw new Error(`The ${roleId} cannot run on a card in ${card.state}.`);
-  }
   const sourceThread =
     task?.threadId ??
     (delivery
@@ -187,6 +186,11 @@ const startRunPrepared = async (
   await crewContext.writeRunInstructions(dir, role, skills);
   if (ensureQueue(crewContext, run.threadId!, run.rootRunId).paused)
     throw new QueueBusyError('This queue was paused while the action was starting.');
+  const currentCard = crewContext.board.get<Card>('card', cardId);
+  if (!packetEvaluation && currentCard.state !== card.state) {
+    const skip = queuedWorkflowStateSkip(role, currentCard);
+    if (skip) throw new StaleWorkflowError(skip);
+  }
   if (
     crewContext.closing ||
     crewContext.profileWriting ||
@@ -195,12 +199,10 @@ const startRunPrepared = async (
       (crewContext.board.get<AgentTask>('task', task.id).status !== 'queued' ||
         !crewContext.taskPermissionsAllow(task))) ||
     crewContext.board.hasActiveRun(cardId) ||
-    crewContext.board.get<Card>('card', cardId).state !== card.state ||
-    Boolean(crewContext.board.get<Card>('card', cardId).owner) ||
-    (packetEvaluation &&
-      packetDigest(crewContext.board.get<Card>('card', cardId)) !== run.inputPacketDigest) ||
-    crewContext.board.get<Card>('card', cardId).applicationContext?.revision !==
-      applicationContext.revision ||
+    currentCard.state !== card.state ||
+    Boolean(currentCard.owner) ||
+    (packetEvaluation && packetDigest(currentCard) !== run.inputPacketDigest) ||
+    currentCard.applicationContext?.revision !== applicationContext.revision ||
     crewContext.configuring.has(roleId) ||
     JSON.stringify(requireRole(crewContext, roleId)) !== JSON.stringify(storedRole)
   )

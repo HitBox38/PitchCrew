@@ -65,7 +65,7 @@ const resume = [
   '[robin@example.com](mailto:robin@example.com) | <https://example.com/robin>',
   '\\vspace{-8pt}',
   '## Experience',
-  '**Northwind Labs** \\hfill 2021--2024',
+  '**Northwind Research \\& Development \\hfill 2021--2024**',
   '- Built React interfaces.',
   '- Led the [docs site](https://docs.example.com/a(b)) rebuild',
   '1. First',
@@ -93,12 +93,17 @@ describe('formatted exports', () => {
     const [pdf] = await renderArtifacts(resumePacket(resume), ['pdf']);
     const bytes = verifiedArtifact(pdf);
     const text = await pdfText(bytes);
-    for (const word of ['Robin Example', 'Platform Engineer', 'Experience', 'Northwind Labs'])
+    for (const word of [
+      'Robin Example',
+      'Platform Engineer',
+      'Experience',
+      'Northwind Research & Development',
+    ])
       expect(text).toContain(word);
     expect(text).toContain('2021\u20132024');
     expect(text).toContain('\u2022');
     expect(text).toMatch(/1\.\s*First/);
-    for (const syntax of ['**', '##', '](', 'vspace', 'pagestyle', 'title:', '\\'])
+    for (const syntax of ['**', '##', '](', 'vspace', 'pagestyle', 'hfill', 'title:', '\\'])
       expect(text).not.toContain(syntax);
     expect(await linkUris(bytes)).toEqual([
       'mailto:robin@example.com',
@@ -108,6 +113,12 @@ describe('formatted exports', () => {
     const document = await PDFDocument.load(bytes);
     expect(document.getTitle()).toBe('Robin Example');
     expect(document.getCreationDate()?.getTime()).toBe(0);
+  });
+
+  it('prints legacy LaTeX commands literally in the Plain text PDF layout', async () => {
+    const heading = '**Northwind Research \\& Development \\hfill 2021--2024**';
+    const [pdf] = await renderArtifacts(resumePacket(heading), ['pdf'], 'plain');
+    expect(await pdfText(verifiedArtifact(pdf))).toContain(heading);
   });
 
   it('gives identical bytes for identical input', async () => {

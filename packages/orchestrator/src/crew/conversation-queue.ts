@@ -9,7 +9,7 @@ import { findEntity, queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
 import { QueueBusyError, launchProblem } from './queue/admission.ts';
-import { StaleWorkflowError, workflowStateSkip } from './workflow-state.ts';
+import { StaleWorkflowError, queuedWorkflowStateSkip } from './workflow-state.ts';
 import {
   ensureQueue,
   patchQueue,
@@ -350,12 +350,12 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           current.boardAction === 'draft' || continuationPurpose === 'application-draft';
         const packetEvaluation =
           current.boardAction === 'reevaluate' || continuationPurpose === 'packet-evaluation';
-        const mayReview = current.boardAction
+        const checksWorkflowState = current.boardAction
           ? current.boardAction === 'review'
           : current.mode === 'workflow' && !applicationDraft && !packetEvaluation;
         if (
           !deepRequest &&
-          mayReview &&
+          checksWorkflowState &&
           skipStaleWorkflowDelivery(
             context,
             current,
@@ -541,7 +541,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
     }
   }
 };
-/** Complete an inapplicable review delivery so later work on the job can continue. */
+/** Complete an inapplicable workflow delivery so later work on the job can continue. */
 const skipStaleWorkflowDelivery = (
   context: CrewContext,
   request: ChatRequest,
@@ -551,7 +551,7 @@ const skipStaleWorkflowDelivery = (
 ): boolean => {
   const role = context.board.list<Role>('role').find((item) => item.id === roleId);
   if (!role || !card) return false;
-  const skip = message ?? workflowStateSkip(role, card);
+  const skip = message ?? queuedWorkflowStateSkip(role, card);
   if (!skip) return false;
   const latest = context.board.get<ChatRequest>('chat_request', request.id);
   const entry = latest.deliveries.find((delivery) => delivery.roleId === roleId);

@@ -9,8 +9,11 @@ import type {
   DeepReview,
   Role,
   RunContext,
+  WorkQueue,
 } from '@pitchcrew/core';
 import { packet } from '../../board/test/fixtures/packet.ts';
+import * as roles from '../src/crew/roles.ts';
+import * as documents from '../src/quality/documents.ts';
 import { cleanup, confirmFixtureApplication, setup, waitForSnapshot } from './helpers/daemon.ts';
 
 const heldChat = () => {
@@ -30,7 +33,7 @@ const heldChat = () => {
   return turns;
 };
 
-const draftedCard = async () => {
+const shortlistedCard = async () => {
   const env = await setup();
   await env.request('/profile', 'PUT', { name: 'profile.md', content: 'Built React interfaces.' });
   const card = env.daemon.service.createCard({
@@ -39,19 +42,129 @@ const draftedCard = async () => {
   });
   env.daemon.service.moveCard(card.id, 'shortlisted');
   await confirmFixtureApplication(env.request, card.id);
+  return { ...env, card };
+};
+
+const draftedCard = async () => {
+  const env = await shortlistedCard();
+  const { card } = env;
   const writer = env.daemon.service.board.get<Role>('role', 'writer');
   env.daemon.service.board.move(card.id, 'drafting', 'orchestrator');
   await env.daemon.service.applyResult(card.id, writer, { role: 'writer', packet }, [
     { name: 'profile.md', content: 'Built React interfaces.' },
   ]);
   expect(env.daemon.service.board.get<Card>('card', card.id).state).toBe('in_review');
-  return { ...env, card };
+  return env;
 };
 
 const queueIsOpen = (snapshot: { queue?: { queues: { paused: boolean }[] } | null }) =>
   (snapshot.queue?.queues ?? []).every((queue) => !queue.paused);
 
 afterEach(cleanup);
+
+it('skips every queued Writer follow-up made stale by a draft and runs the Reviewer', async () => {
+  const { daemon, request, card } = await shortlistedCard();
+  const turns = heldChat();
+  vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue({
+    reports: [],
+    errors: [],
+    warnings: [],
+    repairable: [],
+  });
+  const run = vi
+    .spyOn(adapters.demo, 'run')
+    .mockImplementation(async (context) =>
+      context.purpose === 'application-draft'
+        ? { role: 'writer', packet }
+        : { role: 'reviewer', passed: false, feedback: ['Lead with the React work.'] },
+    );
+  const thread = daemon.service.createConversation({
+    title: 'Application work',
+    participants: ['scout'],
+    cardId: card.id,
+  });
+  await request(`/conversations/${thread.id}/messages`, 'POST', {
+    content: 'Coordinate drafting.',
+  });
+  await vi.waitFor(() => expect(turns).toHaveLength(1));
+  const token = turns[0]!.context.mcp.env.PITCHCREW_RUN_TOKEN;
+  for (let index = 0; index < 11; index++) {
+    await daemon.service.agentCall(token, 'invoke', {
+      roleId: 'writer',
+      content: `Draft request ${index + 1}`,
+      mode: 'workflow',
+    });
+  }
+  await daemon.service.agentCall(token, 'invoke', {
+    roleId: 'reviewer',
+    content: 'Review the saved packet.',
+    mode: 'workflow',
+  });
+  const { board } = daemon.service;
+  expect(board.list<AgentTask>('task').map((task) => task.status)).toEqual(
+    Array(12).fill('queued'),
+  );
+  turns[0]!.complete();
+
+  const writerTasks = () =>
+    board.list<AgentTask>('task').filter((task) => task.roleId === 'writer');
+  await expect
+    .poll(() => writerTasks().map(({ status, error }) => ({ status, error })), { timeout: 10_000 })
+    .toEqual([
+      { status: 'completed', error: '' },
+      ...Array(10).fill({
+        status: 'cancelled',
+        error: 'The queued draft was skipped because the job is now in in_review.',
+      }),
+    ]);
+  expect(
+    writerTasks()
+      .slice(1)
+      .every((task) => task.runId === null),
+  ).toBe(true);
+  await expect
+    .poll(() => board.list<AgentTask>('task').find((task) => task.roleId === 'reviewer')?.status)
+    .toBe('completed');
+  expect(
+    board.list<WorkQueue>('work_queue').find((queue) => queue.cardId === card.id)?.paused,
+  ).toBe(false);
+  expect(run.mock.calls.map(([context]) => context.purpose)).toEqual([
+    'application-draft',
+    'application-review',
+  ]);
+}, 20_000);
+
+it.each([
+  {
+    withdrawn: true,
+    status: 'cancelled',
+    error: 'The queued draft was skipped because the job is now in withdrawn.',
+  },
+  { withdrawn: false, status: 'failed', error: 'Could not write run instructions.' },
+])(
+  'marks Writer setup as $status and pauses only for an actual failure',
+  async ({ withdrawn, status, error }) => {
+    const { daemon, request, card } = await shortlistedCard();
+    const { board } = daemon.service;
+    const run = vi.spyOn(adapters.demo, 'run');
+    vi.spyOn(roles, 'writeRunInstructions').mockImplementationOnce(async () => {
+      if (!withdrawn) throw new Error(error);
+      daemon.service.moveCard(card.id, 'withdrawn');
+    });
+    const { response, result } = await request<ChatRequest>('/queue/actions', 'POST', {
+      cardId: card.id,
+      action: 'draft',
+    });
+    expect(response.status).toBe(202);
+    await expect
+      .poll(() => board.get<ChatRequest>('chat_request', result.id).deliveries[0])
+      .toMatchObject({ status, error, runId: null });
+    expect(
+      board.list<WorkQueue>('work_queue').find((queue) => queue.cardId === card.id)?.paused,
+    ).toBe(!withdrawn);
+    expect(run).not.toHaveBeenCalled();
+  },
+);
 
 it.each(['board', 'chat'])(
   'completes a deep review queued from %s on a card with changes requested',
