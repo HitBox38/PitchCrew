@@ -62,6 +62,9 @@ import {
   writerAwaitsReview,
 } from './workflow-state.ts';
 
+const strandedDraftMessage =
+  'The job is still marked as drafting. Move it to Changes requested, then retry the draft.';
+
 const startRunPrepared = async (
   crewContext: CrewContext,
   cardId: string,
@@ -107,10 +110,7 @@ const startRunPrepared = async (
     throw new Error('Choose a Scout and draft a packet before reevaluating.');
   if (card.owner) throw new Error('This application is owned by another run.');
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
-  if (seat === 'writer' && card.state === 'drafting')
-    throw new Error(
-      'The job is still marked as drafting. Move it to Changes requested, then retry the draft.',
-    );
+  if (seat === 'writer' && card.state === 'drafting') throw new Error(strandedDraftMessage);
   assertApplicationRuntime(role);
   const skip = !packetEvaluation && queuedWorkflowStateSkip(role, card, task);
   if (skip) throw new StaleWorkflowError(skip);
@@ -201,7 +201,15 @@ const startRunPrepared = async (
   if (ensureQueue(crewContext, run.threadId!, run.rootRunId).paused)
     throw new QueueBusyError('This queue was paused while the action was starting.');
   const currentCard = crewContext.board.get<Card>('card', cardId);
+  const hasActiveRun = crewContext.board.hasActiveRun(cardId);
   if (!packetEvaluation && currentCard.state !== card.state) {
+    if (seat === 'writer' && currentCard.state === 'drafting') {
+      if (hasActiveRun)
+        throw new Error(
+          'Another run started drafting this job during setup. Wait for it to finish, then retry the draft.',
+        );
+      if (!currentCard.owner) throw new Error(strandedDraftMessage);
+    }
     const skip = queuedWorkflowStateSkip(role, currentCard, task);
     if (skip) throw new StaleWorkflowError(skip);
     if (task && writerAwaitsReview(role, currentCard))
@@ -214,7 +222,7 @@ const startRunPrepared = async (
     (task &&
       (crewContext.board.get<AgentTask>('task', task.id).status !== 'queued' ||
         !crewContext.taskPermissionsAllow(task))) ||
-    crewContext.board.hasActiveRun(cardId) ||
+    hasActiveRun ||
     currentCard.state !== card.state ||
     Boolean(currentCard.owner) ||
     (packetEvaluation && packetDigest(currentCard) !== run.inputPacketDigest) ||

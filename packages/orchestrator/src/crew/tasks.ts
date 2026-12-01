@@ -4,7 +4,7 @@ import { extractApplicationContext } from './application-context/extraction.ts';
 import { needsFirstDraftBrief, workflowContextProblem } from './queue/workflow-context.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
-import { cardBusyFor } from './queue/queries.ts';
+import { cardBusyFor, hasWorkflowSkipNotice } from './queue/queries.ts';
 import { patchQueue, taskLane } from './queue/state.ts';
 import { launchProblem, QueueBusyError } from './queue/admission.ts';
 import {
@@ -182,7 +182,6 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
     return;
   }
   context.draining = true;
-  const workflowSkipNotices = new Set<string>();
   try {
     releaseRuntimeLimits(context);
     for (const task of tasksWithStatus(context.board, ['queued'])) {
@@ -239,7 +238,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
           : undefined;
       const skip = card && queuedWorkflowStateSkip(taskRole, card, task);
       if (skip) {
-        skipTask(context, task, skip, workflowSkipNotices);
+        skipTask(context, task, skip, true);
         continue;
       }
       const prepare = card && workflowSeat(taskRole) === 'writer' && needsFirstDraftBrief(card);
@@ -268,7 +267,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
             queued,
           );
           if (skip) {
-            skipTask(context, queued, skip, workflowSkipNotices);
+            skipTask(context, queued, skip, true);
             continue;
           }
         }
@@ -307,12 +306,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         const latest = context.board.get<AgentTask>('task', task.id);
         if (latest.status === 'cancelled') continue;
         if (error instanceof StaleWorkflowError || error instanceof SubmitterExportRequiredError) {
-          skipTask(
-            context,
-            latest,
-            error.message,
-            error instanceof StaleWorkflowError ? workflowSkipNotices : undefined,
-          );
+          skipTask(context, latest, error.message, error instanceof StaleWorkflowError);
           continue;
         }
         const message = error instanceof Error ? error.message : 'Could not start crew task.';
@@ -358,14 +352,12 @@ const skipTask = (
   context: CrewContext,
   task: AgentTask,
   message: string,
-  notices?: Set<string>,
+  staleWorkflow: boolean,
 ): void => {
   context.board.record('task', { ...task, status: 'cancelled', error: message }, 'system', message);
   if (task.roundId) refreshRound(context, task.roundId);
-  const key = JSON.stringify([task.threadId, task.roleId, message]);
-  if (notices?.has(key)) return;
+  if (staleWorkflow && hasWorkflowSkipNotice(context, task, message)) return;
   context.addMessage(task.threadId, 'system', task.roleId, message, task.cardId, task.parentRunId);
-  notices?.add(key);
 };
 
 /** Fill the collection turn's prompt from the settled delegate results just before it starts. */

@@ -9,6 +9,7 @@ import type {
   ChatResult,
   DeepReview,
   Role,
+  Run,
   RunContext,
   WorkQueue,
 } from '@pitchcrew/core';
@@ -90,6 +91,12 @@ it('skips every queued Writer follow-up made stale by a draft and runs the Revie
   await vi.waitFor(() => expect(turns).toHaveLength(1));
   const token = turns[0]!.context.mcp.env.PITCHCREW_RUN_TOKEN;
   for (let index = 0; index < 11; index++) {
+    if (index === 6)
+      await daemon.service.agentCall(token, 'invoke', {
+        roleId: 'scout',
+        mode: 'chat',
+        content: 'Check the draft before continuing.',
+      });
     await daemon.service.agentCall(token, 'invoke', {
       roleId: 'writer',
       content: `Draft request ${index + 1}`,
@@ -103,13 +110,16 @@ it('skips every queued Writer follow-up made stale by a draft and runs the Revie
   });
   const { board } = daemon.service;
   expect(board.list<AgentTask>('task').map((task) => task.status)).toEqual(
-    Array(12).fill('queued'),
+    Array(13).fill('queued'),
   );
   board.rebuild();
   turns[0]!.complete();
 
   const writerTasks = () =>
     board.list<AgentTask>('task').filter((task) => task.roleId === 'writer');
+  await vi.waitFor(() => expect(turns).toHaveLength(2));
+  expect(writerTasks().filter((task) => task.status === 'cancelled')).toHaveLength(5);
+  turns[1]!.complete();
   await expect
     .poll(() => writerTasks().map(({ status, error }) => ({ status, error })), { timeout: 10_000 })
     .toEqual([
@@ -188,22 +198,56 @@ it('pauses the job queue if a Writer follow-up finds the job stranded in draftin
   expect(run).not.toHaveBeenCalled();
 });
 
-it.each([
+it.each<{
+  change: 'withdrawn' | 'setup failure' | 'stranded draft' | 'active draft';
+  status: 'cancelled' | 'failed';
+  error: string;
+}>([
   {
-    withdrawn: true,
+    change: 'withdrawn',
     status: 'cancelled',
     error: 'The queued draft was skipped because the job status is withdrawn.',
   },
-  { withdrawn: false, status: 'failed', error: 'Could not write run instructions.' },
+  { change: 'setup failure', status: 'failed', error: 'Could not write run instructions.' },
+  {
+    change: 'stranded draft',
+    status: 'failed',
+    error:
+      'The job is still marked as drafting. Move it to Changes requested, then retry the draft.',
+  },
+  {
+    change: 'active draft',
+    status: 'failed',
+    error:
+      'Another run started drafting this job during setup. Wait for it to finish, then retry the draft.',
+  },
 ])(
-  'marks Writer setup as $status and pauses only for an actual failure',
-  async ({ withdrawn, status, error }) => {
+  'reports $change during Writer setup and marks the delivery $status',
+  async ({ change, status, error }) => {
     const { daemon, request, card } = await shortlistedCard();
     const { board } = daemon.service;
     const run = vi.spyOn(adapters.demo, 'run');
     vi.spyOn(roles, 'writeRunInstructions').mockImplementationOnce(async () => {
-      if (!withdrawn) throw new Error(error);
-      daemon.service.moveCard(card.id, 'withdrawn');
+      if (change === 'setup failure') throw new Error(error);
+      if (change === 'withdrawn') {
+        daemon.service.moveCard(card.id, 'withdrawn');
+        return;
+      }
+      board.move(card.id, 'drafting', 'orchestrator');
+      if (change === 'active draft') {
+        const competingRun: Run = {
+          id: 'competing-writer',
+          cardId: card.id,
+          roleId: 'writer',
+          runtime: 'demo',
+          status: 'running',
+          mode: 'workflow',
+          message: 'Drafting',
+          startedAt: new Date().toISOString(),
+          finishedAt: null,
+        };
+        board.record('run', competingRun, 'orchestrator', 'Fixture competing draft');
+      }
     });
     const { response, result } = await request<ChatRequest>('/queue/actions', 'POST', {
       cardId: card.id,
@@ -215,7 +259,7 @@ it.each([
       .toMatchObject({ status, error, runId: null });
     expect(
       board.list<WorkQueue>('work_queue').find((queue) => queue.cardId === card.id)?.paused,
-    ).toBe(!withdrawn);
+    ).toBe(status === 'failed');
     expect(run).not.toHaveBeenCalled();
   },
 );
