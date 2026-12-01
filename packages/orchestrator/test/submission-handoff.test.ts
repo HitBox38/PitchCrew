@@ -77,7 +77,8 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
     expect(daemon.service.board.list<ChatRequest>('chat_request')).toHaveLength(0);
   });
   it('recovers an interrupted export without consuming a second approval', async () => {
-    const { request, daemon, approval, usages } = await prepare();
+    const { request, daemon, approval, card, usages } = await prepare();
+    const { service } = daemon;
     await request(`/approvals/${approval.id}/decide`, 'POST', { approved: true });
     const write = vi
       .spyOn(packet, 'writePacket')
@@ -91,11 +92,44 @@ describe('user-only post-approval submission handoff', { timeout: 60000 }, () =>
     });
     expect(await usages()).toEqual([]);
     write.mockRestore();
+    const grantChat = (roleId: string) => {
+      const id = `interrupted-export-${roleId}`;
+      const run: Run = {
+        id,
+        cardId: card.id,
+        roleId,
+        runtime: 'demo',
+        mode: 'chat',
+        status: 'running',
+        message: '',
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+      };
+      service.board.record('run', run, roleId, 'Fictional job chat');
+      service.capabilities.set(id, { runId: id, roleId, cardId: card.id });
+      return (action: string, input: Record<string, unknown>) =>
+        service.agentCall(id, action, { input });
+    };
+    const reviewer = grantChat('reviewer');
+    const submitter = grantChat('submitter');
+    const incomplete = { id: approval.id, status: 'export_incomplete' };
+    const readJob = async () => (await service.externalCall('read_job', { cardId: card.id })).card;
+    expect(await readJob()).toHaveProperty('currentExportApproval', incomplete);
+    for (const input of [{}, { formats: ['pdf'] }]) {
+      expect(await reviewer('request_export_approval', input)).toEqual({ approval: incomplete });
+    }
+    expect(await submitter('card', { field: 'currentExportApproval' })).toHaveProperty(
+      'value',
+      null,
+    );
+    expect(service.board.list('approval')).toHaveLength(1);
+
     const resumed = await request<Approval>(`/approvals/${approval.id}/submit`, 'POST', {
       method: 'manual',
     });
     expect(resumed.response.status).toBe(200);
     expect(resumed.result.exportDirectory).toContain('try-export-');
+    expect(await readJob()).toHaveProperty('currentExportApproval.status', 'exported');
     const again = await request<Approval>(`/approvals/${approval.id}/submit`, 'POST', {
       method: 'manual',
     });

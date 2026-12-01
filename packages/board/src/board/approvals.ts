@@ -18,7 +18,7 @@ const latestExportApproval = fixedRead(
    ORDER BY rowid DESC LIMIT 1`,
 );
 
-export const currentExportApproval = (board: Pick<BoardContext, 'db'>, card: Card) => {
+const matchingExportApproval = (board: Pick<BoardContext, 'db'>, card: Card) => {
   if (card.state !== 'awaiting_approval') return null;
   let contextRevision: string;
   try {
@@ -33,22 +33,35 @@ export const currentExportApproval = (board: Pick<BoardContext, 'db'>, card: Car
         'id' | 'digest' | 'contextRevision' | 'decidedAt' | 'status' | 'exportDirectory'
       >
     | undefined;
-  if (!approval) return null;
-  const exported = approval.status === 'consumed' && !!approval.exportDirectory;
   if (
-    !(approval.status === 'approved' || exported) ||
+    !approval ||
     approval.contextRevision !== contextRevision ||
-    approval.digest !== card.packetReview?.packetDigest ||
-    !approval.decidedAt
+    approval.digest !== card.packetReview?.packetDigest
   )
     return null;
+  return { ...approval, contextRevision };
+};
+
+export const exportApprovalRequest = (board: Pick<BoardContext, 'db'>, card: Card) => {
+  const approval = matchingExportApproval(board, card);
+  if (!approval) return null;
+  if (approval.status === 'pending') return { id: approval.id, status: approval.status };
+  if (approval.status === 'consumed' && !approval.exportDirectory)
+    return { id: approval.id, status: 'export_incomplete' as const };
+  const exported = approval.status === 'consumed' && !!approval.exportDirectory;
+  if (!(approval.status === 'approved' || exported) || !approval.decidedAt) return null;
   return {
     id: approval.id,
     packetDigest: approval.digest,
-    contextRevision,
+    contextRevision: approval.contextRevision,
     approvedAt: approval.decidedAt,
     status: exported ? ('exported' as const) : ('approved' as const),
   };
+};
+
+export const currentExportApproval = (board: Pick<BoardContext, 'db'>, card: Card) => {
+  const request = exportApprovalRequest(board, card);
+  return request?.status === 'approved' || request?.status === 'exported' ? request : null;
 };
 
 export const requestApproval = (
@@ -56,12 +69,16 @@ export const requestApproval = (
   cardId: string,
   artifacts?: PacketArtifact[],
   documentVerification?: Approval['documentVerification'],
+  actor = 'user',
 ): Approval => {
   return crewContext.db.transaction(() => {
     const card = crewContext.get<Card>('card', cardId);
     const context = assertReviewedContext(card);
-    if (card.state !== 'agreed' || !card.packet)
+    if (!card.packet || (card.state !== 'agreed' && card.state !== 'awaiting_approval'))
       throw new Error('A reviewed packet is required before requesting approval.');
+    const existing = matchingExportApproval(crewContext, card);
+    if (existing && existing.status !== 'rejected')
+      throw new Error('This packet already has an export request.');
     const approval: Approval = {
       id: randomUUID(),
       cardId,
@@ -75,8 +92,8 @@ export const requestApproval = (
       createdAt: new Date().toISOString(),
       decidedAt: null,
     };
-    crewContext.record('approval', approval, 'user', 'Requested approval to export packet');
-    crewContext.move(cardId, 'awaiting_approval', 'user');
+    crewContext.record('approval', approval, actor, 'Requested approval to export packet');
+    if (card.state === 'agreed') crewContext.move(cardId, 'awaiting_approval', actor);
     return approval;
   })();
 };

@@ -1,12 +1,12 @@
 import type { Approval, Card, ComputerApproval } from '@pitchcrew/core';
-import { assertReviewedContext, digestPacket } from '@pitchcrew/board';
-import { artifactPages, prepareVerifiedArtifacts, systemFonts } from '@pitchcrew/packet';
+import { exportApprovalOptions } from '@pitchcrew/core';
+import { artifactPages } from '@pitchcrew/packet';
 import { resolveSubmission } from '@pitchcrew/mcp/computer';
 import type { FastifyInstance } from 'fastify';
-import { join } from 'node:path';
 import { z } from 'zod';
 import type { IdRoute } from '../types.ts';
 import { CrewService } from '../../service.ts';
+import { requestExportApproval } from '../../crew/export-approval.ts';
 
 export const registerApprovalsRoutes = (app: FastifyInstance, service: CrewService) => {
   app.get<IdRoute>('/api/approvals/:id', async (req) => {
@@ -17,48 +17,15 @@ export const registerApprovalsRoutes = (app: FastifyInstance, service: CrewServi
     approval: service.board.get<ComputerApproval>('computer_approval', req.params.id),
   }));
   app.post<IdRoute>('/api/cards/:id/approval', async (req, res) => {
-    const { formats, layout } = z
-      .object({
-        formats: z
-          .array(z.enum(['pdf', 'docx']))
-          .max(2)
-          .default([]),
-        layout: z.enum(['formatted', 'plain']).default('formatted'),
-      })
-      .parse(req.body ?? {});
+    const options = exportApprovalOptions.parse(req.body ?? {});
     const card = service.board.get<Card>('card', req.params.id);
-    if (service.board.hasActiveRun(card.id))
-      throw new Error('Wait for application work to finish before requesting export approval.');
-    const contextRevision = assertReviewedContext(card).revision;
-    if (card.state !== 'agreed' || !card.packet) throw new Error('A reviewed packet is required.');
-    const digest = digestPacket(card.id, card.packet);
-    // Fonts in the data folder's fonts folder come before installed system fonts.
-    const { artifacts, reports } = await prepareVerifiedArtifacts(
-      card.packet,
-      [...new Set(formats)],
-      layout,
-      {
-        fonts: systemFonts({ folders: [join(service.directory, 'fonts')] }),
-      },
+    const approval = await requestExportApproval(
+      service,
+      card,
+      options.formats ?? [],
+      options.layout,
     );
-    const current = service.board.get<Card>('card', card.id);
-    if (service.board.hasActiveRun(card.id))
-      throw new Error('Application work started during verification. Retry after it finishes.');
-    if (assertReviewedContext(current).revision !== contextRevision)
-      throw new Error('Application context changed during rendering.');
-    if (!current.packet || digestPacket(card.id, current.packet) !== digest)
-      throw new Error('Packet changed during rendering.');
-    if (formats.length && !artifacts.length)
-      throw new Error(
-        reports
-          .flatMap((report) =>
-            report.findings
-              .filter((f) => f.severity === 'error')
-              .map((f) => `${report.name}: ${f.message}`),
-          )
-          .join('\n'),
-      );
-    res.status(201).send(service.board.requestApproval(card.id, artifacts, reports));
+    res.status(201).send(approval);
   });
   app.post<IdRoute>('/api/submissions/:id/resolve', (req, res) => {
     const input = z
