@@ -17,7 +17,7 @@ import type { BoardContext } from './board/types.ts';
 export type { LifecycleMode } from './board/lifecycle.ts';
 
 export { digestPacket, digestArtifacts } from './board/helpers.ts';
-export { currentExportApproval } from './board/approvals.ts';
+export { currentExportApproval, exportApprovalRequest } from './board/approvals.ts';
 export { setCardStatus } from './board/manual-status.ts';
 export { readSubmissionAttempts } from './board/submission-attempts.ts';
 export {
@@ -163,8 +163,9 @@ export class Board {
     cardId: string,
     artifacts?: PacketArtifact[],
     reports?: Approval['documentVerification'],
+    actor?: string,
   ): Approval => {
-    return this.context.requestApproval(cardId, artifacts, reports);
+    return this.context.requestApproval(cardId, artifacts, reports, actor);
   };
   decideApproval = (id: string, approved: boolean): Approval => {
     return this.context.decideApproval(id, approved);

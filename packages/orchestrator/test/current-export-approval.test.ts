@@ -1,6 +1,7 @@
 import { Board, digestPacket, saveApplicationContext } from '@pitchcrew/board';
 import {
   cardInput,
+  type Card,
   type ChatRequest,
   type ComputerApproval,
   type Run,
@@ -23,7 +24,7 @@ const legacyExportWaits = [
   ['exported', 'I need the export approval ID to continue.'],
 ] as const;
 
-const fixture = async () => {
+const reviewedFixture = async () => {
   const workspace = await setup(false, {
     browserLaunch: async () => ({
       validateApplicationValues: async () => {},
@@ -50,14 +51,87 @@ const fixture = async () => {
   );
   board.record('card', { ...card, state: 'agreed', packet }, 'reviewer', 'Fictional review');
   const reviewed = reviewFixturePacket(board, card.id);
-  const approval = board.requestApproval(card.id);
   const readJob = async () => (await service.externalCall('read_job', { cardId: card.id })).card;
-  return { ...workspace, service, board, card, reviewed, approval, readJob };
+  return { ...workspace, service, board, card, reviewed, readJob };
 };
+
+const fixture = async () => {
+  const workspace = await reviewedFixture();
+  return { ...workspace, approval: workspace.board.requestApproval(workspace.card.id) };
+};
+
+it.each(['agreed', 'awaiting_approval'] as const)(
+  'lets the attached Reviewer create one pending request for a reviewed %s job',
+  async (state) => {
+    const { service, board, card, readJob } = await reviewedFixture();
+    if (state === 'awaiting_approval') board.move(card.id, state, 'user');
+    const run: Run = {
+      id: randomUUID(),
+      cardId: card.id,
+      roleId: 'reviewer',
+      runtime: 'demo',
+      mode: 'chat',
+      status: 'running',
+      message: '',
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    };
+    const grant = (turn: Run) => {
+      board.record('run', turn, turn.roleId, 'Fictional chat');
+      service.capabilities.set(turn.id, {
+        runId: turn.id,
+        roleId: turn.roleId,
+        cardId: turn.cardId,
+      });
+      return (action: string, data = {}) => service.agentCall(turn.id, action, data);
+    };
+    const call = grant(run);
+    const outsider = grant({ ...run, id: randomUUID(), roleId: 'submitter' });
+    const action = 'request_export_approval';
+    const input = { input: { formats: [] } };
+    expect(await readJob()).toHaveProperty('currentExportApproval', null);
+    expect(await call(action)).toEqual({ approval: null });
+    expect(await outsider('execution_access')).toHaveProperty('requestExportApproval', false);
+    await expect(outsider(action, input)).rejects.toThrow('active Reviewer chat');
+    expect(board.list('approval')).toEqual([]);
+
+    const [first, second] = await Promise.all([call(action, input), call(action, input)]);
+    expect(first).toEqual({ approval: { id: expect.any(String), status: 'pending' } });
+    expect(second).toEqual(first);
+    expect(await call(action)).toEqual(first);
+    expect(await readJob()).toHaveProperty('currentExportApproval', first.approval);
+    expect(await outsider('card', { input: { field: 'currentExportApproval' } })).toEqual({
+      field: 'currentExportApproval',
+      value: null,
+    });
+    expect(board.get<Card>('card', card.id).state).toBe('awaiting_approval');
+    const [approval] = board.list<import('@pitchcrew/core').Approval>('approval');
+    expect(board.list('approval')).toHaveLength(1);
+    expect(approval).toMatchObject({ status: 'pending', decidedAt: null, artifacts: [] });
+    await expect(service.exportPacket(approval.id)).rejects.toThrow(
+      'An unused approval for this exact packet is required.',
+    );
+    expect(board.list('computer_approval')).toEqual([]);
+    board.decideApproval(approval.id, false);
+    expect(await call(action)).toEqual({ approval: null });
+    expect(await readJob()).toHaveProperty('currentExportApproval', null);
+    board.updateCard(
+      card.id,
+      { packet: { ...packet, resume: '# Unreviewed draft' } },
+      'writer',
+      'Revised packet',
+    );
+    await expect(call(action, input)).rejects.toThrow('fresh review');
+    expect(board.list('approval')).toHaveLength(1);
+  },
+);
 
 it('exposes the same current approval to read_job and the attached Submitter, with a separate final decision', async () => {
   const { service, board, card, approval, readJob } = await fixture();
-  expect(await readJob()).toHaveProperty('currentExportApproval', null);
+  expect(await readJob()).toHaveProperty('currentExportApproval', {
+    id: approval.id,
+    status: 'pending',
+  });
   const approved = board.decideApproval(approval.id, true);
   const summary = {
     id: approved.id,
@@ -315,7 +389,10 @@ it('withholds an older export when a new request for the same packet is pending'
   await service.exportPacket(approval.id);
   board.move(card.id, 'agreed', 'user');
   const replacement = board.requestApproval(card.id);
-  expect(await readJob()).toHaveProperty('currentExportApproval', null);
+  expect(await readJob()).toHaveProperty('currentExportApproval', {
+    id: replacement.id,
+    status: 'pending',
+  });
   board.decideApproval(replacement.id, true);
   expect(await readJob()).toHaveProperty('currentExportApproval.id', replacement.id);
 });

@@ -45,6 +45,7 @@ if (purpose === 'source-extraction') {
     call,
     isolated,
     execution.structuredContent.reviewMode === 'subagent',
+    execution.structuredContent.requestExportApproval === true,
   );
   if (execution.structuredContent.readSkills === true) registerSkillTools(server, call);
 

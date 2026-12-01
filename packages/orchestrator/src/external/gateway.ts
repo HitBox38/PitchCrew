@@ -2,7 +2,7 @@ import { runLifecycle } from '@pitchcrew/core';
 import {
   changeJobState,
   conversationHistory,
-  currentExportApproval,
+  exportApprovalRequest,
   deleteJob,
   updateJobDetails,
   runsWithStatus,
@@ -140,7 +140,7 @@ export const externalCall = async (
       const saved = context.board.get<Card>('card', cardId);
       const { sourceHtml: _sourceHtml, ...card } = saved;
       return {
-        card: { ...card, currentExportApproval: currentExportApproval(context.board, saved) },
+        card: { ...card, currentExportApproval: exportApprovalRequest(context.board, saved) },
         briefDecision: externalBrief(card).briefDecision,
         fitStatus: fitStatus(context, card),
       };

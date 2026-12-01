@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  exportApprovalOptions,
   historyReadQuery,
   packetSchema,
   readFieldQuery,
@@ -14,6 +15,7 @@ export const registerPacketTools = (
   call: AgentCall,
   isolated = false,
   resumeOnly = false,
+  canRequestExportApproval = false,
 ) => {
   server.registerTool(
     'pitchcrew_get_card',
@@ -30,6 +32,18 @@ export const registerPacketTools = (
     },
     (input) => call('card', { input }),
   );
+  if (canRequestExportApproval)
+    server.registerTool(
+      'pitchcrew_request_export_approval',
+      {
+        title: 'Check or request packet export approval',
+        description:
+          'Check the attached job’s export approval by calling without formats. If the user wants a request, pass formats (pdf, docx, both, or an empty array for Markdown only) and optionally layout. Choose formats based on the user’s request and confirmed form requirements. A matching request is reused. A new request requires a current reviewed packet and goes to Decisions for the user. This tool cannot approve, export or submit.',
+        inputSchema: exportApprovalOptions.shape,
+        annotations: { ...readOnly, readOnlyHint: false },
+      },
+      (input) => call('request_export_approval', { input }),
+    );
   server.registerTool(
     'pitchcrew_read_profile',
     {

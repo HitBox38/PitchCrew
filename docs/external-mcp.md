@@ -80,6 +80,8 @@ The crew's `pitchcrew_read_submission_attempts` is an internal run-scoped tool, 
 | `create_conversation`       | Write: named conversation with existing crew participants and optional job      |
 | `send_message`              | Write: queue a message to a crew conversation                                   |
 
+`read_job` includes the ID and status of a matching pending export request in `card.currentExportApproval`.
+
 List tools return `items`, `total` and `nextOffset`; pass `nextOffset` as `offset` until it is null. Lists default to 20 and allow up to 50 results. Conversation history returns `older` and `newer` anchors. Read the selected job or conversation for its complete context. Run activity in `read_run` and in `read_conversation` turns is rebuilt from a field allowlist (`id`, `kind`, `label`, `text`, `tool`, `detail`, `error`, `status`, `startedAt`, `finishedAt`): the same view as chat, including each tool step's kind, bounded public target and failure reason, and nothing else a step may carry.
 
 After pushing changes to a GitHub repository already imported in **Profile → Sources**, call `pitchcrew_sync_profile_from_repo`. Pass `{}` when there is one GitHub import. With multiple imports, the tool lists their IDs so you can pass `sourceId`. The tool uses the connected GitHub account and the import's saved repository, folder and ref. It pulls one pinned commit through the same import logic as **Review updates**, applying new and changed notes that have no local conflict. Writes wait for the Profile write queue and are blocked during active crew runs or an interrupted approved update.
