@@ -66,7 +66,7 @@ export const registerJobTools = (server: McpServer, call: AgentCall) => {
     {
       title: 'Change job status',
       description:
-        "Requires manageWorkflow. Move a board job from any status to any status, including terminal statuses. Supply cardId from pitchcrew_list_jobs, or omit it to use the attached job. Records the reason and invalidates unused packet/browser approvals. This changes local board status only; it does not run agents, approve/export packets or submit externally. Wait for active workflow runs to finish. Reviewer seat only: when requesting changes on the attached job's current packet, pass review.feedback with the blocking corrections the Writer must make and optional review.suggestions for non-blocking advice; they are saved for the next Writer revision against the same confirmed brief. This cannot approve a packet.",
+        "Requires manageWorkflow. Move a board job from any status to any status, including terminal statuses. Supply cardId from pitchcrew_list_jobs, or omit it to use the attached job. Records the reason and invalidates unused packet/browser approvals. This changes local board status only; it does not run agents, approve/export packets or submit externally. Wait for active workflow runs to finish. When the Reviewer seat requests changes on the attached job's current packet, review.feedback is required and must list blocking corrections. Optional review.suggestions are advisory. The findings are saved for the next Writer revision against the same confirmed brief. Only the attached Reviewer can supply review.",
       inputSchema: {
         cardId: z.uuid().optional(),
         state: z.enum(states),
