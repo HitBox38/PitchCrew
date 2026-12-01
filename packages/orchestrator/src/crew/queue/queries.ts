@@ -50,6 +50,7 @@ const workflowSkipNotice = fixedRead(`
   SELECT 1 FROM entities AS notice
   JOIN entities AS parent ON parent.kind = 'run' AND parent.id = json_extract(notice.json, '$.runId')
   WHERE notice.kind = 'message' AND json_extract(notice.json, '$.threadId') = ?
+    AND json_extract(notice.json, '$.cardId') IS ?
     AND json_extract(notice.json, '$.from') = 'system'
     AND json_extract(notice.json, '$.to') = ?
     AND json_extract(notice.json, '$.content') = ?
@@ -62,7 +63,13 @@ export const hasWorkflowSkipNotice = (
   task: AgentTask,
   message: string,
 ): boolean =>
-  !!workflowSkipNotice(context.board.db).get(task.threadId, task.roleId, message, task.rootRunId);
+  !!workflowSkipNotice(context.board.db).get(
+    task.threadId,
+    task.cardId,
+    task.roleId,
+    message,
+    task.rootRunId,
+  );
 
 /** Only sibling delegates may share this card. Runs without an associated task also block. */
 export const cardBusyFor = (context: CrewContext, task: AgentTask): boolean => {

@@ -16,6 +16,7 @@ import {
   activeRuns,
   cardBusyFor,
   findEntity,
+  hasWorkflowSkipNotice,
   queuedChatRequests,
   unsettledChatRequests,
 } from '../src/crew/queue/queries.ts';
@@ -131,6 +132,32 @@ const writer: Role = {
 afterEach(() => {
   vi.restoreAllMocks();
   for (const board of boards.splice(0)) board.close();
+});
+
+it('keeps workflow skip notices separate for each job in the initiating action', () => {
+  const context = fixture();
+  const parent = run(context, 'parent', { rootRunId: 'root' });
+  const message = 'The queued draft was skipped because the job status is in review.';
+  save(context, 'message', {
+    id: 'skip-notice',
+    threadId: 'shared',
+    from: 'system',
+    to: 'writer',
+    cardId: 'first-job',
+    runId: parent.id,
+    content: message,
+    createdAt: time,
+  });
+  const first = task(context, 'first', {
+    threadId: 'shared',
+    rootRunId: 'root',
+    cardId: 'first-job',
+    mode: 'workflow',
+  });
+  const second = { ...first, id: 'second', cardId: 'second-job' };
+  expect(hasWorkflowSkipNotice(context, first, message)).toBe(true);
+  expect(hasWorkflowSkipNotice(context, second, message)).toBe(false);
+  expect(hasWorkflowSkipNotice(context, { ...first, rootRunId: 'new-root' }, message)).toBe(false);
 });
 
 it('scans requests once for eligible lanes and regroups their current deliveries on refresh', () => {
