@@ -34,7 +34,8 @@ it('keeps reviewed telemetry names aligned with all advertised production tools'
   registerDiagnosticTools(server, call);
   registerQualityTools(server, call);
   registerLinkedInTools(server, call);
-  registerPacketTools(server, call);
+  // Include the packet tools available in an attached Reviewer chat.
+  registerPacketTools(server, call, false, false, true);
   registerComputerTools(server, call, permissions);
   registerTrackingTools(server, call);
   registerPipelineTools(server, call, permissions);
