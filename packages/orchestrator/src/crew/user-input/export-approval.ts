@@ -16,19 +16,28 @@ type ExportQuestion = Pick<
   | 'profileEditConfirmation'
 >;
 
-export const asksForExportApprovalId = (input: ExportQuestion): boolean =>
-  !input.options.length &&
-  !input.applicationRequirementId &&
-  !input.applicationContextRevision &&
-  !input.personalApplicationAnswer &&
-  !input.profileEditConfirmation &&
-  (/\b(?:export[\s_-]+approval[\s_-]+(?:id|uuid)|exportApprovalId|approval[\s_-]+id[\s_-]+for[\s_-]+(?:the[\s_-]+)?(?:packet[\s_-]+)?export)\b/i.test(
-    input.question,
-  ) ||
-    (/\b(?:paste|provide|share|send|what is)\b[^.!?]*\bapproval[\s_-]*(?:id|uuid)\b/i.test(
-      input.question,
+const approvalIdRequest =
+  /(?:^|[.!?\n])\s*(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:paste|provide|share|send|give|tell me|what(?: is|['’]s)|which)\s+(?:(?:me|us|with|the|an?|this|that|current|matching|exact|existing|saved|(?:user-)?approved|packet(?:['’]s)?|export(?:['’]s)?)\s+)*["_]*(?:exportApprovalId|approval[\s_-]*(?:id|uuid))\b/i;
+
+export const asksForExportApprovalId = (input: ExportQuestion): boolean => {
+  if (
+    input.options.length ||
+    input.applicationRequirementId ||
+    input.applicationContextRevision ||
+    input.personalApplicationAnswer ||
+    input.profileEditConfirmation
+  )
+    return false;
+  const question = input.question.replace(/[`*]/g, '');
+  return (
+    approvalIdRequest.test(question) &&
+    !/\b(?:browser|click|dialog|final (?:action|submission))[\s_-]+approval[\s_-]*(?:id|uuid)\b/i.test(
+      question,
     ) &&
-      !/\b(?:browser|click|dialog|final (?:action|submission))\b/i.test(input.question)));
+    (/\b(?:exportApprovalId|export[\s_-]+approval[\s_-]+(?:id|uuid))\b/i.test(question) ||
+      !/\b(?:browser|click|dialog|final (?:action|submission))\b/i.test(question))
+  );
+};
 
 const pendingSubmitterQuestions = fixedRead(
   `SELECT json FROM entities WHERE kind='user_input' AND json_extract(json,'$.status')='pending'
@@ -91,7 +100,12 @@ export const reconcileExportApprovalQuestions = (
         'system',
       );
       if (followUp || !original) return;
-      const content = `Continue the earlier request using the current job record. ${reason} Read currentExportApproval from pitchcrew_get_card and recheck it before exporting or using the packet.\nEarlier request: ${original.content}`;
+      const content = [
+        `Resume the unfinished steps of the earlier request. ${reason}`,
+        'Read currentExportApproval from pitchcrew_get_card. Reuse the packet when it is already exported. Before browser actions, inspect the current page and check saved submission attempts. Continue from the observed state, skip work that is already complete, and never repeat a confirmed or uncertain submission.',
+        ...(question.continuationNotes ? [`Saved progress: ${question.continuationNotes}`] : []),
+        `Earlier request: ${original.content}`,
+      ].join('\n');
       const message = context.addMessage(
         thread.id,
         'system',

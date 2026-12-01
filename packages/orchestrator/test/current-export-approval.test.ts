@@ -86,9 +86,14 @@ it('exposes the same current approval to read_job and the attached Submitter, wi
       card: { currentExportApproval: { ...summary, status: 'approved' } },
       omittedFields: expect.arrayContaining(['description']),
     });
-    await expect(call('ask_user', { question: 'Can you paste the approval ID?' })).rejects.toThrow(
-      'Read currentExportApproval with pitchcrew_get_card',
-    );
+    for (const question of [
+      'Can you paste the approval ID?',
+      'Please paste the **export approval ID**.',
+    ]) {
+      await expect(call('ask_user', { question })).rejects.toThrow(
+        'Read currentExportApproval with pitchcrew_get_card',
+      );
+    }
     expect(board.list('user_input')).toEqual([]);
     await call('export', { approvalId: approved.id });
     expect(await readJob()).toHaveProperty('currentExportApproval', {
@@ -130,7 +135,7 @@ it('exposes the same current approval to read_job and the attached Submitter, wi
   }
 });
 
-const waitingSubmitter = async () => {
+const waitingSubmitter = async (questionText = 'Are you willing to relocate for this job?') => {
   const workspace = await fixture();
   const { service, card, request } = workspace;
   const turns = heldTurns();
@@ -144,9 +149,7 @@ const waitingSubmitter = async () => {
     content: 'Prepare the application from the reviewed packet.',
   })) as { request: ChatRequest };
   await vi.waitFor(() => expect(turns).toHaveLength(1));
-  const result = await service.agentCall(turns[0].token, 'ask_user', {
-    question: 'Are you willing to relocate for this job?',
-  });
+  const result = await service.agentCall(turns[0].token, 'ask_user', { question: questionText });
   const question = result.question as UserInputRequest;
   const waiting = await waitForSnapshot(request, (s) => s.runs[0].status === 'waiting');
   expect(waiting.chatRequests?.[0].deliveries[0].status).toBe('waiting');
@@ -156,7 +159,11 @@ const waitingSubmitter = async () => {
 const legacyQuestion = (board: Board, q: UserInputRequest) =>
   board.record(
     'user_input',
-    { ...q, question: 'Please paste the export approval ID.' },
+    {
+      ...q,
+      question: 'Please paste the export approval ID.',
+      continuationNotes: 'I inspected the application form and identified the resume field.',
+    },
     'submitter',
     'Legacy question fixture',
   );
@@ -182,8 +189,13 @@ it('unblocks a same-thread MCP follow-up without treating its text as an approva
   turns[1].complete();
 });
 
-it('keeps a personal question pending even with a current approval and a same-thread message', async () => {
-  const { service, board, approval, question, thread, turns } = await waitingSubmitter();
+it.each([
+  'Are you willing to relocate for this job?',
+  "I couldn't find the export approval ID — want to re-review the packet?",
+  'Can you share feedback on the packet that has an export approval ID?',
+])('keeps the ordinary question pending: %s', async (questionText) => {
+  const { service, board, approval, question, thread, turns } =
+    await waitingSubmitter(questionText);
   board.decideApproval(approval.id, true);
   const { request } = (await service.externalCall('send_message', {
     conversationId: thread.id,
@@ -198,17 +210,21 @@ it('keeps a personal question pending even with a current approval and a same-th
   expect(turns).toHaveLength(1);
 });
 
-it.each([false, true])(
-  'recovers legacy export waits at restart with queued follow-up = %s',
-  async (withFollowUp) => {
-    const { daemon, directory, port, approval, question, thread, original, turns } =
+it.each(['approved', 'queued follow-up', 'exported'] as const)(
+  'recovers a legacy export wait at restart with %s',
+  async (scenario) => {
+    const { daemon, directory, port, approval, question, thread, original, turns, service } =
       await waitingSubmitter();
+    if (scenario === 'exported') {
+      service.board.decideApproval(approval.id, true);
+      await service.exportPacket(approval.id);
+    }
     await daemon.close();
     const board = new Board(join(directory, 'pitchcrew.db'));
     try {
       legacyQuestion(board, question);
-      board.decideApproval(approval.id, true);
-      if (withFollowUp) {
+      if (scenario !== 'exported') board.decideApproval(approval.id, true);
+      if (scenario === 'queued follow-up') {
         const id = randomUUID();
         const content = 'Read the approval from the saved job.';
         const createdAt = new Date().toISOString();
@@ -256,14 +272,26 @@ it.each([false, true])(
     await restored.service.tickRoutines();
     await vi.waitFor(() => expect(turns).toHaveLength(2));
     expect(turns[1].context.request).toContain(
-      withFollowUp ? 'Read the approval from the saved job.' : original.content,
+      scenario === 'queued follow-up' ? 'Read the approval from the saved job.' : original.content,
     );
+    if (scenario !== 'queued follow-up') {
+      expect(turns[1].context.request).toContain(
+        'Saved progress: I inspected the application form',
+      );
+      expect(turns[1].context.request).toContain('Reuse the packet when it is already exported.');
+      expect(turns[1].context.request).toContain('check saved submission attempts');
+    }
     expect(
       await restored.service.agentCall(turns[1].token, 'card', {
         input: { field: 'currentExportApproval' },
       }),
-    ).toHaveProperty('value.id', approval.id);
-    expect(saved.get('approval', approval.id)).toMatchObject({ status: 'approved' });
+    ).toMatchObject({
+      value: { id: approval.id, status: scenario === 'exported' ? 'exported' : 'approved' },
+    });
+    expect(saved.get('approval', approval.id)).toMatchObject({
+      status: scenario === 'exported' ? 'consumed' : 'approved',
+    });
+    expect(saved.list('submission_attempt')).toEqual([]);
     turns[1].complete();
   },
 );
