@@ -113,7 +113,7 @@ describe('workflow prompt result examples', () => {
     });
     expect(prompt).toContain(JSON.stringify(request));
     expect(prompt).toContain(
-      'follow only directions addressed to you as "Dana" or as Writer, plus shared directions that apply to drafting.',
+      'follow only directions addressed to your workflow seat or to you by display name ("Dana"), plus shared directions that apply to drafting.',
     );
     expect(prompt).toContain('return a complete replacement packet');
     expect(prompt).toContain('Set aside the saved review feedback for a rewrite');
@@ -126,7 +126,7 @@ describe('workflow prompt result examples', () => {
     'keeps Writer correction instructions out of the %s prompt',
     (purpose) => {
       const prompt = promptFor({ ...revision, purpose, request: 'Check the application.' });
-      expect(prompt).not.toContain('as Writer, plus shared directions');
+      expect(prompt).not.toContain('In a group message, follow only directions');
       expect(prompt).not.toContain('return a complete replacement packet');
     },
   );
