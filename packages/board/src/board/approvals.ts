@@ -4,6 +4,52 @@ import { randomUUID } from 'node:crypto';
 import { digestPacket, digestArtifacts } from './helpers.ts';
 import type { BoardContext } from './types.ts';
 import { assertReviewedContext } from './application-context.ts';
+import { fixedRead } from './fixed-read.ts';
+
+// Projection rows keep their insertion order during updates and event replay.
+const latestExportApproval = fixedRead(
+  `SELECT id, json_extract(json, '$.digest') AS digest,
+          json_extract(json, '$.contextRevision') AS contextRevision,
+          json_extract(json, '$.decidedAt') AS decidedAt,
+          json_extract(json, '$.status') AS status,
+          json_extract(json, '$.exportDirectory') AS exportDirectory
+   FROM entities
+   WHERE kind = 'approval' AND json_extract(json, '$.cardId') = ?
+   ORDER BY rowid DESC LIMIT 1`,
+);
+
+export const currentExportApproval = (board: Pick<BoardContext, 'db'>, card: Card) => {
+  if (card.state !== 'awaiting_approval') return null;
+  let contextRevision: string;
+  try {
+    contextRevision = assertReviewedContext(card).revision;
+  } catch {
+    return null;
+  }
+
+  const approval = latestExportApproval(board.db).get(card.id) as
+    | Pick<
+        Approval,
+        'id' | 'digest' | 'contextRevision' | 'decidedAt' | 'status' | 'exportDirectory'
+      >
+    | undefined;
+  if (!approval) return null;
+  const exported = approval.status === 'consumed' && !!approval.exportDirectory;
+  if (
+    !(approval.status === 'approved' || exported) ||
+    approval.contextRevision !== contextRevision ||
+    approval.digest !== card.packetReview?.packetDigest ||
+    !approval.decidedAt
+  )
+    return null;
+  return {
+    id: approval.id,
+    packetDigest: approval.digest,
+    contextRevision,
+    approvedAt: approval.decidedAt,
+    status: exported ? ('exported' as const) : ('approved' as const),
+  };
+};
 
 export const requestApproval = (
   crewContext: BoardContext,

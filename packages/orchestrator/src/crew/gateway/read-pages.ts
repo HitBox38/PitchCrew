@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFieldQuery, type Card } from '@pitchcrew/core';
+import { readFieldQuery, type Card, type ExtractedJob } from '@pitchcrew/core';
 
 // Leave room for the envelope, cursors and field names in both MCP representations.
 export const readPageBytes = 8 * 1024;
@@ -42,7 +42,10 @@ export const readField = (
   };
 };
 
-export const readCardPage = (card: Card, data: unknown): Record<string, unknown> => {
+export const readCardPage = (
+  card: Card & { briefDecision?: { context: ExtractedJob } },
+  data: unknown,
+): Record<string, unknown> => {
   const { field, cursor } = readFieldQuery.parse(data);
   if (field) return readField(card, field, cursor);
   if (cursor) throw new Error('Choose the field to continue reading.');

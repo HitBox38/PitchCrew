@@ -79,7 +79,7 @@ export const assertReviewedContext = (card: Card) => {
   return context;
 };
 export const saveApplicationContext = (
-  board: Pick<BoardContext, 'get' | 'record' | 'hasActiveRun' | 'db' | 'list'>,
+  board: Pick<BoardContext, 'get' | 'record' | 'crewMove' | 'hasActiveRun' | 'db' | 'list'>,
   cardId: string,
   expectedSource: string,
   expectedRevision: string | null,
@@ -144,21 +144,25 @@ export const saveApplicationContext = (
             }
           : {}),
     };
+    const staleApproval =
+      card.state === 'awaiting_approval' &&
+      (!same ||
+        card.packetContextRevision !== revision ||
+        card.packetReview?.contextRevision !== revision);
     const next: Card = {
       ...card,
+      state: staleApproval ? 'changes_requested' : card.state,
       applicationContext,
       updatedAt: now,
-      ...(!same ? { packetReview: undefined, packetFit: undefined } : {}),
+      ...(!same || staleApproval ? { packetReview: undefined, packetFit: undefined } : {}),
     };
-    board.record(
-      'card',
-      next,
-      confirm ? 'user' : 'orchestrator',
-      confirm
-        ? 'Confirmed application brief and requirements'
-        : 'Extracted application brief for user review',
-    );
-    if (!same) {
+    const actor = confirm ? 'user' : 'orchestrator';
+    const message = confirm
+      ? 'Confirmed application brief and requirements'
+      : 'Extracted application brief for user review';
+    if (staleApproval) board.crewMove(next, actor, message);
+    else board.record('card', next, actor, message);
+    if (!same || staleApproval) {
       for (const approval of board.list<Approval>('approval'))
         if (approval.cardId === cardId && approvalLifecycle.is('open', approval.status))
           board.record(

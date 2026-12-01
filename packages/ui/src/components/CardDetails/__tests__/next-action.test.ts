@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import type { Run } from '@pitchcrew/core';
+import type { Run, UserInputRequest } from '@pitchcrew/core';
 import type { CardDetailsModel } from '../types.ts';
 import { jobNextAction } from '../next-action.ts';
 const model = (patch: Partial<CardDetailsModel> = {}): CardDetailsModel => {
@@ -275,6 +275,35 @@ it('acknowledges startup and lets held work open Queue without hiding user quest
     'Answer in job chat',
   );
 });
+
+it.each([
+  { state: 'lead', url: '', step: 'evaluate-fit' },
+  { state: 'shortlisted', url: 'https://example.com/apply', step: 'check-form' },
+  { state: 'shortlisted', url: '', step: 'confirm-brief' },
+] as const)(
+  'follows the $step prerequisite while a question is pending',
+  ({ state, url, step }) => {
+    const base = model();
+    const atRest = {
+      ...base,
+      card: { ...base.card, state, url },
+      brief: { ...base.brief, confirmed: false },
+    };
+    expect(jobNextAction(atRest).kind).toBe(step);
+
+    const waiting = { id: 'waiting', status: 'waiting', threadId: 'application' } as Run;
+    const question = { runId: waiting.id, status: 'pending' } as UserInputRequest;
+    const next = jobNextAction({
+      ...atRest,
+      agents: [{ run: waiting, name: 'Writer' }],
+      data: { ...base.data, userInputs: [question] },
+    });
+    expect(next.label).toBe('Answer in job chat');
+    expect(next.alternates?.map(({ label }) => label) ?? []).toEqual(
+      step === 'confirm-brief' ? ['Review brief'] : [],
+    );
+  },
+);
 
 it('offers Shortlist first for a scored lead while evaluation stays reachable', () => {
   const base = model({ runRole: 'scout' });

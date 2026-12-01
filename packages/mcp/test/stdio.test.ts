@@ -455,7 +455,21 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
         })
       ).isError,
     ).toBe(true);
-    board.decideApproval(approval.id, true);
+    const approved = board.decideApproval(approval.id, true);
+    const currentApproval = await client.callTool({
+      name: 'pitchcrew_get_card',
+      arguments: { field: 'currentExportApproval' },
+    });
+    expect(currentApproval.structuredContent).toEqual({
+      field: 'currentExportApproval',
+      value: {
+        id: approved.id,
+        packetDigest: approved.digest,
+        contextRevision: approved.contextRevision,
+        approvedAt: approved.decidedAt,
+        status: 'approved',
+      },
+    });
     expect(
       (
         await client.callTool({
