@@ -110,7 +110,10 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   const http = app.server;
   const sessions = new Set<string>();
   const chatStreams = new Set<ServerResponse>();
+  const seedSkills = options.seedSkills ?? true;
   http.once('listening', () => {
+    // The bundled defaults are ready. Missing public sources can take multiple network requests.
+    if (seedSkills) void service.seedStarterSkills().catch(() => {});
     // Account probes can take seconds and are not required to render the workspace.
     // Every launch still joins the same authentication request through guard(); close()
     // aborts and drains these probes with the other maintenance work.
@@ -154,7 +157,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       .send({ error: error instanceof Error ? error.message : 'Request failed.' });
   });
   try {
-    await service.initialize(options.seedSkills ?? true);
+    await service.initialize(seedSkills);
     await app.register(cookie);
     registerSessionSecurity(
       app,

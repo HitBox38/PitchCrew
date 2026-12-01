@@ -91,7 +91,7 @@ export interface CrewContext {
   snapshot(options?: SnapshotOptions): Promise<Snapshot>;
   skills(roleId?: RoleId): Skill[];
   hasStarterSkill(starter: BaseSkill): boolean;
-  seedStarterSkills(rolesReady?: Promise<void>): Promise<Snapshot['starterSkillErrors']>;
+  seedStarterSkills(bundledOnly?: boolean): Promise<Snapshot['starterSkillErrors']>;
   previewSkill(url: string): Promise<SkillPreview>;
   saveSkill(data: unknown, id?: string, actor?: 'user' | 'system'): Skill;
   deleteSkill(id: string): { ok: boolean };

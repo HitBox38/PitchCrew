@@ -22,7 +22,6 @@ export const useApp = () => {
     roleId,
     recentIds,
     reload,
-    startSync,
     action,
     act,
     setToast,
@@ -43,7 +42,6 @@ export const useApp = () => {
       roleId: state.roleId,
       recentIds: state.recentIds,
       reload: state.reload,
-      startSync: state.startSync,
       action: state.action,
       act: state.act,
       setToast: state.setToast,
@@ -55,7 +53,6 @@ export const useApp = () => {
     })),
   );
   const { go, openChat } = useWorkspaceNavigation();
-  useEffect(() => startSync(), [startSync]);
   const navigate = useNavigate();
   const router = useRouter();
   const view = useMatches({
@@ -99,7 +96,6 @@ export const useApp = () => {
     roleId,
     recentIds,
     reload,
-    startSync,
     action,
     act,
     setToast,
