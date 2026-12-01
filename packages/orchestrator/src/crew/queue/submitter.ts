@@ -11,7 +11,9 @@ export const assertSubmitterExport = (
   cardId: string | null,
 ): void => {
   if (roleId !== 'submitter') return;
-  const card = findEntity<Card>(context, 'card', cardId ?? undefined);
+  if (!cardId)
+    throw new SubmitterExportRequiredError('Attach a job before handing work to Submitter.');
+  const card = findEntity<Card>(context, 'card', cardId);
   if (!card || card.deletedAt || !currentExportApproval(context.board, card))
     throw new SubmitterExportRequiredError(
       'Approve the current packet for export before handing work to Submitter.',

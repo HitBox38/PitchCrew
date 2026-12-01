@@ -14,7 +14,7 @@ The daemon checks schedules every second while listening. Routines do not run wh
 
 Job-attached occurrences enter the visible [job queue](board-action-queue.md). Job-free routines remain outside the Queue page, share the configurable workspace capacity (five by default), and wait behind eligible visible queued work.
 
-Submitter routines require a current approved or exported packet on an attached job. A user pause postpones queueing, and dispatch rechecks the approval before starting the turn.
+Submitter routines require a current approved or exported packet on an attached job. A job-free Submitter routine shows an error asking for a job attachment. A user pause postpones queueing, and dispatch rechecks the approval before starting the turn.
 
 ## Execution and permissions
 
