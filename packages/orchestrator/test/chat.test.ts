@@ -398,12 +398,20 @@ describe('agent conversations and crew actions', () => {
     const reviewerToken = [...daemon.service.capabilities.entries()].find(
       ([, c]) => c.runId === reviewerChat.id,
     )![0];
+    const feedback = ['Connect the React experience in the cover letter to the job requirements.'];
     await daemon.service.agentCall(reviewerToken, 'workflow', {
       state: 'changes_requested',
       reason: 'Personalize the letter.',
+      review: { feedback },
     });
+    const revision = daemon.service.board.get<Card>('card', card.id);
+    expect(revision).toMatchObject({
+      state: 'changes_requested',
+      feedback,
+    });
+    expect(revision.packetReview).toBeUndefined();
     expect(daemon.service.board.get<Approval>('approval', approval.id).status).toBe('rejected');
-    await expect(daemon.service.exportPacket(approval.id)).rejects.toThrow('unused approval');
+    await expect(daemon.service.exportPacket(approval.id)).rejects.toThrow('needs a fresh review');
     release(revisionMessage);
     await finish(request, reviewerChat.id);
   });
