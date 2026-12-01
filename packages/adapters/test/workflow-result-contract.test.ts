@@ -103,6 +103,34 @@ describe('workflow prompt result examples', () => {
     }
   });
 
+  it('directs a custom-named Writer to return a complete replacement packet', () => {
+    const request = 'Reviewer, re-check the dates. Dana, rewrite the entire packet from scratch.';
+    const prompt = promptFor({
+      ...revision,
+      purpose: 'application-draft',
+      role: { ...revision.role, name: 'Dana' },
+      request,
+    });
+    expect(prompt).toContain(JSON.stringify(request));
+    expect(prompt).toContain(
+      'follow only directions addressed to your workflow seat or to you by display name ("Dana"), plus shared directions that apply to drafting.',
+    );
+    expect(prompt).toContain('return a complete replacement packet');
+    expect(prompt).toContain('Set aside the saved review feedback for a rewrite');
+    expect(variants['isolated revision']).toContain(
+      'address each saved Job reference feedback item',
+    );
+  });
+
+  it.each(['fit', 'application-review'] as const)(
+    'keeps Writer correction instructions out of the %s prompt',
+    (purpose) => {
+      const prompt = promptFor({ ...revision, purpose, request: 'Check the application.' });
+      expect(prompt).not.toContain('In a group message, follow only directions');
+      expect(prompt).not.toContain('return a complete replacement packet');
+    },
+  );
+
   it('states packet character limits and how to write the note in every writer prompt', () => {
     const writerPrompts = Object.entries(variants).filter(([name]) => /draft|revision/.test(name));
     expect(writerPrompts).toHaveLength(4);

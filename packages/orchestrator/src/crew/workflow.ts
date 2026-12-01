@@ -34,6 +34,7 @@ import {
   workflowSeat,
   type AgentTask,
   type Card,
+  type ChatMessage,
   type Conversation,
   type ChatRequest,
   type ProfileFile,
@@ -89,6 +90,9 @@ const startRunPrepared = async (
       correction.after)
   )
     throw new Error('The correction draft changed. Request a fresh correction.');
+  const correctionRequest = correction
+    ? crewContext.board.get<ChatMessage>('message', correction.messageId).content
+    : undefined;
   if (!role.enabled) throw new Error('Enable this role in Crew first.');
   if (!crewContext.runtimes.find((r) => r.id === role.runtime)?.available)
     throw new Error('This runtime is not installed. Check Crew settings.');
@@ -227,7 +231,7 @@ const startRunPrepared = async (
   startTaskRun(crewContext, run);
   const context = {
     writingGuide: run.writingGuide,
-    request: correction?.instruction,
+    request: correctionRequest,
     deadline: { expiresAt: Date.now() + 30 * 60_000 },
     card: draftingCard(crewContext.board.get<Card>('card', cardId), run.purpose),
     purpose: run.purpose,

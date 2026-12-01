@@ -166,10 +166,10 @@ export const qualityAgentAction = async (
         eligible:
           guide.automatic &&
           input.preference.length <= writingGuidePreferenceLimit &&
-          !input.quote.includes(detectorRevisionPrefix),
+          !message.content.includes(detectorRevisionPrefix),
         createdAt: new Date().toISOString(),
       };
-      const task = context.enqueue(capability, writer.id, 'workflow', input.quote, 'invoke');
+      const task = context.enqueue(capability, writer.id, 'workflow', message.content, 'invoke');
       context.board.record(
         'task',
         { ...task, writingCorrectionId: correction.id },
