@@ -12,6 +12,8 @@ A failed export stays on the request for retry. Recovery of an already-consumed 
 
 Submitter reads the ID from the live job record. If the field is `null`, it directs the user to the packet review in Pitchcrew. The question tool redirects requests for pasted export approval IDs to the job record.
 
+Crew handoffs and delegated tasks for Submitter require a current approved or exported packet. A user pause blocks new handoffs. Dispatch cancels a queued follow-up if its export approval is missing or stale. References to `@submitter` in agent replies are informational. Users can launch pre-draft inspection from the job's form inspection control.
+
 Source and brief revisions send a job awaiting approval back to Changes requested in the same transaction that invalidates its review and unused approvals. A changed form inspection makes the approval unavailable immediately. Saving a brief that adopts the new requirements moves the job back for review. The packet and any completed exports remain available. Existing stale records return no current approval on read. Saving their brief also sends them back to Changes requested if the packet lacks review evidence for that revision.
 
 ## Opening saved files

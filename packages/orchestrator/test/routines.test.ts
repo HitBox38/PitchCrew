@@ -111,6 +111,23 @@ it('launches a one-time action exactly once with saved chat, scoped tools and cu
   ).toBe(true);
 });
 
+it('explains how to unblock a job-free Submitter routine', async () => {
+  const { daemon } = await setup();
+  const { service } = daemon;
+  const routine = service.saveRoutine({ ...input, roleId: 'submitter' });
+
+  await service.tickRoutines(at('09:00'));
+  expect(stored(daemon, routine.id)).toMatchObject({
+    error: 'Attach a job before handing work to Submitter.',
+    runCount: 0,
+    nextRunAt: routine.nextRunAt,
+  });
+  expect(service.board.list('run')).toEqual([]);
+  const events = service.board.events();
+  await service.tickRoutines(at('09:01'));
+  expect(service.board.events()).toEqual(events);
+});
+
 it('automatically dispatches a due action while the daemon is listening', async () => {
   vi.spyOn(adapters.demo, 'chat').mockResolvedValue({ reply: 'Automatic fictional check.' });
   const { request } = await setup();

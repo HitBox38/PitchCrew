@@ -7,6 +7,11 @@ import { reportDrainFailure } from './queue/drain-failure.ts';
 import { cardBusyFor } from './queue/queries.ts';
 import { patchQueue, taskLane } from './queue/state.ts';
 import { launchProblem, QueueBusyError } from './queue/admission.ts';
+import {
+  assertSubmitterExport,
+  assertSubmitterQueueable,
+  SubmitterExportRequiredError,
+} from './queue/submitter.ts';
 import { RuntimeHeldError } from '../runtime-maintenance/availability.ts';
 import { waitingOnUser } from './user-input/lifecycle.ts';
 import {
@@ -52,6 +57,7 @@ export const enqueue = (
     throw new Error('The target runtime is not available.');
   if (mode === 'workflow' && !capability.cardId)
     throw new Error('Attach a job before invoking a workflow.');
+  assertSubmitterQueueable(context, roleId, capability.cardId);
   const task: AgentTask = {
     id: randomUUID(),
     parentRunId: parent.id,
@@ -242,17 +248,18 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       // Admission awaited: Stop, deletion or retirement may have cancelled this follow-up.
       const queued = context.board.get<AgentTask>('task', task.id);
       if (queued.status !== 'queued' || cardBusyFor(context, queued)) continue;
-      if (queued.mode === 'workflow' && queued.cardId) {
-        const skip = workflowStateSkip(
-          requireRole(context, queued.roleId),
-          context.board.get<Card>('card', queued.cardId),
-        );
-        if (skip) {
-          skipStaleWorkflowTask(context, queued, skip);
-          continue;
-        }
-      }
       try {
+        assertSubmitterExport(context, queued.roleId, queued.cardId);
+        if (queued.mode === 'workflow' && queued.cardId) {
+          const skip = workflowStateSkip(
+            requireRole(context, queued.roleId),
+            context.board.get<Card>('card', queued.cardId),
+          );
+          if (skip) {
+            skipTask(context, queued, skip);
+            continue;
+          }
+        }
         const launch = task.roundPart === 'collection' ? collectionTask(context, queued) : queued;
         if (prepare) {
           await extractApplicationContext(context, launch.cardId!, launch.roleId, {
@@ -287,8 +294,8 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
           continue;
         const latest = context.board.get<AgentTask>('task', task.id);
         if (latest.status === 'cancelled') continue;
-        if (error instanceof StaleWorkflowError) {
-          skipStaleWorkflowTask(context, latest, error.message);
+        if (error instanceof StaleWorkflowError || error instanceof SubmitterExportRequiredError) {
+          skipTask(context, latest, error.message);
           continue;
         }
         const message = error instanceof Error ? error.message : 'Could not start crew task.';
@@ -329,8 +336,8 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
   }
 };
 
-/** Finish inapplicable workflow follow-ups as a no-op so later work on the job can continue. */
-const skipStaleWorkflowTask = (context: CrewContext, task: AgentTask, message: string): void => {
+/** Finish inapplicable follow-ups so later work on the job can continue. */
+const skipTask = (context: CrewContext, task: AgentTask, message: string): void => {
   context.board.record('task', { ...task, status: 'cancelled', error: message }, 'system', message);
   if (task.roundId) refreshRound(context, task.roundId);
   context.addMessage(task.threadId, 'system', task.roleId, message, task.cardId, task.parentRunId);

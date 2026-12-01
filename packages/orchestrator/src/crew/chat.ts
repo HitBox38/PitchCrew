@@ -1,7 +1,8 @@
 import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
+import { assertSubmitterExport, submitterJobPaused } from './queue/submitter.ts';
 import { sourceArguments } from '../process.ts';
 import { failureDetails } from '@pitchcrew/core/operational-logs';
-import { reserveLaunch } from './queue/admission.ts';
+import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
 import { ensureQueue } from './queue/state.ts';
 import { agentChatReferences } from '@pitchcrew/core/chat-references';
 import { selectedChatSkills } from './chat-references.ts';
@@ -208,6 +209,10 @@ const startChatRunPrepared = async (
   if (!role.enabled) throw new Error('Enable this role in Crew first.');
   if (!context.runtimes.find((r) => r.id === role.runtime)?.available)
     throw new Error('This runtime is not installed. Check Crew settings.');
+  if (roleId === 'submitter' && (task || scheduled)) {
+    if (submitterJobPaused(context, cardId)) throw new QueueBusyError('Paused by you.');
+    assertSubmitterExport(context, roleId, cardId);
+  }
   const card = cardId ? context.board.get<Card>('card', cardId) : null;
   const run: Run = {
     id: randomUUID(),
@@ -401,7 +406,7 @@ const startChatRunPrepared = async (
         ...new Set(
           [...result.reply.matchAll(/(?:^|\s)@([a-z][a-z0-9-]*)\b/g)].map((match) => match[1]!),
         ),
-      ].filter((id) => conversation.participants.includes(id))) {
+      ].filter((id) => id !== 'submitter' && conversation.participants.includes(id))) {
         try {
           context.enqueue(
             { runId: run.id, roleId, cardId },
