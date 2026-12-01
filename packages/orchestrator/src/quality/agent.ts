@@ -162,10 +162,10 @@ export const qualityAgentAction = async (
         before: { resume: card.packet!.resume, coverLetter: card.packet!.coverLetter },
         retired: false,
         // A revision the user requested from a detector advisory is not a style instruction.
-        eligible: guide.automatic && !input.quote.includes(detectorRevisionPrefix),
+        eligible: guide.automatic && !message.content.includes(detectorRevisionPrefix),
         createdAt: new Date().toISOString(),
       };
-      const task = context.enqueue(capability, writer.id, 'workflow', input.quote, 'invoke');
+      const task = context.enqueue(capability, writer.id, 'workflow', message.content, 'invoke');
       context.board.record(
         'task',
         { ...task, writingCorrectionId: correction.id },

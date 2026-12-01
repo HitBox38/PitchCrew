@@ -103,6 +103,21 @@ describe('workflow prompt result examples', () => {
     }
   });
 
+  it('directs a requested rewrite to return a complete replacement packet', () => {
+    const request = 'Rewrite the entire packet from scratch.';
+    const prompt = promptFor({
+      ...revision,
+      purpose: 'application-draft',
+      request,
+    });
+    expect(prompt).toContain(JSON.stringify(request));
+    expect(prompt).toContain('return a complete replacement packet');
+    expect(prompt).toContain('Set aside the saved review feedback for a rewrite');
+    expect(variants['isolated revision']).toContain(
+      'address each saved Job reference feedback item',
+    );
+  });
+
   it('states packet character limits and how to write the note in every writer prompt', () => {
     const writerPrompts = Object.entries(variants).filter(([name]) => /draft|revision/.test(name));
     expect(writerPrompts).toHaveLength(4);
