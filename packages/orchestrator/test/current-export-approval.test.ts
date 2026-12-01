@@ -1,15 +1,24 @@
-import { digestPacket, saveApplicationContext } from '@pitchcrew/board';
-import { cardInput, type ComputerApproval, type Run } from '@pitchcrew/core';
+import { Board, digestPacket, saveApplicationContext } from '@pitchcrew/board';
+import {
+  cardInput,
+  type ChatRequest,
+  type ComputerApproval,
+  type Run,
+  type UserInputRequest,
+} from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { reviewFixturePacket } from '../../board/test/fixtures/application-context.ts';
 import { packet } from '../../board/test/fixtures/packet.ts';
-import { cleanup, setup } from './helpers/daemon.ts';
+import { createDaemon } from '../src/server.ts';
+import { cleanup, resources, setup, waitForSnapshot } from './helpers/daemon.ts';
+import { heldTurns } from './helpers/held-turns.ts';
 
 afterEach(cleanup);
 
 const fixture = async () => {
-  const { daemon } = await setup(false, {
+  const workspace = await setup(false, {
     browserLaunch: async () => ({
       validateApplicationValues: async () => {},
       snapshot: async () => ({
@@ -23,7 +32,7 @@ const fixture = async () => {
       close: async () => {},
     }),
   });
-  const { service } = daemon;
+  const { service } = workspace.daemon;
   await service.saveProfile('profile.md', '# Fictional candidate\n\nBuilt React interfaces.');
   const { board } = service;
   const card = board.createCard(
@@ -37,7 +46,7 @@ const fixture = async () => {
   const reviewed = reviewFixturePacket(board, card.id);
   const approval = board.requestApproval(card.id);
   const readJob = async () => (await service.externalCall('read_job', { cardId: card.id })).card;
-  return { service, board, card, reviewed, approval, readJob };
+  return { ...workspace, service, board, card, reviewed, approval, readJob };
 };
 
 it('exposes the same current approval to read_job and the attached Submitter, with a separate final decision', async () => {
@@ -77,6 +86,10 @@ it('exposes the same current approval to read_job and the attached Submitter, wi
       card: { currentExportApproval: { ...summary, status: 'approved' } },
       omittedFields: expect.arrayContaining(['description']),
     });
+    await expect(call('ask_user', { question: 'Can you paste the approval ID?' })).rejects.toThrow(
+      'Read currentExportApproval with pitchcrew_get_card',
+    );
+    expect(board.list('user_input')).toEqual([]);
     await call('export', { approvalId: approved.id });
     expect(await readJob()).toHaveProperty('currentExportApproval', {
       ...summary,
@@ -116,6 +129,144 @@ it('exposes the same current approval to read_job and the attached Submitter, wi
     service.capabilities.delete(token);
   }
 });
+
+const waitingSubmitter = async () => {
+  const workspace = await fixture();
+  const { service, card, request } = workspace;
+  const turns = heldTurns();
+  const thread = service.createConversation({
+    title: 'Fixture application',
+    participants: ['submitter'],
+    cardId: card.id,
+  });
+  const { request: original } = (await service.externalCall('send_message', {
+    conversationId: thread.id,
+    content: 'Prepare the application from the reviewed packet.',
+  })) as { request: ChatRequest };
+  await vi.waitFor(() => expect(turns).toHaveLength(1));
+  const result = await service.agentCall(turns[0].token, 'ask_user', {
+    question: 'Are you willing to relocate for this job?',
+  });
+  const question = result.question as UserInputRequest;
+  const waiting = await waitForSnapshot(request, (s) => s.runs[0].status === 'waiting');
+  expect(waiting.chatRequests?.[0].deliveries[0].status).toBe('waiting');
+  return { ...workspace, turns, thread, original, question };
+};
+
+const legacyQuestion = (board: Board, q: UserInputRequest) =>
+  board.record(
+    'user_input',
+    { ...q, question: 'Please paste the export approval ID.' },
+    'submitter',
+    'Legacy question fixture',
+  );
+
+it('unblocks a same-thread MCP follow-up without treating its text as an approval', async () => {
+  const { service, board, approval, question, thread, turns, card } = await waitingSubmitter();
+  legacyQuestion(board, question);
+  const { request } = (await service.externalCall('send_message', {
+    conversationId: thread.id,
+    content: 'Check the job record for the export approval.',
+  })) as { request: ChatRequest };
+  await vi.waitFor(() => expect(turns).toHaveLength(2));
+  expect(board.get<UserInputRequest>('user_input', question.id)).toMatchObject({
+    status: 'cancelled',
+    cancellationReason: expect.stringContaining('later message'),
+  });
+  expect(board.get<ChatRequest>('chat_request', request.id).deliveries[0].runId).toBeTruthy();
+  expect(
+    await service.agentCall(turns[1].token, 'card', { input: { field: 'currentExportApproval' } }),
+  ).toHaveProperty('value', null);
+  expect(board.get('approval', approval.id)).toMatchObject({ status: 'pending' });
+  expect(board.get('card', card.id)).toMatchObject({ state: 'awaiting_approval' });
+  turns[1].complete();
+});
+
+it('keeps a personal question pending even with a current approval and a same-thread message', async () => {
+  const { service, board, approval, question, thread, turns } = await waitingSubmitter();
+  board.decideApproval(approval.id, true);
+  const { request } = (await service.externalCall('send_message', {
+    conversationId: thread.id,
+    content: 'Check the job record for the export approval.',
+  })) as { request: ChatRequest };
+  await service.tickRoutines();
+  expect(board.get<UserInputRequest>('user_input', question.id).status).toBe('pending');
+  expect(board.get<ChatRequest>('chat_request', request.id).deliveries[0]).toMatchObject({
+    status: 'queued',
+    runId: null,
+  });
+  expect(turns).toHaveLength(1);
+});
+
+it.each([false, true])(
+  'recovers legacy export waits at restart with queued follow-up = %s',
+  async (withFollowUp) => {
+    const { daemon, directory, port, approval, question, thread, original, turns } =
+      await waitingSubmitter();
+    await daemon.close();
+    const board = new Board(join(directory, 'pitchcrew.db'));
+    try {
+      legacyQuestion(board, question);
+      board.decideApproval(approval.id, true);
+      if (withFollowUp) {
+        const id = randomUUID();
+        const content = 'Read the approval from the saved job.';
+        const createdAt = new Date().toISOString();
+        board.record(
+          'message',
+          {
+            id,
+            threadId: thread.id,
+            from: 'user',
+            to: 'submitter',
+            content,
+            cardId: question.cardId,
+            runId: null,
+            createdAt,
+          },
+          'user',
+          'Saved queued follow-up',
+        );
+        board.record(
+          'chat_request',
+          { ...original, id, messageId: id, createdAt, content, order: original.order + 1 },
+          'user',
+          'Saved queued follow-up',
+        );
+      }
+    } finally {
+      board.close();
+    }
+    const restored = await createDaemon({
+      directory,
+      port,
+      dev: true,
+      ui: false,
+      seedSkills: false,
+    });
+    resources.find((resource) => resource.daemon === daemon)!.daemon = restored;
+    const saved = restored.service.board;
+    saved.rebuild();
+    expect(saved.get<UserInputRequest>('user_input', question.id).status).toBe('cancelled');
+    expect(saved.get<Run>('run', question.runId).status).toBe('cancelled');
+    expect(saved.get<ChatRequest>('chat_request', original.id).deliveries[0].status).toBe(
+      'cancelled',
+    );
+    expect(saved.list<ChatRequest>('chat_request')).toHaveLength(2);
+    await restored.service.tickRoutines();
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    expect(turns[1].context.request).toContain(
+      withFollowUp ? 'Read the approval from the saved job.' : original.content,
+    );
+    expect(
+      await restored.service.agentCall(turns[1].token, 'card', {
+        input: { field: 'currentExportApproval' },
+      }),
+    ).toHaveProperty('value.id', approval.id);
+    expect(saved.get('approval', approval.id)).toMatchObject({ status: 'approved' });
+    turns[1].complete();
+  },
+);
 
 it('withholds an older export when a new request for the same packet is pending', async () => {
   const { board, card, approval, readJob, service } = await fixture();

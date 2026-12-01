@@ -81,6 +81,7 @@ export const cancelUserQuestions = (
   matches: (q: UserInputRequest) => boolean,
   reason: string,
   effect: (action: () => void) => void = (action) => action(),
+  actor: 'user' | 'system' = 'user',
 ): void => {
   const questions = context.board.list<UserInputRequest>('user_input');
   const selected = new Set(questions.filter(matches).map((q) => q.id));
@@ -125,7 +126,7 @@ export const cancelUserQuestions = (
     context.board.record(
       'user_input',
       { ...q, status: 'cancelled', cancellationReason: reason },
-      'user',
+      actor,
       reason,
     );
     effect(() => context.controllers.get(run.id)?.abort());
@@ -141,14 +142,14 @@ export const cancelUserQuestions = (
             finishedAt: cancelledAt,
             updatedAt: cancelledAt,
           },
-          'user',
+          actor,
           reason,
         );
         const parent = context.board.get<Run>('run', report.runId);
         context.board.record(
           'run',
           { ...parent, status: 'cancelled', message: reason, finishedAt: cancelledAt },
-          'user',
+          actor,
           reason,
         );
       }
@@ -160,7 +161,7 @@ export const cancelUserQuestions = (
         if (delivery.runId) effect(() => context.controllers.get(delivery.runId!)?.abort());
         if (!deliveryLifecycle.is('done', delivery.status)) delivery.status = 'cancelled';
       }
-      context.board.record('chat_request', request, 'user', reason);
+      context.board.record('chat_request', request, actor, reason);
     }
     if (run.status === 'waiting') {
       const cancelled: Run = {
@@ -169,7 +170,7 @@ export const cancelUserQuestions = (
         message: reason,
         finishedAt: cancelledAt,
       };
-      context.board.record('run', cancelled, 'user', reason);
+      context.board.record('run', cancelled, actor, reason);
       settleOrigin(context, cancelled, 'cancelled');
     }
   }
