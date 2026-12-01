@@ -34,7 +34,7 @@ it('does not count failed mutations or snapshot polling as successful usage', as
   expect(capture).not.toHaveBeenCalled();
 });
 
-it('counts a newly accepted board action and excludes reuses and rejected launches', async () => {
+it('leaves Board acceptance and reuse to dispatch-based usage collection', async () => {
   vi.stubGlobal(
     'fetch',
     vi
@@ -52,8 +52,17 @@ it('counts a newly accepted board action and excludes reuses and rejected launch
   await api('/queue/actions', 'POST', input);
   await api('/queue/actions', 'POST', input);
   await expect(api('/queue/actions', 'POST', input)).rejects.toThrow();
-  expect(capture).toHaveBeenCalledExactlyOnceWith('workflow_started', undefined);
+  expect(capture).not.toHaveBeenCalled();
 });
+
+it.each([{ method: 'manual' }, { method: 'agent', roleId: 'private-agent' }])(
+  'leaves Inbox export capture to file-write observations for $method submission',
+  async (body) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"status":"consumed"}')));
+    await api('/approvals/private/submit', 'POST', body);
+    expect(capture).not.toHaveBeenCalled();
+  },
+);
 
 it('counts current conversation sends only after acceptance and never captures attachments or answers', async () => {
   vi.stubGlobal(

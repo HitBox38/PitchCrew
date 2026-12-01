@@ -17,7 +17,13 @@ import './styles.css';
 
 const router = createAppRouter(undefined, () => useWorkspaceStore.getState().data?.roles);
 const stopErrorTracking = installErrorTracking(window);
-if (import.meta.hot) import.meta.hot.dispose(stopErrorTracking);
+// Request the workspace while the router is loading the app shell and first page.
+const stopWorkspaceSync = useWorkspaceStore.getState().startSync();
+if (import.meta.hot)
+  import.meta.hot.dispose(() => {
+    stopErrorTracking();
+    stopWorkspaceSync();
+  });
 createRoot(document.getElementById('root')!, reactErrorHandlers).render(
   <React.StrictMode>
     <a className="skip-link" href="#main">

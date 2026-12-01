@@ -180,14 +180,10 @@ export const initialize = async (
       );
       if (status === 'failed') interruptedTasks.push(task);
     }
-    const rolesReady = (async () => {
-      await context.detect();
-      await context.runtimeMaintenance.recover();
-      await seedRecommendedRoles(context);
-    })();
-    // Public starter sources and CLI metadata can load together. Both must finish before the
-    // daemon becomes ready; skill commits wait for role setup and recheck current assignments.
-    await Promise.all([rolesReady, ...(seedSkills ? [context.seedStarterSkills(rolesReady)] : [])]);
+    await context.detect();
+    await context.runtimeMaintenance.recover();
+    await seedRecommendedRoles(context);
+    if (seedSkills) await context.seedStarterSkills(true);
     for (const role of context.board.list<Role>('role')) await context.writeRole(role);
     migrateConversations(context);
     for (const task of interruptedTasks) {

@@ -35,6 +35,7 @@ export type SnapshotOptions = { workspace?: boolean; deferWorkspaceDetails?: boo
 
 export interface CrewContext {
   diagnostics?: import('@pitchcrew/core').DiagnosticSink;
+  funnelUsage?: import('@pitchcrew/core').DiagnosticSink;
   readonly directory: string;
   readonly dev: boolean;
   readonly daemonUrl: string;
@@ -91,7 +92,7 @@ export interface CrewContext {
   snapshot(options?: SnapshotOptions): Promise<Snapshot>;
   skills(roleId?: RoleId): Skill[];
   hasStarterSkill(starter: BaseSkill): boolean;
-  seedStarterSkills(rolesReady?: Promise<void>): Promise<Snapshot['starterSkillErrors']>;
+  seedStarterSkills(bundledOnly?: boolean): Promise<Snapshot['starterSkillErrors']>;
   previewSkill(url: string): Promise<SkillPreview>;
   saveSkill(data: unknown, id?: string, actor?: 'user' | 'system'): Skill;
   deleteSkill(id: string): { ok: boolean };
@@ -171,7 +172,7 @@ export interface CrewContext {
   taskPermissionsAllow(task: AgentTask): boolean;
   drainConversationQueue(): Promise<void>;
   drainTasks(): Promise<void>;
-  exportPacket(id: string, assertActive?: () => void): Promise<string>;
+  exportPacket(id: string, assertActive?: () => void, onWritten?: () => void): Promise<string>;
   agentCall(
     token: string,
     action: string,

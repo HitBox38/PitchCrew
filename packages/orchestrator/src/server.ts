@@ -95,6 +95,13 @@ export const createDaemon = async (options: DaemonOptions) => {
 const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<void>) => {
   const url = `http://127.0.0.1:${options.port}`;
   const diagnostics = createTelemetryBuffer(sanitizeBackendObservation, !!options.analytics);
+  const funnelUsage = createTelemetryBuffer(
+    (event) =>
+      event === 'workflow_started' || event === 'packet_exported'
+        ? { observed_at_ms: Date.now() }
+        : null,
+    !!options.analytics,
+  );
   const service = new CrewService(
     options.directory,
     url,
@@ -102,6 +109,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     options.dev ?? false,
     options.browserLaunch,
     diagnostics,
+    options.analytics ? funnelUsage : undefined,
   );
   service.runtimeMaintenance.enabled = options.runtimeUpdateChecks ?? false;
   service.runtimeMaintenance.authenticationEnabled = options.runtimeAuthenticationChecks ?? false;
@@ -110,7 +118,10 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   const http = app.server;
   const sessions = new Set<string>();
   const chatStreams = new Set<ServerResponse>();
+  const seedSkills = options.seedSkills ?? true;
   http.once('listening', () => {
+    // The bundled defaults are ready. Missing public sources can take multiple network requests.
+    if (seedSkills) void service.seedStarterSkills().catch(() => {});
     // Account probes can take seconds and are not required to render the workspace.
     // Every launch still joins the same authentication request through guard(); close()
     // aborts and drains these probes with the other maintenance work.
@@ -124,6 +135,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     http.closeAllConnections();
     for (const stream of chatStreams) stream.destroy();
     diagnostics.clear();
+    funnelUsage.clear();
     try {
       await remoteMcp.stop();
     } finally {
@@ -154,7 +166,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       .send({ error: error instanceof Error ? error.message : 'Request failed.' });
   });
   try {
-    await service.initialize(options.seedSkills ?? true);
+    await service.initialize(seedSkills);
     await app.register(cookie);
     registerSessionSecurity(
       app,
@@ -173,6 +185,9 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     registerSnapshot(app, service);
     registerAnalyticsRoutes(app, options.analytics);
     app.register(async (routes) => registerTelemetryRoutes(routes, diagnostics));
+    app.register(async (routes) =>
+      registerTelemetryRoutes(routes, funnelUsage, '/api/telemetry/funnel'),
+    );
     app.register(async (routes) => registerAppUpdateRoutes(routes, options.updates));
     registerChatStream(app, service, chatStreams);
     for (const registerRoutes of [

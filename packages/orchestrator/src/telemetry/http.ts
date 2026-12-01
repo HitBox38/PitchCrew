@@ -46,6 +46,7 @@ export const httpFailureOperation = (
     case '/api/cards/:id/approval':
       return 'packet_export_requested';
     case '/api/approvals/:id/export':
+    case '/api/approvals/:id/submit':
       return 'packet_exported';
     case '/api/cards/:id/run':
     case '/api/queue/actions':

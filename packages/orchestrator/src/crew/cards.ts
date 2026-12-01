@@ -174,6 +174,7 @@ export const exportPacket = async (
   context: CrewContext,
   id: string,
   assertActive?: () => void,
+  onWritten?: () => void,
 ): Promise<string> => {
   const profileRevision = context.profileRevision;
   const rulesRevision = JSON.stringify(context.packetRules.current());
@@ -189,17 +190,23 @@ export const exportPacket = async (
     throw new Error(
       `This packet no longer passes its checks. Request changes and review it again.\n${errors.join('\n')}`,
     );
-  return exportApprovedPacket(context.board, context.directory, id, () => {
-    assertActive?.();
-    if (
-      context.profileWriting ||
-      context.profileRevision !== profileRevision ||
-      JSON.stringify(context.packetRules.current()) !== rulesRevision
-    )
-      throw new Error(
-        'Profile or packet rules changed during document verification. Check again before exporting.',
-      );
-  });
+  return exportApprovedPacket(
+    context.board,
+    context.directory,
+    id,
+    () => {
+      assertActive?.();
+      if (
+        context.profileWriting ||
+        context.profileRevision !== profileRevision ||
+        JSON.stringify(context.packetRules.current()) !== rulesRevision
+      )
+        throw new Error(
+          'Profile or packet rules changed during document verification. Check again before exporting.',
+        );
+    },
+    onWritten,
+  );
 };
 
 /** A user-added job; `provenance` is present when the user fetched it from a posting link. */

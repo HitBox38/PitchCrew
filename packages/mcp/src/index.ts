@@ -13,6 +13,7 @@ export const exportApprovedPacket = async (
   directory: string,
   approvalId: string,
   assertReady?: () => void,
+  onWritten?: () => void,
 ) => {
   const approval = board.get<Approval>('approval', approvalId);
   if (approval.artifacts && approval.artifactDigest !== digestArtifacts(approval.artifacts))
@@ -58,6 +59,7 @@ export const exportApprovedPacket = async (
     packet,
     approval.artifacts,
     approval.id,
+    onWritten,
   );
   board.record(
     'approval',

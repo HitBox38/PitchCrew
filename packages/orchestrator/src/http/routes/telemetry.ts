@@ -6,12 +6,13 @@ import type { createTelemetryBuffer } from '../../telemetry/buffer.ts';
 export const registerTelemetryRoutes = (
   app: FastifyInstance,
   buffer: ReturnType<typeof createTelemetryBuffer>,
+  path = '/api/telemetry/observations',
 ) => {
-  app.get('/api/telemetry/observations', (request) => {
+  app.get(path, (request, reply) => {
     const { after } = z
       .object({ after: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() })
       .strict()
       .parse(request.query);
-    return buffer.read(after);
+    return reply.header('Cache-Control', 'no-store').send(buffer.read(after));
   });
 };

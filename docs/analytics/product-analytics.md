@@ -18,7 +18,7 @@ No backend transport or live production events are created by this foundation.
 
 ## Activation and adoption
 
-`workflow_started` includes newly queued board actions and direct workflow launches from the UI. An explicit repeated queue action counts when it creates a new request. Reusing an existing request emits no additional usage event.
+`workflow_started` includes direct workflow launches and the first workflow dispatch per Board request. An explicitly repeated Board action creates a distinct request and counts when dispatched. `packet_exported` counts newly published files for an approved packet, including when the subsequent Inbox handoff fails. Both milestones retain their existing event names. This instrumentation does not backfill historical gaps in Board and Inbox coverage.
 
 `workspace_setup_observed` records only `profile_ready`, `crew_ready` and `job_ready` booleans. It reuses the app's onboarding checklist: a nonblank saved profile, enabled/available agents in all three workflow seats and a non-demo job. The client deduplicates identical readiness observations within each enabled session, including repeated snapshot refreshes. A new session observes the current saved state; it does not manufacture profile-save, onboarding-complete or workflow events. Opt-out drops observations immediately.
 

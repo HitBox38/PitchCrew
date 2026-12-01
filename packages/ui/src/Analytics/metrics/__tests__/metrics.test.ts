@@ -5,6 +5,25 @@ import { sanitizeRequestMetric, sanitizeRunMetric } from '../sanitize.ts';
 import { sanitizeEvent } from '../../helpers.ts';
 
 describe('deliberate request metrics', () => {
+  it.each([
+    ['/queue/actions', 'workflow_started', { action: 'fit', cardId: 'private' }, 202],
+    ['/approvals/private/submit', 'packet_exported', { method: 'manual' }, 200],
+    ['/approvals/private/submit', 'packet_exported', { method: 'agent', roleId: 'private' }, 400],
+  ] as const)(
+    'measures %s independently of the funnel milestone',
+    (path, operation, body, status) => {
+      const record = vi.fn();
+      const now = vi.fn().mockReturnValueOnce(10).mockReturnValueOnce(55);
+      const result = status >= 400 ? 'http_error' : 'success';
+      startRequestMetric(path, 'POST', body, { record }, () => true, now)(result, status);
+      expect(record).toHaveBeenCalledExactlyOnceWith('api_request_finished', {
+        operation,
+        result,
+        duration_ms: 45,
+        http_status: status,
+      });
+    },
+  );
   it('measures one action and strips route, request and response content', () => {
     const record = vi.fn();
     let clock = 12;
