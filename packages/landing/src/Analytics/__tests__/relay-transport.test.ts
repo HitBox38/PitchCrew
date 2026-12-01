@@ -88,6 +88,9 @@ it('preserves native pageleave while keeping relay requests private and disablin
       window.fixtureAnalytics.captureWebVital({ name: 'LCP', value: 1200 });
     })()`);
     await page.waitForFunction(() => Reflect.get(window, 'fixtureStatus') === 503);
+    await expect
+      .poll(() => attempts.map(({ event }) => event).sort())
+      .toEqual(['$pageview', '$web_vitals', 'landing_page_viewed']);
     const pageviews = () => attempts.filter(({ event }) => event === '$pageview');
     const original = pageviews();
     expect(original).toEqual([expect.objectContaining({ uuid: expect.any(String), retry: null })]);
@@ -117,12 +120,7 @@ it('preserves native pageleave while keeping relay requests private and disablin
     await page.clock.runFor(12_000);
     await page.evaluate("fetch('/barrier')");
     expect(pageviews()).toEqual(original);
-    expect(attempts.map(({ event }) => event).sort()).toEqual([
-      '$pageleave',
-      '$pageview',
-      '$web_vitals',
-      'landing_page_viewed',
-    ]);
+    expect(attempts.slice(3).map(({ event }) => event)).toEqual(['$pageleave']);
   } finally {
     await browser.close();
   }

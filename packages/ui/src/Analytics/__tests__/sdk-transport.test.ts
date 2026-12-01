@@ -68,12 +68,16 @@ beforeEach(async () => {
             ).text()
           : String(body);
       const payload = JSON.parse(encoded);
-      const { event, uuid } = payload.batch?.[0] ?? payload;
+      const events: Pick<TransportRequest, 'event' | 'uuid'>[] = payload.batch ?? [payload];
       const retry = new URL(String(input)).searchParams.get('retry_count');
-      requests.push({ event, uuid, retry, options: options! });
-      if (event === Reflect.get(window, 'transportFailure'))
+      requests.push(
+        ...events.map(({ event, uuid }) => ({ event, uuid, retry, options: options! })),
+      );
+      const failure = Reflect.get(window, 'transportFailure');
+      if (events.some(({ event }) => event === failure))
         return new Response('{}', { status: retry ? 200 : 503 });
-      if (event === 'workflow_started') return new Response('{}', { status: 200 });
+      if (events.some(({ event }) => event === 'workflow_started'))
+        return new Response('{}', { status: 200 });
       options?.signal?.throwIfAborted();
       return new Promise((_resolve, reject) => {
         options?.signal?.addEventListener('abort', () => reject(options.signal?.reason));
