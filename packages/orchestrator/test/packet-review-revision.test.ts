@@ -27,6 +27,20 @@ it('delivers saved review corrections to the next Writer prompt and tools before
     { role: 'writer', packet },
     profile,
   );
+  for (const feedback of [[], ['  ']]) {
+    await expect(
+      daemon.service.applyResult(
+        card.id,
+        daemon.service.board.get('role', 'reviewer'),
+        { role: 'reviewer', passed: false, feedback, suggestions: ['Shorten the opening.'] },
+        profile,
+      ),
+    ).rejects.toThrow('Reviewer did not include blocking corrections');
+    expect(daemon.service.board.get<Card>('card', card.id)).toMatchObject({
+      state: 'in_review',
+      feedback: [],
+    });
+  }
   const feedback = [
     'Preserve the explicit allowlist exception in both documents and their claims.',
   ];
@@ -36,6 +50,10 @@ it('delivers saved review corrections to the next Writer prompt and tools before
     { role: 'reviewer', passed: false, feedback },
     profile,
   );
+  expect(daemon.service.board.get<Card>('card', card.id)).toMatchObject({
+    state: 'changes_requested',
+    feedback,
+  });
   vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue({
     reports: [],
     errors: [],

@@ -34,7 +34,7 @@ export const applicationPrompt = (context: RunContext) => {
       : seat === 'reviewer'
         ? context.deepReview && !context.deepReview.budgetRequest
           ? `{"role":"reviewer","changeSummary":"One sentence describing the completed work","passed":false,"feedback":[],"suggestions":[],"assessment":${deepReviewAssessmentShape(context)}${context.deepReview.subagent ? '' : `,${reviewSummaryShape}`}}`
-          : `{"role":"reviewer","changeSummary":"One sentence describing the completed work","passed":false,"feedback":[],${reviewSummaryShape}}`
+          : `{"role":"reviewer","changeSummary":"One sentence describing the completed work","passed":true,"feedback":[],${reviewSummaryShape}}`
         : writerResultShape(Boolean(card.packet));
   // The sheet leads with reasons[0], so it must read as the decision, not as evidence or caveat.
   const leadReason = ['fit', 'packet-evaluation'].includes(context.purpose ?? '')

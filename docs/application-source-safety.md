@@ -34,9 +34,16 @@ Exact quotation checks do not resolve conflicts within Profile: drafting and
 review instructions require preserving exceptions, scope and historical title
 qualifications rather than copying a contradictory suggested bullet or header.
 
-The attached Reviewer can record blocking feedback on a packet drafted for the
-confirmed brief while a newer form inspection awaits adoption. The user must
-still confirm the latest inspection before Writer can revise the packet.
+Managed review requires concrete blocking feedback before it can request changes.
+In job chat, the attached Reviewer saves blockers using
+`pitchcrew_change_workflow` with `review.feedback`. This also works on a packet
+drafted for the confirmed brief while a newer form inspection awaits adoption.
+The user must confirm the latest inspection before Writer can revise the packet.
+When earlier blockers exist only in chat, Writer can ask Reviewer once to save
+them and queue a revision. The revision waits for changes to be requested and
+receives the saved findings through the isolated card. If changes were already
+requested with no saved feedback, Writer checks the packet against Profile,
+the confirmed brief and the packet rules to make supported corrections.
 
 ## Implementation sequence
 

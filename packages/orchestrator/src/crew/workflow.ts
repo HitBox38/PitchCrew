@@ -415,33 +415,34 @@ export const applyResult = async (
   }
   if (result.role === 'reviewer') {
     const card = crewContext.board.get<Card>('card', cardId);
-    if (!card.packet) throw new Error('No packet to review.');
-    const check = await crewContext.packetRules.check(card.packet, profile);
+    const packet = card.packet;
+    if (!packet) throw new Error('No packet to review.');
+    const check = await crewContext.packetRules.check(packet, profile);
     assertCurrent();
     if (
       !crewContext.board.get<Card>('card', cardId).packet ||
       digestPacket(cardId, crewContext.board.get<Card>('card', cardId).packet!) !==
-        digestPacket(cardId, card.packet)
+        digestPacket(cardId, packet)
     )
       throw new Error('Packet changed during review.');
     const missing = missingPersonalAnswers(context).map(
       (r) => `Answer required personal question: ${r.question}`,
     );
-    // Reviewer feedback still fails the review; rule warnings are shown without blocking.
-    const passed =
-      result.passed &&
-      check.errors.length === 0 &&
-      result.feedback.length === 0 &&
-      missing.length === 0;
+    const blockers = [
+      ...check.errors,
+      ...missing,
+      ...result.feedback.map((item) => item.trim()).filter(Boolean),
+    ];
+    if (!result.passed && !blockers.length)
+      throw new Error('Reviewer did not include blocking corrections. Run the review again.');
+    const passed = result.passed && blockers.length === 0;
     if (passed && !result.summary)
       throw new Error(
         'Reviewer passed the packet without a summary for you. Run the review again.',
       );
     const feedback = [
       ...new Set([
-        ...check.errors,
-        ...missing,
-        ...result.feedback,
+        ...blockers,
         ...warningFeedback(result.suggestions ?? []),
         ...warningFeedback(check.warnings),
       ]),
@@ -453,27 +454,29 @@ export const applyResult = async (
         // Describe server-enforced blockers when they override the agent's verdict.
         changeSummary: passed === result.passed ? result.changeSummary : undefined,
       },
-      card.packet,
+      packet,
     );
-    crewContext.board.updateCard(
-      cardId,
-      {
-        feedback,
-        packetContextRevision: context.revision,
-        packetReview: passed
-          ? {
-              contextRevision: context.revision,
-              packetDigest: digestPacket(cardId, card.packet),
-              runId: evidence?.runId ?? 'local-review',
-              reviewedAt: new Date().toISOString(),
-              summary: result.summary,
-            }
-          : undefined,
-      },
-      role.id,
-      `${passed ? 'Reviewer approved the packet' : 'Reviewer requested changes'}: ${reviewSummary}`,
-    );
-    crewContext.board.move(cardId, passed ? 'agreed' : 'changes_requested', role.id);
+    crewContext.board.db.transaction(() => {
+      crewContext.board.updateCard(
+        cardId,
+        {
+          feedback,
+          packetContextRevision: context.revision,
+          packetReview: passed
+            ? {
+                contextRevision: context.revision,
+                packetDigest: digestPacket(cardId, packet),
+                runId: evidence?.runId ?? 'local-review',
+                reviewedAt: new Date().toISOString(),
+                summary: result.summary,
+              }
+            : undefined,
+        },
+        role.id,
+        `${passed ? 'Reviewer approved the packet' : 'Reviewer requested changes'}: ${reviewSummary}`,
+      );
+      crewContext.board.move(cardId, passed ? 'agreed' : 'changes_requested', role.id);
+    })();
   }
 };
 export const cancelRun = (context: CrewContext, id: string): void => {

@@ -62,6 +62,8 @@ Routines without a job remain outside this view as specified below.
 
 Agent-requested follow-ups needed to complete the current action remain grouped with that action and run before the job's next queued user request. Show them beneath the initiating action; there is no per-chain follow-up count limit. For example, corrections requested from Writer by Reviewer finish before the next queued user action begins.
 
+A queued Writer revision of a packet in review waits for changes to be requested. A Reviewer chat follow-up can save the blockers and release the revision, which then runs with the saved feedback.
+
 Delegates of one [delegation round](delegation-rounds.md) run concurrently within the job's single slot, since they are chat turns that never write the packet; other work on the job still waits. The action is complete for workspace scheduling only after its related follow-up chain finishes. It retains the job's slot while that work is executing; waiting for user input, failure and explicit Stop retain the queue behavior described elsewhere in this document. Existing capability and prerequisite checks still govern each follow-up.
 
 ## Failed requests
