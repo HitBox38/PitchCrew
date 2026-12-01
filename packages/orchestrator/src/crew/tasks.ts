@@ -234,7 +234,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
             'task',
             { ...task, error: prerequisite },
             'system',
-            'Held crew follow-up for application brief',
+            'Held crew follow-up for unmet prerequisite',
           );
         continue;
       }

@@ -62,7 +62,7 @@ Routines without a job remain outside this view as specified below.
 
 Agent-requested follow-ups needed to complete the current action remain grouped with that action and run before the job's next queued user request. Show them beneath the initiating action; there is no per-chain follow-up count limit. For example, corrections requested from Writer by Reviewer finish before the next queued user action begins.
 
-A queued Writer revision of a packet in review waits for changes to be requested. A Reviewer chat follow-up can save the blockers and release the revision, which then runs with the saved feedback.
+A Writer follow-up for a packet in review waits with a reason in Queue and leaves the job free to run a review. Saving blockers releases the revision with the saved feedback. If the packet passes, the revision is skipped and the conversation explains why.
 
 Delegates of one [delegation round](delegation-rounds.md) run concurrently within the job's single slot, since they are chat turns that never write the packet; other work on the job still waits. The action is complete for workspace scheduling only after its related follow-up chain finishes. It retains the job's slot while that work is executing; waiting for user input, failure and explicit Stop retain the queue behavior described elsewhere in this document. Existing capability and prerequisite checks still govern each follow-up.
 
@@ -89,6 +89,8 @@ When a slot opens, eligible visible queued work takes priority over routine occu
 ## Successive stages and prerequisites
 
 Users may explicitly add a later-stage action before its prerequisites exist. For example, Review packet can be queued behind Draft application before a packet exists. The review waits for a successful draft, and its prerequisites are checked again before execution.
+
+Queue a revision after its review. If a directly queued Writer revision reaches the front while its packet still needs review, Pitchcrew skips it with a message to run Review packet. This keeps later review requests available. If the preceding review passes, the pending revision is skipped.
 
 Agent-invoked workflow follow-ups and workflow conversation requests also recheck the current extracted or confirmed brief before launch. Missing, unconfirmed or source-invalidated briefs hold the queued work with an actionable reason and release its slot; they do not become failed tasks. A held follow-up carries its own explanation so restarting it does not clear a separate queue reason. After the user confirms the brief, the scheduler reevaluates pending work through the ordinary dispatch checks.
 

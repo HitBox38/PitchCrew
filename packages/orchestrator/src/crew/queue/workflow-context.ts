@@ -1,4 +1,5 @@
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
+import { writerAwaitsReview } from '../workflow-state.ts';
 import { assertConfirmedContext, assertExtractedContext } from '@pitchcrew/board';
 import {
   cardLifecycle,
@@ -19,8 +20,8 @@ export const workflowContextProblem = (role: Role, card: Card, preparingDraft = 
     }
     if (seat === 'scout') assertExtractedContext(card);
     else assertConfirmedContext(card);
-    if (seat === 'writer' && card.state === 'in_review' && card.packet)
-      return 'Waiting for Reviewer to save blocking corrections and request changes.';
+    if (writerAwaitsReview(role, card))
+      return 'Waiting for Reviewer to save blocking corrections. Run Review packet to resolve this.';
     return seat === 'writer' && card.state === 'lead' ? 'Shortlist this job before drafting.' : '';
   } catch (error) {
     return error instanceof Error ? error.message : 'Confirm the application brief.';
