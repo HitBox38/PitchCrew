@@ -35,14 +35,15 @@ export const hasStarterSkill = (context: CrewContext, starter: BaseSkill): boole
 };
 export const seedStarterSkills = async (
   context: CrewContext,
-  rolesReady?: Promise<void>,
+  bundledOnly = false,
 ): Promise<Snapshot['starterSkillErrors']> => {
   if (context.closing) throw new Error('The workspace is closing.');
   if (context.starterRequest) return context.starterRequest;
   context.starterRequest = (async () => {
     const results = await Promise.all(
       baseSkills.map(async (starter) => {
-        if (context.hasStarterSkill(starter)) return null;
+        if ((bundledOnly && starter.sourceType !== 'bundled') || context.hasStarterSkill(starter))
+          return null;
         try {
           const preview =
             starter.sourceType === 'bundled'
@@ -53,9 +54,6 @@ export const seedStarterSkills = async (
                   bundledId: starter.name,
                 }
               : await context.previewSkill(baseSkillUrl(starter));
-          // Loading public sources is independent of runtime/model discovery. Only commit skills
-          // after the final role identities exist, so assignments and creation limits stay valid.
-          await rolesReady;
           if (context.closing) throw new Error('The workspace is closing.');
           // A user may have added or removed this skill while its source was loading.
           if (!context.hasStarterSkill(starter))

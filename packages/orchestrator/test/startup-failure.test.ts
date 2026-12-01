@@ -1,5 +1,4 @@
 import { adapters } from '@pitchcrew/adapters';
-import type { SkillPreview } from '@pitchcrew/core';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,30 +16,16 @@ afterEach(async () => {
   );
 });
 
-it('aborts overlapping starter reads when runtime setup fails and releases the data-directory lock', async () => {
+it('leaves public starter sources unrequested when runtime setup fails and releases the lock', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-test-startup-failure-'));
   directories.push(directory);
   isolateRuntimes();
   vi.spyOn(adapters.codex, 'detect').mockRejectedValue(new Error('Fixture runtime check failed.'));
-  let aborted = 0;
-  const preview = vi.spyOn(skillDirectory, 'preview').mockImplementation(
-    (_url, signal) =>
-      new Promise<SkillPreview>((_resolve, reject) => {
-        signal!.addEventListener(
-          'abort',
-          () => {
-            aborted++;
-            reject(new Error('Fixture source cancelled.'));
-          },
-          { once: true },
-        );
-      }),
-  );
+  const preview = vi.spyOn(skillDirectory, 'preview').mockRejectedValue(new Error('Offline.'));
   await expect(createDaemon({ directory, port: 15012 })).rejects.toThrow(
     'Fixture runtime check failed.',
   );
-  expect(preview).toHaveBeenCalledTimes(10);
-  expect(aborted).toBe(10);
+  expect(preview).not.toHaveBeenCalled();
   // A clean retry must own the folder, seed normal paused roles and contain no partial skills.
   vi.mocked(adapters.codex.detect).mockResolvedValue({
     id: 'codex',

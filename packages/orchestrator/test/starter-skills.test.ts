@@ -5,7 +5,7 @@ import { adapters } from '@pitchcrew/adapters';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { skillDirectory } from '../src/skills-directory.ts';
-import { cleanup, finish, setup, starterFixture } from './helpers/daemon.ts';
+import { cleanup, finish, setup, starterFixture, waitForSnapshot } from './helpers/daemon.ts';
 
 afterEach(cleanup);
 describe('starter skills at workspace startup', () => {
@@ -95,13 +95,14 @@ describe('starter skills at workspace startup', () => {
     },
   );
 
-  it('loads defaults before the first snapshot and respects edits, renames and deletions on restart and replay', async () => {
+  it('loads defaults and respects edits, renames and deletions on restart and replay', async () => {
     const preview = vi
       .spyOn(skillDirectory, 'preview')
       .mockImplementation(async (url) =>
         starterFixture(baseSkills.find((item) => baseSkillUrl(item) === url)!),
       );
     const { daemon, request } = await setup(true);
+    await daemon.service.seedStarterSkills();
     const snapshot = (await request<Snapshot>('/snapshot')).result;
     expect(snapshot.skills).toHaveLength(baseSkills.length);
     expect(snapshot.starterSkillErrors).toEqual([]);
@@ -145,6 +146,7 @@ describe('starter skills at workspace startup', () => {
     daemon.service.deleteSkill(article.id);
     daemon.service.board.rebuild();
     await daemon.service.initialize(true);
+    await daemon.service.seedStarterSkills();
     expect(preview).toHaveBeenCalledTimes(10);
     expect(daemon.service.skills()).toHaveLength(baseSkills.length - 2);
     expect(daemon.service.skills().find((skill) => skill.id === cover.id)?.content).toBe(
@@ -166,6 +168,7 @@ describe('starter skills at workspace startup', () => {
       );
     });
     const { daemon, request } = await setup(true);
+    await waitForSnapshot(request, (snapshot) => snapshot.starterSkillErrors.length === 1);
     expect(daemon.service.skills()).toHaveLength(baseSkills.length - 1);
     expect((await daemon.service.snapshot()).starterSkillErrors).toEqual([
       { name: 'research', error: 'Upstream file unavailable.' },
@@ -221,6 +224,7 @@ describe('starter skills at workspace startup', () => {
   it('remains usable offline and reports source errors without storing placeholder instructions', async () => {
     vi.spyOn(skillDirectory, 'preview').mockRejectedValue(new Error('Offline fixture.'));
     const { daemon } = await setup(true);
+    await daemon.service.seedStarterSkills();
     const snapshot = await daemon.service.snapshot();
     expect(snapshot.skills).toHaveLength(
       baseSkills.filter((skill) => skill.sourceType === 'bundled').length,
@@ -241,7 +245,7 @@ describe('starter skills at workspace startup', () => {
   });
 });
 
-it('loads starter sources while native catalogs are pending, but waits for complete role and skill setup before readiness', async () => {
+it('serves roles and bundled skills while remote starter sources are pending', async () => {
   for (const adapter of Object.values(adapters))
     vi.spyOn(adapter, 'detect').mockResolvedValue({
       id: adapter.id,
@@ -254,11 +258,14 @@ it('loads starter sources while native catalogs are pending, but waits for compl
     release = () => resolve(adapters.codex.models);
   });
   const models = vi.spyOn(adapters.codex, 'listModels').mockReturnValue(catalog);
-  const preview = vi
-    .spyOn(skillDirectory, 'preview')
-    .mockImplementation(async (url) =>
-      starterFixture(baseSkills.find((item) => baseSkillUrl(item) === url)!),
-    );
+  let releaseSources!: () => void;
+  const sources = new Promise<void>((resolve) => {
+    releaseSources = resolve;
+  });
+  const preview = vi.spyOn(skillDirectory, 'preview').mockImplementation(async (url) => {
+    await sources;
+    return starterFixture(baseSkills.find((item) => baseSkillUrl(item) === url)!);
+  });
   let ready = false;
   const starting = setup(true, { dev: false }).then((workspace) => {
     ready = true;
@@ -267,12 +274,23 @@ it('loads starter sources while native catalogs are pending, but waits for compl
   try {
     await vi.waitFor(() => expect(models).toHaveBeenCalledOnce());
     expect(ready).toBe(false);
+    release();
+    await vi.waitFor(() => expect(ready).toBe(true));
+    const { request } = await starting;
+    const snapshot = (await request<Snapshot>('/snapshot')).result;
+    expect(snapshot.roles).toHaveLength(8);
+    expect(snapshot.roles.every((role) => !role.enabled)).toBe(true);
+    expect(snapshot.skills).toHaveLength(
+      baseSkills.filter((s) => s.sourceType === 'bundled').length,
+    );
     expect(preview).toHaveBeenCalledTimes(10);
   } finally {
     release();
+    releaseSources();
     await starting;
   }
-  const { request } = await starting;
+  const { daemon, request } = await starting;
+  await daemon.service.seedStarterSkills();
   const snapshot = (await request<Snapshot>('/snapshot')).result;
   expect(snapshot.roles).toHaveLength(8);
   expect(snapshot.roles.every((role) => !role.enabled)).toBe(true);

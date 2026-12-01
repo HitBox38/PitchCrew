@@ -149,7 +149,10 @@ export const runCliText = async (
         return;
       }
       if (code !== 0 || reported) {
-        const limit = runtimeUsageLimit(context.role.runtime, reported || error.trim());
+        const reportedLimit = runtimeUsageLimit(context.role.runtime, reported);
+        const limit = reportedLimit?.limit.resetAt
+          ? reportedLimit
+          : (runtimeUsageLimit(context.role.runtime, error.trim()) ?? reportedLimit);
         if (limit) {
           reject(limit);
           return;

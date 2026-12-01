@@ -37,9 +37,16 @@ it.each(['claude-code', 'codex'] as const)(
     await writeFile(shim, '"%dp0%/node_modules/fixture/cli.js" %*');
     const adapter = runtime === 'claude-code' ? claudeCode : codex;
     const reset = Math.floor(Date.now() / 1000) + 3600;
-    for (const exit of [1, 0]) {
-      const event =
-        runtime === 'claude-code'
+    for (const { exit, stderr } of [
+      { exit: 1, stderr: '' },
+      { exit: 0, stderr: '' },
+      { exit: 1, stderr: `You've hit your weekly limit; resets ${reset}` },
+    ]) {
+      const event = stderr
+        ? runtime === 'claude-code'
+          ? { type: 'result', is_error: true, result: 'Provider request failed.' }
+          : { type: 'turn.failed', error: { message: 'Provider request failed.' } }
+        : runtime === 'claude-code'
           ? { type: 'result', is_error: true, result: "You've hit your weekly limit" }
           : {
               type: 'turn.failed',
@@ -51,7 +58,7 @@ it.each(['claude-code', 'codex'] as const)(
             };
       await writeFile(
         script,
-        `process.stdin.resume(); process.stdout.write(${JSON.stringify(JSON.stringify(event))}); process.exit(${exit});`,
+        `process.stdin.resume(); process.stderr.write(${JSON.stringify(stderr)}); process.stdout.write(${JSON.stringify(JSON.stringify(event))}); process.exit(${exit});`,
       );
       for (const chat of [false, true])
         await expect(
@@ -62,7 +69,7 @@ it.each(['claude-code', 'codex'] as const)(
           code: 'PITCHCREW_RUNTIME_LIMIT',
           limit: {
             runtime,
-            resetAt: runtime === 'codex' ? new Date(reset * 1000).toISOString() : null,
+            resetAt: runtime === 'codex' || stderr ? new Date(reset * 1000).toISOString() : null,
           },
         });
     }
