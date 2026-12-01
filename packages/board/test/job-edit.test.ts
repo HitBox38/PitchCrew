@@ -92,6 +92,7 @@ it('saves all user fields, clears stale source evidence and retains bookkeeping,
   });
   expect(saved).toEqual({
     ...card,
+    state: 'changes_requested',
     company: 'Updated Studio',
     title: 'Senior Engineer',
     location: '',

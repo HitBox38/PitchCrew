@@ -17,6 +17,7 @@ import type { BoardContext } from './board/types.ts';
 export type { LifecycleMode } from './board/lifecycle.ts';
 
 export { digestPacket, digestArtifacts } from './board/helpers.ts';
+export { currentExportApproval } from './board/approvals.ts';
 export { setCardStatus } from './board/manual-status.ts';
 export { readSubmissionAttempts } from './board/submission-attempts.ts';
 export {

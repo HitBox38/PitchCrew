@@ -23,7 +23,7 @@ export const registerPacketTools = (
         'Read the assigned application, packet and feedback. A large card lists omittedFields. Request a field by name or dotted path (such as packet.resume or applicationContext.requirements.0).' +
         (isolated
           ? ''
-          : ' When a brief decision is pending, briefDecision.context includes the proposed form. applicationContext is the saved brief.') +
+          : ' When a brief decision is pending, briefDecision.context includes the proposed form. applicationContext is the saved brief. Read currentExportApproval for the matching user-approved export. With status approved, use its id to export. With status exported, use its id as exportApprovalId for uploads and the separate final browser submission request. Wait for the user if that request is pending. If currentExportApproval is null, stop export or submission and tell the user what needs review in Pitchcrew.') +
         ' For a long value, append text pages using nextCursor as cursor with the same field.',
       inputSchema: readFieldQuery.shape,
       annotations: readOnly,
@@ -83,7 +83,7 @@ export const registerPacketTools = (
       {
         title: 'Export approved packet',
         description:
-          'Export locally only with an unused user approval bound to this exact packet. Agents cannot approve actions.',
+          'Export locally only with an unused user approval bound to this exact packet. Read currentExportApproval.id from pitchcrew_get_card. Agents cannot approve actions.',
         inputSchema: { approvalId: z.uuid() },
         annotations: { ...readOnly, readOnlyHint: false, idempotentHint: false },
       },

@@ -1,4 +1,4 @@
-import { findRun } from '@pitchcrew/board';
+import { currentExportApproval, findRun } from '@pitchcrew/board';
 import { briefDecision } from './application-context/decision.ts';
 import { subagentCard } from './deep-reviews/inputs.ts';
 import { qualityAgentAction } from '../quality/agent.ts';
@@ -398,8 +398,9 @@ const dispatchAgentCall = async (
       );
     }
     const pending = briefDecision(card);
+    const visible = { ...card, currentExportApproval: currentExportApproval(context.board, card) };
     return readCardPage(
-      pending ? { ...card, briefDecision: { context: pending.input.context } } : card,
+      pending ? { ...visible, briefDecision: { context: pending.input.context } } : visible,
       toolInput(data),
     );
   }

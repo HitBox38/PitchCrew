@@ -59,6 +59,7 @@ it('invalidates context-dependent evidence and approvals while preserving the ca
   expect(saved).toEqual({
     ...card,
     company: 'Correct Fixture',
+    state: 'changes_requested',
     updatedAt: expect.any(String),
     fit: null,
     applicationContext: undefined,
