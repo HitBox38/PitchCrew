@@ -9,11 +9,12 @@ import {
   type Conversation,
   type DeepReview,
   type ExtractedJob,
+  type ReviewAssessment,
   type ReviewSubagent,
   type Role,
   type Run,
 } from '@pitchcrew/core';
-import { reviewPerspectives } from '@pitchcrew/core/deep-review-labels';
+import { reviewPerspectives, type ReviewPerspective } from '@pitchcrew/core/deep-review-labels';
 import { execFile } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -110,9 +111,25 @@ it('connects from another working directory, advertises read-only tools and revo
 
 it('reads the same deep review report and before/after resume as the UI over read-only stdio', async () => {
   const { daemon, directory, port, request, card } = await deepReviewFixture();
+  const specialistVerdicts = new Map<
+    ReviewPerspective,
+    ReviewAssessment['perspectives'][number]['verdict']
+  >([
+    ['relevance', 'MAYBE'],
+    ['readability', 'HIRE'],
+    ['impact', 'PASS'],
+    ['collaboration', 'MAYBE'],
+  ]);
+  const rationale = `${'The verified experience supports this assessment. '.repeat(35)}The complete rationale ends here.`;
   const demoRun = adapters.demo.run;
   vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
     const result = await demoRun(context);
+    if (result.role === 'reviewer' && result.assessment)
+      for (const perspective of result.assessment.perspectives) {
+        perspective.rationale = rationale;
+        perspective.verdict =
+          specialistVerdicts.get(perspective.perspective) ?? perspective.verdict;
+      }
     if (
       result.role === 'reviewer' &&
       result.assessment &&
@@ -135,7 +152,7 @@ it('reads the same deep review report and before/after resume as the UI over rea
     return result;
   });
   const { result: run } = await request<Run>(`/cards/${card.id}/deep-reviews`, 'POST', {
-    secondOpinions: true,
+    requestedPerspectives: Object.keys(reviewPerspectives),
   });
   await finish(request, run.id);
   const { result: detail } = await request<{
@@ -147,7 +164,15 @@ it('reads the same deep review report and before/after resume as the UI over rea
   expect(detail.report.after?.perspectives).toHaveLength(7);
   expect(detail.report.originalResume).toContain('## Application for');
   expect(detail.report.finalResume).toContain('## Relevant Experience for');
-  expect(detail.subagents).toHaveLength(2);
+  expect(detail.subagents).toHaveLength(11);
+  const verdicts = [...specialistVerdicts].map(([perspective, verdict]) =>
+    expect.objectContaining({ perspective, verdict, stage: 'review' }),
+  );
+  const fullDetail = {
+    ...detail,
+    summaryMessage: expect.stringContaining(rationale),
+    secondOpinionVerdicts: expect.arrayContaining(verdicts),
+  };
 
   await enableExternalAccess(directory, false);
   const client = await connect(directory, port);
@@ -156,19 +181,31 @@ it('reads the same deep review report and before/after resume as the UI over rea
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
     return result.structuredContent;
   };
-  expect(await call('read_job', { cardId: card.id })).toMatchObject({
-    deepReview: detail,
+  const job = await call('read_job', { cardId: card.id });
+  const runResult = await call('read_run', { runId: run.id });
+  const conversation = await call('read_conversation', { conversationId: detail.report.threadId });
+  expect(job).toMatchObject({
+    deepReview: fullDetail,
     nextReviewOffset: null,
   });
-  expect(await call('read_run', { runId: run.id })).toMatchObject({ deepReview: detail });
-  expect(await call('read_run', { runId: run.id, subagentOffset: 1 })).toMatchObject({
-    deepReview: { report: detail.report, subagents: detail.subagents.slice(1), nextOffset: null },
+  expect(runResult).toMatchObject({ deepReview: fullDetail });
+  expect(await call('read_run', { runId: run.id, subagentOffset: 11 })).toMatchObject({
+    deepReview: { ...fullDetail, subagents: [] },
   });
-  expect(await call('read_conversation', { conversationId: detail.report.threadId })).toMatchObject(
-    {
-      deepReviews: [detail],
-    },
-  );
+  expect(conversation).toMatchObject({ deepReviews: [fullDetail] });
+  for (const response of [job, runResult, conversation]) {
+    const serialized = JSON.stringify(response);
+    const reportAt = serialized.indexOf('"report":');
+    expect(reportAt).toBeGreaterThan(0);
+    const lead = serialized.slice(0, reportAt);
+    expect(lead).toContain('"summaryMessage":');
+    expect(lead).toContain('The complete rationale ends here.');
+    expect(lead).toContain('"secondOpinionVerdicts":');
+    for (const [perspective, verdict] of specialistVerdicts)
+      expect(lead).toContain(
+        `"perspective":"${perspective}","stage":"review","verdict":"${verdict}"`,
+      );
+  }
   expect(await call('read_job', { cardId: card.id, reviewOffset: 1 })).toMatchObject({
     deepReview: null,
     nextReviewOffset: null,

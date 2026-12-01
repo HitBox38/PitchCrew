@@ -4,6 +4,7 @@ import {
   conversationHistory,
   currentExportApproval,
   deepReviewDetail,
+  deepReviewSecondOpinionVerdicts,
   deleteJob,
   listDeepReviews,
   runHeaders,
@@ -19,6 +20,7 @@ import { createConversation } from '../crew/conversations.ts';
 import { sendConversation } from '../crew/conversation-queue.ts';
 import { chatSubmissionIdentity } from '../crew/chat-submissions.ts';
 import { startDeepReview } from '../crew/deep-reviews/index.ts';
+import { reviewSummaryMessage } from '../crew/deep-reviews/summary.ts';
 import { workspaceQueue } from '../crew/queue/projection.ts';
 import { activeRuns } from '../crew/queue/queries.ts';
 import { assertProfileReady, changeProfile } from '../profile-sources/mutation.ts';
@@ -67,6 +69,12 @@ const visibleRun = (context: CrewContext, run: Run) => ({
   finishedAt: run.finishedAt,
   activity: visibleActivity(context.runActivities.get(run.id)?.entries ?? run.activity),
   activityTruncated: context.runActivities.get(run.id)?.truncated ?? run.activityTruncated,
+});
+// Keep the summary and verdicts early for clients that preview only the start of a result.
+const externalReviewDetail = (context: CrewContext, report: DeepReview, offset = 0) => ({
+  summaryMessage: reviewSummaryMessage(report),
+  secondOpinionVerdicts: deepReviewSecondOpinionVerdicts(context.board, report.id),
+  ...deepReviewDetail(context.board, report, offset),
 });
 const idleCard = (context: CrewContext, id: string) => {
   const card = context.board.get<Card>('card', id);
@@ -145,11 +153,11 @@ export const externalCall = async (
       const { reviews, nextOffset } = listDeepReviews(context.board, cardId, reviewOffset, 1);
       const report = reviews[0] && context.board.get<DeepReview>('deep_review', reviews[0].id);
       return {
+        deepReview: report ? externalReviewDetail(context, report, subagentOffset) : null,
+        nextReviewOffset: nextOffset,
         card: { ...card, currentExportApproval: currentExportApproval(context.board, saved) },
         briefDecision: externalBrief(card).briefDecision,
         fitStatus: fitStatus(context, card),
-        deepReview: report ? deepReviewDetail(context.board, report, subagentOffset) : null,
-        nextReviewOffset: nextOffset,
       };
     }
     case 'prepare_application_brief':
@@ -228,13 +236,13 @@ export const externalCall = async (
             report.threadId === input.conversationId ||
             report.sourceThreadId === input.conversationId,
         )
-        .map((report) => deepReviewDetail(context.board, report));
+        .map((report) => externalReviewDetail(context, report));
       return {
+        deepReviews,
         ...history,
         items: history.items.map((item) =>
           item.kind === 'turn' ? { ...item, run: visibleRun(context, item.run) } : item,
         ),
-        deepReviews,
       };
     }
     case 'read_run': {
@@ -243,8 +251,8 @@ export const externalCall = async (
       const report =
         run.deepReviewId && context.board.get<DeepReview>('deep_review', run.deepReviewId);
       return {
+        deepReview: report ? externalReviewDetail(context, report, subagentOffset) : null,
         run: visibleRun(context, run),
-        deepReview: report ? deepReviewDetail(context.board, report, subagentOffset) : null,
       };
     }
     case 'read_message_receipt': {

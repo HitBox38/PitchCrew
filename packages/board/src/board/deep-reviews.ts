@@ -1,4 +1,9 @@
-import type { DeepReview, DeepReviewSummary, ReviewSubagent } from '@pitchcrew/core';
+import type {
+  DeepReview,
+  DeepReviewSummary,
+  ReviewAssessment,
+  ReviewSubagent,
+} from '@pitchcrew/core';
 import type { Board } from '../index.ts';
 
 export const listDeepReviews = (board: Board, cardId: string, offset: number, limit = 10) => {
@@ -22,3 +27,19 @@ export const deepReviewDetail = (board: Board, report: DeepReview, offset = 0) =
     nextOffset: children.length > 20 ? offset + 20 : null,
   };
 };
+
+export const deepReviewSecondOpinionVerdicts = (board: Board, reviewId: string) =>
+  board.db
+    .prepare(
+      `SELECT json_extract(json,'$.runId') AS runId,
+        json_extract(json,'$.perspective') AS perspective,
+        json_extract(json,'$.stage') AS stage,
+        json_extract(json,'$.assessment.perspectives[0].verdict') AS verdict
+      FROM entities WHERE kind='review_subagent' AND json_extract(json,'$.reviewId')=?
+        AND json_extract(json,'$.status')='completed'
+        AND json_type(json,'$.assessment.perspectives[0].verdict')='text'
+      ORDER BY rowid`,
+    )
+    .all(reviewId) as (Pick<ReviewSubagent, 'runId' | 'perspective' | 'stage'> & {
+    verdict: ReviewAssessment['perspectives'][number]['verdict'];
+  })[];
