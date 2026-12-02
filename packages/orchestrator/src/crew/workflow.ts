@@ -14,6 +14,7 @@ import { ensureQueue, patchQueue, runLane } from './queue/state.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { documentReviewCycle } from '../quality/repair.ts';
 import { guideForRun, finishWritingCorrection } from '../quality/writing.ts';
+import { correctableDraft } from '../quality/corrections.ts';
 import {
   endQuestionTurn,
   finishUserContinuation,
@@ -59,7 +60,7 @@ import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
 import {
   StaleWorkflowError,
-  queuedTaskSkip,
+  checkQueuedWorkflow,
   queuedWorkflowStateSkip,
   writerAwaitsReview,
 } from './workflow-state.ts';
@@ -85,22 +86,8 @@ const startRunPrepared = async (
   let role = applicationDraft ? { ...storedRole, workflow: 'writer' as const } : storedRole;
   const skills = crewContext.skills(roleId);
   const card = crewContext.board.get<Card>('card', cardId);
-  const taskSkip = task && !packetEvaluation && queuedTaskSkip(crewContext, role, card, task);
-  if (taskSkip) throw new StaleWorkflowError(taskSkip);
-  const correction = task?.writingCorrectionId
-    ? crewContext.board.get<import('@pitchcrew/core').WritingCorrection>(
-        'writing_correction',
-        task.writingCorrectionId,
-      )
-    : undefined;
-  if (
-    correction &&
-    (!card.packet ||
-      correction.cardId !== card.id ||
-      digestPacket(card.id, card.packet) !== correction.packetDigest ||
-      correction.after)
-  )
-    throw new Error('The correction draft changed. Request a fresh correction.');
+  const correction =
+    task && !packetEvaluation ? checkQueuedWorkflow(crewContext, role, card, task) : undefined;
   const correctionRequest = correction
     ? crewContext.board.get<ChatMessage>('message', correction.messageId).content
     : undefined;
@@ -206,6 +193,8 @@ const startRunPrepared = async (
     throw new QueueBusyError('This queue was paused while the action was starting.');
   const currentCard = crewContext.board.get<Card>('card', cardId);
   const hasActiveRun = crewContext.board.hasActiveRun(cardId);
+  if (task && correction && correctableDraft(currentCard))
+    checkQueuedWorkflow(crewContext, role, currentCard, task);
   if (!packetEvaluation && currentCard.state !== card.state) {
     if (seat === 'writer' && currentCard.state === 'drafting') {
       if (hasActiveRun)

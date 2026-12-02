@@ -12,6 +12,7 @@ import {
 import type { CrewContext } from '../types.ts';
 import { assertSubmitterExport } from './submitter.ts';
 import { refreshRound, taskAwaitsRecovery } from '../delegation-rounds.ts';
+import { retryWritingCorrection } from '../../quality/corrections.ts';
 import {
   laneId,
   patchQueue,
@@ -52,6 +53,7 @@ export const updateQueue = (context: CrewContext, id: string, data: unknown) => 
     if (input.action === 'retry-follow-up')
       assertSubmitterExport(context, task.roleId, task.cardId);
     context.board.db.transaction(() => {
+      if (input.action === 'retry-follow-up') retryWritingCorrection(context, task);
       context.board.record(
         'task',
         {
