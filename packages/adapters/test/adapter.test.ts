@@ -63,6 +63,11 @@ it('tells Writer to preserve the full rewrite scope when queuing a correction fa
   );
   expect(prompt).toContain('do not queue a fragment correction as a fallback.');
 });
+it('tells Scout to report consumed relays without parking the queue for a re-paste', () => {
+  const prompt = chatPromptFor({ ...context, messages: [] });
+  expect(prompt).toContain('Never ask the user to paste a relayed rewrite brief again');
+  expect(prompt).toContain('Report the blocker in your reply without calling pitchcrew_ask_user');
+});
 it('normalizes a headless JSONL subprocess without using a provider account', async () => {
   const result = await runCli(
     process.execPath,

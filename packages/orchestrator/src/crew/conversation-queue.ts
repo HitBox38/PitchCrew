@@ -2,6 +2,11 @@ import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { extractApplicationContext } from './application-context/extraction.ts';
 import { briefDecision, isBriefAuthorization } from './application-context/decision.ts';
 import { preparesDraftBrief } from './queue/workflow-context.ts';
+import {
+  isExternalRewritePart,
+  newerPacketReason,
+  newerPacketSaved,
+} from './queue/packet-version.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
 import { observeBoardDispatch } from '../telemetry/funnel.ts';
@@ -37,6 +42,7 @@ import { reconcileExportApprovalQuestions } from './user-input/export-approval.t
 import { randomUUID } from 'node:crypto';
 import {
   chatInput,
+  workflowSeat,
   type Card,
   type ChatRequest,
   type Run,
@@ -348,6 +354,12 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           })
         )
           continue;
+        const rewriteCardId = isExternalRewritePart(current, delivery.roleId) ? item.cardId : null;
+        if (
+          rewriteCardId &&
+          skipSupersededRewritePart(context, current, rewriteCardId, delivery.roleId)
+        )
+          continue;
         const deepRequest =
           current.deepReviewRequest ??
           (current.boardAction === 'deep-review' ? { cardId: item.cardId! } : undefined);
@@ -414,6 +426,11 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           drainAgain.add(context);
           continue;
         }
+        if (
+          rewriteCardId &&
+          skipSupersededRewritePart(context, current, rewriteCardId, delivery.roleId)
+        )
+          continue;
         patchQueue(context, queue.id, { reason: '' });
         // Reserve delivery before setup awaits; another drain cannot duplicate it.
         delivery.status = 'running';
@@ -546,12 +563,32 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
     }
   }
 };
+const skipSupersededRewritePart = (
+  context: CrewContext,
+  request: ChatRequest,
+  cardId: string,
+  roleId: string,
+): boolean => {
+  const role = findEntity<Role>(context, 'role', roleId);
+  const card = findEntity<Card>(context, 'card', cardId);
+  if (
+    !role ||
+    workflowSeat(role) !== 'writer' ||
+    !card ||
+    !newerPacketSaved(context, card, 'chat_request', request.id)
+  )
+    return false;
+  skipStaleWorkflowDelivery(context, request, roleId, newerPacketReason, false);
+  return true;
+};
+
 /** Complete an inapplicable workflow delivery so later work on the job can continue. */
 const skipStaleWorkflowDelivery = (
   context: CrewContext,
   request: ChatRequest,
   roleId: string,
   skip: string,
+  notify = true,
 ): void => {
   const latest = context.board.get<ChatRequest>('chat_request', request.id);
   const entry = latest.deliveries.find((delivery) => delivery.roleId === roleId);
@@ -559,6 +596,7 @@ const skipStaleWorkflowDelivery = (
   entry.status = 'cancelled';
   entry.error = skip;
   saveRequest(context, latest);
+  if (!notify) return;
   const thread = context.board
     .list<Conversation>('conversation')
     .find((item) => item.id === latest.threadId);

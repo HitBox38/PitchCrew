@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { adapters } from '@pitchcrew/adapters';
 import type {
+  Card,
   ChatRequest,
   Role,
   Run,
@@ -8,6 +9,7 @@ import type {
   WritingCorrection,
   RunContext,
 } from '@pitchcrew/core';
+import { digestPacket } from '@pitchcrew/board';
 import { packetExportFileName } from '@pitchcrew/core/packet-files';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import {
@@ -182,6 +184,153 @@ it('queues the full rewrite brief once from a group delivery into an isolated dr
   const snapshot = (await request<Snapshot>('/snapshot')).result;
   expect(snapshot.quality?.writingCorrections[0]).not.toHaveProperty('before');
 });
+
+it.each(['retry', 'skip', 'external relay'])(
+  'handles a second queued correction after the first saves (%s)',
+  async (choice) => {
+    const { daemon, request, card } = await prepared();
+    const { board, runtimeMaintenance } = daemon.service;
+    vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue(clearDocuments);
+    board.move(card.id, 'drafting', 'user');
+    await daemon.service.applyResult(
+      card.id,
+      board.get<Role>('role', 'writer'),
+      { role: 'writer', packet },
+      [{ name: 'profile.md', content: 'Built React interfaces.' }],
+    );
+    const originalPacket = board.get<Card>('card', card.id).packet!;
+    const firstPacket = { ...packet, resume: `${packet.resume}\n\nBuilt React interfaces.` };
+    const secondPacket = { ...firstPacket, note: 'Updated handoff.' };
+    const launch = vi
+      .spyOn(adapters.demo, 'run')
+      .mockResolvedValueOnce({ role: 'writer', packet: firstPacket })
+      .mockResolvedValueOnce({ role: 'writer', packet: secondPacket });
+    const hold = vi
+      .spyOn(runtimeMaintenance, 'held')
+      .mockImplementation((config) => 'id' in config && config.id === 'writer');
+    const thread = daemon.service.createConversation({
+      title: 'Application corrections',
+      participants: ['scout'],
+      cardId: card.id,
+    });
+    const corrections: { taskId: string; correctionId: string }[] = [];
+    vi.spyOn(adapters.demo, 'chat').mockImplementation(async (context) => {
+      const delivery = board
+        .list<ChatRequest>('chat_request')
+        .find((r) => r.content === context.request)!;
+      const result = await daemon.service.agentCall(
+        context.mcp.env.PITCHCREW_RUN_TOKEN,
+        'quality',
+        {
+          input: {
+            action: 'writing_correct',
+            messageId: delivery.messageId,
+            quote: delivery.content,
+            preference: delivery.content,
+            scope: 'all',
+            writerId: 'writer',
+          },
+        },
+      );
+      corrections.push({
+        taskId: String(result.taskId),
+        correctionId: String(result.correctionId),
+      });
+      return { reply: 'Queued the requested correction.' };
+    });
+    const requests = ['Mention the React interfaces.', 'Update the handoff note.'];
+    const send = (content: string) =>
+      request(`/conversations/${thread.id}/messages`, 'POST', { content });
+    await send(requests[0]);
+    if (choice === 'external relay')
+      await daemon.service.externalCall('send_message', {
+        conversationId: thread.id,
+        content: requests[1],
+      });
+    else await send(requests[1]);
+    const queued = await waitForSnapshot(
+      request,
+      (s) => s.tasks.filter((t) => t.status === 'queued').length === 2,
+    );
+    const [first, second] = corrections;
+    expect(
+      board.get<WritingCorrection>('writing_correction', second.correctionId).packetDigest,
+    ).toBe(digestPacket(card.id, originalPacket));
+    expect(launch).not.toHaveBeenCalled();
+
+    hold.mockRestore();
+    const queueId = queued.queue!.queues.find((q) => q.cardId === card.id)!.id;
+    const queuePath = `/queue/${encodeURIComponent(queueId)}`;
+    expect((await request(queuePath, 'PUT', { action: 'resume' })).response.status).toBe(200);
+    const settled = await waitForSnapshot(request, (s) =>
+      s.tasks.some((t) => t.id === second.taskId && t.status !== 'queued'),
+    );
+    expect(settled.tasks.find((t) => t.id === first.taskId)?.status).toBe('completed');
+    expect(settled.cards.find((c) => c.id === card.id)?.packet).toMatchObject(firstPacket);
+    const savedFirstPacket = board.get<Card>('card', card.id).packet!;
+    expect(launch).toHaveBeenCalledTimes(1);
+
+    if (choice === 'external relay') {
+      expect(settled.tasks.find((t) => t.id === second.taskId)).toMatchObject({
+        status: 'cancelled',
+        runId: null,
+      });
+      expect(settled.queue?.queues.some((q) => q.id === queueId && q.paused)).toBe(false);
+      return;
+    }
+    expect(settled.tasks.find((t) => t.id === second.taskId)).toMatchObject({
+      status: 'failed',
+      runId: null,
+      error: expect.stringContaining('Retry follow-up'),
+    });
+    expect(settled.queue!.queues.find((q) => q.id === queueId)).toMatchObject({
+      paused: true,
+      pauseKind: 'failed',
+    });
+
+    if (choice === 'skip') {
+      launch.mockReset().mockResolvedValue({
+        role: 'reviewer',
+        passed: true,
+        feedback: [],
+        summary: reviewSummary(),
+      });
+      const review = await request<ChatRequest>('/queue/actions', 'POST', {
+        cardId: card.id,
+        action: 'review',
+      });
+      expect(review.response.status).toBe(202);
+      const skip = await request(queuePath, 'PUT', {
+        action: 'skip-follow-up',
+        taskId: second.taskId,
+      });
+      expect(skip.response.status).toBe(200);
+      const reviewed = await waitForSnapshot(request, (s) =>
+        s.runs.some((r) => r.requestId === review.result.id && r.status === 'completed'),
+      );
+      expect(reviewed.tasks.find((t) => t.id === second.taskId)?.status).toBe('cancelled');
+      expect(reviewed.cards.find((c) => c.id === card.id)?.packet).toMatchObject(firstPacket);
+      expect(launch.mock.calls.map(([context]) => context.purpose)).toEqual(['application-review']);
+      return;
+    }
+
+    const retry = await request(queuePath, 'PUT', {
+      action: 'retry-follow-up',
+      taskId: second.taskId,
+    });
+    expect(retry.response.status).toBe(200);
+    const finished = await waitForSnapshot(request, (s) =>
+      s.tasks.some((t) => t.id === second.taskId && t.status === 'completed'),
+    );
+    expect(finished.cards.find((c) => c.id === card.id)?.packet).toMatchObject(secondPacket);
+    expect(launch.mock.calls.map(([context]) => context.request)).toEqual(requests);
+    expect(board.get<WritingCorrection>('writing_correction', second.correctionId)).toMatchObject({
+      packetDigest: digestPacket(card.id, savedFirstPacket),
+      before: { resume: firstPacket.resume },
+      after: { resume: secondPacket.resume, coverLetter: secondPacket.coverLetter },
+    });
+  },
+);
 
 it('runs at most one document correction plus Reviewer recheck, with scoped tools usable in both stages', async () => {
   const { daemon, request, card } = await prepared();

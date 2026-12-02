@@ -8,11 +8,13 @@ import {
   finishChatActivity,
 } from './chat-activity.ts';
 import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
+import { newerPacketReason } from './queue/packet-version.ts';
 import { assertSubmitterExport } from './queue/submitter.ts';
 import { ensureQueue, patchQueue, runLane } from './queue/state.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { documentReviewCycle } from '../quality/repair.ts';
 import { guideForRun, finishWritingCorrection } from '../quality/writing.ts';
+import { correctableDraft } from '../quality/corrections.ts';
 import {
   endQuestionTurn,
   finishUserContinuation,
@@ -58,6 +60,7 @@ import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
 import {
   StaleWorkflowError,
+  checkQueuedWorkflow,
   queuedWorkflowStateSkip,
   writerAwaitsReview,
 } from './workflow-state.ts';
@@ -83,20 +86,8 @@ const startRunPrepared = async (
   let role = applicationDraft ? { ...storedRole, workflow: 'writer' as const } : storedRole;
   const skills = crewContext.skills(roleId);
   const card = crewContext.board.get<Card>('card', cardId);
-  const correction = task?.writingCorrectionId
-    ? crewContext.board.get<import('@pitchcrew/core').WritingCorrection>(
-        'writing_correction',
-        task.writingCorrectionId,
-      )
-    : undefined;
-  if (
-    correction &&
-    (!card.packet ||
-      correction.cardId !== card.id ||
-      digestPacket(card.id, card.packet) !== correction.packetDigest ||
-      correction.after)
-  )
-    throw new Error('The correction draft changed. Request a fresh correction.');
+  const correction =
+    task && !packetEvaluation ? checkQueuedWorkflow(crewContext, role, card, task) : undefined;
   const correctionRequest = correction
     ? crewContext.board.get<ChatMessage>('message', correction.messageId).content
     : undefined;
@@ -112,7 +103,7 @@ const startRunPrepared = async (
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
   if (seat === 'writer' && card.state === 'drafting') throw new Error(strandedDraftMessage);
   assertApplicationRuntime(role);
-  const skip = !packetEvaluation && queuedWorkflowStateSkip(role, card, task);
+  const skip = !task && !packetEvaluation && queuedWorkflowStateSkip(role, card);
   if (skip) throw new StaleWorkflowError(skip);
   if (task && writerAwaitsReview(role, card))
     throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
@@ -202,6 +193,8 @@ const startRunPrepared = async (
     throw new QueueBusyError('This queue was paused while the action was starting.');
   const currentCard = crewContext.board.get<Card>('card', cardId);
   const hasActiveRun = crewContext.board.hasActiveRun(cardId);
+  if (task && correction && correctableDraft(currentCard))
+    checkQueuedWorkflow(crewContext, role, currentCard, task);
   if (!packetEvaluation && currentCard.state !== card.state) {
     if (seat === 'writer' && currentCard.state === 'drafting') {
       if (hasActiveRun)
@@ -212,9 +205,16 @@ const startRunPrepared = async (
     }
     const skip = queuedWorkflowStateSkip(role, currentCard, task);
     if (skip) throw new StaleWorkflowError(skip);
-    if (task && writerAwaitsReview(role, currentCard))
-      throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
   }
+  if (
+    task &&
+    seat === 'writer' &&
+    currentCard.packet &&
+    packetDigest(currentCard) !== run.inputPacketDigest
+  )
+    throw new StaleWorkflowError(newerPacketReason);
+  if (task && writerAwaitsReview(role, currentCard))
+    throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
   if (
     crewContext.closing ||
     crewContext.profileWriting ||

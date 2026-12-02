@@ -64,6 +64,10 @@ Agent-requested follow-ups needed to complete the current action remain grouped 
 
 A Writer follow-up requested while the packet is in review waits with a reason in Queue and leaves the job free to run a review. Saving blockers releases the revision with the saved feedback. If the packet passes, the revision is skipped and the conversation explains why. A draft queued before the job reached review is skipped at dispatch once the packet is in review.
 
+The daemon compares an ordinary queued Writer workflow follow-up with the saved packet at enqueue time. If a different packet has since been saved, the follow-up is skipped even when the current job status allows revisions. The comparison uses the existing event order, so it also applies to follow-ups queued before this check was introduced. Review the current packet before requesting revisions based on Reviewer feedback for a superseded draft.
+
+A correction explicitly requested in user chat keeps its saved instruction when the draft or its review status changes while queued. The job queue pauses and offers **Retry follow-up** to apply the saved correction to the current packet or **Skip and continue** to leave that packet in place.
+
 Delegates of one [delegation round](delegation-rounds.md) run concurrently within the job's single slot, since they are chat turns that never write the packet; other work on the job still waits. The action is complete for workspace scheduling only after its related follow-up chain finishes. It retains the job's slot while that work is executing; waiting for user input, failure and explicit Stop retain the queue behavior described elsewhere in this document. Existing capability and prerequisite checks still govern each follow-up.
 
 ## Failed requests
