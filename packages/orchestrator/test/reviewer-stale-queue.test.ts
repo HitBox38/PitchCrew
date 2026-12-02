@@ -64,6 +64,115 @@ const queueIsOpen = (snapshot: { queue?: { queues: { paused: boolean }[] } | nul
 
 afterEach(cleanup);
 
+it.each(['before dispatch', 'during setup'])(
+  'skips an isolated Writer when a newer packet is saved %s',
+  async (when) => {
+    const { daemon, request, card } = await draftedCard();
+    const { board } = daemon.service;
+    const turns = heldChat();
+    vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue({
+      reports: [],
+      errors: [],
+      warnings: [],
+      repairable: [],
+    });
+    const run = vi.spyOn(adapters.demo, 'run').mockResolvedValue({ role: 'writer', packet });
+    const thread = daemon.service.createConversation({
+      title: 'Application work',
+      participants: ['scout'],
+      cardId: card.id,
+    });
+    await request(`/conversations/${thread.id}/messages`, 'POST', {
+      content: 'Coordinate drafting.',
+    });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await daemon.service.agentCall(turns[0]!.context.mcp.env.PITCHCREW_RUN_TOKEN, 'invoke', {
+      roleId: 'writer',
+      content: 'Revise the earlier packet.',
+      mode: 'workflow',
+    });
+    const newer = { ...packet, note: 'Keep this saved rewrite.' };
+    const saveNewerPacket = () =>
+      board.updateCard(card.id, { packet: newer }, 'writer', 'Saved the newer packet');
+    board.move(card.id, 'changes_requested', 'reviewer');
+    if (when === 'during setup')
+      vi.spyOn(roles, 'writeRunInstructions').mockImplementationOnce(async () => {
+        saveNewerPacket();
+      });
+    else saveNewerPacket();
+    board.rebuild();
+    turns[0]!.complete();
+    await expect
+      .poll(() => board.list<AgentTask>('task')[0])
+      .toMatchObject({
+        status: 'cancelled',
+        runId: null,
+        error: expect.stringContaining('newer packet'),
+      });
+    expect(board.get<Card>('card', card.id).packet).toEqual(newer);
+    expect(
+      board.list<WorkQueue>('work_queue').find((queue) => queue.cardId === card.id)?.paused,
+    ).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  },
+);
+
+it('drops stale external rewrite parts and lets Reviewer chat run without those parts in context', async () => {
+  const { daemon, request, card } = await draftedCard();
+  const { board } = daemon.service;
+  const turns = heldChat();
+  const thread = daemon.service.createConversation({
+    title: 'Application work',
+    participants: ['scout', 'writer', 'reviewer'],
+    cardId: card.id,
+  });
+  await request(`/conversations/${thread.id}/messages`, 'POST', {
+    content: '@scout Coordinate the review.',
+  });
+  await vi.waitFor(() => expect(turns).toHaveLength(1));
+  const send = async (content: string) =>
+    (await daemon.service.externalCall('send_message', { conversationId: thread.id, content }))
+      .request as ChatRequest;
+  const parts = [await send('@writer This is part 1 of 10 of the full rewrite.\n\nFirst part.')];
+  for (let part = 2; part <= 10; part++)
+    parts.push(await send(`@writer Part ${part} of 10.\n\nFictional rewrite instruction.`));
+  const ordinary = await send('@writer Summarize the saved packet.');
+  const review = await send('@reviewer Recheck the saved packet.');
+  board.updateCard(
+    card.id,
+    { packet: { ...packet, note: 'Saved rewrite.' } },
+    'writer',
+    'Saved the newer packet',
+  );
+  const fresh = await send('@writer Part 1 of 2.\n\nA fresh relay for the current packet.');
+  turns[0]!.complete();
+
+  await vi.waitFor(() => expect(turns).toHaveLength(2));
+  for (const part of parts)
+    expect(board.get<ChatRequest>('chat_request', part.id).deliveries).toMatchObject([
+      { status: 'cancelled', runId: null, error: expect.stringContaining('newer packet') },
+    ]);
+  expect(turns[1]!.context.request).toBe(ordinary.content);
+  turns[1]!.complete();
+  await vi.waitFor(() => expect(turns).toHaveLength(3));
+  expect(turns[2]!.context.request).toBe(review.content);
+  expect(
+    turns[2]!.context.messages.some((message) =>
+      parts.some((part) => part.messageId === message.id),
+    ),
+  ).toBe(false);
+  turns[2]!.complete();
+  await vi.waitFor(() => expect(turns).toHaveLength(4));
+  expect(turns[3]!.context.request).toBe(fresh.content);
+  turns[3]!.complete();
+  await expect
+    .poll(() => board.get<ChatRequest>('chat_request', review.id).deliveries[0]?.status)
+    .toBe('completed');
+  expect(
+    board.list<WorkQueue>('work_queue').find((queue) => queue.cardId === card.id)?.paused,
+  ).toBe(false);
+});
+
 it('skips every queued Writer follow-up made stale by a draft and runs the Reviewer', async () => {
   const { daemon, request, card } = await shortlistedCard();
   const turns = heldChat();

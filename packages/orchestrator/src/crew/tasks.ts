@@ -38,7 +38,7 @@ import {
 import { findRunAdmission, tasksWithStatus } from '@pitchcrew/board';
 import { randomUUID } from 'node:crypto';
 import type { CrewContext } from './types.ts';
-import { StaleWorkflowError, queuedWorkflowStateSkip } from './workflow-state.ts';
+import { StaleWorkflowError, queuedTaskSkip } from './workflow-state.ts';
 
 export const enqueue = (
   context: CrewContext,
@@ -236,7 +236,7 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         task.mode === 'workflow' && task.cardId
           ? context.board.get<Card>('card', task.cardId)
           : undefined;
-      const skip = card && queuedWorkflowStateSkip(taskRole, card, task);
+      const skip = card && queuedTaskSkip(context, taskRole, card, task);
       if (skip) {
         skipTask(context, task, skip, true);
         continue;
@@ -261,7 +261,8 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       try {
         assertSubmitterExport(context, queued.roleId, queued.cardId);
         if (queued.mode === 'workflow' && queued.cardId) {
-          const skip = queuedWorkflowStateSkip(
+          const skip = queuedTaskSkip(
+            context,
             requireRole(context, queued.roleId),
             context.board.get<Card>('card', queued.cardId),
             queued,

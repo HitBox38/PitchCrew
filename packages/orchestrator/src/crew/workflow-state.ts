@@ -1,4 +1,6 @@
 import { cardLifecycle, workflowSeat, type AgentTask, type Card, type Role } from '@pitchcrew/core';
+import { newerPacketReason, newerPacketSaved } from './queue/packet-version.ts';
+import type { CrewContext } from './types.ts';
 
 /** A queued workflow is no longer applicable; skip it instead of failing the job queue. */
 export class StaleWorkflowError extends Error {}
@@ -43,4 +45,16 @@ export const queuedWorkflowStateSkip = (
   )
     return `The queued draft was skipped because the job status is ${card.state.replaceAll('_', ' ')}.`;
   return undefined;
+};
+
+export const queuedTaskSkip = (
+  context: CrewContext,
+  role: Role,
+  card: Card,
+  task: AgentTask,
+): string | undefined => {
+  const skip = queuedWorkflowStateSkip(role, card, task);
+  if (skip || workflowSeat(role) !== 'writer' || card.state === 'lead' || card.state === 'drafting')
+    return skip;
+  return newerPacketSaved(context, card, 'task', task.id) ? newerPacketReason : undefined;
 };

@@ -8,6 +8,7 @@ import {
   finishChatActivity,
 } from './chat-activity.ts';
 import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
+import { newerPacketReason } from './queue/packet-version.ts';
 import { assertSubmitterExport } from './queue/submitter.ts';
 import { ensureQueue, patchQueue, runLane } from './queue/state.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
@@ -58,6 +59,7 @@ import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
 import {
   StaleWorkflowError,
+  queuedTaskSkip,
   queuedWorkflowStateSkip,
   writerAwaitsReview,
 } from './workflow-state.ts';
@@ -83,6 +85,8 @@ const startRunPrepared = async (
   let role = applicationDraft ? { ...storedRole, workflow: 'writer' as const } : storedRole;
   const skills = crewContext.skills(roleId);
   const card = crewContext.board.get<Card>('card', cardId);
+  const taskSkip = task && !packetEvaluation && queuedTaskSkip(crewContext, role, card, task);
+  if (taskSkip) throw new StaleWorkflowError(taskSkip);
   const correction = task?.writingCorrectionId
     ? crewContext.board.get<import('@pitchcrew/core').WritingCorrection>(
         'writing_correction',
@@ -112,7 +116,7 @@ const startRunPrepared = async (
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
   if (seat === 'writer' && card.state === 'drafting') throw new Error(strandedDraftMessage);
   assertApplicationRuntime(role);
-  const skip = !packetEvaluation && queuedWorkflowStateSkip(role, card, task);
+  const skip = !task && !packetEvaluation && queuedWorkflowStateSkip(role, card);
   if (skip) throw new StaleWorkflowError(skip);
   if (task && writerAwaitsReview(role, card))
     throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
@@ -212,9 +216,16 @@ const startRunPrepared = async (
     }
     const skip = queuedWorkflowStateSkip(role, currentCard, task);
     if (skip) throw new StaleWorkflowError(skip);
-    if (task && writerAwaitsReview(role, currentCard))
-      throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
   }
+  if (
+    task &&
+    seat === 'writer' &&
+    currentCard.packet &&
+    packetDigest(currentCard) !== run.inputPacketDigest
+  )
+    throw new StaleWorkflowError(newerPacketReason);
+  if (task && writerAwaitsReview(role, currentCard))
+    throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
   if (
     crewContext.closing ||
     crewContext.profileWriting ||
