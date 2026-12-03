@@ -37,19 +37,27 @@ const exited = (child: ChildProcess) => child.exitCode !== null || child.signalC
 /**
  * The environment of every process this check starts: an empty fixture folder as PATH, so no
  * installed provider can answer a version or account check, no NODE_OPTIONS and no browser path.
+ * Windows also keeps its system variables and folders, with application data in the scratch home.
  */
 const fixtureEnvironment = async (scratch: string): Promise<NodeJS.ProcessEnv> => {
   const home = join(scratch, 'home');
   const path = join(scratch, 'path');
   await mkdir(home, { recursive: true });
   await mkdir(path, { recursive: true });
-  const root = process.env.SystemRoot;
+  const root = process.env.SystemRoot ?? 'C:\\Windows';
+  const windows = process.platform === 'win32';
   return {
-    ...(process.platform === 'win32' && {
+    ...(windows && {
       SystemRoot: root,
-      ComSpec: root && join(root, 'System32', 'cmd.exe'),
+      windir: root,
+      ComSpec: join(root, 'System32', 'cmd.exe'),
+      ProgramData: process.env.ProgramData,
+      APPDATA: join(home, 'AppData', 'Roaming'),
+      LOCALAPPDATA: join(home, 'AppData', 'Local'),
     }),
-    PATH: path,
+    PATH: windows
+      ? [path, join(root, 'System32'), root, join(root, 'System32', 'Wbem')].join(';')
+      : path,
     HOME: home,
     USERPROFILE: home,
     TEMP: process.env.TEMP,
@@ -80,6 +88,30 @@ export const waitForOwnDaemon = async (url: string, child: ChildProcess, timeout
     if (Date.now() > deadline) throw new Error('The bundled daemon did not become ready.');
     await new Promise((done) => setTimeout(done, 50));
   }
+};
+
+/**
+ * Starts a UI session and proves the daemon this check started issued it. Sessions live in each
+ * daemon's memory, so a session that reads the child's process ID belongs to that daemon, and a
+ * request carrying it is refused by any other daemon that takes the port later.
+ */
+export const ownSession = async (url: string, child: ChildProcess) => {
+  if (exited(child)) throw new Error('The bundled daemon exited during the check.');
+  const page = await fetch(`${url}/`);
+  if (page.status !== 200 || !(await page.text()).includes('<div id="root"'))
+    throw new Error('The bundled daemon did not serve the built UI.');
+  const headers = {
+    cookie: page.headers.get('set-cookie')?.split(';')[0] ?? '',
+    'x-pitchcrew-client': 'ui',
+    'content-type': 'application/json',
+  };
+  const session: { pid?: number } = await fetch(`${url}/api/session`, { headers }).then(
+    (response) => (response.ok ? response.json() : {}),
+    () => ({}),
+  );
+  if (session.pid !== child.pid)
+    throw new Error('The UI session did not come from the bundled daemon; nothing was sent to it.');
+  return headers;
 };
 
 /** The installed layout: one flat bundle, its externals, the forwarder and nothing from sources. */
@@ -162,14 +194,7 @@ const checkDaemon = async (runtime: string, scratch: string, fixture: NodeJS.Pro
   };
   try {
     await waitForOwnDaemon(url, daemon);
-    const page = await own('/');
-    if (page.status !== 200 || !(await page.text()).includes('<div id="root"'))
-      throw new Error('The bundled daemon did not serve the built UI.');
-    const headers = {
-      cookie: page.headers.get('set-cookie')?.split(';')[0] ?? '',
-      'x-pitchcrew-client': 'ui',
-      'content-type': 'application/json',
-    };
+    const headers = await ownSession(url, daemon);
     const { commit } = JSON.parse(await readFile(join(runtime, 'build-info.json'), 'utf8'));
     const updates = await own('/api/app-updates', { headers }).then((r) => r.text());
     if (!updates.includes(commit)) throw new Error('The bundled daemon lost its build identity.');
@@ -234,15 +259,18 @@ const checkDaemon = async (runtime: string, scratch: string, fixture: NodeJS.Pro
         throw new Error('The fixture runtime did not report.');
       if (!result) await new Promise((done) => setTimeout(done, 100));
     }
-    const documents = result.documents as { name: string; status: string }[] | undefined;
+    const documents = result.documents as
+      | { name: string; status: string; errors?: string[] }[]
+      | undefined;
+    const pdf = documents?.find((report) => report.name === 'resume.pdf');
     const findings = result.findings as string[] | undefined;
     const problems = [
       result.error && `the fixture turn failed (${result.error})`,
       result.server !== 'pitchcrew-mcp-server' && 'the scoped MCP server did not initialize',
       !(result.tools as string[] | undefined)?.includes('pitchcrew_lint_packet') &&
         'the scoped MCP server lists no packet tools',
-      documents?.find((report) => report.name === 'resume.pdf')?.status !== 'verified' &&
-        'the Hebrew PDF did not render and verify',
+      pdf?.status !== 'verified' &&
+        `the Hebrew PDF did not render and verify (${pdf ? `${pdf.status}: ${pdf.errors?.join(' ')}` : 'no report'})`,
       !findings?.includes('fixture-pattern') && 'the packet rules worker found no match',
       findings?.includes('packet-rules') && 'the packet rules worker failed',
       result.attachmentHebrew !== true && 'the DOCX worker did not read the attachment',
@@ -309,17 +337,20 @@ const checkDaemon = async (runtime: string, scratch: string, fixture: NodeJS.Pro
     if (!serve.stdout.includes('"serverInfo"'))
       throw new Error('External MCP did not initialize through the forwarder.');
   } finally {
-    daemon.send?.('pitchcrew:stop');
-    await new Promise((done) => {
-      const timer = setTimeout(() => {
-        daemon.kill();
-        done(null);
-      }, 10_000);
-      daemon.once('exit', () => {
-        clearTimeout(timer);
-        done(null);
+    // A child that already exited keeps the original failure instead of a closed-channel error.
+    if (!exited(daemon)) {
+      if (daemon.connected) daemon.send('pitchcrew:stop');
+      await new Promise((done) => {
+        const timer = setTimeout(() => {
+          daemon.kill();
+          done(null);
+        }, 10_000);
+        daemon.once('exit', () => {
+          clearTimeout(timer);
+          done(null);
+        });
       });
-    });
+    }
   }
 };
 

@@ -35,7 +35,10 @@ const trace = (options: WorkerOptions) => {
     module: typeof module === 'string' ? new URL(module).pathname.split('/').pop() : 'inline',
     maxOldGenerationSizeMb: options.resourceLimits?.maxOldGenerationSizeMb ?? null,
   };
-  appendFileSync(file, `${JSON.stringify(record)}\n`);
+  // A diagnostic record must never fail the launch it describes; the check reports it missing.
+  try {
+    appendFileSync(file, `${JSON.stringify(record)}\n`);
+  } catch {}
 };
 process.on('disconnect', () => void terminate());
 process.on('SIGTERM', () => void terminate());

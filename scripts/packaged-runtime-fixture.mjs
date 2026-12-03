@@ -83,7 +83,12 @@ const run = async () => {
       JSON.stringify({
         server: initialized.result?.serverInfo?.name,
         tools,
-        documents: lint.documents.reports.map(({ name, status }) => ({ name, status })),
+        // Verification messages are fixed product text; they say why a document failed.
+        documents: lint.documents.reports.map(({ name, status, findings }) => ({
+          name,
+          status,
+          errors: findings.filter((f) => f.severity === 'error').map((f) => f.message),
+        })),
         findings: lint.findings.map((finding) => finding.ruleId),
         attachmentHebrew: attachment.text.includes('עברית'),
       }),

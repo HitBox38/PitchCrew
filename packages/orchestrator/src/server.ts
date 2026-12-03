@@ -213,6 +213,8 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       pid: process.pid,
       ready: true,
     }));
+    // Sessions live in this process, so a caller can confirm its session came from the daemon it started.
+    app.get('/api/session', () => ({ pid: process.pid }));
     registerSnapshot(app, service);
     registerAnalyticsRoutes(app, options.analytics);
     app.register(async (routes) => registerTelemetryRoutes(routes, diagnostics));

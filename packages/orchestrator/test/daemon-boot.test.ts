@@ -163,6 +163,11 @@ describe('command-line daemon boot', () => {
       ready: true,
     });
     for (const response of await foreignRequests(port)) expect(response.status).toBe(403);
+    // Only a session this daemon issued reads its process ID, which ties the session to it.
+    expect((await get(port, '/api/session')).status).toBe(403);
+    const cookie = String((await get(port, '/')).headers['set-cookie']).split(';')[0];
+    const session = await get(port, '/api/session', { cookie, 'x-pitchcrew-client': 'ui' });
+    expect(JSON.parse(session.body)).toEqual({ pid: process.pid });
     // afterReady() starts the scheduler once the first runtime check has settled.
     const context = (daemon.service as unknown as { context: CrewContext }).context;
     await expect.poll(() => context.schedulerTimer).toBeDefined();
