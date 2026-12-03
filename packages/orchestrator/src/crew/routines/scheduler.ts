@@ -33,7 +33,6 @@ const safetyInterval = 60_000;
 interface SchedulerGate {
   checking: boolean;
   lastRevision?: string;
-  lastCutoff?: number;
   lastPassAt?: number;
   nextDeadline?: number;
   holdDeadline?: number;
@@ -54,8 +53,8 @@ const schedulerRevision = async (context: CrewContext): Promise<string> =>
 
 /**
  * Runs a scheduler pass only when an input changed, a routine or authentication hold comes due,
- * an interrupted runtime update is recovering, or a minute passed. Deadlines are measured from
- * the last pass's cutoff, so one that crossed during a long pass gets a pass right after it.
+ * an interrupted runtime update is recovering, or a minute passed. Deadlines after the last pass's
+ * start are kept, so one that crossed during a long pass gets a pass right after it.
  */
 export const schedulerCheck = async (context: CrewContext, now = new Date()): Promise<void> => {
   const gate = gates.get(context) ?? { checking: false };
@@ -75,7 +74,6 @@ export const schedulerCheck = async (context: CrewContext, now = new Date()): Pr
     if (!due && revision !== undefined && revision === gate.lastRevision) return;
     if (!(await tickRoutines(context, now))) return;
     gate.lastRevision = revision;
-    gate.lastCutoff = time;
     gate.lastPassAt = time;
     const upcoming = routines(context)
       .filter((routine) => routine.enabled && !routine.deletedAt && routine.nextRunAt)
