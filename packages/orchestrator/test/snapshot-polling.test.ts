@@ -796,7 +796,7 @@ it('serves cached sections equal to uncached builds across random board edits on
   }
 });
 
-it('copies only changed sections and keeps reused ones by reference', async () => {
+it('keeps cached sections by reference and copies the other fields', async () => {
   const first = await getDelta();
   const clone = vi.spyOn(globalThis, 'structuredClone');
   context.board.createCard({
@@ -814,8 +814,10 @@ it('copies only changed sections and keeps reused ones by reference', async () =
   expect(built.messages).toBe(previous.messages);
   expect(built.cards).not.toBe(previous.cards);
   const copied = new Set(clone.mock.calls.map(([value]) => value));
-  expect(copied.has(built.cards)).toBe(true);
+  // Changed or not, cached sections are immutable and never copied; other inputs always are.
+  expect(copied.has(built.queue)).toBe(true);
   for (const key of [
+    'cards',
     'messages',
     'notificationMessages',
     'userInputs',

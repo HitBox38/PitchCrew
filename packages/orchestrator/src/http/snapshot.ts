@@ -50,25 +50,19 @@ export const registerSnapshot = (
   };
   const versionForRevision = (revision: string) =>
     [...versions.values()].find((version) => version.revision === revision);
-  // Cached board sections keep their identity until they change, so only changed ones are copied.
-  let previous: { source: Snapshot; copy: Snapshot } | undefined;
-  const copyChanged = (source: Snapshot): Snapshot => {
-    const copy = Object.fromEntries(
+  // Cached board sections are shared by every build and never mutated, so they need no copy.
+  const copyInputs = (source: Snapshot): Snapshot =>
+    Object.fromEntries(
       Object.entries(source).map(([key, value]) => [
         key,
-        cachedSections.has(key) && previous?.source[key as keyof Snapshot] === value
-          ? previous!.copy[key as keyof Snapshot]
-          : structuredClone(value),
+        cachedSections.has(key) ? value : structuredClone(value),
       ]),
     ) as unknown as Snapshot;
-    previous = { source, copy };
-    return copy;
-  };
   const readVersion = async (revision: string, live: boolean) => {
     const cached = versionForRevision(revision);
     if (cached) return cached;
     // Keep the exact body as a base even if the daemon updates objects in the next tick.
-    const snapshot = copyChanged(await readWorkspace(revision, true));
+    const snapshot = copyInputs(await readWorkspace(revision, true));
     const settled = await service.snapshotRevision({ live }).then(
       (value) => value === revision,
       () => false,
