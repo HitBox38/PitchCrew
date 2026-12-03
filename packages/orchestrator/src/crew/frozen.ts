@@ -5,11 +5,25 @@ export type Frozen<T> = T extends (infer Item)[]
     ? { readonly [Key in keyof T]: Frozen<T[Key]> }
     : T;
 
+const freezeTree = (value: object): void => {
+  if (Object.isFrozen(value)) return;
+  Object.freeze(value);
+  // The walk is most of the cost: index and key loops allocate nothing per object.
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index++) {
+      const child: unknown = value[index];
+      if (child !== null && typeof child === 'object') freezeTree(child);
+    }
+    return;
+  }
+  for (const key in value) {
+    const child: unknown = (value as Record<string, unknown>)[key];
+    if (child !== null && typeof child === 'object') freezeTree(child);
+  }
+};
+
 /** Freezes a JSON-derived value in place, skipping parts that are frozen already. */
 export const freeze = <T>(value: T): Frozen<T> => {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) freeze(child);
-  }
+  if (value !== null && typeof value === 'object') freezeTree(value);
   return value as Frozen<T>;
 };
