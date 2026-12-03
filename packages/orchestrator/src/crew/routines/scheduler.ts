@@ -35,11 +35,14 @@ interface SchedulerGate {
   lastRevision?: string;
   lastPassAt?: number;
   nextDeadline?: number;
-  holdDeadline?: number;
 }
 const gates = new WeakMap<CrewContext, SchedulerGate>();
 
-/** Admission inputs: the board, runtime and in-memory state that can unblock queued work. */
+/**
+ * Admission inputs: the board, runtime and in-memory state that can unblock queued work. The
+ * authentication holds in effect are taken before the pass, so one that ends during it, or later,
+ * changes the next check's revision.
+ */
 const schedulerRevision = async (context: CrewContext): Promise<string> =>
   createHash('sha256')
     .update(
@@ -47,13 +50,14 @@ const schedulerRevision = async (context: CrewContext): Promise<string> =>
         await snapshotRevision(context, { live: false }),
         [...context.configuring],
         context.profileWriting,
+        context.runtimeMaintenance.authenticationHolds(),
       ]),
     )
     .digest('hex');
 
 /**
- * Runs a scheduler pass only when an input changed, a routine or authentication hold comes due,
- * an interrupted runtime update is recovering, or a minute passed. Deadlines after the last pass's
+ * Runs a scheduler pass only when an input changed, a routine comes due or its window ends, an
+ * interrupted runtime update is recovering, or a minute passed. Deadlines after the last pass's
  * start are kept, so one that crossed during a long pass gets a pass right after it.
  */
 export const schedulerCheck = async (context: CrewContext, now = new Date()): Promise<void> => {
@@ -66,7 +70,6 @@ export const schedulerCheck = async (context: CrewContext, now = new Date()): Pr
     const due =
       gate.lastPassAt === undefined ||
       (gate.nextDeadline !== undefined && gate.nextDeadline <= time) ||
-      (gate.holdDeadline !== undefined && gate.holdDeadline <= time) ||
       context.runtimeMaintenance.recovering ||
       time - gate.lastPassAt >= safetyInterval;
     // A revision that cannot be computed runs the pass and records nothing to compare against.
@@ -75,12 +78,15 @@ export const schedulerCheck = async (context: CrewContext, now = new Date()): Pr
     if (!(await tickRoutines(context, now))) return;
     gate.lastRevision = revision;
     gate.lastPassAt = time;
+    // A routine still due after this pass was postponed; the pass closes it once `endsAt < now`.
     const upcoming = routines(context)
       .filter((routine) => routine.enabled && !routine.deletedAt && routine.nextRunAt)
-      .map((routine) => Date.parse(routine.nextRunAt!))
+      .map((routine) => {
+        const due = Date.parse(routine.nextRunAt!);
+        return due > time || !routine.endsAt ? due : Date.parse(routine.endsAt) + 1;
+      })
       .filter((at) => at > time);
     gate.nextDeadline = upcoming.length ? Math.min(...upcoming) : undefined;
-    gate.holdDeadline = context.runtimeMaintenance.holdExpiry();
   } finally {
     gate.checking = false;
   }
