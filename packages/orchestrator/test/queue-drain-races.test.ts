@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Board } from '@pitchcrew/board';
+import { Board, jobSourceRevision, saveApplicationContext } from '@pitchcrew/board';
+import { readProfile } from '@pitchcrew/packet';
 import {
   workflowSeat,
   type AgentTask,
@@ -27,7 +28,7 @@ import { startTaskRun } from '../src/crew/task-start.ts';
 import { addMessage } from '../src/crew/chat.ts';
 import { queueMayStart } from '../src/crew/queue/dispatch.ts';
 import * as queueState from '../src/crew/queue/state.ts';
-import { requestProblem } from '../src/crew/queue/requests.ts';
+import { enqueueBoardAction, requestProblem } from '../src/crew/queue/requests.ts';
 import { tasksWithStatus } from '../src/crew/queue/queries.ts';
 import { taskParentReady } from '../src/crew/delegation-rounds.ts';
 import {
@@ -38,6 +39,10 @@ import {
 vi.mock('../src/crew/queue/dispatch.ts', async (original) => {
   const actual = await original<typeof import('../src/crew/queue/dispatch.ts')>();
   return { ...actual, queueMayStart: vi.fn(actual.queueMayStart) };
+});
+vi.mock('@pitchcrew/packet', async (original) => {
+  const actual = await original<typeof import('@pitchcrew/packet')>();
+  return { ...actual, readProfile: vi.fn(actual.readProfile) };
 });
 vi.mock('../src/crew/queue/requests.ts', async (original) => {
   const actual = await original<typeof import('../src/crew/queue/requests.ts')>();
@@ -413,6 +418,121 @@ it('judges follow-ups with the state current after an earlier lane’s admission
       ),
     ),
   ).toBe(true);
+});
+
+/**
+ * Real drains with one free slot. Lanes: an Evaluate fit lane whose admission reads the Profile
+ * (it has no notes, so it never starts), the follow-up's lane, then the target. The read made while
+ * admitting the target is held, and `change` runs during it.
+ */
+const drainAcrossProfileRead = async (
+  setup: (context: CrewContext) => void,
+  change: (context: CrewContext) => void,
+) => {
+  const context = await fixture();
+  context.board.record('queue_settings', { id: 'workspace', concurrency: 1 }, 'user', 'Fixture');
+  const card = context.board.createCard({
+    company: 'Fictional',
+    title: 'Analyst',
+    description: '',
+    url: '',
+    location: '',
+    salary: '',
+    tags: [],
+  });
+  saveApplicationContext(
+    context.board,
+    card.id,
+    jobSourceRevision(card),
+    null,
+    {
+      brief: {
+        companyContext: 'Fictional analytics company.',
+        responsibilities: ['Build fictional reports.'],
+        qualifications: ['Fictional experience.'],
+        constraints: [],
+      },
+      requirements: [],
+      flagged: [],
+    },
+    false,
+  );
+  enqueueBoardAction(context, { cardId: card.id, action: 'fit' });
+  seedFollowUp(context);
+  queueState.ensureQueue(context, 'scout');
+  const target = queuedLane(context, 'Target');
+  setup(context);
+  const launched: string[] = [];
+  vi.mocked(context.startChatRun).mockImplementation(async (roleId, _content, cardId, threadId) => {
+    const run: Run = {
+      id: randomUUID(),
+      cardId: cardId ?? null,
+      roleId,
+      runtime: 'codex',
+      status: 'running',
+      message: 'Synthetic launch',
+      startedAt: time,
+      finishedAt: null,
+      mode: 'chat',
+      threadId: threadId ?? null,
+    };
+    context.board.record('run', run, 'orchestrator', 'Synthetic launch');
+    launched.push(threadId === target.thread.id ? 'target' : `${roleId}:${threadId}`);
+    return run;
+  });
+  const entered = gateOf();
+  const resume = gateOf();
+  let reads = 0;
+  vi.mocked(readProfile).mockImplementation(async () => {
+    // The drain's own check of the fit lane comes first; the second read admits the target.
+    if (++reads === 2) {
+      entered.release();
+      await resume.gate;
+    }
+    return [];
+  });
+  try {
+    context.closing = false;
+    const drain = drainConversationQueue(context);
+    await entered.gate;
+    change(context);
+    resume.release();
+    await drain;
+    await drainTasks(context);
+  } finally {
+    context.closing = true;
+    vi.mocked(readProfile).mockReset();
+  }
+  return launched;
+};
+
+it('launches the lane the real drains admit when state changes during a held Profile read', async () => {
+  const writerThread = (context: CrewContext) =>
+    context.board.get<Conversation>('conversation', 'writer');
+  expect(
+    await drainAcrossProfileRead(
+      () => {},
+      (context) => context.configuring.add('writer'),
+    ),
+  ).toEqual(['target']);
+  expect(
+    await drainAcrossProfileRead(
+      (context) => context.configuring.add('writer'),
+      (context) => context.configuring.delete('writer'),
+    ),
+  ).toEqual(['writer:writer']);
+  expect(
+    await drainAcrossProfileRead(
+      () => {},
+      (context) =>
+        context.board.record(
+          'conversation',
+          { ...writerThread(context), configurations: { writer: { runtime: 'claude-code' } } },
+          'user',
+          'Synthetic runtime override',
+        ),
+    ),
+  ).toEqual(['target']);
 });
 
 it('ignores the runtime override of a deleted follow-up conversation', async () => {
