@@ -112,6 +112,8 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   );
   const boot = options.boot;
   boot?.phase('board');
+  // Loading the server module and opening the board both block; give health a turn between them.
+  if (boot) await new Promise((resolve) => setTimeout(() => setImmediate(resolve), 0));
   const service = new CrewService(
     options.directory,
     url,
