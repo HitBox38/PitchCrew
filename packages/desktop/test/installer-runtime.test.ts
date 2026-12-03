@@ -152,6 +152,12 @@ test('removes declarations, maps, docs, tests and unused native and PDF.js parts
     'src/addon.cpp',
   ])
     await fileAt(join(modules, 'better-sqlite3', file));
+  // Build-time headers, nested or hoisted, and node-pty's build inputs are never loaded.
+  await packageAt(join(modules, 'node-addon-api'), 'node-addon-api');
+  await packageAt(join(modules, 'better-sqlite3/node_modules/node-addon-api'), 'node-addon-api');
+  await packageAt(join(modules, 'node-pty'), 'node-pty');
+  for (const file of ['lib/index.js', 'prebuilds/win32-x64/pty.node', 'src/pty.cc', 'scripts/a.js'])
+    await fileAt(join(modules, 'node-pty', file));
   await packageAt(join(modules, 'pdfjs-dist'), 'pdfjs-dist');
   for (const file of [
     'legacy/build/pdf.mjs',
@@ -174,6 +180,11 @@ test('removes declarations, maps, docs, tests and unused native and PDF.js parts
   expect(
     (await lstat(join(modules, 'better-sqlite3/build/Release/better_sqlite3.node'))).isFile(),
   ).toBe(true);
+  await missing(join(modules, 'node-addon-api'));
+  await missing(join(modules, 'better-sqlite3/node_modules/node-addon-api'));
+  for (const folder of ['src', 'scripts']) await missing(join(modules, 'node-pty', folder));
+  for (const file of ['lib/index.js', 'prebuilds/win32-x64/pty.node'])
+    expect((await lstat(join(modules, 'node-pty', file))).isFile()).toBe(true);
   for (const folder of ['build', 'web', 'types', 'image_decoders', 'legacy/web'])
     await missing(join(modules, 'pdfjs-dist', folder));
   for (const file of ['legacy/build/pdf.mjs', 'standard_fonts/FoxitSans.pfb'])

@@ -111,10 +111,14 @@ export const pruneRuntimeDependencies = async (runtime: string, externals: strin
 // Package folders nothing at run time reads. legacy/build and standard_fonts stay for PDF.js.
 const unusedFolders: Record<string, string[]> = {
   'better-sqlite3': ['deps', 'src'],
+  'node-pty': ['src', 'scripts'],
   'pdfjs-dist': ['build', 'web', 'types', 'image_decoders', 'legacy/web', 'legacy/image_decoders'],
 };
 const unusedFile = (name: string) =>
   /\.d\.[cm]?ts$|\.map$/.test(name) || (name.endsWith('.md') && !/^licen[cs]e/i.test(name));
+
+// C++ headers that native packages declare as dependencies but only their builds read.
+const buildOnlyPackages = new Set(['node-addon-api']);
 
 /** Removes type declarations, source maps, documentation, tests and unused package parts. */
 export const pruneRuntimeFiles = async (runtime: string) => {
@@ -135,7 +139,8 @@ export const pruneRuntimeFiles = async (runtime: string) => {
             : scoped && basename(dirname(folder)) === 'node_modules'
               ? `${basename(folder)}/${entry.name}`
               : undefined;
-        await visit(path, child);
+        if (child && buildOnlyPackages.has(child)) await rm(path, { recursive: true, force: true });
+        else await visit(path, child);
       } else if (unusedFile(entry.name)) await rm(path, { force: true });
     }
   };

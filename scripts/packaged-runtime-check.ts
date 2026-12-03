@@ -1,4 +1,4 @@
-import { fork, spawn, spawnSync } from 'node:child_process';
+import { fork, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,8 +14,8 @@ import { renderArtifacts } from '../packages/packet/src/artifacts.ts';
 import { runtimeExternals } from './bundle-runtime.ts';
 import { countFiles } from './installer-runtime.ts';
 
-// The expected bundled runtime is about 1,370 files with Chromium. The gate is reported, not
-// enforced, until one packaged build shows every file these checks load is still present.
+// Packaged builds counted 1,455 to 1,501 files before build-only packages were pruned (about
+// 42 fewer on every platform); a runtime above the gate fails the check.
 const fileGate = 1500;
 // The packet the fixture runtime checks and attaches: a Hebrew line needs the installed font.
 const hebrewPacket = { ...packet, resume: `${packet.resume}\n\nשפות: עברית` };
@@ -32,6 +32,55 @@ const freePort = () =>
     });
   });
 const executable = (name: string) => (process.platform === 'win32' ? `${name}.exe` : name);
+const exited = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
+
+/**
+ * The environment of every process this check starts: an empty fixture folder as PATH, so no
+ * installed provider can answer a version or account check, no NODE_OPTIONS and no browser path.
+ */
+const fixtureEnvironment = async (scratch: string): Promise<NodeJS.ProcessEnv> => {
+  const home = join(scratch, 'home');
+  const path = join(scratch, 'path');
+  await mkdir(home, { recursive: true });
+  await mkdir(path, { recursive: true });
+  const root = process.env.SystemRoot;
+  return {
+    ...(process.platform === 'win32' && {
+      SystemRoot: root,
+      ComSpec: root && join(root, 'System32', 'cmd.exe'),
+    }),
+    PATH: path,
+    HOME: home,
+    USERPROFILE: home,
+    TEMP: process.env.TEMP,
+    TMP: process.env.TMP,
+    TMPDIR: process.env.TMPDIR,
+    PITCHCREW_UPDATE_CHECKS: '0',
+    PITCHCREW_SEED_SKILLS: '0',
+    PITCHCREW_POSTHOG_DISABLED: '1',
+  };
+};
+
+/**
+ * Waits until the daemon this check started is ready. Health must report that child's process ID
+ * before anything reads or writes, so a daemon that took the port first is never touched, and a
+ * child that exits first fails the check.
+ */
+export const waitForOwnDaemon = async (url: string, child: ChildProcess, timeout = 60_000) => {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    if (exited(child)) throw new Error('The bundled daemon exited before it was ready.');
+    const health = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1000) }).then(
+      (response) => response.json().catch(() => ({})),
+      () => null,
+    );
+    if (health && health.pid !== child.pid)
+      throw new Error('Another process answers on the fixture port; nothing was sent to it.');
+    if (health?.ready) return;
+    if (Date.now() > deadline) throw new Error('The bundled daemon did not become ready.');
+    await new Promise((done) => setTimeout(done, 50));
+  }
+};
 
 /** The installed layout: one flat bundle, its externals, the forwarder and nothing from sources. */
 const checkLayout = async (runtime: string) => {
@@ -52,9 +101,9 @@ const checkLayout = async (runtime: string) => {
   ].filter(Boolean);
   if (problems.length) throw new Error(`Bundled runtime layout: ${problems.join('; ')}.`);
   const files = await countFiles(runtime);
-  console.log(`The bundled runtime has ${files} files (gate ${fileGate}, reported only).`);
+  console.log(`The bundled runtime has ${files} files (gate ${fileGate}).`);
   if (files > fileGate)
-    console.warn(`The bundled runtime has ${files} files, above the ${fileGate}-file gate.`);
+    throw new Error(`The bundled runtime has ${files} files, above the ${fileGate}-file gate.`);
   return files;
 };
 
@@ -84,29 +133,18 @@ const fixtureRuntime = async (runtime: string, scratch: string) => {
 
 /**
  * The daemon as the login service starts it: through the legacy forwarder, outside Electron's
- * environment, with System32 as PATH and no browser path. Checks the UI, the build identity, the
- * bounded database worker, then a chat turn on a fixture runtime: the daemon grants it a scoped
- * run, and through MCP it renders and verifies a Hebrew PDF with the installed fonts, runs packet
- * rules and reads a DOCX in the bounded Node workers. Then the daemon opens Chromium from its own
- * bundled path, and external MCP initializes through the forwarder.
+ * environment, with the fixture environment and no browser path. Once health proves the daemon on
+ * the port is its own child, it checks the UI, the build identity, the bounded database worker,
+ * then a chat turn on a fixture runtime: the daemon grants it a scoped run, and through MCP it
+ * renders and verifies a Hebrew PDF with the installed fonts, runs packet rules and reads a DOCX in
+ * the bounded Node workers, each launched with its heap limit. Then the daemon opens Chromium from
+ * its own bundled path, and external MCP initializes through the forwarder.
  */
-const checkDaemon = async (runtime: string, scratch: string) => {
-  const home = join(scratch, 'home');
-  await mkdir(home, { recursive: true });
+const checkDaemon = async (runtime: string, scratch: string, fixture: NodeJS.ProcessEnv) => {
+  const home = fixture.HOME!;
   const port = await freePort();
-  const env: NodeJS.ProcessEnv = {
-    ...(process.platform === 'win32'
-      ? { SystemRoot: process.env.SystemRoot, PATH: 'C:\\Windows\\System32' }
-      : { PATH: '/usr/bin:/bin' }),
-    HOME: home,
-    USERPROFILE: home,
-    TEMP: process.env.TEMP,
-    TMP: process.env.TMP,
-    TMPDIR: process.env.TMPDIR,
-    PITCHCREW_UPDATE_CHECKS: '0',
-    PITCHCREW_SEED_SKILLS: '0',
-    PITCHCREW_POSTHOG_DISABLED: '1',
-  };
+  const trace = join(scratch, 'worker-trace.jsonl');
+  const env = { ...fixture, PITCHCREW_WORKER_TRACE: trace };
   const bun = join(runtime, 'bun', executable('bun'));
   const forwarder = 'packages/orchestrator/src/cli.ts';
   const args = ['--no-env-file', '--no-install'];
@@ -117,16 +155,14 @@ const checkDaemon = async (runtime: string, scratch: string) => {
     windowsHide: true,
   });
   const url = `http://127.0.0.1:${port}`;
+  /** Every request after the identity check goes only to the child while it runs. */
+  const own = (path: string, init?: RequestInit) => {
+    if (exited(daemon)) throw new Error('The bundled daemon exited during the check.');
+    return fetch(`${url}${path}`, init);
+  };
   try {
-    for (let i = 0; ; i++) {
-      const health = await fetch(`${url}/api/health`)
-        .then((response) => response.json())
-        .catch(() => null);
-      if (health?.ready) break;
-      if (i > 1200) throw new Error('The bundled daemon did not become ready.');
-      await new Promise((done) => setTimeout(done, 50));
-    }
-    const page = await fetch(url);
+    await waitForOwnDaemon(url, daemon);
+    const page = await own('/');
     if (page.status !== 200 || !(await page.text()).includes('<div id="root"'))
       throw new Error('The bundled daemon did not serve the built UI.');
     const headers = {
@@ -135,18 +171,18 @@ const checkDaemon = async (runtime: string, scratch: string) => {
       'content-type': 'application/json',
     };
     const { commit } = JSON.parse(await readFile(join(runtime, 'build-info.json'), 'utf8'));
-    const updates = await fetch(`${url}/api/app-updates`, { headers }).then((r) => r.text());
+    const updates = await own('/api/app-updates', { headers }).then((r) => r.text());
     if (!updates.includes(commit)) throw new Error('The bundled daemon lost its build identity.');
     const database = join(scratch, 'fixture.db');
     legacyTracker(database);
-    const conversion = await fetch(`${url}/api/tracking/import/database`, {
+    const conversion = await own('/api/tracking/import/database', {
       method: 'POST',
       headers,
       body: JSON.stringify({ content: (await readFile(database)).toString('base64') }),
     });
     if (conversion.status !== 200) throw new Error('The bounded database worker failed.');
     const call = async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
-      const response = await fetch(`${url}${path}`, {
+      const response = await own(path, {
         method,
         headers,
         ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -194,7 +230,8 @@ const checkDaemon = async (runtime: string, scratch: string) => {
     let result: Record<string, unknown> | undefined;
     for (let i = 0; !result; i++) {
       result = await readFile(fixture.evidence, 'utf8').then(JSON.parse, () => undefined);
-      if (!result && i > 1200) throw new Error('The fixture runtime did not report.');
+      if (!result && (i > 1200 || exited(daemon)))
+        throw new Error('The fixture runtime did not report.');
       if (!result) await new Promise((done) => setTimeout(done, 100));
     }
     const documents = result.documents as { name: string; status: string }[] | undefined;
@@ -210,6 +247,22 @@ const checkDaemon = async (runtime: string, scratch: string) => {
       findings?.includes('packet-rules') && 'the packet rules worker failed',
       result.attachmentHebrew !== true && 'the DOCX worker did not read the attachment',
     ].filter(Boolean);
+    // The heap limit each actual worker launch passed to the bundled Node helper.
+    const launches = (await readFile(trace, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    for (const [module, limit] of [
+      ['node-attachment-text.mjs', 256],
+      ['node-database.mjs', 128],
+      ['node-extract.mjs', 256],
+    ] as const)
+      if (
+        !launches.some(
+          (launch) => launch.module === module && launch.maxOldGenerationSizeMb === limit,
+        )
+      )
+        problems.push(`${module} did not launch with a ${limit} MiB heap limit`);
     if (problems.length) throw new Error(`Bundled daemon workers: ${problems.join('; ')}.`);
     const browser = await call<{ ok: boolean; native: boolean }>(
       '/api/browser/writer/open?threadId=writer',
@@ -271,11 +324,17 @@ const checkDaemon = async (runtime: string, scratch: string) => {
 };
 
 /** Runs one module in the bundled Node helper the daemon starts for each bounded worker. */
-const hostWorker = (runtime: string, source: string, maxOldGenerationSizeMb: number) =>
+const hostWorker = (
+  runtime: string,
+  env: NodeJS.ProcessEnv,
+  source: string,
+  maxOldGenerationSizeMb: number,
+) =>
   new Promise<{ messages: unknown[]; errors: string[] }>((done) => {
     const child = fork(join(runtime, 'dist/node-isolated-host.mjs'), [], {
       execPath: join(runtime, 'node', executable('node')),
       execArgv: [],
+      env,
       serialization: 'json',
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       windowsHide: true,
@@ -304,17 +363,20 @@ const hostWorker = (runtime: string, source: string, maxOldGenerationSizeMb: num
   });
 
 /** The bundled helper applies the heap limit it is given, and a worker over it is stopped. */
-const checkWorkerHost = async (runtime: string) => {
+const checkWorkerHost = async (runtime: string, env: NodeJS.ProcessEnv) => {
   const limits = await hostWorker(
     runtime,
+    env,
     "import { parentPort, resourceLimits } from 'node:worker_threads'; parentPort.postMessage(resourceLimits.maxOldGenerationSizeMb);",
     256,
   );
   if (limits.messages[0] !== 256)
     throw new Error('The bundled Node helper did not apply the worker heap limit.');
+  // At most 32 arrays of 8 MB: far past the 32 MiB limit, yet bounded if that limit were missing.
   const bounded = await hostWorker(
     runtime,
-    'const kept = []; for (;;) kept.push(new Array(1e6).fill(kept.length));',
+    env,
+    'const kept = []; for (let i = 0; i < 32; i++) kept.push(new Array(1e6).fill(i));',
     32,
   );
   if (!bounded.errors.some((error) => error.includes('ERR_WORKER_OUT_OF_MEMORY')))
@@ -326,8 +388,9 @@ export const checkBundledRuntime = async (runtime: string) => {
   const scratch = await mkdtemp(join(tmpdir(), 'pitchcrew-runtime-check-'));
   try {
     const files = await checkLayout(resolve(runtime));
-    await checkWorkerHost(resolve(runtime));
-    await checkDaemon(resolve(runtime), scratch);
+    const env = await fixtureEnvironment(scratch);
+    await checkWorkerHost(resolve(runtime), env);
+    await checkDaemon(resolve(runtime), scratch, env);
     return files;
   } finally {
     await rm(scratch, { recursive: true, force: true });
