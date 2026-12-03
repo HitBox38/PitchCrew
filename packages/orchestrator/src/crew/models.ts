@@ -148,10 +148,11 @@ const checkRuntimes = async (
         failCheck(context, check, adapter);
         return;
       }
-      if (attempt && check.current() && (!entry || (entry.timedOut && attempt === 'startup'))) {
+      const known = context.runtimes.find((runtime) => runtime.id === adapter.id);
+      // A runtime with no answer yet is checked again when it timed out or an update held it.
+      if (attempt && known?.checking && (!entry || (entry.timedOut && attempt === 'startup'))) {
         checkLater(context, adapter);
-        const known = context.runtimes.find((runtime) => runtime.id === adapter.id);
-        if (known && entry)
+        if (entry)
           writeRuntime(context, {
             ...known,
             detail: 'Did not answer in time. Checking again shortly.',
