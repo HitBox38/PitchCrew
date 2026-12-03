@@ -83,6 +83,14 @@ No other variable is copied into a service definition. Provider API keys stay ou
 
 A daemon writes `daemon.lock` to its data folder while it runs. A second daemon for the same folder refuses to start before it opens the board, so it cannot mark the first daemon's runs as interrupted. A daemon also refuses a port where another Pitchcrew daemon answers. A lock left by a crash or a restart is replaced automatically. A separate empty `daemon-lock.sqlite` file uses SQLite's operating-system locks to serialize competing claims and releases; it contains no board data, and a crash releases its lock automatically.
 
+## Startup and health
+
+The command-line daemon takes `daemon.lock`, then listens on its port before it loads the server. Until it is ready, `/api/health` answers `ready: false` with the current boot phase (`loading`, `board`, `recovery`, `routes`; later work such as a storage migration can report its own phase with a `detail` and a `progress` from 0 to 1 that only rises), every other API answers 503 with `Retry-After: 1`, and other pages get a data-free page that refreshes every second. The early listener binds 127.0.0.1 only and applies the same Host, Origin and `Sec-Fetch-Site` checks as the app; sessions and run capabilities start with the app, which adopts the same listener. When ready, health reports `ready: true` and the app version. A failure or stop during boot closes the listener and releases the lock. Long boot work must give the event loop a turn at least every 200 ms so health keeps answering. A service daemon logs each phase change, with its duration and last detail, to `daemon.log`.
+
+The desktop launcher reuses a daemon that is still booting and never starts a second one. It allows 120 seconds for a first answer, then fails only after 120 seconds without progress (a new phase or rising progress), and fails at once when a daemon it spawned exits. A health answer without `ready` (an older daemon) counts as ready.
+
+Installers run the bundled runtime (see [CI and packaging](ci-and-packaging.md#bundled-runtime)). The login service still starts `runtime/packages/orchestrator/src/cli.ts`, now a one-line forwarder to `dist/cli.js`, so installed tasks and pasted MCP configurations keep working. A daemon or MCP server started from the bundle sets `PLAYWRIGHT_BROWSERS_PATH` to the installer's `browsers` folder when it is unset, so a service-run daemon finds the bundled Chromium.
+
 The background service waits instead of failing. It checks every 15 seconds and starts as soon as the other daemon stops. `bun run service status` reports that it is waiting.
 
 ## Desktop window
