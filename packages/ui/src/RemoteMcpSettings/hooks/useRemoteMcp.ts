@@ -1,5 +1,6 @@
 import type { RemoteMcpInfo } from '@pitchcrew/core';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { changeRemoteMcp, loadRemoteMcp } from '../api.ts';
 
 export const useRemoteMcp = () => {
@@ -75,12 +76,13 @@ export const useRemoteMcp = () => {
     setSaved('');
     try {
       const result = await changeRemoteMcp(path, method, body);
-      if (mounted.current && version === generation.current) {
-        setInfo(result);
-        setSaved(message);
-        setSavedFor(path);
-        setRevision((value) => value + 1);
-      }
+      if (mounted.current && version === generation.current)
+        flushSync(() => {
+          setInfo(result);
+          setSaved(message);
+          setSavedFor(path);
+          setRevision((value) => value + 1);
+        });
     } catch (cause) {
       if (mounted.current && version === generation.current) {
         blocked.current = true;
@@ -95,7 +97,8 @@ export const useRemoteMcp = () => {
       }
     } finally {
       pending.current = false;
-      if (mounted.current && version === generation.current) setBusy('');
+      // Render the outcome before resolving: callers move focus by what is on screen next frame.
+      if (mounted.current && version === generation.current) flushSync(() => setBusy(''));
     }
   };
   return {
