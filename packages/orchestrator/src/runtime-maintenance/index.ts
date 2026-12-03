@@ -23,6 +23,7 @@ import type { CrewContext } from '../crew/types.ts';
 import { RuntimeMaintenanceStore } from './store.ts';
 import { RuntimeHeldError, runtimeBusyReasons } from './availability.ts';
 import { executeRuntimeUpdate } from './update.ts';
+import { latestRuntimeCheck } from '../crew/models.ts';
 
 type Configuration = Pick<RuntimeConfiguration, 'runtime' | 'model'>;
 const authenticationTtl = 5 * 60_000;
@@ -153,6 +154,7 @@ export class RuntimeMaintenance {
   };
   held = (config: Configuration) => {
     if (this.limit(config.runtime)) return true;
+    if (this.context().runtimeRetries?.has(config.runtime)) return true;
     if (this.isUpdating(config.runtime)) return true;
     const now = this.host.now();
     for (const [key, cached] of this.authentication) {
@@ -234,8 +236,19 @@ export class RuntimeMaintenance {
     force = false,
     current: () => Configuration = () => config,
   ): Promise<T> => {
-    if (this.context().closing || this.controller.signal.aborted)
+    const context = this.context();
+    if (context.closing || this.controller.signal.aborted)
       throw new RuntimeHeldError('The workspace is closing.');
+    // A launch never relies on saved health: wait for the first check after startup.
+    if (context.runtimesPending && context.runtimeCheck) {
+      await context.runtimeCheck;
+      if (!context.runtimes.some((entry) => entry.id === config.runtime && entry.available))
+        throw new Error('This runtime is not installed. Check Crew settings.');
+    }
+    if (context.runtimeRetries?.has(config.runtime))
+      throw new RuntimeHeldError(
+        'This runtime did not answer in time. It is checked again shortly.',
+      );
     const limit = this.limit(config.runtime);
     if (limit) throw new RuntimeLimitError(limit);
     if (this.isUpdating(config.runtime))
@@ -502,10 +515,12 @@ export class RuntimeMaintenance {
       };
       update.canUpdate = false;
       this.clearAuthentication(update.id);
+      const latest = latestRuntimeCheck(this.context(), update.id);
       const health = await this.scope(() => adapters[update.id].detect());
-      this.context().runtimes = this.context().runtimes.map((runtime) =>
-        runtime.id === update.id ? { ...runtime, ...health } : runtime,
-      );
+      if (latest())
+        this.context().runtimes = this.context().runtimes.map((runtime) =>
+          runtime.id === update.id ? { ...runtime, ...health } : runtime,
+        );
       this.store.save();
     }
     // Installer ownership lookups are independent and may spawn bounded metadata commands.

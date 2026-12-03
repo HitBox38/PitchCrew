@@ -73,6 +73,12 @@ export interface CrewContext {
   configuring: Set<RoleId>;
   deciding: Set<string>;
   runtimes: RuntimeInfo[];
+  /** Runtimes show saved health until the first check after startup; no work starts meanwhile. */
+  runtimesPending?: boolean;
+  /** The first runtime check after startup; settles, never rejects. */
+  runtimeCheck?: Promise<void>;
+  /** Runtimes whose startup check timed out, with the timer of their one recheck. */
+  runtimeRetries?: Map<RuntimeId, ReturnType<typeof setTimeout>>;
   runtimeMaintenance: import('../runtime-maintenance/index.ts').RuntimeMaintenance;
   runtimeSetup: import('../runtime-setup/index.ts').RuntimeSetupManager;
   runtimeAuth: import('../runtime-setup/auth.ts').RuntimeAuthManager;

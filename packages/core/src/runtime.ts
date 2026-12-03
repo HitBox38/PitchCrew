@@ -17,6 +17,8 @@ export interface RuntimeHealth {
   available: boolean;
   version: string;
   detail: string;
+  /** The version check was killed by its own timeout, not found missing. */
+  timedOut?: boolean;
 }
 export interface RuntimeModel {
   value: string;

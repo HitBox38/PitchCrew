@@ -36,12 +36,15 @@ export const detectCli = async (
       version: (normalizeVersion ? normalizeVersion(stdout) : stdout).trim().slice(0, 100),
       detail: 'Installed. Authentication is managed by the CLI.',
     };
-  } catch {
+  } catch (error) {
+    // Only our own timeout kills with SIGTERM; a maxBuffer overflow or a failed start does not.
+    const { killed, signal } = error as { killed?: boolean; signal?: string };
     return {
       id,
       available: false,
       version: '',
       detail: `Install ${command} and configure its native authentication to connect.`,
+      ...(killed === true && signal === 'SIGTERM' && { timedOut: true }),
     };
   }
 };

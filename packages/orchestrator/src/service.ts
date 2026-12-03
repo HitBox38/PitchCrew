@@ -252,6 +252,10 @@ export class CrewService {
   detect = (): Promise<RuntimeInfo[]> => {
     return this.context.detect();
   };
+  /** Settles after the first runtime check that follows startup; it never rejects. */
+  runtimesChecked = (): Promise<void> => {
+    return this.context.runtimeCheck ?? Promise.resolve();
+  };
   runtimeModels = (id: RuntimeId, refresh?: boolean): Promise<RuntimeModelCatalog> => {
     return this.context.runtimeModels(id, refresh);
   };

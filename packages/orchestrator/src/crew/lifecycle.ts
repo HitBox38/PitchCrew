@@ -43,7 +43,8 @@ import { refreshOpenRounds, taskParentRun } from './delegation-rounds.ts';
 import { migrateConversations, conversations } from './conversations.ts';
 import { routines } from './routines/index.ts';
 import { instructionUpdates } from './instruction-updates.ts';
-import { seedRecommendedRoles } from './runtime-recommendations.ts';
+import { missingRecommendedRoles, seedRecommendedRoles } from './runtime-recommendations.ts';
+import { checkRuntimesAfterStartup, restoreRuntimes } from './models.ts';
 
 export const initialize = async (
   context: CrewContext,
@@ -181,7 +182,15 @@ export const initialize = async (
       );
       if (status === 'failed') interruptedTasks.push(task);
     }
-    await context.detect();
+    // Runtime checks run after the app is usable, except on the first run, which recommends
+    // runtimes for the default roles it seeds, and before any health was saved, when every
+    // runtime would look missing and new messages would be refused. Recovery of an interrupted
+    // runtime update may still check that runtime here.
+    const firstRun =
+      missingRecommendedRoles(context) ||
+      !Object.keys(context.runtimeMaintenance.store.state.lastHealth).length;
+    if (firstRun) await context.detect();
+    else restoreRuntimes(context);
     await context.runtimeMaintenance.recover();
     await seedRecommendedRoles(context);
     if (seedSkills) await context.seedStarterSkills(true);
@@ -218,6 +227,7 @@ export const initialize = async (
         });
     }
     reconcileExportApprovalQuestions(context, queuedChatRequests(context));
+    if (!firstRun) void checkRuntimesAfterStartup(context);
   } finally {
     context.initializing = false;
   }
@@ -299,6 +309,7 @@ export const snapshot = async (
 export const close = async (context: CrewContext): Promise<void> => {
   context.closing = true;
   clearInterval(context.schedulerTimer);
+  for (const timer of context.runtimeRetries?.values() ?? []) clearTimeout(timer);
   context.modelController.abort();
   context.jobSources.close();
   for (const run of runsWithStatus(context.board, ['running']).filter((r) => r.threadId)) {
@@ -316,6 +327,8 @@ export const close = async (context: CrewContext): Promise<void> => {
     ...context.modelRequests.values(),
     context.skillUpdateChecks.close(),
     context.runtimeMaintenance.close(),
+    // Version checks end within their own timeout; their results are dropped once closing.
+    ...(context.runtimeCheck ? [context.runtimeCheck] : []),
     ...(context.starterRequest ? [context.starterRequest] : []),
   ]);
   await context.connectors.close();

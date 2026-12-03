@@ -29,7 +29,8 @@ export const startScheduler = (context: CrewContext): void => {
 };
 
 export const tickRoutines = async (context: CrewContext, now = new Date()): Promise<void> => {
-  if (context.closing || context.initializing || context.scheduling) return;
+  if (context.closing || context.initializing || context.runtimesPending || context.scheduling)
+    return;
   context.scheduling = true;
   try {
     context.runtimeMaintenance.pruneLimits();

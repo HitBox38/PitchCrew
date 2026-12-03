@@ -285,7 +285,8 @@ const openConversation = (context: CrewContext, id: string): Conversation | unde
 };
 
 export const drainConversationQueue = async (context: CrewContext): Promise<void> => {
-  if (context.closing || context.initializing || context.profileWriting) return;
+  if (context.closing || context.initializing || context.runtimesPending || context.profileWriting)
+    return;
   if (draining.has(context)) {
     drainAgain.add(context);
     return;
