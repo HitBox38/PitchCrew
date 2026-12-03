@@ -1,6 +1,7 @@
 import { fixedRead, messageHistoryRevision, workspaceMessages, type Board } from '@pitchcrew/board';
 import type { BoardEvent, WorkspaceMessages } from '@pitchcrew/core';
 import { readDataVersion, readEventHead } from './board-cursor.ts';
+import { freeze, type Frozen } from './frozen.ts';
 import {
   workspaceCards,
   workspaceChatRequests,
@@ -11,7 +12,7 @@ import {
 interface SectionCache<T> {
   cursor: number;
   version: number;
-  value: T;
+  value: Frozen<T>;
 }
 
 // Read transactions opened here. Sections read inside one may use and fill their caches.
@@ -33,7 +34,7 @@ const readView = <T>(board: Board, read: () => T): T => {
 /**
  * Reuses a workspace section until an event of one of its kinds is recorded or another connection
  * commits. `data_version` is read inside the read transaction that checks and rebuilds, so it names
- * the snapshot the value comes from. Returned values are shared: never mutate them.
+ * the snapshot the value comes from. Values are frozen when built, because every caller shares them.
  */
 export const workspaceSection = <T>(
   kinds: readonly BoardEvent['kind'][],
@@ -42,9 +43,9 @@ export const workspaceSection = <T>(
   const changed = fixedRead(`SELECT 1 FROM events WHERE id > ? AND id <= ?
     AND json_extract(json,'$.kind') IN (${kinds.map(() => '?').join(',')}) LIMIT 1`);
   const caches = new WeakMap<Board, Map<boolean, SectionCache<T>>>();
-  return (board: Board, deferDetails = false): T => {
+  return (board: Board, deferDetails = false): Frozen<T> => {
     // An outer write transaction may still roll back. Never cache its uncommitted projections.
-    if (board.db.inTransaction && !views.has(board)) return build(board, deferDetails);
+    if (board.db.inTransaction && !views.has(board)) return freeze(build(board, deferDetails));
     return readView(board, () => {
       const version = readDataVersion(board.db);
       const head = readEventHead(board.db);
@@ -58,7 +59,7 @@ export const workspaceSection = <T>(
         cached.cursor = head;
         return cached.value;
       }
-      const value = build(board, deferDetails);
+      const value = freeze(build(board, deferDetails));
       entries.set(deferDetails, { cursor: head, version, value });
       return value;
     });
@@ -84,7 +85,7 @@ const messageSections = workspaceSection(
  * Cached previews and notifications, with a live transcript revision that every change advances.
  * Both come from one read, so the revision never names a newer state than the previews show.
  */
-export const cachedWorkspaceMessages = (board: Board): WorkspaceMessages =>
+export const cachedWorkspaceMessages = (board: Board): Frozen<WorkspaceMessages> =>
   readView(board, () => {
     const { messages, notificationMessages, threads } = messageSections(board);
     return {

@@ -494,6 +494,54 @@ const deepFreeze = (value: unknown) => {
   for (const child of Object.values(value)) deepFreeze(child);
 };
 
+it('freezes shared sections when they are built, so a caller cannot change later reads', async () => {
+  const context = await crewContext('pitchcrew-sealed-sections-');
+  const { board } = context;
+  job(board);
+  board.record('run', runRecord('live-run'), 'scout', 'Fixture');
+  board.record(
+    'message',
+    {
+      id: randomUUID(),
+      threadId: 'scout',
+      from: 'scout',
+      to: 'user',
+      content: 'Fictional reply',
+      cardId: null,
+      runId: null,
+      createdAt: new Date().toISOString(),
+    } satisfies ChatMessage,
+    'scout',
+    'Fixture',
+  );
+  const { open } = chatStreams(context);
+  const stream = open();
+  for (const deferWorkspaceDetails of [false, true]) {
+    const built = await context.snapshot({ workspace: true, deferWorkspaceDetails });
+    const shared = (snapshot: typeof built) =>
+      JSON.stringify([
+        snapshot.cards,
+        snapshot.runs,
+        snapshot.messages,
+        snapshot.messageHistory!.threads,
+        snapshot.chatRequests,
+        snapshot.approvals,
+      ]);
+    const before = shared(built);
+    expect(() => built.cards[0]!.tags.push('Fictional tag')).toThrow(TypeError);
+    expect(() => built.runs.push(runRecord('Fictional run'))).toThrow(TypeError);
+    expect(() => {
+      built.messages[0]!.content = 'Fictional edit';
+    }).toThrow(TypeError);
+    expect(() =>
+      Object.assign(built.messageHistory!.threads, { fictional: { count: 1, incomingAt: '' } }),
+    ).toThrow(TypeError);
+    expect(shared(await context.snapshot({ workspace: true, deferWorkspaceDetails }))).toBe(before);
+  }
+  expect(JSON.stringify(stream.frames)).not.toContain('Fictional edit');
+  stream.emit('close');
+});
+
 it('never changes shared workspace sections on the snapshot and stream paths', async () => {
   const context = await crewContext('pitchcrew-frozen-sections-');
   const { board } = context;
@@ -582,8 +630,8 @@ it('never changes shared workspace sections on the snapshot and stream paths', a
     snapshot: (options) => context.snapshot(options),
     snapshotRevision: (options) => snapshotRevision(context, options),
   });
-  const get = (headers: Record<string, string> = {}) =>
-    app.inject({ url: '/api/snapshot?view=workspace', headers });
+  const get = (headers: Record<string, string> = {}, query = '') =>
+    app.inject({ url: `/api/snapshot?view=workspace${query}`, headers });
   try {
     const base = await get({ [workspaceDeltaHeader]: '1' });
     const shared = async () => {
@@ -610,7 +658,7 @@ it('never changes shared workspace sections on the snapshot and stream paths', a
     expect((await shared()).every((section) => Object.isFrozen(section))).toBe(true);
 
     expect((await get()).statusCode).toBe(200);
-    expect((await get({ live: '1' })).statusCode).toBe(200);
+    expect((await get({}, '&live=1')).statusCode).toBe(200);
     const added = job(board);
     const delta = await get({
       [workspaceDeltaHeader]: '1',
