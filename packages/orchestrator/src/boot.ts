@@ -11,6 +11,7 @@ import { loopbackRequestProblem } from './http/loopback.ts';
 export const createDaemonBoot = (port: number, service: boolean, log: (line: string) => void) => {
   const started = performance.now();
   let phase: DaemonBootPhase = { id: 'loading' };
+  let cancelled = false;
   const boot: RequestListener = (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const problem = loopbackRequestProblem(req.headers, port);
@@ -49,6 +50,11 @@ export const createDaemonBoot = (port: number, service: boolean, log: (line: str
       phase = { id, ...extra };
     },
     current: () => phase,
+    /** A stop arrived: initialization stops at its next check and closes what it opened. */
+    cancel: () => {
+      cancelled = true;
+    },
+    cancelled: () => cancelled,
     serve: (handler: RequestListener) => {
       server.off('request', boot);
       server.on('request', handler);

@@ -114,6 +114,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   boot?.phase('board');
   // Loading the server module and opening the board both block; give health a turn between them.
   if (boot) await new Promise((resolve) => setTimeout(() => setImmediate(resolve), 0));
+  if (boot?.cancelled()) throw new Error('Pitchcrew is stopping.');
   const service = new CrewService(
     options.directory,
     url,
@@ -253,6 +254,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     // Callers retain the Node server contract; every plugin is ready before listen().
     await app.ready();
     if (boot) {
+      if (boot.cancelled()) throw new Error('Pitchcrew is stopping.');
       boot.serve(handler!);
       boot.phase('ready');
       afterReady();

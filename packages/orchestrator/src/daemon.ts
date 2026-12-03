@@ -35,7 +35,8 @@ const nodeProcess: DaemonProcess = {
  * The daemon listens right after it claims the data folder and answers health with its boot
  * phase while the server module loads and the board opens. From the lock to Fastify adopting the
  * listener, this function owns both: any failure closes the listener, releases the lock once and
- * exits 1; a stop request exits 0.
+ * exits 1; a stop request exits 0. A stop during initialization cancels it and waits for it to
+ * close the board before the lock is released.
  */
 export const runDaemon = async (
   argv: readonly string[],
@@ -79,15 +80,20 @@ export const runDaemon = async (
   let released: Promise<void> | undefined;
   const lock = { ...claimed, release: () => (released ??= claimed.release()) };
   const boot = createDaemonBoot(port, service, service ? console.log : () => {});
-  let daemon: Awaited<ReturnType<Awaited<ReturnType<typeof load>>['createDaemon']>> | undefined;
+  type Daemon = Awaited<ReturnType<Awaited<ReturnType<typeof load>>['createDaemon']>>;
+  let daemon: Daemon | undefined;
+  let starting: Promise<Daemon> | undefined;
   let closing = false;
   const stop = async (code: number, finishUpdates = false) => {
     if (closing) return;
     closing = true;
+    boot.cancel();
     try {
-      if (daemon) {
-        if (finishUpdates) await daemon.service.runtimeMaintenance.finishBeforeShutdown();
-        await daemon.close();
+      // Initialization owns the board until it settles; a cancelled one closes it on its way out.
+      const started = daemon ?? (await starting?.catch(() => undefined));
+      if (started) {
+        if (finishUpdates) await started.service.runtimeMaintenance.finishBeforeShutdown();
+        await started.close();
       } else {
         boot.close();
         await lock.release();
@@ -101,7 +107,7 @@ export const runDaemon = async (
     await boot.listen();
     const { createDaemon } = await load();
     if (closing) return;
-    daemon = await createDaemon({
+    starting = createDaemon({
       directory,
       port,
       dev,
@@ -116,7 +122,10 @@ export const runDaemon = async (
       lock,
       boot,
     });
+    daemon = await starting;
   } catch (error) {
+    // stop() joins a cancelled initialization and finishes the shutdown.
+    if (closing) return;
     console.error(
       (error as NodeJS.ErrnoException).code === 'EADDRINUSE'
         ? `Port ${port} is in use by another program. Set PITCHCREW_PORT to a free port.`
@@ -127,11 +136,8 @@ export const runDaemon = async (
     await stop(1);
     return;
   }
-  // A stop that arrived while the board opened has already released the lock and exited.
-  if (closing) {
-    await daemon.close();
-    return;
-  }
+  // A stop that arrived while the board opened closes this daemon.
+  if (closing) return;
   console.log(
     `Pitchcrew${service ? ' background service' : ''} is ready at ${daemon.url}\nLocal data: ${directory}`,
   );

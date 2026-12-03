@@ -227,6 +227,60 @@ describe('command-line daemon boot', () => {
     },
   );
 
+  it('serves the app before checking runtimes when roles exist but no health was saved', async () => {
+    const { directory, argv } = await workspace();
+    const first = fakeProcess();
+    await runDaemon(argv, first.host);
+    first.stop();
+    await first.exited;
+    // An upgrade from a version that did not save runtime health.
+    await rm(join(directory, 'runtime-maintenance.json'), { force: true });
+    const order: string[] = [];
+    vi.spyOn(adapters.codex, 'detect').mockImplementation(async () => {
+      order.push('detect');
+      return { id: 'codex', available: false, version: '', detail: 'Fixture.' };
+    });
+    const daemon = (await runDaemon(argv, fakeProcess().host, async () => ({
+      createDaemon: (options) => {
+        const serve = options.boot!.serve;
+        options.boot!.serve = (handler) => {
+          order.push('serve');
+          serve(handler);
+        };
+        return server.createDaemon(options);
+      },
+    })))!;
+    daemons.push(daemon);
+    await expect.poll(() => order).toContain('detect');
+    expect(order[0]).toBe('serve');
+  });
+
+  it('keeps the lock until a stopped initialization has finished and cleaned up', async () => {
+    const { directory, port, argv } = await workspace();
+    const process = fakeProcess();
+    const gate = deferred();
+    const entered = deferred();
+    // The first run checks runtimes while it opens the board; hold it there.
+    vi.spyOn(adapters.codex, 'detect').mockImplementation(async () => {
+      entered.resolve();
+      await gate.promise;
+      return { id: 'codex', available: false, version: '', detail: 'Fixture.' };
+    });
+    const started = runDaemon(argv, process.host);
+    await entered.promise;
+    process.stop();
+    let exited = false;
+    void process.exited.then(() => (exited = true));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(exited).toBe(false);
+    expect(await lockReleased(directory)).toBe(false);
+    gate.resolve();
+    expect(await process.exited).toBe(0);
+    expect(await started).toBeUndefined();
+    expect(await lockReleased(directory)).toBe(true);
+    expect(await refused(port)).toBe(true);
+  });
+
   it('frees its port after a clean shutdown with an HTTP connection still open', async () => {
     const { port, argv } = await workspace();
     const process = fakeProcess();
