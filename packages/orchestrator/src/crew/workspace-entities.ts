@@ -24,8 +24,9 @@ export const workspaceEntities = <Row extends { id: string }, Entity>(
   return (board: Board): Entity[] => {
     // An outer transaction may still roll back. Never cache its uncommitted projections.
     const cacheable = !board.db.inTransaction;
-    const version = cacheable ? readDataVersion(board.db) : 0;
     return board.db.transaction(() => {
+      // Read inside the transaction, `data_version` names the snapshot that every read here sees.
+      const version = readDataVersion(board.db);
       const cursor = readEventHead(board.db);
       const previous = cacheable ? caches.get(board) : undefined;
       const cache = previous?.version === version ? previous : undefined;

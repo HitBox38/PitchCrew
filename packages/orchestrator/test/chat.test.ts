@@ -1,6 +1,6 @@
 import { confirmFixtureApplication } from './helpers/daemon.ts';
 import { adapters } from '@pitchcrew/adapters';
-import { workspaceMessages } from '@pitchcrew/board';
+import { Board, messageHistoryRevision, workspaceMessages } from '@pitchcrew/board';
 import type {
   Approval,
   Card,
@@ -14,8 +14,11 @@ import type {
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readChatStream } from '../../ui/src/chat-stream.ts';
+import { snapshotRevision } from '../src/crew/snapshot-revision.ts';
+import { registerSnapshot } from '../src/http/snapshot.ts';
 import { workspaceUserInputs } from '../src/crew/workspace-projection.ts';
 import { cachedWorkspaceMessages } from '../src/crew/workspace-sections.ts';
 import { cleanup, finish, setup, waitForSnapshot } from './helpers/daemon.ts';
@@ -25,6 +28,11 @@ import {
   crewContext,
   type StreamFrame,
 } from './helpers/workspace-stream.ts';
+
+vi.mock('@pitchcrew/board', async (original) => {
+  const actual = await original<typeof import('@pitchcrew/board')>();
+  return { ...actual, messageHistoryRevision: vi.fn(actual.messageHistoryRevision) };
+});
 
 const holdDemoChats = (contents: string[]) => {
   const gates = new Map<string, { pending: Promise<void>; release: () => void }>();
@@ -606,6 +614,55 @@ describe('workspace stream frames', () => {
   const sections = ['messages', 'notificationMessages', 'messageHistory', 'userInputs'];
   const carried = (frame: StreamFrame | undefined) =>
     sections.filter((key) => key in (frame ?? {}));
+
+  it('labels streamed previews with the transcript revision of the same read', async () => {
+    const { context, open, publish, message } = await streams();
+    const actual = await vi.importActual<typeof import('@pitchcrew/board')>('@pitchcrew/board');
+    const app = Fastify();
+    registerSnapshot(app, {
+      snapshot: (options) => context.snapshot(options),
+      snapshotRevision: (options) => snapshotRevision(context, options),
+    });
+    const other = new Board(join(context.directory, 'pitchcrew.db'));
+    try {
+      const stream = open();
+      message('Fictional first reply');
+      // Another connection commits a reply between the previews' read and the revision's.
+      vi.mocked(messageHistoryRevision).mockImplementationOnce((board) => {
+        other.record(
+          'message',
+          {
+            id: randomUUID(),
+            threadId: 'scout',
+            from: 'scout',
+            to: 'user',
+            content: 'Fictional external reply',
+            cardId: null,
+            runId: null,
+            createdAt: new Date().toISOString(),
+          } satisfies ChatMessage,
+          'scout',
+          'Fixture',
+        );
+        return actual.messageHistoryRevision(board);
+      });
+      publish(true);
+      const frame = stream.frames.at(-1) as Pick<Snapshot, 'messages' | 'messageHistory'>;
+      expect(JSON.stringify(frame.messages)).toContain('Fictional first reply');
+      expect(JSON.stringify(frame.messages)).not.toContain('Fictional external reply');
+      const poll = (await app.inject({ url: '/api/snapshot?view=workspace' })).json<Snapshot>();
+      expect(JSON.stringify(poll.messages)).toContain('Fictional external reply');
+      // The renderer keeps streamed fields unless a poll's transcript head is newer (chat-state.ts).
+      const head = (revision: string) => Number(revision.split(':')[0]);
+      expect(head(poll.messageHistory!.revision)).toBeGreaterThan(
+        head(frame.messageHistory!.revision),
+      );
+      stream.emit('close');
+    } finally {
+      other.close();
+      await app.close();
+    }
+  });
 
   it('starts complete, then carries only changed sections with empty continuation notes', async () => {
     const { context, open, publish, message, question, job } = await streams();

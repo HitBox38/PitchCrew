@@ -120,15 +120,16 @@ const buildQueueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'wait
 };
 
 /**
- * Lanes and pending-question holds, computed once per board change. `data_version` is read before
- * the read transaction, so a concurrent commit can only cause an extra rebuild, never a stale hit.
- * Uncommitted state inside an outer transaction is computed directly and never cached.
+ * Lanes and pending-question holds, computed once per board change. `data_version` is read inside
+ * the read transaction, so it names the snapshot the lanes come from and a commit by another
+ * connection always rebuilds them. Uncommitted state inside an outer transaction is computed
+ * directly and never cached.
  */
 const queueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'waiting'> => {
   const { board } = context;
   if (board.db.inTransaction) return buildQueueState(context);
-  const version = readDataVersion(board.db);
   return board.db.transaction(() => {
+    const version = readDataVersion(board.db);
     const head = readEventHead(board.db);
     const cached = queueStates.get(board);
     if (cached?.version === version && cached.head === head) return cached;

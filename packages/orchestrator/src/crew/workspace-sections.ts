@@ -14,10 +14,26 @@ interface SectionCache<T> {
   value: T;
 }
 
+// Read transactions opened here. Sections read inside one may use and fill their caches.
+const views = new WeakSet<Board>();
+
+/** Runs `read` in one read transaction, so every value it reads comes from one snapshot. */
+const readView = <T>(board: Board, read: () => T): T => {
+  if (board.db.inTransaction) return read();
+  return board.db.transaction(() => {
+    views.add(board);
+    try {
+      return read();
+    } finally {
+      views.delete(board);
+    }
+  })();
+};
+
 /**
  * Reuses a workspace section until an event of one of its kinds is recorded or another connection
- * commits. `data_version` is read before the read transaction that checks and rebuilds, so a
- * concurrent commit can only cause an extra rebuild. Returned values are shared: never mutate them.
+ * commits. `data_version` is read inside the read transaction that checks and rebuilds, so it names
+ * the snapshot the value comes from. Returned values are shared: never mutate them.
  */
 export const workspaceSection = <T>(
   kinds: readonly BoardEvent['kind'][],
@@ -27,10 +43,10 @@ export const workspaceSection = <T>(
     AND json_extract(json,'$.kind') IN (${kinds.map(() => '?').join(',')}) LIMIT 1`);
   const caches = new WeakMap<Board, Map<boolean, SectionCache<T>>>();
   return (board: Board, deferDetails = false): T => {
-    // An outer transaction may still roll back. Never cache its uncommitted projections.
-    if (board.db.inTransaction) return build(board, deferDetails);
-    const version = readDataVersion(board.db);
-    return board.db.transaction(() => {
+    // An outer write transaction may still roll back. Never cache its uncommitted projections.
+    if (board.db.inTransaction && !views.has(board)) return build(board, deferDetails);
+    return readView(board, () => {
+      const version = readDataVersion(board.db);
       const head = readEventHead(board.db);
       const entries = caches.get(board) ?? new Map<boolean, SectionCache<T>>();
       caches.set(board, entries);
@@ -45,7 +61,7 @@ export const workspaceSection = <T>(
       const value = build(board, deferDetails);
       entries.set(deferDetails, { cursor: head, version, value });
       return value;
-    })();
+    });
   };
 };
 
@@ -64,12 +80,16 @@ const messageSections = workspaceSection(
   },
 );
 
-/** Cached previews and notifications, with a live transcript revision that every change advances. */
-export const cachedWorkspaceMessages = (board: Board): WorkspaceMessages => {
-  const { messages, notificationMessages, threads } = messageSections(board);
-  return {
-    messages,
-    notificationMessages,
-    messageHistory: { revision: messageHistoryRevision(board), threads },
-  };
-};
+/**
+ * Cached previews and notifications, with a live transcript revision that every change advances.
+ * Both come from one read, so the revision never names a newer state than the previews show.
+ */
+export const cachedWorkspaceMessages = (board: Board): WorkspaceMessages =>
+  readView(board, () => {
+    const { messages, notificationMessages, threads } = messageSections(board);
+    return {
+      messages,
+      notificationMessages,
+      messageHistory: { revision: messageHistoryRevision(board), threads },
+    };
+  });
