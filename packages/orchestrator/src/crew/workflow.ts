@@ -240,7 +240,13 @@ const startRunPrepared = async (
   if (seat === 'writer') crewContext.board.move(cardId, 'drafting', 'orchestrator');
   if (seat === 'reviewer' && card.state !== 'in_review')
     crewContext.board.crewMove(
-      { ...card, state: 'in_review', packetReview: undefined, updatedAt: new Date().toISOString() },
+      // The re-read card keeps edits saved during setup, such as tags.
+      {
+        ...currentCard,
+        state: 'in_review',
+        packetReview: undefined,
+        updatedAt: new Date().toISOString(),
+      },
       'orchestrator',
       'Started fresh review of the existing packet',
     );

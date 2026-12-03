@@ -63,6 +63,24 @@ export const nextOrder = (context: CrewContext): number => {
     ...context.board.list<WorkQueue>('work_queue').map((q) => q.order + 1),
   );
 };
+/**
+ * A new request's order, read through the order index: after every numeric saved order (`queue`,
+ * never before now) or before all of them (`interrupt`). Non-numeric legacy orders are skipped.
+ */
+export const nextRequestOrder = (context: CrewContext, intent: 'queue' | 'interrupt'): number => {
+  const direction = intent === 'interrupt' ? 'ASC' : 'DESC';
+  const bound = context.board.db
+    .prepare(
+      `SELECT json_extract(json,'$.order') AS position FROM entities
+       WHERE kind='chat_request' AND json_type(json,'$.order') IN ('integer','real')
+       ORDER BY json_extract(json,'$.order') ${direction} LIMIT 1`,
+    )
+    .get() as { position: number } | undefined;
+  const now = Date.now();
+  return intent === 'interrupt'
+    ? Math.min(now, bound?.position ?? now) - 1
+    : Math.max(now, (bound?.position ?? 0) + 1);
+};
 export const patchQueue = (
   context: CrewContext,
   id: string,

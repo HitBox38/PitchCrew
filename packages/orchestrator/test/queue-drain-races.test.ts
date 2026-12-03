@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,6 +35,8 @@ import {
   needsFirstDraftBrief,
   workflowContextProblem,
 } from '../src/crew/queue/workflow-context.ts';
+import { cleanup, setup } from './helpers/daemon.ts';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 vi.mock('../src/crew/queue/dispatch.ts', async (original) => {
   const actual = await original<typeof import('../src/crew/queue/dispatch.ts')>();
@@ -727,4 +729,32 @@ it('admits the same lanes as the original scan across a large fictional board', 
     queueState.patchQueue(context, queues[index]!.id, { paused: true, reason: 'Held' });
   queuedLane(context, 'Newest ready lane');
   await compare('newest ready lane');
+});
+
+it('answers a board action before its drain starts, then drains once', async () => {
+  onTestFinished(cleanup);
+  const { daemon, request } = await setup();
+  const context = (daemon.service as unknown as { context: CrewContext }).context;
+  const card = daemon.service.createCard({ company: 'Fictional Order', title: 'Engineer' });
+  let response: ServerResponse | undefined;
+  const capture = (incoming: IncomingMessage, outgoing: ServerResponse) => {
+    if (incoming.url === '/api/queue/actions') response = outgoing;
+  };
+  daemon.http.prependListener('request', capture);
+  onTestFinished(() => void daemon.http.off('request', capture));
+  // Ordering, not timing: when the drain starts, the whole 202 has already been handed to the socket.
+  const answered: boolean[] = [];
+  context.drainConversationQueue = vi.fn(async () => {
+    answered.push(response?.writableEnded === true);
+  });
+  const queued = await request<ChatRequest>('/queue/actions', 'POST', {
+    cardId: card.id,
+    action: 'fit',
+  });
+  expect(queued.response.status).toBe(202);
+  expect(context.board.get<ChatRequest>('chat_request', queued.result.id).boardAction).toBe('fit');
+  await vi.waitFor(() => expect(context.drainConversationQueue).toHaveBeenCalledOnce());
+  expect(answered).toEqual([true]);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(context.drainConversationQueue).toHaveBeenCalledOnce();
 });

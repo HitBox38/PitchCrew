@@ -22,6 +22,7 @@ import {
 } from '../src/crew/queue/queries.ts';
 import {
   activeQueues,
+  nextRequestOrder,
   queueRequests,
   queueRequestsByLane,
   queueWaiting,
@@ -755,4 +756,21 @@ it('looks up one entity and selects chat requests by delivery status without par
     'paused-request',
   ]);
   expect(list.mock.calls.some(([kind]) => kind === 'task' || kind === 'chat_request')).toBe(false);
+});
+
+it('reads a new request order through the order index, never before now on an empty board', () => {
+  const context = fixture();
+  const prepare = vi.spyOn(context.board.db, 'prepare');
+  const before = Date.now();
+  expect(nextRequestOrder(context, 'queue')).toBeGreaterThanOrEqual(before);
+  expect(nextRequestOrder(context, 'interrupt')).toBeLessThan(Date.now());
+  const queries = prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('$.order'));
+  expect(queries).toHaveLength(2);
+  for (const sql of queries) {
+    const plan = context.board.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as {
+      detail: string;
+    }[];
+    expect(plan.some((row) => row.detail.includes('entities_chat_request_order'))).toBe(true);
+    expect(plan.some((row) => row.detail.includes('TEMP B-TREE'))).toBe(false);
+  }
 });
