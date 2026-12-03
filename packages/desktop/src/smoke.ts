@@ -78,8 +78,10 @@ export const installSmokeCheck = (
   if (!smokeFile) return Promise.resolve();
   const quit = installSmokeShutdownCheck(window, smokeFile);
   let startupBridge: string | undefined;
-  const startupChecked = checkStartupPage(window, startupPage).then((bridge) => {
+  let startupPageTiming: { loadedMs: number; stepMs: number } | undefined;
+  const startupChecked = checkStartupPage(window, startupPage).then(({ bridge, ...timing }) => {
     startupBridge = bridge;
+    startupPageTiming = timing;
   });
   let appChecked = false;
   window.webContents.on('did-finish-load', async () => {
@@ -272,7 +274,7 @@ export const installSmokeCheck = (
               runtimeUpdatesReady = await ${smokeRuntimeUpdates};
               interactionChecks.externalMcpConfiguration = await ${smokeExternalMcp};
             }
-            return { blockedLinkToastReady, runtimeUpdatesReady, userQuestionsReady, conversationNavigationReady, interactionChecks, title: document.title, requireType: typeof require, apiStatus: response.status, cards: snapshot.cards.length, roles: snapshot.roles.length, uiReady, styleChecks, sheetChecks, onboardingReady, retainedRuntimeReady, insightsReady, appUpdatesReady, chatReady, chatResponded, chatTabsReady, chatAttachmentsReady, chatStreamingUpdates, routerHistoryReady, featurePanelsReady, notificationsInAppOnly, notificationPanelReady, notificationToastReady, notificationToastChecks };
+            return { startupTiming: timing, blockedLinkToastReady, runtimeUpdatesReady, userQuestionsReady, conversationNavigationReady, interactionChecks, title: document.title, requireType: typeof require, apiStatus: response.status, cards: snapshot.cards.length, roles: snapshot.roles.length, uiReady, styleChecks, sheetChecks, onboardingReady, retainedRuntimeReady, insightsReady, appUpdatesReady, chatReady, chatResponded, chatTabsReady, chatAttachmentsReady, chatStreamingUpdates, routerHistoryReady, featurePanelsReady, notificationsInAppOnly, notificationPanelReady, notificationToastReady, notificationToastChecks };
           })()`,
       );
       if (result.interactionChecks?.externalMcpConfiguration) {
@@ -335,6 +337,7 @@ export const installSmokeCheck = (
         JSON.stringify({
           ...result,
           startupBridge,
+          startupPageTiming,
           windowStayedHidden: !windowShown && !windowFocused,
           chrome,
           themeSourceRestored: nativeTheme.themeSource === initialTheme,

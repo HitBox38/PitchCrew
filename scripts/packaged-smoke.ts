@@ -89,6 +89,8 @@ try {
   if (!stopped) throw new Error('The packaged app left its daemon running after exit.');
   console.log('Packaged app started its daemon, rendered the UI and stopped its owned daemon.');
   console.log(JSON.stringify(exit));
+  // From process launch: startup page loaded and first step shown; app document and daemon ready.
+  console.log(JSON.stringify({ startupPage: result.startupPageTiming, app: result.startupTiming }));
 } finally {
   desktop.kill();
 }
