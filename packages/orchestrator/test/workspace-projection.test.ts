@@ -1,21 +1,30 @@
 import type {
   AgentTask,
+  Approval,
   ChatMessage,
   ChatRequest,
+  Conversation,
   ConversationHistoryPage,
   FormAssessment,
   Role,
   Run,
   Snapshot,
   UserInputRequest,
+  WorkQueue,
 } from '@pitchcrew/core';
 import { workspaceDeltaHeader } from '@pitchcrew/core/workspace-delta';
+import Fastify from 'fastify';
 import { randomUUID } from 'node:crypto';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { packet } from '../../board/test/fixtures/packet.ts';
+import { workspaceQueue } from '../src/crew/queue/projection.ts';
+import { snapshotRevision } from '../src/crew/snapshot-revision.ts';
+import { registerSnapshot } from '../src/http/snapshot.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
+import { chatStreams, closeCrewContexts, crewContext } from './helpers/workspace-stream.ts';
 
 afterEach(cleanup);
+afterEach(closeCrewContexts);
 const deltaHeaders = { [workspaceDeltaHeader]: '1' };
 
 it('keeps the latest form selectors, retry instructions and exact Work pane text without repeating large history', async () => {
@@ -387,4 +396,243 @@ it('does not send saved history through the compact event stream or weaken local
     '/conversations/search?q=private',
   ])
     expect((await fetch(`${daemon.url}/api${path}`)).status).toBe(403);
+});
+
+const job = (board: Awaited<ReturnType<typeof crewContext>>['board']) =>
+  board.createCard({
+    company: 'Fictional',
+    title: 'Designer',
+    description: 'A long fictional job description.',
+    location: '',
+    salary: '',
+    url: '',
+    tags: [],
+  });
+const runRecord = (id: string, patch: Partial<Run> = {}): Run => ({
+  id,
+  cardId: null,
+  roleId: 'scout',
+  runtime: 'demo',
+  status: 'running',
+  message: '',
+  startedAt: new Date().toISOString(),
+  finishedAt: null,
+  mode: 'chat',
+  threadId: 'scout',
+  ...patch,
+});
+
+it('titles and excludes queue lanes as before while reading only job titles', async () => {
+  const context = await crewContext('pitchcrew-queue-titles-');
+  const { board } = context;
+  const card = job(board);
+  const now = new Date().toISOString();
+  board.record(
+    'conversation',
+    {
+      id: 'fictional-thread',
+      title: 'Fictional thread',
+      kind: 'group',
+      participants: ['scout'],
+      leadId: null,
+      cardId: null,
+      createdBy: 'user',
+      createdAt: now,
+      updatedAt: now,
+      archived: false,
+      pinned: false,
+      configurations: {},
+    } satisfies Conversation,
+    'user',
+    'Fixture',
+  );
+  const lanes = [
+    { id: `job:${card.id}`, cardId: card.id, threadId: 'scout' },
+    { id: 'job:missing-job', cardId: 'missing-job', threadId: 'scout' },
+    { id: 'conversation:fictional-thread', cardId: null, threadId: 'fictional-thread' },
+    { id: 'conversation:missing-thread', cardId: null, threadId: 'missing-thread' },
+    { id: 'routine:fictional', cardId: null, threadId: 'scout' },
+  ];
+  lanes.forEach((lane, order) =>
+    board.record(
+      'work_queue',
+      { ...lane, order, paused: false, reason: '', updatedAt: now } satisfies WorkQueue,
+      'system',
+      'Fixture',
+    ),
+  );
+  for (const [id, patch] of [
+    ['job-run', { cardId: card.id }],
+    ['missing-job-run', { cardId: 'missing-job' }],
+    ['conversation-run', { threadId: 'fictional-thread' }],
+    ['missing-thread-run', { threadId: 'missing-thread' }],
+    ['routine-run', { routineId: 'fictional' }],
+  ] as const)
+    board.record('run', runRecord(id, patch), 'system', 'Fixture');
+  const list = vi.spyOn(board, 'list');
+  const view = workspaceQueue(context).queues.map(({ id, title, state, runs }) => ({
+    id,
+    title,
+    state,
+    runs: runs.map((run) => run.id),
+  }));
+  expect(view).toEqual([
+    { id: `job:${card.id}`, title: 'Fictional: Designer', state: 'running', runs: ['job-run'] },
+    {
+      id: 'conversation:fictional-thread',
+      title: 'Fictional thread',
+      state: 'running',
+      runs: ['conversation-run'],
+    },
+  ]);
+  expect(list.mock.calls.map(([kind]) => kind)).not.toContain('card');
+});
+
+const deepFreeze = (value: unknown) => {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+};
+
+it('never changes shared workspace sections on the snapshot and stream paths', async () => {
+  const context = await crewContext('pitchcrew-frozen-sections-');
+  const { board } = context;
+  const now = new Date().toISOString();
+  const card = job(board);
+  board.record('run', runRecord('live-run'), 'scout', 'Fixture');
+  board.record(
+    'message',
+    {
+      id: randomUUID(),
+      threadId: 'scout',
+      from: 'scout',
+      to: 'user',
+      content: 'Fictional reply',
+      cardId: null,
+      runId: null,
+      createdAt: now,
+    } satisfies ChatMessage,
+    'scout',
+    'Fixture',
+  );
+  board.record(
+    'user_input',
+    {
+      id: randomUUID(),
+      threadId: 'scout',
+      sourceThreadId: 'scout',
+      roleId: 'scout',
+      runId: 'live-run',
+      messageId: randomUUID(),
+      cardId: null,
+      question: 'Fictional question',
+      reason: '',
+      continuationNotes: 'Fictional private notes',
+      options: [],
+      multiSelect: false,
+      createdAt: now,
+      status: 'pending',
+    } satisfies UserInputRequest,
+    'scout',
+    'Fixture',
+  );
+  board.record(
+    'chat_request',
+    {
+      id: randomUUID(),
+      threadId: 'scout',
+      messageId: randomUUID(),
+      content: 'Fictional request',
+      attachments: [],
+      createdAt: now,
+      order: 1,
+      deliveries: [{ roleId: 'scout', status: 'queued', runId: null, error: '' }],
+    } satisfies ChatRequest,
+    'user',
+    'Fixture',
+  );
+  board.record(
+    'task',
+    {
+      id: randomUUID(),
+      parentRunId: 'live-run',
+      rootRunId: 'live-run',
+      roleId: 'scout',
+      cardId: null,
+      mode: 'chat',
+      trigger: 'message',
+      threadId: 'scout',
+      content: 'Fictional follow-up',
+      status: 'queued',
+      runId: null,
+      error: '',
+      createdAt: now,
+    } satisfies AgentTask,
+    'scout',
+    'Fixture',
+  );
+  board.record(
+    'approval',
+    { id: randomUUID(), cardId: card.id, status: 'pending', createdAt: now } as Approval,
+    'user',
+    'Fixture',
+  );
+  const app = Fastify();
+  registerSnapshot(app, {
+    snapshot: (options) => context.snapshot(options),
+    snapshotRevision: (options) => snapshotRevision(context, options),
+  });
+  const get = (headers: Record<string, string> = {}) =>
+    app.inject({ url: '/api/snapshot?view=workspace', headers });
+  try {
+    const base = await get({ [workspaceDeltaHeader]: '1' });
+    const shared = async () => {
+      const sections = [];
+      for (const deferWorkspaceDetails of [false, true]) {
+        const snapshot = await context.snapshot({ workspace: true, deferWorkspaceDetails });
+        // Without deferred details, questions and tasks are full board lists, never shared.
+        if (deferWorkspaceDetails) sections.push(snapshot.userInputs, snapshot.tasks);
+        sections.push(
+          snapshot.cards,
+          snapshot.chatRequests,
+          snapshot.messages,
+          snapshot.notificationMessages,
+          snapshot.messageHistory!.threads,
+          snapshot.runs,
+          snapshot.approvals,
+          snapshot.computerApprovals,
+        );
+      }
+      return sections;
+    };
+    for (const section of await shared()) deepFreeze(section);
+    // Reads without a write serve the frozen values themselves.
+    expect((await shared()).every((section) => Object.isFrozen(section))).toBe(true);
+
+    expect((await get()).statusCode).toBe(200);
+    expect((await get({ live: '1' })).statusCode).toBe(200);
+    const added = job(board);
+    const delta = await get({
+      [workspaceDeltaHeader]: '1',
+      'if-none-match': String(base.headers.etag),
+    });
+    expect(delta.statusCode).toBe(200);
+    expect(delta.body).toContain(added.id);
+
+    const { open, publish } = chatStreams(context);
+    const stream = open();
+    // A write outside the message sections leaves the stream on the frozen values.
+    board.record(
+      'approval',
+      { id: randomUUID(), cardId: card.id, status: 'pending', createdAt: now } as Approval,
+      'user',
+      'Fixture',
+    );
+    publish(true);
+    expect(stream.frames).toHaveLength(2);
+    expect(stream.frames[0]).toHaveProperty('userInputs');
+    stream.emit('close');
+  } finally {
+    await app.close();
+  }
 });

@@ -1,11 +1,30 @@
 import { confirmFixtureApplication } from './helpers/daemon.ts';
 import { adapters } from '@pitchcrew/adapters';
-import type { Approval, Card, ChatContext, ChatStreamState, Run, Snapshot } from '@pitchcrew/core';
+import { workspaceMessages } from '@pitchcrew/board';
+import type {
+  Approval,
+  Card,
+  ChatContext,
+  ChatMessage,
+  ChatStreamState,
+  Run,
+  Snapshot,
+  UserInputRequest,
+} from '@pitchcrew/core';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readChatStream } from '../../ui/src/chat-stream.ts';
+import { workspaceUserInputs } from '../src/crew/workspace-projection.ts';
+import { cachedWorkspaceMessages } from '../src/crew/workspace-sections.ts';
 import { cleanup, finish, setup, waitForSnapshot } from './helpers/daemon.ts';
+import {
+  chatStreams,
+  closeCrewContexts,
+  crewContext,
+  type StreamFrame,
+} from './helpers/workspace-stream.ts';
 
 const holdDemoChats = (contents: string[]) => {
   const gates = new Map<string, { pending: Promise<void>; release: () => void }>();
@@ -527,4 +546,156 @@ it('runs more than six recursive self-invocations across descendant chat turns',
   expect(snapshot.tasks).toHaveLength(followUps);
   expect(snapshot.tasks.every((t) => t.rootRunId === root.id)).toBe(true);
   expect(snapshot.messages.at(-1)?.content).toBe('Finished the fixture discussion.');
+});
+
+describe('workspace stream frames', () => {
+  afterEach(closeCrewContexts);
+  const streams = async () => {
+    const context = await crewContext('pitchcrew-stream-frames-');
+    const { open, publish } = chatStreams(context);
+    const message = (content: string) =>
+      context.board.record(
+        'message',
+        {
+          id: randomUUID(),
+          threadId: 'scout',
+          from: 'scout',
+          to: 'user',
+          content,
+          cardId: null,
+          runId: null,
+          createdAt: new Date().toISOString(),
+        } satisfies ChatMessage,
+        'scout',
+        'Fixture',
+      );
+    const question = () =>
+      context.board.record(
+        'user_input',
+        {
+          id: randomUUID(),
+          threadId: 'scout',
+          sourceThreadId: 'scout',
+          roleId: 'scout',
+          runId: randomUUID(),
+          messageId: randomUUID(),
+          cardId: null,
+          question: 'Fictional question',
+          reason: '',
+          continuationNotes: 'Fictional private notes',
+          options: [],
+          multiSelect: false,
+          createdAt: new Date().toISOString(),
+          status: 'pending',
+        } satisfies UserInputRequest,
+        'scout',
+        'Fixture',
+      );
+    const job = () =>
+      context.board.createCard({
+        company: 'Fictional',
+        title: 'Designer',
+        description: '',
+        location: '',
+        salary: '',
+        url: '',
+        tags: [],
+      });
+    return { context, open, publish, message, question, job };
+  };
+  const sections = ['messages', 'notificationMessages', 'messageHistory', 'userInputs'];
+  const carried = (frame: StreamFrame | undefined) =>
+    sections.filter((key) => key in (frame ?? {}));
+
+  it('starts complete, then carries only changed sections with empty continuation notes', async () => {
+    const { context, open, publish, message, question, job } = await streams();
+    message('Fictional first');
+    question();
+    const stream = open();
+    const [first] = stream.frames;
+    const uncached = workspaceMessages(context.board);
+    expect(first).toEqual(
+      JSON.parse(
+        JSON.stringify({
+          streamingMessages: context.chatUpdate(false).streamingMessages,
+          activityRuns: [],
+          ...uncached,
+          userInputs: workspaceUserInputs(context.board),
+        }),
+      ),
+    );
+    expect((first!.userInputs as UserInputRequest[])[0]!.continuationNotes).toBe('');
+
+    // A status publish carries no sections.
+    publish(false);
+    expect(Object.keys(stream.frames[1]!)).toEqual(['streamingMessages']);
+    // A request-like publish carries only the newer transcript revision.
+    job();
+    publish(true);
+    expect(carried(stream.frames[2])).toEqual(['messageHistory']);
+    const history = stream.frames[2]!.messageHistory as { revision: string };
+    expect(history.revision).not.toBe(uncached.messageHistory!.revision);
+    // A message publish carries the message sections, but not unchanged questions.
+    message('Fictional second');
+    publish(true);
+    expect(carried(stream.frames[3])).toEqual(
+      expect.arrayContaining(['messages', 'messageHistory']),
+    );
+    expect(stream.frames[3]).not.toHaveProperty('userInputs');
+    expect((stream.frames[3]!.messages as ChatMessage[]).map((m) => m.content)).toContain(
+      'Fictional second',
+    );
+    stream.emit('close');
+  });
+
+  it('serializes one build for every stream and resends nothing a blocked write already took', async () => {
+    const { context, open, publish, message, question, job } = await streams();
+    const quick = open();
+    const slow = open();
+    const stringify = vi.spyOn(JSON, 'stringify');
+    message('Fictional shared');
+    publish(true);
+    // Both streams sent the same cached section, serialized once.
+    const { messages } = cachedWorkspaceMessages(context.board);
+    expect(stringify.mock.calls.filter(([value]) => value === messages)).toHaveLength(1);
+    stringify.mockRestore();
+    expect(quick.frames[1]!.messages).toEqual(JSON.parse(JSON.stringify(messages)));
+    expect(slow.frames[1]!.messages).toEqual(quick.frames[1]!.messages);
+
+    // The slow client's socket buffers this frame, so later changes coalesce until drain.
+    slow.accept = false;
+    message('Fictional buffered');
+    publish(true);
+    expect(carried(slow.frames[2])).toEqual(expect.arrayContaining(['messages']));
+    job();
+    publish(true);
+    question();
+    publish(true);
+    expect(slow.frames).toHaveLength(3);
+    expect(quick.frames).toHaveLength(5);
+    slow.accept = true;
+    slow.emit('drain');
+    vi.advanceTimersByTime(40);
+    expect(slow.frames).toHaveLength(4);
+    // The buffered frame already carried the messages; the coalesced one carries only what changed.
+    expect(carried(slow.frames[3])).toEqual(['messageHistory', 'userInputs']);
+    expect(slow.frames[3]!.messageHistory).toEqual(quick.frames[4]!.messageHistory);
+    quick.emit('close');
+    slow.emit('close');
+  });
+
+  it('keeps the full stream unchanged', async () => {
+    const { context, open, publish, message, question } = await streams();
+    message('Fictional full');
+    question();
+    const stream = open({});
+    expect(stream.frames[0]).toEqual(JSON.parse(JSON.stringify(context.chatUpdate(true))));
+    publish(false);
+    const { activityRuns: _, ...update } = context.chatUpdate(false);
+    expect(stream.frames[1]).toEqual(JSON.parse(JSON.stringify(update)));
+    message('Fictional full update');
+    publish(true);
+    expect(stream.frames[2]).toEqual(JSON.parse(JSON.stringify(context.chatUpdate(true))));
+    stream.emit('close');
+  });
 });
