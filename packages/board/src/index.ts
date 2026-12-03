@@ -12,7 +12,7 @@ import {
 } from '@pitchcrew/core';
 import { createBoardContext } from './board/context.ts';
 import type { LifecycleMode } from './board/lifecycle.ts';
-import type { BoardContext } from './board/types.ts';
+import type { BoardContext, HistoryEntry } from './board/types.ts';
 
 export type { LifecycleMode } from './board/lifecycle.ts';
 
@@ -127,6 +127,9 @@ export class Board {
   };
   history = (entityId: string, before?: number, limit?: number): BoardEvent[] => {
     return this.context.history(entityId, before, limit);
+  };
+  historyEntries = (entityId: string, before?: number, limit?: number): HistoryEntry[] => {
+    return this.context.historyEntries(entityId, before, limit);
   };
   rebuild = (): void => {
     return this.context.rebuild();

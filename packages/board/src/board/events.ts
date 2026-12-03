@@ -1,7 +1,7 @@
 import { currentEventVersion, decodeEvent, type BoardEvent, type Card } from '@pitchcrew/core';
 import { guardLifecycle } from './lifecycle.ts';
 import { fixedRead } from './fixed-read.ts';
-import type { BoardContext } from './types.ts';
+import type { BoardContext, HistoryEntry } from './types.ts';
 
 const entityById = fixedRead('SELECT json FROM entities WHERE kind = ? AND id = ?');
 
@@ -83,6 +83,18 @@ export const history = (
       .all(entityId, before, limit) as { id: number; json: string }[]
   ).map((row) => ({ ...decodeEvent(row.json), id: row.id }));
 };
+// The table id: `record` stores `id: 0` inside the JSON. Same predicate and order as `history`.
+const entityHistory = fixedRead(`SELECT id, json_extract(json,'$.kind') AS kind,
+  json_extract(json,'$.actor') AS actor, json_extract(json,'$.message') AS message,
+  json_extract(json,'$.createdAt') AS createdAt
+  FROM events WHERE json_extract(json,'$.entityId') = ? AND id < ? ORDER BY id DESC LIMIT ?`);
+/** `history` without event data, projected in SQLite: a job event's data may hold its whole page. */
+export const historyEntries = (
+  context: Pick<BoardContext, 'db'>,
+  entityId: string,
+  before: number = Number.MAX_SAFE_INTEGER,
+  limit: number = 100,
+): HistoryEntry[] => entityHistory(context.db).all(entityId, before, limit) as HistoryEntry[];
 export const rebuild = (context: BoardContext): void => {
   context.db.transaction(() => {
     context.db.exec('DELETE FROM entities');

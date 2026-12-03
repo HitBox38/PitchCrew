@@ -12,6 +12,9 @@ import {
 } from '@pitchcrew/core';
 import Database from 'better-sqlite3';
 
+/** An event's envelope, without its data: what Activity lists for a job. */
+export type HistoryEntry = Pick<BoardEvent, 'id' | 'kind' | 'actor' | 'message' | 'createdAt'>;
+
 export interface BoardContext {
   filename: string;
   db: Database.Database;
@@ -32,6 +35,7 @@ export interface BoardContext {
   ): BoardEvent;
   events(limit?: number): BoardEvent[];
   history(entityId: string, before?: number, limit?: number): BoardEvent[];
+  historyEntries(entityId: string, before?: number, limit?: number): HistoryEntry[];
   rebuild(): void;
   createCard(input: CardInput, sample?: boolean, actor?: string): Card;
   updateCard(
