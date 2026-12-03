@@ -50,8 +50,15 @@ export const createWorkspaceSync = (set: WorkspaceSet) => {
     let epoch = generation;
     const outdated = () => signal?.aborted || request < applied;
     try {
-      let { body, etag } = await readWorkspace(base?.etag ?? null, chatState === null, signal);
+      const live = chatState === null;
+      let { body, etag } = await readWorkspace(base?.etag ?? null, live, signal);
       if (outdated()) return;
+      // The stream dropped during a read without live fields; its streaming text may be older.
+      if (!live && chatState === null) {
+        epoch = generation;
+        ({ body, etag } = await readWorkspace(null, true, signal));
+        if (outdated()) return;
+      }
       let snapshot: Snapshot | undefined;
       if (body && isDelta(body)) {
         if (base && base.etag === body.base && epoch === generation) {
