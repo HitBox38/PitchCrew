@@ -34,6 +34,7 @@ const fixture = async () => {
       record: vi.fn(),
     },
     modelCatalogs: new Map([['codex', { fixture: true }]]),
+    runtimes: [],
     drainTasks: vi.fn(),
     runtimeMaintenance: {
       controller: new AbortController(),
