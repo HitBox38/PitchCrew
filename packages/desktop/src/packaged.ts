@@ -1,7 +1,28 @@
 import { fork, type ChildProcess } from 'node:child_process';
+import type { DaemonBootPhase } from '@pitchcrew/core/desktop-startup';
 import { join } from 'node:path';
 
-export const startPackagedDaemon = async (resources: string) => {
+/** A launcher startup step, checked before it reaches the startup page. */
+const bootPhase = (message: Record<string, unknown>): DaemonBootPhase | undefined => {
+  const { id, detail, progress } = message;
+  if (typeof id !== 'string' || !id || id.length > 64) return;
+  if (detail !== undefined && (typeof detail !== 'string' || detail.length > 200)) return;
+  if (
+    progress !== undefined &&
+    (typeof progress !== 'number' || !Number.isFinite(progress) || progress < 0 || progress > 1)
+  )
+    return;
+  return {
+    id,
+    ...(detail !== undefined && { detail }),
+    ...(progress !== undefined && { progress }),
+  };
+};
+
+export const startPackagedDaemon = async (
+  resources: string,
+  onPhase: (phase: DaemonBootPhase) => void = () => {},
+) => {
   const runtime = join(resources, 'runtime');
   launcher = fork(join(runtime, 'scripts/packaged-launcher.ts'), [], {
     execPath: join(runtime, 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun'),
@@ -19,23 +40,26 @@ export const startPackagedDaemon = async (resources: string) => {
     },
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
+  const child = launcher;
   return new Promise<string>((resolve, reject) => {
-    launcher!.once('error', reject);
-    launcher!.once('exit', (code) => reject(new Error(`Local daemon launcher exited (${code}).`)));
-    launcher!.once('message', (message: unknown) => {
-      if (
-        !message ||
-        typeof message !== 'object' ||
-        !('url' in message) ||
-        typeof message.url !== 'string'
-      ) {
-        reject(new Error('Invalid local daemon response.'));
+    child.once('error', reject);
+    child.once('exit', (code) => reject(new Error(`Local daemon launcher exited (${code}).`)));
+    // Phases come first; the first URL settles startup. Anything malformed is ignored.
+    const receive = (message: unknown) => {
+      if (!message || typeof message !== 'object') return;
+      const fields = message as Record<string, unknown>;
+      if (fields.type === 'phase') {
+        const phase = bootPhase(fields);
+        if (phase) onPhase(phase);
         return;
       }
-      ownsDaemon = 'ownsDaemon' in message && message.ownsDaemon === true;
-      canUpdate = 'canUpdate' in message && message.canUpdate === true;
-      resolve(message.url);
-    });
+      if (typeof fields.url !== 'string') return;
+      child.off('message', receive);
+      ownsDaemon = fields.ownsDaemon === true;
+      canUpdate = fields.canUpdate === true;
+      resolve(fields.url);
+    };
+    child.on('message', receive);
   });
 };
 

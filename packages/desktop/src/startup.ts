@@ -1,16 +1,20 @@
 import { ipcMain, type BrowserWindow } from 'electron';
 import { trustedUpdateSender } from './updates/ipc.ts';
 
-/** One initial document in the first window can read the process launch clock once. */
+/**
+ * The first app document in the first window can read the process launch clock once. The local
+ * startup page before it does not count, and the daemon's ready time is read when asked.
+ */
 export const installStartupTiming = (
   window: BrowserWindow,
   origin: string,
-  daemonReadyMs: number,
+  daemonReadyMs: () => number,
 ) => {
   let navigations = 0;
   let consumed = false;
   window.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument && ++navigations > 1) consumed = true;
+    if (!details.isMainFrame || details.isSameDocument || !sameOrigin(details.url, origin)) return;
+    if (++navigations > 1) consumed = true;
   });
   window.once('closed', () => {
     consumed = true;
@@ -20,9 +24,17 @@ export const installStartupTiming = (
     consumed = true;
     return {
       duration_ms: Math.round(process.uptime() * 1000),
-      daemon_ready_ms: Math.round(daemonReadyMs),
+      daemon_ready_ms: Math.round(daemonReadyMs()),
     };
   });
+};
+
+const sameOrigin = (value: string, origin: string) => {
+  try {
+    return new URL(value).origin === origin;
+  } catch {
+    return false;
+  }
 };
 
 const startupChannel = 'pitchcrew:startup:timing';

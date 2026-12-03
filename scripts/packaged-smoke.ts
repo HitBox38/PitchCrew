@@ -64,6 +64,7 @@ try {
     throw new Error('Packaged smoke check showed or focused its window.');
   if (
     result.apiStatus !== 200 ||
+    result.startupBridge !== 'subscribe' ||
     result.roles !== defaultRoleIds.length ||
     !result.uiReady ||
     !result.iconLoaded ||

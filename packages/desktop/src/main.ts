@@ -3,6 +3,7 @@ import { waitForRuntimeUpdates } from './runtime-maintenance.ts';
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, session } from 'electron';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installBootPage } from './boot-page.ts';
 import { installExternalNavigation } from './external-navigation.ts';
 import { installDesktopPermissions } from './permissions.ts';
 import { installSmokeCheck } from './smoke.ts';
@@ -10,7 +11,7 @@ import { startPackagedDaemon, stopPackagedDaemon, ownsPackagedDaemon } from './p
 import { registerDesktopUpdates } from './updates/index.ts';
 import { installStartupTiming } from './startup.ts';
 const createWindow = () => {
-  window = new BrowserWindow({
+  const created = new BrowserWindow({
     width: 1440,
     height: 960,
     minWidth: 860,
@@ -42,20 +43,22 @@ const createWindow = () => {
       webviewTag: true,
     },
   });
-  nativeBrowsers?.dom.install(window);
-  if (!hiddenSmoke) window.once('ready-to-show', () => window?.show());
-  window.on('enter-full-screen', () => window?.webContents.send('pitchcrew:fullscreen', true));
-  window.on('leave-full-screen', () => window?.webContents.send('pitchcrew:fullscreen', false));
-  installExternalNavigation(window, new URL(url).origin);
-  window.webContents.on('did-finish-load', () => void nativeBrowsers?.register().catch(() => {}));
-  window.on('closed', () => {
-    nativeBrowsers?.closeGuests();
-    window = null;
+  window = created;
+  if (!hiddenSmoke) created.once('ready-to-show', () => created.show());
+  created.on('enter-full-screen', () => created.webContents.send('pitchcrew:fullscreen', true));
+  created.on('leave-full-screen', () => created.webContents.send('pitchcrew:fullscreen', false));
+  // Until openApp(), the window shows only the local startup page: it starts no navigation or popup.
+  created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  created.webContents.on('will-navigate', (event) => {
+    if (!openedWindows.has(created)) event.preventDefault();
   });
-  const browserWindow = window;
+  created.on('closed', () => {
+    nativeBrowsers?.closeGuests();
+    if (window === created) window = null;
+  });
   let browserCloseReady = false;
   let browserClosePending = false;
-  browserWindow.on('close', (event) => {
+  created.on('close', (event) => {
     if (browserCloseReady || !nativeBrowsers?.hasGuests?.()) return;
     event.preventDefault();
     if (browserClosePending) return;
@@ -68,15 +71,24 @@ const createWindow = () => {
       })
       .then(() => {
         browserCloseReady = true;
-        if (!browserWindow.isDestroyed()) browserWindow.close();
+        if (!created.isDestroyed()) created.close();
       });
   });
-  installSmokeCheck(window, appIcon);
-  if (!startupWindowCreated) {
-    startupWindowCreated = true;
-    installStartupTiming(window, new URL(url).origin, daemonReadyMs);
+  return { window: created, smokeReady: installSmokeCheck(created, appIcon, startupPage) };
+};
+
+/** Loads the app into a window once the daemon and the native services are ready. */
+const openApp = (target: BrowserWindow) => {
+  const origin = new URL(url).origin;
+  openedWindows.add(target);
+  nativeBrowsers?.dom.install(target);
+  installExternalNavigation(target, origin);
+  target.webContents.on('did-finish-load', () => void nativeBrowsers?.register().catch(() => {}));
+  if (!startupTimingInstalled) {
+    startupTimingInstalled = true;
+    installStartupTiming(target, origin, () => daemonReadyMs);
   }
-  void window.loadURL(url);
+  void target.loadURL(url);
 };
 
 app.setName('Pitchcrew');
@@ -87,14 +99,17 @@ if (desktopCheckFile) app.setPath('userData', dirname(desktopCheckFile));
 let url = process.env.PITCHCREW_URL ?? 'http://127.0.0.1:4417';
 if (new URL(url).hostname !== '127.0.0.1')
   throw new Error('Pitchcrew only opens its loopback daemon.');
+const startupPage = new URL('./startup/index.html', import.meta.url).href;
 const primaryInstance = app.requestSingleInstanceLock();
 if (!primaryInstance) app.quit();
 let window: BrowserWindow | null = null;
+const openedWindows = new WeakSet<BrowserWindow>();
 let nativeBrowsers: Awaited<ReturnType<typeof startNativeBrowsers>> | undefined;
 let daemonReady = !app.isPackaged;
-let startupWindowCreated = false;
+let startupTimingInstalled = false;
 let daemonReadyMs = 0;
 let updates: Awaited<ReturnType<typeof registerDesktopUpdates>> | undefined;
+let boot: ReturnType<typeof installBootPage> | undefined;
 const appIcon = nativeImage.createFromPath(
   fileURLToPath(new URL('../assets/icon.png', import.meta.url)),
 );
@@ -122,35 +137,43 @@ if (primaryInstance)
   void app
     .whenReady()
     .then(async () => {
-      if (app.isPackaged) url = await startPackagedDaemon(process.resourcesPath);
+      if (process.platform === 'darwin') app.dock?.setIcon(appIcon);
+      // The window and its local startup page come first; every later step reports to it.
+      const startup = createWindow();
+      boot = installBootPage(startup.window, startupPage);
+      void startup.window.loadURL(startupPage).catch(() => {});
+      if (app.isPackaged) url = await startPackagedDaemon(process.resourcesPath, boot.phase);
       daemonReadyMs = process.uptime() * 1000;
+      boot.phase({ id: 'updates' });
       updates = await registerDesktopUpdates(
         () => window,
         () => new URL(url).origin,
       );
       daemonReady = true;
-      if (process.platform === 'darwin') app.dock?.setIcon(appIcon);
+      boot.phase({ id: 'permissions' });
       installDesktopPermissions(
         session.defaultSession,
         () => window,
         () => new URL(url).origin,
       );
+      boot.phase({ id: 'browsers' });
       nativeBrowsers = await startNativeBrowsers(
         () => window,
         () => new URL(url).origin,
       );
-      createWindow();
+      boot.phase({ id: 'open' });
+      await startup.smokeReady;
+      if (!startup.window.isDestroyed()) openApp(startup.window);
     })
     .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      boot?.fail(message);
       if (hiddenSmoke) {
         console.error('Pitchcrew smoke startup failed:', error);
         app.exit(1);
         return;
       }
-      dialog.showErrorBox(
-        'Pitchcrew could not start',
-        error instanceof Error ? error.message : String(error),
-      );
+      dialog.showErrorBox('Pitchcrew could not start', message);
       app.quit();
     });
 let maintenanceQuitApproved = false;
@@ -199,7 +222,7 @@ app.on('second-instance', () => {
   window?.focus();
 });
 app.on('activate', () => {
-  if (daemonReady && !BrowserWindow.getAllWindows().length) createWindow();
+  if (daemonReady && !BrowserWindow.getAllWindows().length) openApp(createWindow().window);
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
