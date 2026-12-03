@@ -46,9 +46,12 @@ export const launchBrowser = async (profile?: string): Promise<BrowserDriver> =>
       await browser.close();
       throw error;
     }
-  } catch {
+  } catch (error) {
+    // The daemon's own log keeps the reason, such as a missing browser or an unusable sandbox.
+    console.error('Could not open the local browser.', error);
     throw new Error(
       'Could not open the local browser. Install Chromium with bun run browser:install.',
+      { cause: error },
     );
   }
 };
