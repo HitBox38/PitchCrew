@@ -114,15 +114,17 @@ it('runs a pass on the first check, then only after a pass wrote something', asy
   expect(passes).toHaveBeenCalledTimes(3);
 });
 
-it('makes its first check one second after arming, as before the gate', async () => {
-  const { context, passes } = await gateFixture();
+it('runs a pass on arming that dispatches an overdue routine, then checks every second', async () => {
+  const { context, passes, launches } = await gateFixture();
+  routineAt(context, Date.now() - 60_000);
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   try {
     startScheduler(context);
-    await vi.advanceTimersByTimeAsync(999);
-    expect(passes).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    await vi.waitFor(() => expect(passes).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(launches).toHaveBeenCalledTimes(1));
+    expect(passes).toHaveBeenCalledTimes(1);
+    // The dispatch wrote to the board, so the next interval check runs another pass.
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(passes).toHaveBeenCalledTimes(2));
   } finally {
     clearInterval(context.schedulerTimer);
     context.schedulerTimer = undefined;

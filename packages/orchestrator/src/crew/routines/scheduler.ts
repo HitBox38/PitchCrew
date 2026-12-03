@@ -21,12 +21,15 @@ import type { CrewContext } from '../types.ts';
 import { nextOccurrence } from './schedule.ts';
 import { routines } from './index.ts';
 
+/** Checks at once, so overdue work starts on arming, then every second. */
 export const startScheduler = (context: CrewContext): void => {
   if (context.schedulerTimer || context.closing) return;
-  context.schedulerTimer = setInterval(() => {
+  const check = () => {
     void schedulerCheck(context).catch((error) => reportDrainFailure(context, 'scheduler', error));
-  }, 1000);
+  };
+  context.schedulerTimer = setInterval(check, 1000);
   context.schedulerTimer.unref();
+  check();
 };
 
 const safetyInterval = 60_000;
