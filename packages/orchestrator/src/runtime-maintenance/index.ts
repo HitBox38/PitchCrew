@@ -168,6 +168,19 @@ export class RuntimeMaintenance {
     }
     return false;
   };
+  /** When the earliest authentication hold ends. Its expiry changes no other scheduler input. */
+  holdExpiry = (): number | undefined => {
+    const now = this.host.now();
+    const ends = [...this.authentication.values()]
+      .filter((cached) => cached.result.status === 'missing')
+      .map((cached) => Date.parse(cached.result.checkedAt) + authenticationTtl)
+      .filter((end) => end > now);
+    return ends.length ? Math.min(...ends) : undefined;
+  };
+  /** An update from an earlier daemon is still being reconciled. */
+  get recovering() {
+    return !this.recovered;
+  }
   private key = (config: Configuration) => {
     const environment = Object.entries(process.env)
       .filter(([key]) => /AUTH|TOKEN|KEY|PROVIDER|BASE_URL|HOME|PATH/i.test(key))

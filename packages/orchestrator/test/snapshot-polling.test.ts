@@ -15,11 +15,40 @@ import { createCrewContext } from '../src/crew/context.ts';
 import { snapshotRevision } from '../src/crew/snapshot-revision.ts';
 import { registerSnapshot } from '../src/http/snapshot.ts';
 import { workspaceDelta } from '../src/http/workspace-delta.ts';
+import { Board, workspaceMessages } from '@pitchcrew/board';
+import type {
+  AgentTask,
+  Approval,
+  Card,
+  ChatRequest,
+  Conversation,
+  UserInputRequest,
+} from '@pitchcrew/core';
+import { randomUUID } from 'node:crypto';
+import {
+  cachedWorkspaceCards,
+  cachedWorkspaceChatRequests,
+  cachedWorkspaceMessages,
+  cachedWorkspaceTasks,
+  cachedWorkspaceUserInputs,
+} from '../src/crew/workspace-sections.ts';
+import {
+  workspaceCards,
+  workspaceChatRequests,
+  workspaceRuns,
+  workspaceTasks,
+  workspaceUserInputs,
+} from '../src/crew/workspace-projection.ts';
+import { workspaceApprovals } from '../src/crew/workspace-approvals.ts';
+import { checkpointActivity } from '../src/crew/chat-activity-checkpoints.ts';
+import { schedulerCheck } from '../src/crew/routines/scheduler.ts';
 
 let directory: string;
 let context: ReturnType<typeof createCrewContext>;
 let app: ReturnType<typeof Fastify>;
-let snapshot: ReturnType<typeof vi.fn<() => Promise<Snapshot>>>;
+let snapshot: ReturnType<
+  typeof vi.fn<(options?: Parameters<typeof context.snapshot>[0]) => Promise<Snapshot>>
+>;
 const message: ChatMessage = {
   id: 'fixture',
   threadId: 'scout',
@@ -35,9 +64,12 @@ beforeEach(async () => {
   await mkdir(join(directory, 'profile'));
   context = createCrewContext(directory, 'http://127.0.0.1:15040', '/fictional/mcp.ts', true);
   await context.snapshot(); // Finish legacy-conversation migration before capturing validators.
-  snapshot = vi.fn(() => context.snapshot());
+  snapshot = vi.fn((options?: Parameters<typeof context.snapshot>[0]) => context.snapshot(options));
   app = Fastify();
-  registerSnapshot(app, { snapshot, snapshotRevision: () => snapshotRevision(context) });
+  registerSnapshot(app, {
+    snapshot,
+    snapshotRevision: (options) => snapshotRevision(context, options),
+  });
 });
 afterEach(async () => {
   await app.close();
@@ -52,11 +84,28 @@ const get = (etag?: string) =>
     headers: etag ? { 'if-none-match': etag } : {},
   });
 
-const getDelta = (etag?: string, server = app) =>
+const getDelta = (etag?: string, server = app, live = false) =>
   server.inject({
-    url: '/api/snapshot?view=workspace',
+    url: `/api/snapshot?view=workspace${live ? '&live=1' : ''}`,
     headers: { [workspaceDeltaHeader]: '1', ...(etag ? { 'if-none-match': etag } : {}) },
   });
+const liveRun = {
+  id: 'live-run',
+  mode: 'chat',
+  status: 'running',
+  roleId: 'scout',
+  cardId: null,
+  threadId: 'scout',
+  runtime: 'demo',
+  model: 'demo',
+  message: '',
+  startedAt: '',
+  finishedAt: null,
+} as Run;
+const revisions = async () => [
+  await snapshotRevision(context, { live: false }),
+  await snapshotRevision(context),
+];
 
 it('sends changed workspace fields and event rows and falls back after a daemon restart', async () => {
   const card = context.board.createCard({
@@ -463,6 +512,341 @@ it('observes every non-board input without depending on a board event', async ()
     expect((await get(String(result.headers.etag))).statusCode, name).toBe(304);
   }
   expect(context.board.events()).toHaveLength(events);
+});
+
+it('leaves streaming and activity out of the workspace validator but not controllers', async () => {
+  context.board.record('run', liveRun, 'scout', 'Fictional run');
+  let [workspace, full] = await revisions();
+  const changes: [string, () => void, boolean][] = [
+    ['stream token', () => context.streamingMessages.set('fixture', message), false],
+    [
+      'activity',
+      () => context.runActivities.set(liveRun.id, { entries: [], truncated: false }),
+      false,
+    ],
+    ['controller', () => context.controllers.set(liveRun.id, new AbortController()), true],
+    ['controller removed', () => context.controllers.delete(liveRun.id), true],
+  ];
+  for (const [name, change, both] of changes) {
+    change();
+    const [nextWorkspace, nextFull] = await revisions();
+    expect(nextFull, name).not.toBe(full);
+    if (both) expect(nextWorkspace, name).not.toBe(workspace);
+    else expect(nextWorkspace, name).toBe(workspace);
+    [workspace, full] = [nextWorkspace, nextFull];
+  }
+});
+
+it('answers a connected client’s polls while a reply streams without rebuilding or a scheduler pass', async () => {
+  context.board.record('run', liveRun, 'scout', 'Fictional run');
+  const passes = vi.spyOn(context.runtimeMaintenance, 'pruneLimits');
+  await schedulerCheck(context);
+  const first = await getDelta();
+  expect(first.statusCode).toBe(200);
+  const builds = snapshot.mock.calls.length;
+  for (const content of ['Fictional partial', 'Fictional partial reply']) {
+    context.streamingMessages.set(liveRun.id, { ...message, content, runId: liveRun.id });
+    context.runActivities.set(liveRun.id, { entries: [], truncated: false });
+    expect((await getDelta(String(first.headers.etag))).statusCode).toBe(304);
+    await schedulerCheck(context);
+  }
+  expect(snapshot.mock.calls.length).toBe(builds);
+  expect(passes).toHaveBeenCalledTimes(1);
+  const disconnected = await getDelta(String(first.headers.etag), app, true);
+  expect(disconnected.statusCode).toBe(200);
+  const polled = applyWorkspaceDelta(first.json(), disconnected.json());
+  expect(polled.streamingMessages[0].content).toBe('Fictional partial reply');
+  const read = await app.inject({ url: '/api/snapshot?view=workspace&live=1' });
+  expect(read.json().streamingMessages[0].content).toBe('Fictional partial reply');
+});
+
+it('ignores activity checkpoint writes on the daemon connection in both validators', async () => {
+  context.board.record('run', liveRun, 'scout', 'Fictional run');
+  context.runActivities.set(liveRun.id, { entries: [], truncated: false });
+  const before = await revisions();
+  checkpointActivity(context, liveRun.id);
+  const row = context.board.db
+    .prepare('SELECT count(*) AS n FROM run_activity_checkpoints')
+    .get() as { n: number };
+  expect(row.n).toBe(1);
+  expect(await revisions()).toEqual(before);
+});
+
+it('serves cached sections equal to uncached builds across random board edits on two connections', async () => {
+  let seed = 0x73656374;
+  const random = (max: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * max);
+  };
+  const path = join(directory, 'pitchcrew.db');
+  const ids = { cards: [] as string[], threads: ['scout'] as string[] };
+  const now = '2030-01-01T00:00:00.000Z';
+  const edits: ((board: Board) => void)[] = [
+    (board) => {
+      const card = board.createCard({
+        company: `Fictional ${random(9)}`,
+        title: 'Engineer',
+        description: 'Fictional role',
+        url: '',
+        location: '',
+        salary: '',
+        tags: [],
+      });
+      ids.cards.push(card.id);
+    },
+    (board) => {
+      const id = ids.cards[random(ids.cards.length)];
+      if (id)
+        board.record(
+          'card',
+          { ...board.get<Card>('card', id), title: `Retitled ${random(9)}` },
+          'user',
+          'Fixture',
+        );
+    },
+    (board) => {
+      const id = ids.cards.splice(random(ids.cards.length), 1)[0];
+      if (id)
+        board.record('card', { ...board.get<Card>('card', id), deletedAt: now }, 'user', 'Fixture');
+    },
+    (board) => {
+      const id = randomUUID();
+      board.record(
+        'conversation',
+        {
+          id,
+          title: `Thread ${random(9)}`,
+          kind: 'group',
+          participants: ['scout'],
+          leadId: null,
+          cardId: null,
+          createdBy: 'user',
+          createdAt: now,
+          updatedAt: now,
+          archived: false,
+          pinned: false,
+          configurations: {},
+        } satisfies Conversation,
+        'user',
+        'Fixture',
+      );
+      ids.threads.push(id);
+    },
+    (board) => {
+      const id =
+        ids.threads.length > 1
+          ? ids.threads.splice(1 + random(ids.threads.length - 1), 1)[0]
+          : undefined;
+      if (id)
+        board.record(
+          'conversation',
+          { ...board.get<Conversation>('conversation', id), deletedAt: now },
+          'user',
+          'Fixture',
+        );
+    },
+    (board) =>
+      board.record(
+        'message',
+        {
+          ...message,
+          id: randomUUID(),
+          threadId: ids.threads[random(ids.threads.length)]!,
+          from: random(2) ? 'scout' : 'user',
+          content: `Fictional ${random(99)}`,
+        },
+        'scout',
+        'Fixture',
+      ),
+    (board) => {
+      const id = randomUUID();
+      board.record(
+        'chat_request',
+        {
+          id,
+          threadId: ids.threads[random(ids.threads.length)]!,
+          messageId: randomUUID(),
+          content: 'Fictional request',
+          attachments: [],
+          createdAt: now,
+          order: random(100),
+          deliveries: [
+            { roleId: 'scout', status: random(2) ? 'queued' : 'completed', runId: null, error: '' },
+          ],
+        } satisfies ChatRequest,
+        'user',
+        'Fixture',
+      );
+    },
+    (board) =>
+      board.record(
+        'user_input',
+        {
+          id: randomUUID(),
+          threadId: 'scout',
+          sourceThreadId: 'scout',
+          roleId: 'scout',
+          runId: liveRun.id,
+          messageId: randomUUID(),
+          cardId: null,
+          question: 'Fictional question',
+          reason: '',
+          continuationNotes: 'Fictional private notes',
+          options: [],
+          multiSelect: false,
+          createdAt: now,
+          status: random(2) ? 'pending' : 'answered',
+        } satisfies UserInputRequest,
+        'scout',
+        'Fixture',
+      ),
+    (board) =>
+      board.record(
+        'task',
+        {
+          id: randomUUID(),
+          parentRunId: liveRun.id,
+          rootRunId: liveRun.id,
+          roleId: 'scout',
+          cardId: null,
+          mode: 'chat',
+          trigger: 'message',
+          threadId: 'scout',
+          content: 'Fictional follow-up',
+          status: random(2) ? 'queued' : 'completed',
+          runId: null,
+          error: '',
+          createdAt: now,
+        } satisfies AgentTask,
+        'scout',
+        'Fixture',
+      ),
+    (board) =>
+      board.record(
+        'run',
+        { ...liveRun, id: randomUUID(), status: random(2) ? 'running' : 'completed' },
+        'scout',
+        'Fixture',
+      ),
+    (board) => {
+      const id = ids.cards[random(ids.cards.length)];
+      if (id)
+        board.record(
+          'approval',
+          {
+            id: randomUUID(),
+            cardId: id,
+            status: random(2) ? 'pending' : 'rejected',
+            createdAt: now,
+          } as Approval,
+          'user',
+          'Fixture',
+        );
+    },
+  ];
+  // Uncommitted reads inside a transaction always bypass the caches.
+  const uncached = <T>(read: () => T) => context.board.db.transaction(read)();
+  const compare = (step: string) => {
+    const { board } = context;
+    for (const defer of [false, true])
+      expect(cachedWorkspaceCards(board, defer), `${step} cards`).toEqual(
+        workspaceCards(board, defer),
+      );
+    expect(cachedWorkspaceChatRequests(board, true), step).toEqual(workspaceChatRequests(board));
+    expect(cachedWorkspaceUserInputs(board, true), step).toEqual(workspaceUserInputs(board));
+    expect(cachedWorkspaceTasks(board, true), step).toEqual(workspaceTasks(board));
+    expect(cachedWorkspaceMessages(board), step).toEqual(workspaceMessages(board));
+    for (const defer of [false, true])
+      expect(workspaceRuns(board, defer), `${step} runs`).toEqual(
+        uncached(() => workspaceRuns(board, defer)),
+      );
+    expect(workspaceApprovals(board), `${step} approvals`).toEqual(
+      uncached(() => workspaceApprovals(board)),
+    );
+  };
+  compare('initial');
+  let previous = await getDelta();
+  let client = previous.json() as Snapshot;
+  for (let step = 0; step < 120; step += 1) {
+    const edit = edits[random(edits.length)]!;
+    const remote = random(4);
+    if (remote === 0) {
+      const other = new Board(path);
+      try {
+        edit(other);
+      } finally {
+        other.close();
+      }
+    } else if (remote === 1) {
+      const other = new Database(path);
+      other
+        .prepare(
+          `UPDATE entities SET json = json_set(json,'$.title',?) WHERE kind IN ('card','conversation')`,
+        )
+        .run(`Externally renamed ${step}`);
+      other.close();
+    } else edit(context.board);
+    compare(`step ${step}`);
+    if (step % 10 === 9) {
+      const response = await getDelta(String(previous.headers.etag));
+      if (response.statusCode === 200) client = applyWorkspaceDelta(client, response.json());
+      expect(client, `delta ${step}`).toStrictEqual((await getDelta()).json());
+      previous = response.statusCode === 200 ? response : previous;
+    }
+  }
+});
+
+it('copies only changed sections and keeps reused ones by reference', async () => {
+  const first = await getDelta();
+  const clone = vi.spyOn(globalThis, 'structuredClone');
+  context.board.createCard({
+    company: 'Fictional',
+    title: 'Engineer',
+    description: 'Fictional role',
+    url: '',
+    location: '',
+    salary: '',
+    tags: [],
+  });
+  expect((await getDelta(String(first.headers.etag))).statusCode).toBe(200);
+  const built = (await snapshot.mock.results.at(-1)!.value) as Snapshot;
+  const previous = (await snapshot.mock.results.at(-2)!.value) as Snapshot;
+  expect(built.messages).toBe(previous.messages);
+  expect(built.cards).not.toBe(previous.cards);
+  const copied = new Set(clone.mock.calls.map(([value]) => value));
+  expect(copied.has(built.cards)).toBe(true);
+  for (const key of [
+    'messages',
+    'notificationMessages',
+    'userInputs',
+    'chatRequests',
+    'tasks',
+    'runs',
+  ] as const)
+    expect(copied.has(built[key]), key).toBe(false);
+});
+
+it('advances the transcript revision for a delivery-only change without rebuilding previews', () => {
+  const before = cachedWorkspaceMessages(context.board);
+  context.board.record(
+    'chat_request',
+    {
+      id: 'delivery-only',
+      threadId: 'scout',
+      messageId: 'delivery-message',
+      content: 'Fictional request',
+      attachments: [],
+      createdAt: '',
+      order: 1,
+      deliveries: [{ roleId: 'scout', status: 'running', runId: null, error: '' }],
+    } satisfies ChatRequest,
+    'user',
+    'Fixture',
+  );
+  const after = cachedWorkspaceMessages(context.board);
+  expect(after.messageHistory!.revision).not.toBe(before.messageHistory!.revision);
+  expect(after.messages).toBe(before.messages);
+  expect(after.messageHistory!.threads).toBe(before.messageHistory!.threads);
 });
 
 it('does not label an asynchronous snapshot with a newer state than it contains', async () => {

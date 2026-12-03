@@ -14,6 +14,24 @@ import type {
 import type { CrewContext } from '../src/crew/types.ts';
 import { setup, cleanup, waitForSnapshot } from './helpers/daemon.ts';
 import { confirmFixtureJob } from '../../board/test/fixtures/application-context.ts';
+import { Board } from '@pitchcrew/board';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createConversation, migrateConversations } from '../src/crew/conversations.ts';
+import { addMessage } from '../src/crew/chat.ts';
+import { drainTasks } from '../src/crew/tasks.ts';
+import { drainConversationQueue, sendConversation } from '../src/crew/conversation-queue.ts';
+import { tickRoutines } from '../src/crew/routines/scheduler.ts';
+import { updateQueue } from '../src/crew/queue/commands.ts';
+import { ensureQueue } from '../src/crew/queue/state.ts';
+import { stopConversationWork } from '../src/crew/queue/stop.ts';
+import { cancelRun } from '../src/crew/workflow.ts';
+
+vi.mock('../src/crew/conversation-queue.ts', async (original) => {
+  const actual = await original<typeof import('../src/crew/conversation-queue.ts')>();
+  return { ...actual, drainConversationQueue: vi.fn(actual.drainConversationQueue) };
+});
 const held = () => {
   const turns: { context: ChatContext; complete: () => void; fail: () => void }[] = [];
   vi.spyOn(adapters.demo, 'chat').mockImplementation(
@@ -33,6 +51,181 @@ const held = () => {
 };
 
 afterEach(cleanup);
+
+const boards: { board: Board; directory: string; context: CrewContext }[] = [];
+afterEach(async () => {
+  for (const { board, directory, context } of boards.splice(0)) {
+    context.closing = true;
+    board.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+const time = '2026-11-11T00:00:00.000Z';
+/** A board and crew context without a daemon; nothing launches unless a test stubs it. */
+const queueFixture = async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-work-queue-'));
+  const board = new Board(join(directory, 'board.sqlite'));
+  const context = {
+    directory,
+    board,
+    closing: true,
+    initializing: false,
+    scheduling: false,
+    profileWriting: false,
+    draining: false,
+    drainAgain: false,
+    configuring: new Set(),
+    taskPermissionsAllow: () => true,
+    runtimes: [{ id: 'codex', available: true }],
+    runtimeMaintenance: {
+      refreshOnRetry: vi.fn(async () => {}),
+      held: () => false,
+      pruneLimits: () => {},
+      recover: async () => {},
+    },
+    skills: () => [],
+    publishChat: () => {},
+    queueReservations: new Map(),
+    queueChains: new Map(),
+    controllers: new Map(),
+    streamingMessages: new Map(),
+    deepReviewExecutions: new Map(),
+    startChatRun: vi.fn(),
+    startRun: vi.fn(),
+  } as unknown as CrewContext;
+  boards.push({ board, directory, context });
+  context.addMessage = (...args) => addMessage(context, ...args);
+  context.drainTasks = () => drainTasks(context);
+  context.drainConversationQueue = () => drainConversationQueue(context);
+  context.cancelRun = (id) => cancelRun(context, id);
+  board.seedRoles('codex', true);
+  migrateConversations(context);
+  return context;
+};
+const saveRun = (context: CrewContext, id: string, patch: Partial<Run>) =>
+  context.board.record(
+    'run',
+    {
+      id,
+      cardId: null,
+      roleId: 'scout',
+      runtime: 'codex',
+      status: 'completed',
+      message: 'Synthetic run',
+      startedAt: time,
+      finishedAt: time,
+      mode: 'chat',
+      threadId: 'scout',
+      ...patch,
+    } satisfies Run,
+    'orchestrator',
+    'Synthetic run',
+  );
+const controlled = (context: CrewContext, id: string) => {
+  const controller = new AbortController();
+  context.controllers.set(id, controller);
+  return controller.signal;
+};
+const streamed = (context: CrewContext, id: string) =>
+  context.streamingMessages.set(id, {
+    id: `${id}-stream`,
+    threadId: 'scout',
+    from: 'scout',
+    to: 'user',
+    content: 'Synthetic partial reply',
+    cardId: null,
+    runId: id,
+    createdAt: time,
+  });
+
+it('rejects moving a running lane and stops every controlled or streaming run in its chain', async () => {
+  const context = await queueFixture();
+  const lane = ensureQueue(context, 'scout').id;
+  saveRun(context, 'root', { status: 'running', finishedAt: null });
+  saveRun(context, 'terminal', { rootRunId: 'root', threadId: 'writer' });
+  saveRun(context, 'streaming', { rootRunId: 'root', threadId: 'reviewer' });
+  saveRun(context, 'unrelated', { status: 'running', finishedAt: null, threadId: 'writer' });
+  const root = controlled(context, 'root');
+  const terminal = controlled(context, 'terminal');
+  const unrelated = controlled(context, 'unrelated');
+  streamed(context, 'streaming');
+  streamed(context, 'unrelated');
+  expect(() => updateQueue(context, lane, { action: 'move', beforeId: null })).toThrow(
+    'Running queues cannot be reordered.',
+  );
+  updateQueue(context, lane, { action: 'stop' });
+  expect([root.aborted, terminal.aborted, unrelated.aborted]).toEqual([true, true, false]);
+  expect([...context.streamingMessages.keys()]).toEqual(['unrelated']);
+});
+
+it('stops chain runs in other threads from a job lane and from a conversation lane', async () => {
+  const context = await queueFixture();
+  const job = createConversation(context, { title: 'Job chat', participants: ['scout'] });
+  context.board.record('conversation', { ...job, cardId: 'job' }, 'user', 'Attach a job');
+  saveRun(context, 'job-root', { cardId: 'job', threadId: job.id });
+  saveRun(context, 'job-child', { rootRunId: 'job-root', threadId: 'writer', status: 'running' });
+  saveRun(context, 'chat-root', { threadId: 'scout' });
+  saveRun(context, 'chat-child', {
+    rootRunId: 'chat-root',
+    threadId: 'reviewer',
+    status: 'running',
+  });
+  const jobChild = controlled(context, 'job-child');
+  const chatChild = controlled(context, 'chat-child');
+  stopConversationWork(context, job.id);
+  expect([jobChild.aborted, chatChild.aborted]).toEqual([true, false]);
+  stopConversationWork(context, 'scout');
+  expect(chatChild.aborted).toBe(true);
+});
+
+it('runs one conversation drain per scheduler pass, and one itself when a task drain is busy', async () => {
+  const context = await queueFixture();
+  vi.mocked(context.startChatRun).mockResolvedValue({ id: 'launched' } as Run);
+  await sendConversation(context, 'scout', { content: 'Synthetic queued message' });
+  context.runtimes = [{ id: 'codex', available: false }] as CrewContext['runtimes'];
+  context.closing = false;
+  vi.mocked(drainConversationQueue).mockClear();
+  expect(await tickRoutines(context)).toBe(true);
+  await vi.waitFor(() => expect(context.draining).toBe(false));
+  expect(drainConversationQueue).toHaveBeenCalledTimes(1);
+  context.runtimes = [{ id: 'codex', available: true }] as CrewContext['runtimes'];
+  context.draining = true;
+  await tickRoutines(context);
+  expect(context.drainAgain).toBe(true);
+  expect(context.startChatRun).toHaveBeenCalledTimes(1);
+  context.closing = true;
+});
+
+it('creates missing lanes for persisted requests in request insertion order', async () => {
+  const context = await queueFixture();
+  context.runtimes = [{ id: 'codex', available: false }] as CrewContext['runtimes'];
+  const threads = ['First', 'Second'].map(
+    (title) => createConversation(context, { title, participants: ['scout'] }).id,
+  );
+  for (const threadId of threads)
+    context.board.record(
+      'chat_request',
+      {
+        id: randomUUID(),
+        threadId,
+        messageId: randomUUID(),
+        content: 'Synthetic recovered request',
+        attachments: [],
+        createdAt: time,
+        order: 1,
+        deliveries: [{ roleId: 'scout', status: 'queued', runId: null, error: '' }],
+      } satisfies ChatRequest,
+      'user',
+      'Synthetic request',
+    );
+  context.closing = false;
+  await drainConversationQueue(context);
+  context.closing = true;
+  const order = (threadId: string) =>
+    context.board.get<import('@pitchcrew/core').WorkQueue>('work_queue', `conversation:${threadId}`)
+      .order;
+  expect(order(threads[0]!)).toBeLessThan(order(threads[1]!));
+});
 it('runs five independent conversations through the same agent and honors manual global priority', async () => {
   const { request } = await setup();
   const turns = held();

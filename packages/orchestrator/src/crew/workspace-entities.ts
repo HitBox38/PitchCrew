@@ -1,23 +1,35 @@
 import type { Board } from '@pitchcrew/board';
 import type { BoardEvent } from '@pitchcrew/core';
+import { readDataVersion, readEventHead } from './board-cursor.ts';
 
-/** Large immutable evidence is read once, then only when a new event changes its entity. */
+interface EntityCache<Entity> {
+  cursor: number;
+  version: number;
+  entities: Map<string, Entity>;
+  /** A private copy shared by every read until the set changes; callers must not mutate it. */
+  list: Entity[];
+}
+
+/**
+ * Large immutable evidence is read once, then only when a new event changes its entity. A commit
+ * from another connection, which may change rows without an event, reloads the whole set.
+ */
 export const workspaceEntities = <Row extends { id: string }, Entity>(
   kind: BoardEvent['kind'],
   select: string,
   decode: (row: Row) => Entity,
   bindings: readonly string[] = [],
 ) => {
-  const caches = new WeakMap<Board, { cursor: number; entities: Map<string, Entity> }>();
+  const caches = new WeakMap<Board, EntityCache<Entity>>();
   return (board: Board): Entity[] => {
     // An outer transaction may still roll back. Never cache its uncommitted projections.
     const cacheable = !board.db.inTransaction;
-    const entities = board.db.transaction(() => {
-      const cursor =
-        (board.db.prepare('SELECT max(id) AS id FROM events').get() as { id: number | null }).id ??
-        0;
-      const cache = cacheable ? caches.get(board) : undefined;
-      if (cache?.cursor === cursor) return cache.entities;
+    const version = cacheable ? readDataVersion(board.db) : 0;
+    return board.db.transaction(() => {
+      const cursor = readEventHead(board.db);
+      const previous = cacheable ? caches.get(board) : undefined;
+      const cache = previous?.version === version ? previous : undefined;
+      if (cache?.cursor === cursor) return cache.list;
       // Map order is projection insertion order, also the order of each entity's first event.
       let values = cache?.entities ?? new Map<string, Entity>();
       if (!cache) {
@@ -30,19 +42,21 @@ export const workspaceEntities = <Row extends { id: string }, Entity>(
            WHERE id > ? AND json_extract(json,'$.kind')=? GROUP BY 1 ORDER BY min(id)`,
           )
           .all(cache.cursor, kind) as { id: string }[];
-        if (changed.length) {
-          values = new Map(values);
-          const byId = board.db.prepare(select + ' AND id=?');
-          for (const { id } of changed) {
-            const row = byId.get(...bindings, id) as Row | undefined;
-            if (row) values.set(id, decode(row));
-            else values.delete(id);
-          }
+        if (!changed.length) {
+          caches.set(board, { ...cache, cursor });
+          return cache.list;
+        }
+        values = new Map(values);
+        const byId = board.db.prepare(select + ' AND id=?');
+        for (const { id } of changed) {
+          const row = byId.get(...bindings, id) as Row | undefined;
+          if (row) values.set(id, decode(row));
+          else values.delete(id);
         }
       }
-      if (cacheable) caches.set(board, { cursor, entities: values });
-      return values;
+      const list = structuredClone([...values.values()].reverse());
+      if (cacheable) caches.set(board, { cursor, version, entities: values, list });
+      return list;
     })();
-    return structuredClone([...entities.values()].reverse());
   };
 };

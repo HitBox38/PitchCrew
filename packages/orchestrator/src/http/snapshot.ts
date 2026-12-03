@@ -13,6 +13,19 @@ interface WorkspaceVersion {
 }
 
 const recentVersions = 4;
+// Fields built by immutable board caches (`crew/workspace-sections.ts`, `workspaceEntities`).
+// Other inputs may be daemon objects that change in place, so they are copied on every build.
+const cachedSections = new Set([
+  'cards',
+  'chatRequests',
+  'userInputs',
+  'tasks',
+  'messages',
+  'notificationMessages',
+  'runs',
+  'approvals',
+  'computerApprovals',
+]);
 
 /** Conditional polling is private to the current daemon; ordinary callers still get a full snapshot. */
 export const registerSnapshot = (
@@ -37,12 +50,26 @@ export const registerSnapshot = (
   };
   const versionForRevision = (revision: string) =>
     [...versions.values()].find((version) => version.revision === revision);
-  const readVersion = async (revision: string) => {
+  // Cached board sections keep their identity until they change, so only changed ones are copied.
+  let previous: { source: Snapshot; copy: Snapshot } | undefined;
+  const copyChanged = (source: Snapshot): Snapshot => {
+    const copy = Object.fromEntries(
+      Object.entries(source).map(([key, value]) => [
+        key,
+        cachedSections.has(key) && previous?.source[key as keyof Snapshot] === value
+          ? previous!.copy[key as keyof Snapshot]
+          : structuredClone(value),
+      ]),
+    ) as unknown as Snapshot;
+    previous = { source, copy };
+    return copy;
+  };
+  const readVersion = async (revision: string, live: boolean) => {
     const cached = versionForRevision(revision);
     if (cached) return cached;
     // Keep the exact body as a base even if the daemon updates objects in the next tick.
-    const snapshot = structuredClone(await readWorkspace(revision, true));
-    const settled = await service.snapshotRevision().then(
+    const snapshot = copyChanged(await readWorkspace(revision, true));
+    const settled = await service.snapshotRevision({ live }).then(
       (value) => value === revision,
       () => false,
     );
@@ -59,16 +86,19 @@ export const registerSnapshot = (
     return version;
   };
   app.get('/api/snapshot', async (request, reply) => {
-    const workspace =
-      z.object({ view: z.literal('workspace').optional() }).parse(request.query).view ===
-      'workspace';
-    const revision = await service.snapshotRevision();
+    const query = z
+      .object({ view: z.literal('workspace').optional(), live: z.literal('1').optional() })
+      .parse(request.query);
+    const workspace = query.view === 'workspace';
+    // A connected workspace stream delivers streaming text and activity; without it, poll them.
+    const live = !workspace || query.live === '1';
+    const revision = await service.snapshotRevision({ live });
     reply.header('cache-control', 'private, no-store');
     if (workspace) reply.header('vary', workspaceDeltaHeader);
     const validator = request.headers['if-none-match'];
     if (workspace && request.headers[workspaceDeltaHeader] === '1') {
       const base = validator ? versions.get(validator) : undefined;
-      const current = await readVersion(revision);
+      const current = await readVersion(revision, live);
       reply.header('etag', current.etag);
       if (base === current) return reply.code(304).send();
       return base ? workspaceDelta(base.etag, base.snapshot, current.snapshot) : current.snapshot;
