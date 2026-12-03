@@ -207,3 +207,31 @@ Each fresh Chromium session opened a Pipeline card and then reopened it twice. F
 On a first open without a forced refresh, the posting request started 24 ms after the click on the patch, down from 328 ms. First-open JavaScript response bodies fell from 914,637 to 73,731 bytes. Under a refresh, the slowest of the ten patched first opens took 1,748 ms. The original maximum was 660 ms.
 
 The workspace response fell from 11,762,883 to 2,615,365 bytes. In a separate probe of 16 rebuilds per version, median response time fell from 284 to 117 ms. A request for the same job issued 15 ms after the rebuild began fell from 208 to 70 ms. These figures describe the isolated fixture. The installed app continued to run its released build throughout.
+
+## Third profiling pass: idle passes and repeated workspace work
+
+The daemon ran a full scheduler pass every second, rebuilt the queue's lane state for each lane it checked, rebuilt every workspace section on each change and serialized each stream frame once per subscriber. The changes gate the pass on a revision and deadlines, memoize queue lane state per board change, cache workspace sections until an event of their kind is recorded, and assemble stream frames from shared section strings (see [workspace-synchronization.md](workspace-synchronization.md), [routines.md](routines.md) and [board-action-queue.md](board-action-queue.md)).
+
+Each run used its own copy of a working board (about 2,200 runs, 770 chat requests and 127 queues) under Bun 1.4.4 in base, change, change, base order, with provider runtimes stubbed and child processes blocked. Each scenario ran for 100 seconds with 2-second conditional polls, the workspace stream, a sequential `/api/health` probe and an open-loop probe every 50 ms. In the action scenario, runs were held for 20 seconds and then failed. Figures are the two runs of each build.
+
+| Measure                                                     |           Before |                  After |
+| ----------------------------------------------------------- | ---------------: | ---------------------: |
+| Blocked event loop, idle                                    |     23.5 / 20.7% |           0.10 / 0.08% |
+| Blocked event loop, one reply streaming                     |     34.9 / 35.9% |           0.08 / 0.11% |
+| Scheduler passes per 100 s, idle                            |        100 / 100 |                  3 / 3 |
+| Workspace rebuilds while a reply streams (stream connected) |          41 / 41 | 1 / 1 (the first poll) |
+| `/api/health` p95, sequential, idle to actions              |       144–443 ms |             0.5–0.8 ms |
+| `/api/health` p95, open loop, during board actions          | 4,425 / 5,492 ms |           2.0 / 5.9 ms |
+| Longest block in the 10 s after a board action              |   up to 8,094 ms |            88 / 103 ms |
+| Delta reload after a board action, median by window         |     669–6,116 ms |              77–163 ms |
+| Queue Stop on an active lane, p95                           | 1,470 / 1,542 ms |             78 / 81 ms |
+| Move, p95                                                   |   749 / 1,135 ms |             50 / 66 ms |
+| Full scheduler pass, warm median                            |     152 / 146 ms |             13 / 20 ms |
+| Queue admission check for the newest lane, warm median      | 4,504 / 4,750 ms |            8.5 / 12 ms |
+| Delta read after one job write, warm median                 |     256 / 263 ms |             77 / 92 ms |
+| Stream frame after a job write                              |           696 KB |                  27 KB |
+| Stream frame after a message                                |           696 KB |                 185 KB |
+
+Health requests that overlapped a scheduler pass had a p95 below 50 ms in every scenario, with at most 15 such samples per run, except one 77 ms open-loop sample during a queue Stop. Requests outside passes had a p95 of 0.5–10.6 ms. The delta read after a job write still exceeds its 60 ms goal. Rebuilding the jobs section takes about 21 ms and the queue projection about 15 ms; the rest is the remaining sections, the copy of uncached fields and the delta. One of 32 board actions was followed by a 103 ms block. In a separate attributed run, the longest blocks after actions overlapped these workspace rebuilds.
+
+Queue admission returned the same answer for every lane in both builds in three states. Workspace payloads matched field by field, except the data directory and the creation times of the events the daemon records at startup.
