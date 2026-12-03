@@ -10,6 +10,7 @@ import { installSmokeCheck } from './smoke.ts';
 import { startPackagedDaemon, stopPackagedDaemon, ownsPackagedDaemon } from './packaged.ts';
 import { registerDesktopUpdates } from './updates/index.ts';
 import { installStartupTiming } from './startup.ts';
+import { runStartup } from './startup-sequence.ts';
 const createWindow = () => {
   const created = new BrowserWindow({
     width: 1440,
@@ -88,7 +89,7 @@ const openApp = (target: BrowserWindow) => {
     startupTimingInstalled = true;
     installStartupTiming(target, origin, () => daemonReadyMs);
   }
-  void target.loadURL(url);
+  return target.loadURL(url);
 };
 
 app.setName('Pitchcrew');
@@ -140,30 +141,37 @@ if (primaryInstance)
       if (process.platform === 'darwin') app.dock?.setIcon(appIcon);
       // The window and its local startup page come first; every later step reports to it.
       const startup = createWindow();
-      boot = installBootPage(startup.window, startupPage);
-      void startup.window.loadURL(startupPage).catch(() => {});
-      if (app.isPackaged) url = await startPackagedDaemon(process.resourcesPath, boot.phase);
-      daemonReadyMs = process.uptime() * 1000;
-      boot.phase({ id: 'updates' });
-      updates = await registerDesktopUpdates(
-        () => window,
-        () => new URL(url).origin,
-      );
-      daemonReady = true;
-      boot.phase({ id: 'permissions' });
-      installDesktopPermissions(
-        session.defaultSession,
-        () => window,
-        () => new URL(url).origin,
-      );
-      boot.phase({ id: 'browsers' });
-      nativeBrowsers = await startNativeBrowsers(
-        () => window,
-        () => new URL(url).origin,
-      );
-      boot.phase({ id: 'open' });
-      await startup.smokeReady;
-      if (!startup.window.isDestroyed()) openApp(startup.window);
+      const page = installBootPage(startup.window, startupPage);
+      boot = page;
+      await runStartup({
+        showStartupPage: () => startup.window.loadURL(startupPage),
+        prepare: async () => {
+          if (app.isPackaged) url = await startPackagedDaemon(process.resourcesPath, page.phase);
+          daemonReadyMs = process.uptime() * 1000;
+          page.phase({ id: 'updates' });
+          updates = await registerDesktopUpdates(
+            () => window,
+            () => new URL(url).origin,
+          );
+          daemonReady = true;
+          page.phase({ id: 'permissions' });
+          installDesktopPermissions(
+            session.defaultSession,
+            () => window,
+            () => new URL(url).origin,
+          );
+          page.phase({ id: 'browsers' });
+          nativeBrowsers = await startNativeBrowsers(
+            () => window,
+            () => new URL(url).origin,
+          );
+          page.phase({ id: 'open' });
+          await startup.smokeReady;
+        },
+        openApp: async () => {
+          if (!startup.window.isDestroyed()) await openApp(startup.window);
+        },
+      });
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
@@ -222,7 +230,7 @@ app.on('second-instance', () => {
   window?.focus();
 });
 app.on('activate', () => {
-  if (daemonReady && !BrowserWindow.getAllWindows().length) openApp(createWindow().window);
+  if (daemonReady && !BrowserWindow.getAllWindows().length) void openApp(createWindow().window);
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
