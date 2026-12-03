@@ -1,6 +1,6 @@
 # Pitchcrew landing page
 
-The standalone public site lives in `packages/landing`, using Next.js App Router, React, strict TypeScript, Tailwind CSS, Base UI/shadcn primitives, Motion and locally served fonts. It does not connect to the local daemon. Vercel deployment is deferred.
+The standalone public site lives in `packages/landing`, using Next.js App Router, React, strict TypeScript, Tailwind CSS, Base UI/shadcn primitives, Motion and locally served fonts. It does not connect to the local daemon. Vercel hosts the site.
 
 ## Brief
 
@@ -66,9 +66,11 @@ The application schema reports the real free-app offer and separate AI provider 
 
 After deployment, verify the canonical URL and sitemap on the public domain, add that domain to Google Search Console, and submit `/sitemap.xml`. Search Console ownership and submission require the eventual domain; they are not provisioned by local development.
 
-## Later deployment
+## Vercel deployment
 
-In Vercel, select `packages/landing` as the project root and the Next.js framework preset. The package's committed `vercel.json` pins `npx --yes bun@1.4.4 install --frozen-lockfile` as the Install Command so the repository's root `bun.lock` is respected, and `npx --yes bun@1.4.4 run build` as the Build Command from that package. Vercel's [Bun version guidance](https://vercel.com/kb/guide/how-to-pin-a-specific-bun-version-for-vercel-builds) uses an explicit version in the command; this project bootstraps that binary with npm's `npx` before running Bun; do not assume `.bun-version` alone pins the hosted build. Keep the Node build runtime configured for the supported Next.js engine. Supply `NEXT_PUBLIC_SITE_URL` with the final HTTPS origin for canonical metadata, robots and sitemap. Rebuild after changing that build-time variable. Without it the page intentionally stays out of search results. No domain or deployment is provisioned by the initial build.
+In Vercel, select `packages/landing` as the project root and the Next.js framework preset. The package's committed `vercel.json` pins `npx --yes bun@1.4.4 install --frozen-lockfile` as the Install Command so the repository's root `bun.lock` is respected, and `npx --yes bun@1.4.4 run build` as the Build Command from that package. Vercel's [Bun version guidance](https://vercel.com/kb/guide/how-to-pin-a-specific-bun-version-for-vercel-builds) uses an explicit version in the command; this project bootstraps that binary with npm's `npx` before running Bun; do not assume `.bun-version` alone pins the hosted build. Keep the Node build runtime configured for the supported Next.js engine. Supply `NEXT_PUBLIC_SITE_URL` with the final HTTPS origin for canonical metadata, robots and sitemap. Rebuild after changing that build-time variable. Without it the page intentionally stays out of search results.
+
+Enable Vercel's **Skip deployment** project setting for unaffected workspaces. The committed Ignored Build Step also skips previews when the full branch diff has no changes to `packages/landing`, `packages/design-system`, root Bun install inputs (`package.json`, `bun.lock`, `bunfig.toml`) or dependency patches. It compares feature branches with `dev` and `dev` with `main`. Update the path list in `packages/landing/ignore-preview-build.ts` when adding a landing build dependency. If Git cannot determine the diff, the preview builds. Vercel can report a skip to GitHub. The Ignored Build Step applies only to previews, and GitHub Actions CI builds the landing site independently.
 
 ## Screenshots
 
