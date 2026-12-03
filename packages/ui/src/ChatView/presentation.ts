@@ -3,6 +3,16 @@ import type { Card, Role, Snapshot, Conversation } from '@pitchcrew/core';
 import { conversationQueue, queueNeedsResume } from './queue-presentation.ts';
 import { runtimeUsable } from '@/lib/runtimes.ts';
 
+/** Enabled agents other than the lead whose runtime is installed or still being checked. */
+export const delegateCandidates = (data: Snapshot, leadId: string) =>
+  data.roles.filter(
+    (role) =>
+      role.id !== leadId &&
+      !role.retiredAt &&
+      role.enabled &&
+      runtimeUsable(data.runtimes, role.runtime),
+  );
+
 export const leadIsUnavailable = (
   data: Snapshot,
   conversation: Conversation | undefined,
