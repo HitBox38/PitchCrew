@@ -77,8 +77,6 @@ export interface CrewContext {
   runtimesPending?: boolean;
   /** The first runtime check after startup; settles, never rejects. */
   runtimeCheck?: Promise<void>;
-  /** Runtimes whose startup check timed out, with the timer of their one recheck. */
-  runtimeRetries?: Map<RuntimeId, ReturnType<typeof setTimeout>>;
   runtimeMaintenance: import('../runtime-maintenance/index.ts').RuntimeMaintenance;
   runtimeSetup: import('../runtime-setup/index.ts').RuntimeSetupManager;
   runtimeAuth: import('../runtime-setup/auth.ts').RuntimeAuthManager;

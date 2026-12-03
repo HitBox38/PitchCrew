@@ -23,7 +23,7 @@ import type { CrewContext } from '../crew/types.ts';
 import { RuntimeMaintenanceStore } from './store.ts';
 import { RuntimeHeldError, runtimeBusyReasons } from './availability.ts';
 import { executeRuntimeUpdate } from './update.ts';
-import { commitRuntimeHealth, latestRuntimeCheck } from '../crew/models.ts';
+import { startRuntimeCheck } from '../crew/models.ts';
 
 type Configuration = Pick<RuntimeConfiguration, 'runtime' | 'model'>;
 const authenticationTtl = 5 * 60_000;
@@ -154,7 +154,6 @@ export class RuntimeMaintenance {
   };
   held = (config: Configuration) => {
     if (this.limit(config.runtime)) return true;
-    if (this.context().runtimeRetries?.has(config.runtime)) return true;
     if (this.context().runtimes.some((entry) => entry.id === config.runtime && entry.checking))
       return true;
     if (this.isUpdating(config.runtime)) return true;
@@ -241,24 +240,18 @@ export class RuntimeMaintenance {
     const context = this.context();
     if (context.closing || this.controller.signal.aborted)
       throw new RuntimeHeldError('The workspace is closing.');
-    // A launch never relies on saved health: wait for the first check after startup, and hold
-    // a runtime whose current check (a startup check or a Recheck) has not answered yet.
-    if (context.runtimesPending && context.runtimeCheck) {
+    // A launch never relies on saved health: a runtime without an answer in this process waits
+    // for the startup check and launches only if that check found it.
+    const runtime = () => context.runtimes.find((entry) => entry.id === config.runtime);
+    if (runtime()?.checking) {
       await context.runtimeCheck;
-      if (!context.runtimes.some((entry) => entry.id === config.runtime && entry.available))
+      if (runtime()?.checking)
+        throw new RuntimeHeldError(
+          'This runtime is being checked. Your work can resume when the check finishes.',
+        );
+      if (!runtime()?.available)
         throw new Error('This runtime is not installed. Check Crew settings.');
     }
-    if (
-      context.runtimesPending ||
-      context.runtimes.some((entry) => entry.id === config.runtime && entry.checking)
-    )
-      throw new RuntimeHeldError(
-        'This runtime is being checked. Your work can resume when the check finishes.',
-      );
-    if (context.runtimeRetries?.has(config.runtime))
-      throw new RuntimeHeldError(
-        'This runtime did not answer in time. It is checked again shortly.',
-      );
     const limit = this.limit(config.runtime);
     if (limit) throw new RuntimeLimitError(limit);
     if (this.isUpdating(config.runtime))
@@ -347,12 +340,15 @@ export class RuntimeMaintenance {
     this.store.save();
     const request = Promise.resolve()
       .then(async () => {
-        await this.scope(() => this.host.detect(this.context()));
+        // An automatic check joins the startup check instead of replacing its timeout policy.
+        const startup = this.context().runtimesPending && this.context().runtimeCheck;
+        await (automatic && startup ? startup : this.scope(() => this.host.detect(this.context())));
         return Promise.all(
           this.context()
             .runtimes.filter(
               (runtime) =>
                 runtime.id !== 'demo' &&
+                !runtime.checking &&
                 (runtime.available || !!runtime.version) &&
                 !this.isUpdating(runtime.id),
             )
@@ -525,9 +521,9 @@ export class RuntimeMaintenance {
       };
       update.canUpdate = false;
       this.clearAuthentication(update.id);
-      const latest = latestRuntimeCheck(this.context(), update.id);
+      const check = startRuntimeCheck(this.context(), update.id);
       const health = await this.scope(() => adapters[update.id].detect());
-      if (latest()) commitRuntimeHealth(this.context(), update.id, health);
+      check.health(health);
       this.store.save();
     }
     // Installer ownership lookups are independent and may spawn bounded metadata commands.

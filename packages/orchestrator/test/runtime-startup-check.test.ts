@@ -243,27 +243,98 @@ it('holds a runtime whose check is still running after another runtime check fai
   turns[0].complete();
 });
 
-it('holds a runtime until a Recheck that superseded its startup check finishes', async () => {
+it('lets work launch on the first answer while a later Recheck is still running', async () => {
   const startup = deferred<RuntimeHealth>();
   const recheck = deferred<RuntimeHealth>();
   vi.spyOn(adapters.demo, 'detect')
     .mockReturnValueOnce(startup.promise)
     .mockReturnValueOnce(recheck.promise);
   const turns = heldTurns();
-  const { request, daemon, context } = await start();
+  const { request, daemon } = await start();
   const rechecked = daemon.service.runtimeModels('demo', true);
   await expect.poll(() => vi.mocked(adapters.demo.detect).mock.calls.length).toBe(2);
+  // The older startup check answers first. Once a runtime has an answer, a Recheck in progress
+  // holds nothing, as before checks moved after startup.
   startup.resolve(health('demo', true, 'Built in'));
   await daemon.service.runtimesChecked();
-  expect(context.runtimesPending).toBe(false);
   await request('/conversations/writer/messages', 'POST', { content: 'Fixture.' });
-  await afterTick();
-  expect(turns).toHaveLength(0);
-  expect(await queueReason(request)).toBe('Checking runtimes…');
-  recheck.resolve(health('demo', true, 'Built in'));
-  await rechecked;
   await expect.poll(() => turns.length).toBe(1);
   turns[0].complete();
+  recheck.resolve(health('demo', true, 'Built in'));
+  await rechecked;
+});
+
+it('keeps the last answer when a later Recheck fails, as before checks moved after startup', async () => {
+  vi.spyOn(adapters.demo, 'detect')
+    .mockResolvedValueOnce(health('demo', true, 'Built in'))
+    .mockRejectedValueOnce(new Error('Fixture probe failure.'));
+  const { daemon, runtime } = await start();
+  await daemon.service.runtimesChecked();
+  await expect(daemon.service.runtimeModels('demo', true)).rejects.toThrow(
+    'Fixture probe failure.',
+  );
+  expect(await runtime('demo')).toMatchObject({ available: true });
+  expect((await runtime('demo')).checking).toBeUndefined();
+});
+
+it('ends the check of a timed-out runtime once its executable setup verifies it', async () => {
+  vi.spyOn(adapters.codex, 'detect')
+    .mockResolvedValueOnce({ ...health('codex', false), timedOut: true })
+    .mockResolvedValue(health('codex', true, '2.0.0'));
+  const { daemon, request, runtime } = await start({
+    codex: { available: true, version: '1.0.0', checkedAt },
+  });
+  await daemon.service.runtimesChecked();
+  expect((await runtime('codex')).checking).toBe(true);
+  expect((await request('/runtimes/codex/setup', 'PUT', { executable: null })).response.ok).toBe(
+    true,
+  );
+  expect(await runtime('codex')).toMatchObject({ available: true, version: '2.0.0' });
+  expect((await runtime('codex')).checking).toBeUndefined();
+});
+
+it('lets an automatic update check join the startup check instead of replacing it', async () => {
+  const startup = deferred<RuntimeHealth>();
+  const timedOut = { ...health('codex', false), timedOut: true };
+  vi.spyOn(adapters.codex, 'detect')
+    .mockReturnValueOnce(startup.promise)
+    .mockResolvedValue(timedOut);
+  const { daemon, runtime } = await start({
+    codex: { available: true, version: '1.0.0', checkedAt },
+  });
+  const manager = daemon.service.runtimeMaintenance;
+  manager.enabled = true;
+  vi.spyOn(manager.host, 'resolve').mockRejectedValue(new Error('Fixture resolve.'));
+  vi.spyOn(manager.host, 'latest').mockResolvedValue('1.0.0');
+  const sweep = manager.check(true);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(adapters.codex.detect).toHaveBeenCalledOnce();
+  startup.resolve(timedOut);
+  await sweep;
+  // The startup timeout policy still applies: the saved entry stays and is checked once more.
+  expect(await runtime('codex')).toMatchObject({ version: '1.0.0', checking: true });
+});
+
+it('does not publish a model list for a runtime version that a newer check replaced', async () => {
+  const listing = deferred<{ value: string; label: string }[]>();
+  vi.spyOn(adapters.codex, 'detect')
+    .mockResolvedValueOnce(health('codex', true, '1.0.0'))
+    .mockResolvedValueOnce(health('codex', true, '1.0.0'))
+    .mockResolvedValue(health('codex', true, '2.0.0'));
+  vi.spyOn(adapters.codex, 'listModels').mockReturnValueOnce(listing.promise);
+  const { daemon, context, runtime } = await start({
+    codex: { available: true, version: '1.0.0', checkedAt },
+  });
+  await daemon.service.runtimesChecked();
+  const models = daemon.service.runtimeModels('codex', true);
+  await expect.poll(() => vi.mocked(adapters.codex.listModels!).mock.calls.length).toBe(1);
+  await daemon.service.detect();
+  listing.resolve([{ value: 'fixture-old-model', label: 'Fixture old model' }]);
+  await models;
+  expect(context.modelCatalogs.has('codex')).toBe(false);
+  expect((await runtime('codex')).models.map((model) => model.value)).not.toContain(
+    'fixture-old-model',
+  );
 });
 
 it('keeps newer Recheck health and its model catalog when an older startup check finishes last', async () => {
@@ -310,21 +381,17 @@ it('releases a timed-out runtime as soon as a Recheck answers', async () => {
   const config = { runtime: 'codex' as const, model: '' };
   expect(context.runtimeMaintenance.held(config)).toBe(true);
   await daemon.service.runtimeModels('codex', true);
-  expect(context.runtimeRetries?.has('codex')).toBe(false);
+  expect(context.runtimes.find((entry) => entry.id === 'codex')?.checking).toBeUndefined();
   expect(context.runtimeMaintenance.held(config)).toBe(false);
 });
 
-it('changes the workspace validator when only the pending or held runtime state changes', async () => {
+it('changes the workspace validator when only the pending runtime state changes', async () => {
   const { context } = await start();
   await context.runtimeCheck;
   const settled = await snapshotRevision(context);
   // Saved health and the runtime list can stay the same while the queue's reason changes.
   context.runtimesPending = true;
-  const pending = await snapshotRevision(context);
-  expect(pending).not.toBe(settled);
-  context.runtimesPending = false;
-  context.runtimeRetries = new Map([['codex', setTimeout(() => {}, 0)]]);
   expect(await snapshotRevision(context)).not.toBe(settled);
-  context.runtimeRetries.clear();
+  context.runtimesPending = false;
   expect(await snapshotRevision(context)).toBe(settled);
 });

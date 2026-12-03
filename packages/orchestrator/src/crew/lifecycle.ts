@@ -309,7 +309,6 @@ export const snapshot = async (
 export const close = async (context: CrewContext): Promise<void> => {
   context.closing = true;
   clearInterval(context.schedulerTimer);
-  for (const timer of context.runtimeRetries?.values() ?? []) clearTimeout(timer);
   context.modelController.abort();
   context.jobSources.close();
   for (const run of runsWithStatus(context.board, ['running']).filter((r) => r.threadId)) {

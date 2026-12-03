@@ -22,7 +22,7 @@ import {
 } from '@pitchcrew/adapters';
 import type { CrewContext } from '../crew/types.ts';
 import { drainConversationQueue } from '../crew/conversation-queue.ts';
-import { commitRuntimeHealth, latestRuntimeCheck } from '../crew/models.ts';
+import { startRuntimeCheck } from '../crew/models.ts';
 import { runtimeSignInFailure } from './auth-errors.ts';
 
 export const runtimeAuthHost = {
@@ -320,9 +320,9 @@ export class RuntimeAuthManager {
       entry.state.detail = 'Checking native account readiness…';
       this.invalidate(runtime);
       invalidated = true;
-      const latest = latestRuntimeCheck(context, runtime);
+      const check = startRuntimeCheck(context, runtime);
       const health = await this.host.detect(runtime);
-      if (latest()) commitRuntimeHealth(context, runtime, health);
+      check.health(health);
       const authentication = await context.runtimeMaintenance.authenticate(
         { runtime, model: '' },
         true,
