@@ -235,3 +235,24 @@ Each run used its own copy of a working board (about 2,200 runs, 770 chat reques
 Health requests that overlapped a scheduler pass had a p95 below 50 ms in every scenario, with at most 15 such samples per run, except one 77 ms open-loop sample during a queue Stop. Requests outside passes had a p95 of 0.5–10.6 ms. The delta read after a job write still exceeds its 60 ms goal. Rebuilding the jobs section takes about 21 ms and the queue projection about 15 ms; the rest is the remaining sections, the copy of uncached fields and the delta. One of 32 board actions was followed by a 103 ms block. In a separate attributed run, the longest blocks after actions overlapped these workspace rebuilds.
 
 Queue admission returned the same answer for every lane in both builds in three states. Workspace payloads matched field by field, except the data directory and the creation times of the events the daemon records at startup.
+
+The action scenario could not send the planned five Evaluate fit and one Review packet per window: the board copy had four jobs that accepted Evaluate fit and one that accepted Review packet, and an action already pending on a job is rejected. Every run of both builds sent the same 16 actions: 4 Evaluate fit, 1 Review packet and 1 Draft in the first (cold) window, 6 Draft in the second and 4 Draft in the third. The open-loop probe records a missed send when the client process itself sends more than one 50 ms period late, so it measures load on the measuring machine rather than on the daemon. 26 of the 28 runs had none; one base run (frame publishes) and one changed run (board actions) had one each.
+
+### After review
+
+Cached sections and entity lists are now frozen when they are built (`crew/frozen.ts`). Each cached section is checked and rebuilt inside one SQLite read transaction. The transcript revision is read in the same transaction as the previews it labels. The scheduler also wakes when an authentication hold or a postponed routine's window ends, and checks as soon as it starts. Freezing walks each rebuilt value once without allocating. On the same board copy it added 1.5 ms to a 19 ms jobs rebuild, 0.9 ms to a 7 ms chat request rebuild, 0.2–0.3 ms to tasks, questions and message sections, and 0.9 ms to a full reload of the run list. It replaced a 7 ms copy of the run list on every run change. Under Bun, frozen arrays are slower to iterate. On these sections, serialization stayed within run-to-run noise, and the delta after one job write grew by about 1 ms (10.1 to 11.1 ms).
+
+The scenarios ran again, alternating the build before these fixes with the build after them, with the first freeze walk (`Object.values`, about 1.75× the cost of the final walk).
+
+| Measure                                             |  Before fixes |   After fixes |
+| --------------------------------------------------- | ------------: | ------------: |
+| Blocked event loop, idle                            |  0.46 / 0.08% |  0.10 / 0.16% |
+| Blocked event loop, one reply streaming             |  0.08 / 0.09% |  0.09 / 0.13% |
+| Blocked event loop, live run with writes            |  0.91 / 0.80% |  0.80 / 0.92% |
+| `/api/health` p95, sequential, idle to actions      |    0.5–1.4 ms |    0.5–1.2 ms |
+| `/api/health` p95, open loop, idle to actions       |    1.7–3.7 ms |    1.8–4.0 ms |
+| Delta reload after a board action, median by window |     81–187 ms |     96–182 ms |
+| Delta read after one job write, warm median         |    71 / 83 ms |    90 / 72 ms |
+| Queue admission check for the newest lane           | 8.2 / 10.2 ms | 10.7 / 6.7 ms |
+
+Queue admission answered identically on every lane in three states, and workspace payloads matched with the same two exceptions. With the first walk, queue Stop exceeded its 100 ms goal at p95 in four of eight runs (110–135 ms). In one interleaved block it measured 82–95 ms, against 74–86 ms for a build with freezing removed. With the final walk, Stop measured 72–91 ms at p95 against 74–98 ms before the fixes, over 3 and 8 runs. Two runs disturbed by other load on the machine (blocked 14–21%, with 12 and 25 missed client sends) were left out. The delta read after one job write still misses its 60 ms goal. The two builds' run-to-run spread is larger than their difference. It is left to a later change to the jobs section, as is the single 103 ms block after a cold action.
