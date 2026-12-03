@@ -98,7 +98,7 @@ try {
   const { plan } = await prepareDaemon({
     settings,
     platform: currentPlatform(),
-    health: () => probeDaemon(settings.port),
+    health: (timeout) => probeDaemon(settings.port, timeout),
     serviceStatus: async () => (service ? service.status() : null),
     startService: async () => service?.start(),
     spawnDaemon,

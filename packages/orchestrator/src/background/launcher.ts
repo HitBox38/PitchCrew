@@ -21,6 +21,8 @@ export const planDaemon = (
   return { action: 'spawn' };
 };
 
+const probeTimeout = 1000;
+
 /** Finds, starts or spawns the daemon for the desktop window and waits until it is ready. */
 export const prepareDaemon = async (deps: LauncherDeps) => {
   const now = deps.now ?? (() => performance.now());
@@ -36,6 +38,7 @@ export const prepareDaemon = async (deps: LauncherDeps) => {
    * The daemon must answer within the budget. After that, the deadline moves with every advance
    * (a new phase or higher progress), so a slow phase that keeps advancing never times out and a
    * stuck one fails one budget after its last advance. A probe without an answer advances nothing.
+   * Sleeps and probes end by the deadline, and an answer that arrives after it is not accepted.
    */
   const waitForDaemon = async (
     first: DaemonHealth | null,
@@ -48,6 +51,7 @@ export const prepareDaemon = async (deps: LauncherDeps) => {
     let deadline = now() + budget;
     let last: DaemonBootPhase | undefined;
     for (let health = first; ;) {
+      if (now() >= deadline) throw new DaemonWaitTimeout();
       if (health) {
         if (health.ready !== false) return;
         const phase = health.phase ?? { id: 'starting' };
@@ -57,14 +61,19 @@ export const prepareDaemon = async (deps: LauncherDeps) => {
         report(phase);
       }
       if (code !== undefined) throw new Error(`The local daemon exited (${code}).`);
-      if (now() >= deadline) throw new DaemonWaitTimeout();
-      await Promise.race([deps.sleep(200), exited]);
+      await Promise.race([deps.sleep(Math.min(200, deadline - now())), exited]);
+      const remaining = deadline - now();
       health =
-        code === undefined ? await Promise.race([deps.health(), exited.then(() => null)]) : null;
+        code === undefined && remaining > 0
+          ? await Promise.race([
+              deps.health(Math.min(probeTimeout, remaining)),
+              exited.then(() => null),
+            ])
+          : null;
     }
   };
   report({ id: 'probe' });
-  const health = await deps.health();
+  const health = await deps.health(probeTimeout);
   const service = health ? null : await deps.serviceStatus().catch(() => null);
   const plan = planDaemon(health, service, deps.settings, deps.platform);
   if (plan.action === 'reuse') {
@@ -133,7 +142,8 @@ export const stopsOnExit = (plan: DaemonPlan) => plan.action === 'spawn';
 export interface LauncherDeps {
   settings: DaemonSettings;
   platform: BackgroundServicePlatform | null;
-  health(): Promise<DaemonHealth | null>;
+  /** Answers null when the daemon gives no health answer within `timeoutMs`. */
+  health(timeoutMs: number): Promise<DaemonHealth | null>;
   serviceStatus(): Promise<ServiceView | null>;
   startService(): Promise<void>;
   /** A spawned daemon; an early exit fails the wait at once. */

@@ -190,6 +190,34 @@ describe('desktop launcher boot phases', () => {
     expect(stuck.clock.now).toBe(120_000);
   });
 
+  it('bounds each sleep and probe by the remaining budget and never runs past it', async () => {
+    let calls = 0;
+    const timeouts: { timeout: number; remaining: number }[] = [];
+    // Every probe after the first takes 150 ms and the phase never advances.
+    const slow: ReturnType<typeof deps> = deps({}, []);
+    slow.health = vi.fn(async (timeout?: number) => {
+      if (++calls > 1) {
+        timeouts.push({ timeout: timeout ?? Infinity, remaining: 120_000 - slow.clock.now });
+        slow.clock.now += Math.min(150, timeout ?? 150);
+      }
+      return booting('board');
+    });
+    await expect(prepareDaemon(slow)).rejects.toThrow('running daemon did not become ready');
+    expect(slow.clock.now).toBe(120_000);
+    for (const { timeout, remaining } of timeouts) expect(timeout).toBeLessThanOrEqual(remaining);
+  });
+
+  it('does not accept an answer that arrives after the deadline', async () => {
+    // A probe that starts just before the deadline and answers ready just after it.
+    const late: ReturnType<typeof deps> = deps({}, []);
+    late.health = vi.fn(async () => {
+      if (late.clock.now < 119_500) return booting('board');
+      late.clock.now += 1000;
+      return ready;
+    });
+    await expect(prepareDaemon(late)).rejects.toThrow('running daemon did not become ready');
+  });
+
   it('fails at once with the exit code when the spawned daemon exits', async () => {
     const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
     const launcher = deps(
