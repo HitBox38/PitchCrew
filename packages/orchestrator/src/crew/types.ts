@@ -92,7 +92,7 @@ export interface CrewContext {
   chatUpdate(includeMessages: boolean): ChatStreamUpdate;
   subscribeChat(listener: (messagesChanged: boolean) => void): () => void;
   publishChat(messagesChanged?: boolean): void;
-  initialize(seedSkills?: boolean): Promise<void>;
+  initialize(seedSkills?: boolean, deferRuntimeCheck?: boolean): Promise<void>;
   detect(): Promise<RuntimeInfo[]>;
   runtimeModels(id: RuntimeId, refresh?: boolean): Promise<RuntimeModelCatalog>;
   snapshot(options?: SnapshotOptions): Promise<Snapshot>;

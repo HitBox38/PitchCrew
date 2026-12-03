@@ -3,7 +3,7 @@ import { snapshotBriefConfirmed } from '@/lib/job-step.ts';
 import { cardLifecycle } from '@pitchcrew/core/lifecycles';
 import type { Card, CardState, Snapshot } from '@pitchcrew/core';
 import { workflowSeat } from '@pitchcrew/core/states';
-import { isolatesApplications } from '@/lib/runtimes.ts';
+import { isolatesApplications, runtimeUsable } from '@/lib/runtimes.ts';
 import type { CrewShortcut } from './types.ts';
 
 export const quickStatuses = (state: CardState): CardState[] => {
@@ -47,7 +47,7 @@ export const seatBlocker = (
   if (!role) return `Enable an agent in the ${seat} seat in Crew.`;
   if (!isolatesApplications(data.runtimes, role.runtime))
     return 'Choose a runtime that supports isolated application work in Crew.';
-  if (!data.runtimes.some((runtime) => runtime.id === role.runtime && runtime.available))
+  if (!runtimeUsable(data.runtimes, role.runtime))
     return 'Install this agent’s runtime in Settings.';
   if (!data.profile.some((note) => note.content.trim()))
     return 'Add your profile notes before starting the crew.';

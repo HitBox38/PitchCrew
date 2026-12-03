@@ -1,6 +1,7 @@
 import { adapters, discoverModels, suggestedModels } from '@pitchcrew/adapters';
 import {
   type RuntimeAdapter,
+  type RuntimeHealth,
   type RuntimeId,
   type RuntimeInfo,
   type RuntimeModelCatalog,
@@ -48,8 +49,48 @@ const saveLastHealth = (context: CrewContext, entries: RuntimeInfo[]) => {
 };
 
 /**
+ * Writes the result of a runtime's current check. Work may launch on it from now on, so it ends
+ * the runtime's startup hold and its pending timeout recheck. Callers check the generation first.
+ */
+const commitRuntime = (context: CrewContext, entry: RuntimeInfo, save: boolean) => {
+  const { checking: _, ...checked } = entry;
+  writeRuntime(context, checked);
+  const retry = context.runtimeRetries?.get(entry.id);
+  if (retry !== undefined) {
+    clearTimeout(retry);
+    context.runtimeRetries!.delete(entry.id);
+  }
+  if (save && !entry.timedOut) saveLastHealth(context, [checked]);
+};
+
+/** Commits health from an update, recovery or sign-in check that is still the latest one. */
+export const commitRuntimeHealth = (context: CrewContext, id: RuntimeId, health: RuntimeHealth) => {
+  const known = context.runtimes.find((runtime) => runtime.id === id);
+  if (known) commitRuntime(context, { ...known, ...health }, true);
+};
+
+/** A check that failed leaves an unchecked runtime unavailable instead of on its saved health. */
+const failCheck = (context: CrewContext, adapter: RuntimeAdapter) => {
+  const known = context.runtimes.find((runtime) => runtime.id === adapter.id);
+  if (known && !known.checking) return;
+  commitRuntime(
+    context,
+    {
+      id: adapter.id,
+      available: false,
+      version: known?.version ?? '',
+      detail: 'Pitchcrew could not check this runtime. Recheck it in Settings > Runtimes.',
+      ...traits(adapter),
+      ...suggestedModels(adapter),
+    },
+    false,
+  );
+};
+
+/**
  * Shows the last-known runtimes while the first check runs after startup, without starting a
- * process. Saved health is for display only: queues, routines and launches wait for that check.
+ * process. Saved health is for display only: queues, routines and launches wait for that check,
+ * and a runtime without saved health shows as being checked, not as missing.
  */
 export const restoreRuntimes = (context: CrewContext) => {
   const saved = context.runtimeMaintenance.store.state.lastHealth;
@@ -60,19 +101,25 @@ export const restoreRuntimes = (context: CrewContext) => {
       available: health?.available ?? false,
       version: health?.version ?? '',
       detail: 'Checking…',
+      checking: true,
       ...traits(adapter),
       ...suggestedModels(adapter, undefined, health?.version),
     };
   });
   context.runtimesPending = true;
+  context.runtimeCheck = undefined;
 };
 
 /**
- * The first runtime check after startup, in the background. Work waits for it; the scheduler's
- * next tick then drains it in its saved order, as it did before the check moved. A runtime whose check times out keeps its last-known entry, cannot launch and is
- * checked once more after a minute; only a second timeout marks it unavailable.
+ * Starts the first runtime check after startup in the background, once; later calls return it.
+ * Work waits for it; the scheduler's next tick then drains in saved order. Each runtime stays
+ * held until a current check of it answers: one whose check failed becomes unavailable, and one
+ * whose check timed out keeps its last-known entry, cannot launch and is checked once more after
+ * a minute; only a second timeout marks it unavailable.
  */
-export const checkRuntimesAfterStartup = (context: CrewContext) => {
+export const checkRuntimesAfterStartup = (context: CrewContext): Promise<void> => {
+  if (context.closing || !context.runtimesPending || context.runtimeCheck)
+    return context.runtimeCheck ?? Promise.resolve();
   const check: Promise<void> = checkRuntimes(context, runtimeAdapters(context), true)
     .catch(() => {})
     .finally(() => {
@@ -102,12 +149,21 @@ const checkRuntimes = async (
   list: RuntimeAdapter[],
   startup: boolean | 'retry' = false,
 ) => {
-  const fresh: RuntimeInfo[] = [];
-  await Promise.all(
+  const fresh: { entry: RuntimeInfo; latest: () => boolean }[] = [];
+  const failures: unknown[] = [];
+  // Every check settles before the batch does, so one failure cannot release the others.
+  await Promise.allSettled(
     list.map(async (adapter) => {
       const latest = latestRuntimeCheck(context, adapter.id);
-      const entry = await checkRuntime(context, adapter);
-      if (!latest()) return;
+      let entry: RuntimeInfo | undefined;
+      try {
+        entry = await checkRuntime(context, adapter, latest);
+      } catch (error) {
+        failures.push(error);
+        if (latest()) failCheck(context, adapter);
+        return;
+      }
+      if (!entry || !latest()) return;
       if (entry.timedOut && startup === true) {
         retryAfterTimeout(context, adapter);
         const known = context.runtimes.find((runtime) => runtime.id === adapter.id);
@@ -119,37 +175,47 @@ const checkRuntimes = async (
         return;
       }
       if (entry.timedOut && startup === 'retry') {
-        writeRuntime(context, {
-          ...entry,
-          detail: 'Did not answer in time. Recheck in Settings > Runtimes.',
-        });
+        commitRuntime(
+          context,
+          { ...entry, detail: 'Did not answer in time. Recheck in Settings > Runtimes.' },
+          false,
+        );
         return;
       }
-      writeRuntime(context, entry);
-      if (!entry.timedOut) fresh.push(entry);
+      commitRuntime(context, entry, false);
+      if (!entry.timedOut) fresh.push({ entry, latest });
     }),
   );
   const order = Object.keys(adapters);
   context.runtimes = context.runtimes.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  saveLastHealth(context, fresh);
+  // A Recheck that finished during the batch has saved newer health; keep it.
+  saveLastHealth(
+    context,
+    fresh.filter(({ latest }) => latest()).map(({ entry }) => entry),
+  );
+  // A first run or Recheck all reports the failure; background checks leave it on the runtime.
+  if (startup === false && failures.length) throw failures[0];
 };
 
+/** Checks one runtime; undefined when a newer check superseded it or an update owns it. */
 const checkRuntime = async (
   context: CrewContext,
   adapter: RuntimeAdapter,
-): Promise<RuntimeInfo> => {
+  latest: () => boolean,
+): Promise<RuntimeInfo | undefined> => {
   if (context.runtimeMaintenance.isUpdating(adapter.id))
-    return (
-      context.runtimes.find((entry) => entry.id === adapter.id) ?? {
-        // Startup may recover a surviving installer before this daemon has checked it.
-        id: adapter.id,
-        available: false,
-        version: '',
-        detail: 'This runtime is being set up or updated. Wait for verification.',
-        ...traits(adapter),
-        ...suggestedModels(adapter),
-      }
-    );
+    // The update verifies the runtime when it finishes; until then it stays held.
+    return context.runtimes.some((entry) => entry.id === adapter.id)
+      ? undefined
+      : {
+          // Startup may recover a surviving installer before this daemon has checked it.
+          id: adapter.id,
+          available: false,
+          version: '',
+          detail: 'This runtime is being set up or updated. Wait for verification.',
+          ...traits(adapter),
+          ...suggestedModels(adapter),
+        };
   const health = await context.runtimeMaintenance
     .metadata(adapter.id, () => adapter.detect())
     .catch(async (error: unknown) => {
@@ -169,6 +235,8 @@ const checkRuntime = async (
         },
       };
     });
+  // A superseded check must not invalidate the catalog a newer check already loaded.
+  if (!latest()) return undefined;
   const previous = context.runtimes.find((runtime) => runtime.id === adapter.id);
   if (previous?.version !== health.version || previous?.available !== health.available)
     context.modelCatalogs.delete(adapter.id);
@@ -205,15 +273,15 @@ const runtimeModelsPrepared = async (
   if (pending) return pending;
   const request = (async () => {
     if (refresh) {
-      const latest = latestRuntimeCheck(context, id);
-      const health = await adapters[id].detect();
       // A manual Recheck supersedes any startup check still running for this runtime.
-      if (latest()) {
-        context.runtimes = context.runtimes.map((runtime) =>
-          runtime.id === id ? { ...runtime, configurationError: undefined, ...health } : runtime,
-        );
-        saveLastHealth(context, [context.runtimes.find((runtime) => runtime.id === id)!]);
-      }
+      const latest = latestRuntimeCheck(context, id);
+      const health = await adapters[id].detect().catch((error: unknown) => {
+        if (latest()) failCheck(context, adapters[id]);
+        throw error;
+      });
+      const known = context.runtimes.find((runtime) => runtime.id === id);
+      if (latest() && known)
+        commitRuntime(context, { ...known, configurationError: undefined, ...health }, true);
     }
     const runtime = context.runtimes.find((entry) => entry.id === id);
     return discoverModels(

@@ -126,10 +126,10 @@ export const requestProblem = async (
         ? role
         : { ...role, ...thread.configurations[role.id] };
     // Saved health is for display only; nothing starts before the runtime has been checked.
-    if (context.runtimesPending || context.runtimeRetries?.has(config.runtime))
+    const runtime = context.runtimes.find((r) => r.id === config.runtime);
+    if (context.runtimesPending || runtime?.checking || context.runtimeRetries?.has(config.runtime))
       return 'Checking runtimes…';
-    if (!context.runtimes.some((r) => r.id === config.runtime && r.available))
-      return 'Install the assigned runtime in Settings.';
+    if (!runtime?.available) return 'Install the assigned runtime in Settings.';
     const prepare = card && preparesDraftBrief(request, role, card);
     preparingBrief ||= !!prepare;
     if (request.boardAction || prepare) {

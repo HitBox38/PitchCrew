@@ -2,7 +2,7 @@ import { adapters, compareRuntimeVersions, runtimeUpdateCompatible } from '@pitc
 import type { RuntimeId } from '@pitchcrew/core';
 import type { RuntimeMaintenance } from './index.ts';
 import { drainConversationQueue } from '../crew/conversation-queue.ts';
-import { latestRuntimeCheck } from '../crew/models.ts';
+import { commitRuntimeHealth, latestRuntimeCheck } from '../crew/models.ts';
 
 export const executeRuntimeUpdate = async (
   manager: RuntimeMaintenance,
@@ -84,10 +84,7 @@ export const executeRuntimeUpdate = async (
       throw new Error(
         'The installer finished, but the expected compatible version was not found on PATH.',
       );
-    if (latestCheck())
-      context.runtimes = context.runtimes.map((runtime) =>
-        runtime.id === id ? { ...runtime, ...health } : runtime,
-      );
+    if (latestCheck()) commitRuntimeHealth(context, id, health);
     context.modelCatalogs.delete(id);
     manager.clearAuthentication(id);
     await manager.authenticate({ runtime: id, model: '' }, true);
@@ -103,10 +100,7 @@ export const executeRuntimeUpdate = async (
     const context = manager.context();
     const latestCheck = latestRuntimeCheck(context, id);
     const health = await adapters[id].detect();
-    if (latestCheck())
-      context.runtimes = context.runtimes.map((runtime) =>
-        runtime.id === id ? { ...runtime, ...health } : runtime,
-      );
+    if (latestCheck()) commitRuntimeHealth(context, id, health);
     context.modelCatalogs.delete(id);
     update.installedVersion = health.version;
     if (!health.version) update.canUpdate = false;

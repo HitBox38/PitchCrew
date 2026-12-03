@@ -23,7 +23,7 @@ import type { CrewContext } from '../crew/types.ts';
 import { RuntimeMaintenanceStore } from './store.ts';
 import { RuntimeHeldError, runtimeBusyReasons } from './availability.ts';
 import { executeRuntimeUpdate } from './update.ts';
-import { latestRuntimeCheck } from '../crew/models.ts';
+import { commitRuntimeHealth, latestRuntimeCheck } from '../crew/models.ts';
 
 type Configuration = Pick<RuntimeConfiguration, 'runtime' | 'model'>;
 const authenticationTtl = 5 * 60_000;
@@ -155,6 +155,8 @@ export class RuntimeMaintenance {
   held = (config: Configuration) => {
     if (this.limit(config.runtime)) return true;
     if (this.context().runtimeRetries?.has(config.runtime)) return true;
+    if (this.context().runtimes.some((entry) => entry.id === config.runtime && entry.checking))
+      return true;
     if (this.isUpdating(config.runtime)) return true;
     const now = this.host.now();
     for (const [key, cached] of this.authentication) {
@@ -239,12 +241,20 @@ export class RuntimeMaintenance {
     const context = this.context();
     if (context.closing || this.controller.signal.aborted)
       throw new RuntimeHeldError('The workspace is closing.');
-    // A launch never relies on saved health: wait for the first check after startup.
+    // A launch never relies on saved health: wait for the first check after startup, and hold
+    // a runtime whose current check (a startup check or a Recheck) has not answered yet.
     if (context.runtimesPending && context.runtimeCheck) {
       await context.runtimeCheck;
       if (!context.runtimes.some((entry) => entry.id === config.runtime && entry.available))
         throw new Error('This runtime is not installed. Check Crew settings.');
     }
+    if (
+      context.runtimesPending ||
+      context.runtimes.some((entry) => entry.id === config.runtime && entry.checking)
+    )
+      throw new RuntimeHeldError(
+        'This runtime is being checked. Your work can resume when the check finishes.',
+      );
     if (context.runtimeRetries?.has(config.runtime))
       throw new RuntimeHeldError(
         'This runtime did not answer in time. It is checked again shortly.',
@@ -517,10 +527,7 @@ export class RuntimeMaintenance {
       this.clearAuthentication(update.id);
       const latest = latestRuntimeCheck(this.context(), update.id);
       const health = await this.scope(() => adapters[update.id].detect());
-      if (latest())
-        this.context().runtimes = this.context().runtimes.map((runtime) =>
-          runtime.id === update.id ? { ...runtime, ...health } : runtime,
-        );
+      if (latest()) commitRuntimeHealth(this.context(), update.id, health);
       this.store.save();
     }
     // Installer ownership lookups are independent and may spawn bounded metadata commands.

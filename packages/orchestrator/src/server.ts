@@ -151,7 +151,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     // Work starts after the first runtime check. Account probes can take seconds and are not
     // required to render the workspace or start the scheduler; every launch still joins the
     // same authentication request through guard(), and close() aborts and drains these probes.
-    void service.runtimesChecked().finally(() => {
+    void service.checkRuntimesAfterStartup().finally(() => {
       service.startScheduler();
       void service.runtimeMaintenance.initializeAuthentication().catch(() => {});
     });
@@ -196,7 +196,8 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   });
   try {
     boot?.phase('recovery');
-    await service.initialize(seedSkills);
+    // A daemon with an early listener checks runtimes once it serves the app.
+    await service.initialize(seedSkills, !!boot);
     boot?.phase('routes');
     await app.register(cookie);
     registerSessionSecurity(app, { ...options, analyticsHost: options.analytics?.host }, sessions);

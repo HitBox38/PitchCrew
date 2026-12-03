@@ -31,6 +31,11 @@ export interface RuntimeModelCatalog {
   modelDetail: string;
 }
 export interface RuntimeInfo extends RuntimeHealth, RuntimeModelCatalog {
+  /**
+   * Last-known health shown while this daemon's first check of the runtime runs. Nothing
+   * launches on it; composing and queueing treat the runtime as installed until the check answers.
+   */
+  checking?: boolean;
   usageLimit?: import('./run-limits.ts').RuntimeUsageLimit;
   /** Adapter traits copied by the daemon for the UI. Absent means false. */
   applicationIsolation?: boolean;

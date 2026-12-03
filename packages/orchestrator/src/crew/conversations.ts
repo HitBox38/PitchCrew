@@ -174,7 +174,10 @@ export const updateConversation = async (
       continue;
     const configuration = { ...context.board.get<Role>('role', roleId), ...override };
     if (
-      !context.runtimes.some((runtime) => runtime.id === configuration.runtime && runtime.available)
+      !context.runtimes.some(
+        (runtime) =>
+          runtime.id === configuration.runtime && (runtime.available || runtime.checking),
+      )
     )
       throw new Error('Choose an installed runtime.');
     const catalog = await context.runtimeModels(configuration.runtime);

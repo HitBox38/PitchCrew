@@ -49,6 +49,7 @@ import { checkRuntimesAfterStartup, restoreRuntimes } from './models.ts';
 export const initialize = async (
   context: CrewContext,
   seedSkills: boolean = true,
+  deferRuntimeCheck: boolean = false,
 ): Promise<void> => {
   context.initializing = true;
   const interruptedTasks: AgentTask[] = [];
@@ -183,12 +184,10 @@ export const initialize = async (
       if (status === 'failed') interruptedTasks.push(task);
     }
     // Runtime checks run after the app is usable, except on the first run, which recommends
-    // runtimes for the default roles it seeds, and before any health was saved, when every
-    // runtime would look missing and new messages would be refused. Recovery of an interrupted
-    // runtime update may still check that runtime here.
-    const firstRun =
-      missingRecommendedRoles(context) ||
-      !Object.keys(context.runtimeMaintenance.store.state.lastHealth).length;
+    // runtimes for the default roles it seeds. Without saved health (an upgrade from a version
+    // before it was saved) runtimes show as being checked. Recovery of an interrupted runtime
+    // update may still check that runtime here.
+    const firstRun = missingRecommendedRoles(context);
     if (firstRun) await context.detect();
     else restoreRuntimes(context);
     await context.runtimeMaintenance.recover();
@@ -227,7 +226,8 @@ export const initialize = async (
         });
     }
     reconcileExportApprovalQuestions(context, queuedChatRequests(context));
-    if (!firstRun) void checkRuntimesAfterStartup(context);
+    // The daemon starts the check once its listener serves the app; direct callers start it here.
+    if (!firstRun && !deferRuntimeCheck) void checkRuntimesAfterStartup(context);
   } finally {
     context.initializing = false;
   }
