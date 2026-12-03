@@ -90,10 +90,12 @@ export const useRemoteMcp = () => {
           trigger instanceof HTMLElement &&
           trigger !== document.body &&
           (document.activeElement === trigger || document.activeElement === document.body);
-        setUncertain(true);
-        setError(
-          `${cause instanceof Error ? cause.message : 'Request not confirmed.'} Check status before trying another change.`,
-        );
+        flushSync(() => {
+          setUncertain(true);
+          setError(
+            `${cause instanceof Error ? cause.message : 'Request not confirmed.'} Check status before trying another change.`,
+          );
+        });
       }
     } finally {
       pending.current = false;
