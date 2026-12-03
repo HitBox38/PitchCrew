@@ -4,6 +4,7 @@ import { uptime } from 'node:os';
 import { join } from 'node:path';
 import { lockFileName } from './paths.ts';
 import { withLockMutation } from './lock-mutation.ts';
+import type { DaemonHealth } from './launcher.ts';
 
 export const isProcessAlive = (pid: number) => {
   try {
@@ -15,14 +16,37 @@ export const isProcessAlive = (pid: number) => {
   }
 };
 
-/** Fetches /api/health; null when nothing or something other than Pitchcrew answers. */
-export const probeDaemon = async (port: number, timeout = 1000) => {
+/**
+ * Fetches /api/health; null when nothing or something other than Pitchcrew answers. A booting
+ * daemon answers with `ready: false` and still counts as running; one without the field is ready.
+ */
+export const probeDaemon = async (port: number, timeout = 1000): Promise<DaemonHealth | null> => {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: AbortSignal.timeout(timeout),
     });
-    const data = (await response.json()) as { app?: string; service?: boolean };
-    return data.app === 'pitchcrew' ? { app: 'pitchcrew' as const, service: !!data.service } : null;
+    const data = (await response.json()) as {
+      app?: string;
+      service?: boolean;
+      version?: unknown;
+      ready?: unknown;
+      phase?: { id?: unknown; detail?: unknown; progress?: unknown } | null;
+    };
+    if (data.app !== 'pitchcrew') return null;
+    const phase = data.phase;
+    return {
+      app: 'pitchcrew',
+      service: !!data.service,
+      ...(typeof data.version === 'string' && { version: data.version }),
+      ready: data.ready !== false,
+      ...(typeof phase?.id === 'string' && {
+        phase: {
+          id: phase.id,
+          ...(typeof phase.detail === 'string' && { detail: phase.detail }),
+          ...(typeof phase.progress === 'number' && { progress: phase.progress }),
+        },
+      }),
+    };
   } catch {
     return null;
   }

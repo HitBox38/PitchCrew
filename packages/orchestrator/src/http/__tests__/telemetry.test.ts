@@ -13,12 +13,7 @@ it('allows sanitized observations only through the user loopback session and ski
   buffer.record('fixture', { content: 'Private', path: '/private' });
   const app = Fastify();
   await app.register(cookie);
-  registerSessionSecurity(
-    app,
-    { port: 4417 },
-    'http://127.0.0.1:4417',
-    new Set(['fixture-session']),
-  );
+  registerSessionSecurity(app, { port: 4417 }, new Set(['fixture-session']));
   registerTelemetryRoutes(app, buffer);
   const headers = {
     host: '127.0.0.1:4417',

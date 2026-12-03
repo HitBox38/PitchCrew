@@ -20,6 +20,8 @@ let daemon: ChildProcess | null | undefined;
 let handoff: ReturnType<typeof createUpdateHandoff> | undefined;
 let settings: ReturnType<typeof resolveDaemonSettings>;
 let stopping = false;
+const phase = (id: string, extra: { detail?: string; progress?: number } = {}) =>
+  process.send?.({ type: 'phase', id, ...extra, elapsedMs: Math.round(performance.now()) });
 const stop = async (graceful = false) => {
   if (stopping) return;
   stopping = true;
@@ -75,7 +77,11 @@ try {
   const spawnDaemon = () => {
     daemon = spawn(
       process.execPath,
-      ['--no-env-file', '--no-install', 'packages/orchestrator/src/cli.ts'],
+      [
+        '--no-env-file',
+        '--no-install',
+        process.env.PITCHCREW_BUNDLE ? 'dist/cli.js' : 'packages/orchestrator/src/cli.ts',
+      ],
       {
         cwd: process.cwd(),
         env: process.env,
@@ -90,7 +96,6 @@ try {
     return daemon;
   };
   const { plan } = await prepareDaemon({
-    attempts: 240,
     settings,
     platform: currentPlatform(),
     health: () => probeDaemon(settings.port),
@@ -99,6 +104,7 @@ try {
     spawnDaemon,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     log: console.log,
+    onPhase: ({ id, ...extra }) => phase(id, extra),
   });
   daemon = stopsOnExit(plan) ? daemon : null;
   handoff = createUpdateHandoff({
@@ -139,7 +145,9 @@ try {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
   const url = `http://127.0.0.1:${settings.port}`;
+  phase('verify-update');
   await verifyUpdateRestart(settings.directory, await readAppBuild(), url);
+  phase('ready');
   process.send?.({ url, ownsDaemon: !!daemon, canUpdate: await handoff.available() });
 } catch (error) {
   console.error(error);
