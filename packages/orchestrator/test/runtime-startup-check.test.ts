@@ -277,6 +277,24 @@ it('keeps the last answer when a later Recheck fails, as before checks moved aft
   expect((await runtime('demo')).checking).toBeUndefined();
 });
 
+it('launches on no path until a check in this process finds the runtime installed', async () => {
+  vi.spyOn(adapters.demo, 'detect')
+    .mockResolvedValueOnce(health('demo', false))
+    .mockResolvedValueOnce(health('demo', true, 'Built in'))
+    .mockResolvedValueOnce(health('demo', false));
+  const { daemon, context } = await start();
+  await daemon.service.runtimesChecked();
+  // Direct launch paths such as document correction use the guard without a queue check.
+  const launch = () =>
+    context.runtimeMaintenance.guard({ runtime: 'demo', model: '' }, async () => 'launched');
+  await expect(launch()).rejects.toThrow('This runtime is not installed.');
+  await daemon.service.runtimeModels('demo', true);
+  // After the first installed answer, a later missing answer holds nothing, as before.
+  await daemon.service.runtimeModels('demo', true);
+  expect(context.runtimes.find((entry) => entry.id === 'demo')?.available).toBe(false);
+  await expect(launch()).resolves.toBe('launched');
+});
+
 it('ends the check of a timed-out runtime once its executable setup verifies it', async () => {
   vi.spyOn(adapters.codex, 'detect')
     .mockResolvedValueOnce({ ...health('codex', false), timedOut: true })

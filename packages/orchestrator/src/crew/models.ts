@@ -32,20 +32,40 @@ const saveLastHealth = (context: CrewContext, { id, available, version }: Runtim
   } catch {}
 };
 
-const order = new WeakMap<CrewContext, { started: number; written: Map<RuntimeId, number> }>();
+const order = new WeakMap<
+  CrewContext,
+  { started: number; written: Map<RuntimeId, number>; installed: Set<RuntimeId> }
+>();
+const checksOf = (context: CrewContext) => {
+  const checks = order.get(context) ?? {
+    started: 0,
+    written: new Map<RuntimeId, number>(),
+    installed: new Set<RuntimeId>(),
+  };
+  order.set(context, checks);
+  return checks;
+};
+/**
+ * Whether a check in this process has found the runtime installed. A current answer counts too:
+ * only saved health is unanswered, and it is always `checking`.
+ */
+export const answeredInstalled = (context: CrewContext, id: RuntimeId) => {
+  const known = context.runtimes.find((runtime) => runtime.id === id);
+  return checksOf(context).installed.has(id) || (!!known?.available && !known.checking);
+};
 /**
  * Starts one check of a runtime. Its result is written unless a check started later has already
  * written one, so a slow check never overwrites newer health. The first result written in this
  * process ends the runtime's `checking` state; only then can work launch on it.
  */
 export const startRuntimeCheck = (context: CrewContext, id: RuntimeId) => {
-  const checks = order.get(context) ?? { started: 0, written: new Map<RuntimeId, number>() };
-  order.set(context, checks);
+  const checks = checksOf(context);
   const started = ++checks.started;
   const current = () => !context.closing && (checks.written.get(id) ?? 0) < started;
   const commit = (entry: RuntimeInfo) => {
     if (!current()) return false;
     checks.written.set(id, started);
+    if (entry.available) checks.installed.add(id);
     const { checking: _, ...checked } = entry;
     writeRuntime(context, checked);
     if (!entry.timedOut) saveLastHealth(context, checked);

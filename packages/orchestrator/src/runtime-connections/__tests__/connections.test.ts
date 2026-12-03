@@ -34,7 +34,8 @@ const fixture = async () => {
       record: vi.fn(),
     },
     modelCatalogs: new Map([['codex', { fixture: true }]]),
-    runtimes: [],
+    // A check in this process found Codex installed, so the launch guard admits it.
+    runtimes: [{ id: 'codex', available: true, version: '1.0.0', detail: 'Fixture installed.' }],
     drainTasks: vi.fn(),
     runtimeMaintenance: {
       controller: new AbortController(),

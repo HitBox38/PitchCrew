@@ -23,7 +23,7 @@ import type { CrewContext } from '../crew/types.ts';
 import { RuntimeMaintenanceStore } from './store.ts';
 import { RuntimeHeldError, runtimeBusyReasons } from './availability.ts';
 import { executeRuntimeUpdate } from './update.ts';
-import { startRuntimeCheck } from '../crew/models.ts';
+import { answeredInstalled, startRuntimeCheck } from '../crew/models.ts';
 
 type Configuration = Pick<RuntimeConfiguration, 'runtime' | 'model'>;
 const authenticationTtl = 5 * 60_000;
@@ -240,16 +240,17 @@ export class RuntimeMaintenance {
     const context = this.context();
     if (context.closing || this.controller.signal.aborted)
       throw new RuntimeHeldError('The workspace is closing.');
-    // A launch never relies on saved health: a runtime without an answer in this process waits
-    // for the startup check and launches only if that check found it.
+    // A launch never relies on saved health: until a check in this process finds the runtime
+    // installed, it waits for the startup check and launches only if a check found it.
     const runtime = () => context.runtimes.find((entry) => entry.id === config.runtime);
-    if (runtime()?.checking) {
-      await context.runtimeCheck;
+    if (!answeredInstalled(context, config.runtime)) {
+      if (runtime()?.checking) await context.runtimeCheck;
       if (runtime()?.checking)
         throw new RuntimeHeldError(
           'This runtime is being checked. Your work can resume when the check finishes.',
         );
-      if (!runtime()?.available)
+      // An update holds the runtime below; its verification answers the check.
+      if (!answeredInstalled(context, config.runtime) && !this.isUpdating(config.runtime))
         throw new Error('This runtime is not installed. Check Crew settings.');
     }
     const limit = this.limit(config.runtime);
