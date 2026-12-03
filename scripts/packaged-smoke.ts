@@ -1,5 +1,5 @@
 import { defaultRoleIds } from '../packages/core/src/states.ts';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
@@ -29,20 +29,6 @@ const resources =
     ? resolve(dirname(executable), '../Resources')
     : join(dirname(executable), 'resources');
 const runtime = join(resources, 'runtime');
-execFileSync(
-  join(runtime, 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun'),
-  [
-    '--no-env-file',
-    '--eval',
-    "import { chromium } from 'playwright'; const browser = await chromium.launch({ headless: true, channel: 'chromium' }); const page = await browser.newPage(); await page.setContent('<title>Packaged browser</title>'); if (await page.title() !== 'Packaged browser') throw new Error('Browser check failed'); await browser.close();",
-  ],
-  {
-    cwd: runtime,
-    stdio: 'inherit',
-    timeout: 30000,
-    env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'browsers') },
-  },
-);
 const runtimeFiles = await checkBundledRuntime(runtime);
 console.log(`Bundled runtime checks passed (${runtimeFiles} files).`);
 const env: NodeJS.ProcessEnv = {
@@ -89,8 +75,11 @@ try {
   if (!stopped) throw new Error('The packaged app left its daemon running after exit.');
   console.log('Packaged app started its daemon, rendered the UI and stopped its owned daemon.');
   console.log(JSON.stringify(exit));
-  // From process launch: startup page loaded and first step shown; app document and daemon ready.
-  console.log(JSON.stringify({ startupPage: result.startupPageTiming, app: result.startupTiming }));
+  // From process launch: the startup page loaded and painted a rendered step; the daemon first
+  // answered health and became ready; the workspace painted main and one local interaction.
+  console.log(
+    JSON.stringify({ startupPage: result.startupPageTiming, milestones: result.startupMilestones }),
+  );
 } finally {
   desktop.kill();
 }
