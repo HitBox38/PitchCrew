@@ -30,7 +30,7 @@ export const JobApplication = (model: CardDetailsModel) => {
     card,
     brief.confirmed,
     model.exported,
-    brief.loaded ? !!brief.loaded.context : true,
+    brief.loaded ? !!brief.loaded.context : !!card.applicationContext,
   );
   const asking = model.agents.find((agent) => agent.run.status === 'waiting' && !agent.handedOff);
   const run = model.run;

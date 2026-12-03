@@ -16,6 +16,14 @@ export interface CardDetailsProps {
   onPacket: () => void;
   onChat: (thread: string, runId: string) => void;
 }
+/** The open sheet's props: the saved card renders at once while its posting text loads. */
+export type CardDetailsContentProps = CardDetailsProps & {
+  sourceReady: boolean;
+  sourceCurrent: boolean;
+  sourceError: string;
+  retrySource: () => void;
+  packetFolder: PacketFolder;
+};
 export type CardDetailsModel = ReturnType<typeof useCardDetails>;
 export type PacketFolder = ReturnType<typeof usePacketFolder>;
 export type JobActionsProps = CardDetailsModel;

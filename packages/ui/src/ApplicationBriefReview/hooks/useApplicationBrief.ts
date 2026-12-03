@@ -1,6 +1,6 @@
 import { useDirtyNotification } from '@/hooks/useDirtyNotification.ts';
 import { api } from '@/api.ts';
-import { briefRevisionConfirmed } from '@/lib/job-step.ts';
+import { briefRevisionConfirmed, snapshotBriefConfirmed } from '@/lib/job-step.ts';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import { isolatesApplications } from '@/lib/runtimes.ts';
 import type { ExtractedJob } from '@pitchcrew/core';
@@ -28,20 +28,25 @@ export const useApplicationBrief = ({
   const [attempt, retry] = useState(0);
   const [editing, setEditing] = useState(false);
   const editingRef = useRef(editing);
+  // The baseline both reads compare against: the effect's refetch and `perform`'s save.
+  const loadedRef = useRef(loaded);
   const savingRef = useRef(false);
+  // The posting arrives after the sheet opens, so it is not in the key. Every source change writes
+  // a new `updatedAt`, which refetches; an unchanged result is ignored below.
   const sourceKey = JSON.stringify([
     card.company,
     card.title,
     card.location,
     card.salary,
     card.url,
-    card.description,
-    card.sourceHtml,
     card.formAssessments?.at(-1)?.id,
   ]);
   useEffect(() => {
     editingRef.current = editing;
   }, [editing]);
+  useEffect(() => {
+    loadedRef.current = loaded;
+  }, [loaded]);
   const dirty = Boolean(
     editing &&
     loaded &&
@@ -74,6 +79,8 @@ export const useApplicationBrief = ({
       .then((result) => {
         if (cancelled) return;
         if (savingRef.current) return;
+        // A tag edit or status move refetches the same brief; that is no change to the open editor.
+        if (JSON.stringify(result) === JSON.stringify(loadedRef.current)) return;
         if (editingRef.current) {
           setError(
             'The brief changed while you were editing. Close and reopen the job to review its current version.',
@@ -94,6 +101,7 @@ export const useApplicationBrief = ({
     card.id,
     card.applicationContext?.revision,
     card.applicationContext?.confirmedAt,
+    card.updatedAt,
     sourceKey,
     attempt,
   ]);
@@ -167,11 +175,14 @@ export const useApplicationBrief = ({
       { cardId: card.id, roleId: reviewer.id, action: 'review' },
       'Packet review queued',
     );
-  const confirmed = Boolean(
-    loaded?.formCurrent &&
-    loaded.context?.sourceRevision === loaded.sourceRevision &&
-    briefRevisionConfirmed(loaded.context),
-  );
+  // Until the brief loads, the saved card answers as it does on the board.
+  const confirmed = loaded
+    ? Boolean(
+        loaded.formCurrent &&
+        loaded.context?.sourceRevision === loaded.sourceRevision &&
+        briefRevisionConfirmed(loaded.context),
+      )
+    : snapshotBriefConfirmed(card);
   return {
     draft,
     setDraft,

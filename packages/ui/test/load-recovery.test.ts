@@ -11,6 +11,7 @@ let card: Card;
 let blocking = false;
 const blocked: string[] = [];
 let reloads = 0;
+const scoutRead = 'Fictional read: the interface work matches.';
 
 beforeAll(async () => {
   host = await setup();
@@ -20,6 +21,14 @@ beforeAll(async () => {
     title: 'Interface Engineer',
     description: 'Build interfaces.',
   }));
+  // A scored lead with Scout's read, so the saved job has a read and a dock step to show.
+  const { board } = host.daemon.service;
+  board.record(
+    'card',
+    { ...board.get<Card>('card', card.id), fit: 82, feedback: [scoutRead] },
+    'scout',
+    'Fixture',
+  );
   browser = await chromium.launch({ headless: true });
   page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
   await page.route('**/assets/*.js', async (route) => {
@@ -119,7 +128,7 @@ test('a page that fails to load keeps the workspace and recovers only through a 
   expect(reloads).toBe(1);
 });
 
-test('a job sheet that fails to load closes without taking down the workspace', async () => {
+test('a job sheet opens while new scripts fail, and a failed editor closes without taking it down', async () => {
   // The confirmed reload above reopened Pipeline.
   await page.getByRole('link', { name: 'Pipeline', exact: true }).click();
   const job = page.locator(`#board-job-${card.id} .clay-job-card`);
@@ -127,20 +136,28 @@ test('a job sheet that fails to load closes without taking down the workspace', 
   reloads = 0;
   blocking = true;
   await job.click();
-  const dialog = page.getByRole('dialog', { name: 'Job details didn’t load' });
+  // The sheet ships with the app; only the posting editor is a separate script.
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  await sheet.getByText(card.description, { exact: true }).waitFor();
+  const edit = sheet.getByRole('button', { name: 'Edit job', exact: true });
+  await expect.poll(() => edit.isEnabled()).toBe(true);
+  await edit.click();
+  const dialog = page.getByRole('dialog', { name: 'Edit job didn’t load' });
   await dialog.waitFor({ timeout: 15000 });
   await dialog.getByRole('button', { name: 'Reload Pitchcrew…' }).click();
   await dialog.getByRole('button', { name: 'Keep this window' }).click();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
-  // Pipeline and the app bar keep working after the failed sheet closes.
+  // The job sheet, Pipeline and the app bar keep working after the failed editor closes.
+  expect(await sheet.getByRole('tab', { name: 'Job', exact: true }).isVisible()).toBe(true);
+  await sheet.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await job.waitFor();
   expect(await page.getByRole('banner', { name: 'Workspace controls' }).count()).toBe(1);
   expect(reloads).toBe(0);
   blocking = false;
 });
 
-test('starts the job source alongside the sheet code and loads other sections on first visit', async () => {
+test('opens the saved job while every new script is held and loads other sections on first visit', async () => {
   const fresh = await browser.newPage({ reducedMotion: 'reduce' });
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -158,16 +175,23 @@ test('starts the job source alongside the sheet code and loads other sections on
       await held;
       await route.continue();
     });
-    const source = fresh.waitForResponse(`${host.daemon.url}/api/cards/${card.id}`);
     await job.focus();
     await job.press('Enter');
+    // Everything saved on the job renders with no script download; the posting loads beside it.
     const sheet = fresh.getByRole('dialog', { name: 'Job details', exact: true });
     await sheet.getByRole('heading', { name: card.title }).waitFor();
-    expect((await source).ok()).toBe(true);
-    expect(await sheet.getByRole('tab').count()).toBe(0);
-    release();
+    expect(await sheet.getByRole('tab').allTextContents()).toEqual([
+      'Job',
+      'Application',
+      'Activity',
+    ]);
+    expect(await sheet.getByText(scoutRead).isVisible()).toBe(true);
+    expect(await sheet.getByRole('button', { name: 'Shortlist', exact: true }).isVisible()).toBe(
+      true,
+    );
     await sheet.getByText(card.description, { exact: true }).waitFor();
     expect(sections).toEqual([]);
+    release();
     await sheet.getByRole('tab', { name: 'Activity' }).click();
     await sheet.getByRole('button', { name: 'What you learned' }).waitFor();
     expect(sections).toEqual(['JobActivity']);

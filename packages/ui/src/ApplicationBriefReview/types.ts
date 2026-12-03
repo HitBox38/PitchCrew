@@ -1,4 +1,18 @@
 import type { Card, ExtractedJob, Role } from '@pitchcrew/core';
+import type { useApplicationBrief } from './hooks/useApplicationBrief.ts';
+
+export interface ApplicationBriefReviewProps {
+  card: Card;
+  model: ReturnType<typeof useApplicationBrief>;
+  comparing?: boolean;
+  onCompare?: (open: boolean) => void;
+  /** Opens Edit job, where an application link can be added. */
+  onEditJob?: () => void;
+  /** Brief actions the dock already offers, so the column doesn't repeat them. */
+  dockOffers?: { extract: boolean; write: boolean };
+  /** Whether the sheet's posting text has loaded or failed; Compare shows which. */
+  posting: { ready: boolean; error: boolean };
+}
 export interface ApplicationBriefProps {
   card: Card;
   roles: Role[];

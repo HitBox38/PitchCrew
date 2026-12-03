@@ -1,4 +1,10 @@
-import { jobStep, outcomeHints, postSubmissionStates, type JobStep } from '@/lib/job-step.ts';
+import {
+  jobStep,
+  outcomeHints,
+  postSubmissionStates,
+  snapshotStepFacts,
+  type JobStep,
+} from '@/lib/job-step.ts';
 import { cardPacketStage } from '@/ClayInterface/packet-guidance.ts';
 import { stateLabels } from '@/lib/labels.ts';
 import type { CardState } from '@pitchcrew/core';
@@ -64,6 +70,10 @@ export const outcomeChoices = (model: CardDetailsModel): JobNextAction[] =>
         model.act(`/cards/${model.card.id}/move`, { state }, `Moved to ${stateLabels[state]}`),
     }));
 
+/** Opening the brief editor needs its loaded baseline; until it arrives the action waits. */
+const awaitsBrief = (brief: CardDetailsModel['brief']): Partial<JobNextAction> =>
+  brief.loaded ? {} : { disabled: true, hint: 'Loading the brief…' };
+
 const confirmsWhat = (form: CardDetailsModel['brief']['draft']['form']) =>
   form?.status === 'inspected'
     ? `Uses this brief, its requirements and all ${form.fields.length} form fields for the draft.`
@@ -94,23 +104,30 @@ const briefReviewAction = ({
           openApplication('brief');
           if (!brief.editing) brief.setEditing(true);
         },
+        ...awaitsBrief(brief),
       };
 };
 
 export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   const { card, brief, data, run, agents, openApplication, setTab, runRole, act } = model;
   const goBrief = () => openApplication('brief');
-  // The loaded context also compares the source revision, which the snapshot cannot.
+  // The loaded context also compares the source revision, which the snapshot cannot. Until it
+  // arrives the saved card decides, as on the board: a source change clears its saved brief.
   const applicationStep = () =>
-    jobStep(card, {
-      hasBrief: !!brief.loaded?.context,
-      briefConfirmed: brief.confirmed,
-      formMissing: !!card.url && !brief.draft.form,
-      missingAnswers: brief.draft.requirements.some(
-        (entry) => entry.required && entry.personal && !entry.answer.trim(),
-      ),
-      exported: model.exported,
-    });
+    jobStep(
+      card,
+      brief.loaded
+        ? {
+            hasBrief: !!brief.loaded.context,
+            briefConfirmed: brief.confirmed,
+            formMissing: !!card.url && !brief.draft.form,
+            missingAnswers: brief.draft.requirements.some(
+              (entry) => entry.required && entry.personal && !entry.answer.trim(),
+            ),
+            exported: model.exported,
+          }
+        : snapshotStepFacts(card, data.approvals),
+    );
   const launch = (label: string, perform: () => void, roleId = runRole): JobNextAction => ({
     label,
     perform,
@@ -232,14 +249,8 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       ...(choices.length ? { choices } : { quiet: true }),
     };
   }
-  if (!brief.loaded)
-    return {
-      kind: 'brief-loading',
-      label: brief.error ? 'Retry brief' : 'Review brief',
-      hint: brief.error || 'Loading application brief…',
-      disabled: !brief.error,
-      perform: brief.error ? brief.retry : goBrief,
-    };
+  if (!brief.loaded && brief.error)
+    return { kind: 'brief-loading', label: 'Retry brief', hint: brief.error, perform: brief.retry };
   if (brief.editing) return briefReviewAction(model);
   const evaluate = (label: string) =>
     launch(label, () =>
@@ -272,7 +283,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
               intent: 'extract-brief',
               quiet: true,
               acts: true,
-              disabled: brief.disabled,
+              disabled: model.busy,
               perform: extract,
             },
           ],
@@ -286,7 +297,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
             card.state === 'lead'
               ? `${extractor} reads the posting and prepares a brief so the fit can be checked.`
               : `${extractor} reads the posting and prepares a brief for you to confirm.`,
-          disabled: brief.disabled,
+          disabled: model.busy,
           perform: extract,
           alternates: [
             {
@@ -297,6 +308,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
                 goBrief();
                 brief.setEditing(true);
               },
+              ...awaitsBrief(brief),
             },
             ...lead,
           ],
@@ -335,7 +347,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
         return at({
           label: 'Inspect application form',
           hint: 'An agent opens the form and lists its required fields and files.',
-          disabled: brief.disabled,
+          disabled: model.busy,
           perform: () => void Promise.resolve(brief.inspectForm()).catch(() => {}),
           alternates: [
             {
@@ -345,6 +357,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
                 goBrief();
                 brief.setEditing(true);
               },
+              ...awaitsBrief(brief),
             },
           ],
         });

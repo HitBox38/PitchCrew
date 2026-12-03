@@ -1,7 +1,7 @@
 import { cardLifecycle } from '@pitchcrew/core/lifecycles';
 import { useJobWork } from '@/components/JobWorkStatus/hooks/useJobWork.ts';
 import { useNavigate } from '@tanstack/react-router';
-import type { ApplicationSection, CardDetailsProps, JobSection } from '../types.ts';
+import type { ApplicationSection, CardDetailsContentProps, JobSection } from '../types.ts';
 import { applicationRows, jobAgents, jobRole, latestJobFailure } from '../helpers.ts';
 import type { Card, Packet } from '@pitchcrew/core';
 import { workflowSeat } from '@pitchcrew/core/states';
@@ -11,7 +11,7 @@ import { packetExported, postSubmissionStates } from '@/lib/job-step.ts';
 import { useApplicationBrief } from '@/ApplicationBriefReview/hooks/useApplicationBrief.ts';
 import { useExportChoices } from './useExportChoices.ts';
 
-export const useCardDetails = (props: CardDetailsProps, sourceCurrent: boolean) => {
+export const useCardDetails = (props: CardDetailsContentProps) => {
   const { card, data, action, working } = props;
   const navigate = useNavigate();
   const [tab, setTab] = useState<JobSection>(props.initialSection ?? 'job');
@@ -109,7 +109,7 @@ export const useCardDetails = (props: CardDetailsProps, sourceCurrent: boolean) 
     setComparing,
     editBlocker: busy
       ? 'Finish active job work before editing.'
-      : !sourceCurrent
+      : !props.sourceCurrent
         ? 'Wait for the current posting before editing.'
         : card.submissionAttempts?.some((attempt) => attempt.status === 'uncertain')
           ? 'Resolve the uncertain submission before editing.'
