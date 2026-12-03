@@ -9,8 +9,10 @@ import {
   type AgentTask,
   type UserInputRequest,
 } from '@pitchcrew/core';
+import { runHeaders, type Board } from '@pitchcrew/board';
 import type { CrewContext } from '../types.ts';
 import { taskParentReady } from '../delegation-rounds.ts';
+import { readDataVersion, readEventHead } from '../board-cursor.ts';
 import { activeRuns, findEntity, tasksWithStatus, unsettledChatRequests } from './queries.ts';
 
 export const concurrency = (context: CrewContext): number => {
@@ -67,7 +69,7 @@ export const patchQueue = (
   patch: Partial<WorkQueue>,
   effect: (action: () => void) => void = (action) => action(),
 ): void => {
-  const current = context.board.list<WorkQueue>('work_queue').find((q) => q.id === id);
+  const current = findEntity<WorkQueue>(context, 'work_queue', id);
   if (
     !current ||
     Object.entries(patch).every(([key, value]) => current[key as keyof WorkQueue] === value)
@@ -84,14 +86,15 @@ export const patchQueue = (
 const requestOrder = (a: ChatRequest, b: ChatRequest) =>
   a.order - b.order || a.id.localeCompare(b.id);
 
-export const queueRequests = (context: CrewContext, id: string): ChatRequest[] => {
-  return unsettledChatRequests(context)
-    .filter((r) => laneId(context, r.threadId, r.rootRunId) === id && requestPending(r))
-    .sort(requestOrder);
-};
+interface QueueState {
+  version: number;
+  head: number;
+  lanes: Map<string, ChatRequest[]>;
+  waiting: Set<string>;
+}
+const queueStates = new WeakMap<Board, QueueState>();
 
-/** The workspace projection needs every lane's pending requests in queue order. */
-export const queueRequestsByLane = (context: CrewContext): Map<string, ChatRequest[]> => {
+const buildQueueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'waiting'> => {
   const lanes = new Map<string, ChatRequest[]>();
   for (const request of unsettledChatRequests(context).filter(requestPending)) {
     const id = laneId(context, request.threadId, request.rootRunId);
@@ -100,15 +103,51 @@ export const queueRequestsByLane = (context: CrewContext): Map<string, ChatReque
     else lanes.set(id, [request]);
   }
   for (const requests of lanes.values()) requests.sort(requestOrder);
-  return lanes;
+  const pending = context.board
+    .list<UserInputRequest>('user_input')
+    .filter((q) => q.status === 'pending');
+  const runs = runHeaders(
+    context.board,
+    pending.map((q) => q.runId),
+  );
+  const waiting = new Set(
+    pending.map((q) => {
+      const run = runs.get(q.runId);
+      return run ? runLane(context, run) : workQueueId(q.cardId, q.sourceThreadId);
+    }),
+  );
+  return { lanes, waiting };
 };
-export const queueWaiting = (context: CrewContext, id: string): boolean => {
-  return context.board.list<UserInputRequest>('user_input').some((q) => {
-    if (q.status !== 'pending') return false;
-    const run = findEntity<Run>(context, 'run', q.runId);
-    return (run ? runLane(context, run) : workQueueId(q.cardId, q.sourceThreadId)) === id;
-  });
+
+/**
+ * Lanes and pending-question holds, computed once per board change. `data_version` is read before
+ * the read transaction, so a concurrent commit can only cause an extra rebuild, never a stale hit.
+ * Uncommitted state inside an outer transaction is computed directly and never cached.
+ */
+const queueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'waiting'> => {
+  const { board } = context;
+  if (board.db.inTransaction) return buildQueueState(context);
+  const version = readDataVersion(board.db);
+  return board.db.transaction(() => {
+    const head = readEventHead(board.db);
+    const cached = queueStates.get(board);
+    if (cached?.version === version && cached.head === head) return cached;
+    const state = { version, head, ...buildQueueState(context) };
+    queueStates.set(board, state);
+    return state;
+  })();
 };
+
+// Callers edit deliveries and save them; a deep copy keeps a failed save out of the cache.
+export const queueRequests = (context: CrewContext, id: string): ChatRequest[] =>
+  structuredClone(queueState(context).lanes.get(id) ?? []);
+
+/** The workspace projection needs every lane's pending requests in queue order. */
+export const queueRequestsByLane = (context: CrewContext): Map<string, ChatRequest[]> =>
+  new Map([...queueState(context).lanes].map(([id, requests]) => [id, structuredClone(requests)]));
+
+export const queueWaiting = (context: CrewContext, id: string): boolean =>
+  queueState(context).waiting.has(id);
 export const runLane = (
   context: CrewContext,
   run: Pick<Run, 'cardId' | 'threadId' | 'rootRunId' | 'id' | 'routineId'>,
@@ -136,7 +175,7 @@ export const activeQueues = (context: CrewContext): Map<string, Set<string>> => 
     add(reservation.lane, reservation.root);
   const tasks = tasksWithStatus(context, ['queued']);
   for (const [id, root] of context.queueChains) {
-    const queue = context.board.list<WorkQueue>('work_queue').find((q) => q.id === id);
+    const queue = findEntity<WorkQueue>(context, 'work_queue', id);
     if (
       !queue?.paused &&
       (active.has(id) || active.size < concurrency(context)) &&

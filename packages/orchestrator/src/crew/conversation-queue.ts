@@ -297,13 +297,18 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
       context.publishChat(true);
       queuedRequests = queuedChatRequests(context);
     }
-    for (const request of queuedRequests
-      .filter((request) => openConversation(context, request.threadId))
-      .sort(
-        (a, b) =>
-          ensureQueue(context, a.threadId, a.rootRunId).order -
-            ensureQueue(context, b.threadId, b.rootRunId).order || a.order - b.order,
-      )) {
+    // Resolve each lane once, in request insertion order, which also creates missing lanes in it.
+    const lanes = new Map(
+      queuedRequests
+        .filter((request) => openConversation(context, request.threadId))
+        .map((request) => [
+          request,
+          ensureQueue(context, request.threadId, request.rootRunId).order,
+        ]),
+    );
+    for (const request of [...lanes.keys()].sort(
+      (a, b) => lanes.get(a)! - lanes.get(b)! || a.order - b.order,
+    )) {
       if (context.closing) break;
       for (const queued of request.deliveries.filter((delivery) => delivery.status === 'queued')) {
         // Another turn may delete a later queued conversation while setup awaits.

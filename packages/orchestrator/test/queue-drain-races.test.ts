@@ -3,7 +3,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Board } from '@pitchcrew/board';
-import type { AgentTask, ChatRequest, Run } from '@pitchcrew/core';
+import {
+  workflowSeat,
+  type AgentTask,
+  type Card,
+  type ChatRequest,
+  type Conversation,
+  type Role,
+  type Run,
+  type UserInputRequest,
+  type WorkQueue,
+} from '@pitchcrew/core';
+import { randomUUID } from 'node:crypto';
 import type { CrewContext } from '../src/crew/types.ts';
 import { createConversation, migrateConversations } from '../src/crew/conversations.ts';
 import {
@@ -16,10 +27,21 @@ import { startTaskRun } from '../src/crew/task-start.ts';
 import { addMessage } from '../src/crew/chat.ts';
 import { queueMayStart } from '../src/crew/queue/dispatch.ts';
 import * as queueState from '../src/crew/queue/state.ts';
+import { requestProblem } from '../src/crew/queue/requests.ts';
+import { tasksWithStatus } from '../src/crew/queue/queries.ts';
+import { taskParentReady } from '../src/crew/delegation-rounds.ts';
+import {
+  needsFirstDraftBrief,
+  workflowContextProblem,
+} from '../src/crew/queue/workflow-context.ts';
 
 vi.mock('../src/crew/queue/dispatch.ts', async (original) => {
   const actual = await original<typeof import('../src/crew/queue/dispatch.ts')>();
   return { ...actual, queueMayStart: vi.fn(actual.queueMayStart) };
+});
+vi.mock('../src/crew/queue/requests.ts', async (original) => {
+  const actual = await original<typeof import('../src/crew/queue/requests.ts')>();
+  return { ...actual, requestProblem: vi.fn(actual.requestProblem) };
 });
 
 const resources: { directory: string; board: Board; context: CrewContext }[] = [];
@@ -299,4 +321,290 @@ it('logs and resolves when a drain hits an unexpected error', async () => {
   expect(logged.mock.calls.map(([line]) => String(line).split(':')[0])).toContain(
     'Queue drain failed (crew follow-ups)',
   );
+});
+
+/** A conversation lane whose head request is queued for one participant. */
+const queuedLane = (context: CrewContext, title: string, roleId = 'scout') => {
+  const thread = createConversation(context, { title, participants: [roleId] });
+  queueState.saveRequest(
+    context,
+    {
+      id: randomUUID(),
+      threadId: thread.id,
+      messageId: randomUUID(),
+      content: `Synthetic request for ${title}`,
+      attachments: [],
+      createdAt: time,
+      order: Date.now(),
+      deliveries: [{ roleId, status: 'queued', runId: null, error: '' }],
+    },
+    false,
+  );
+  return { thread, lane: `conversation:${thread.id}` };
+};
+/** Lanes in order: an earlier lane whose admission awaits, the follow-up's lane, then the target. */
+const lanesAroundFollowUp = async (earlier = true) => {
+  const context = await fixture();
+  if (earlier) queuedLane(context, 'Earlier');
+  seedFollowUp(context);
+  queueState.ensureQueue(context, 'scout');
+  const target = queuedLane(context, 'Target').lane;
+  return { context, target, followUp: 'conversation:scout' };
+};
+/** Admits the target while the earlier lane's admission is suspended, changing state meanwhile. */
+const admitAcrossAwait = async (context: CrewContext, target: string, change: () => void) => {
+  const entered = gateOf();
+  const resume = gateOf();
+  vi.mocked(requestProblem).mockImplementationOnce(async () => {
+    entered.release();
+    await resume.gate;
+    return 'Synthetic earlier problem';
+  });
+  const result = queueMayStart(context, target, 'target-root');
+  await entered.gate;
+  change();
+  resume.release();
+  return result;
+};
+const available = (on: boolean) => [{ id: 'codex', available: on }] as CrewContext['runtimes'];
+
+it('serves a ready follow-up lane ahead of a later target lane', async () => {
+  const { context, target, followUp } = await lanesAroundFollowUp(false);
+  expect(await queueMayStart(context, target, 'target-root')).toBe(false);
+  expect(await queueMayStart(context, followUp, 'parent')).toBe(true);
+});
+
+it('judges follow-ups with the state current after an earlier lane’s admission await', async () => {
+  const off = await lanesAroundFollowUp();
+  expect(
+    await admitAcrossAwait(off.context, off.target, () => {
+      off.context.runtimes = available(false);
+    }),
+  ).toBe(true);
+  const on = await lanesAroundFollowUp();
+  on.context.runtimes = available(false);
+  expect(
+    await admitAcrossAwait(on.context, on.target, () => {
+      on.context.runtimes = available(true);
+    }),
+  ).toBe(false);
+  const configuring = await lanesAroundFollowUp();
+  expect(
+    await admitAcrossAwait(configuring.context, configuring.target, () =>
+      configuring.context.configuring.add('writer'),
+    ),
+  ).toBe(true);
+  const configured = await lanesAroundFollowUp();
+  configured.context.configuring.add('writer');
+  expect(
+    await admitAcrossAwait(configured.context, configured.target, () =>
+      configured.context.configuring.delete('writer'),
+    ),
+  ).toBe(false);
+  const override = await lanesAroundFollowUp();
+  const writer = override.context.board.get<Conversation>('conversation', 'writer');
+  expect(
+    await admitAcrossAwait(override.context, override.target, () =>
+      override.context.board.record(
+        'conversation',
+        { ...writer, configurations: { writer: { runtime: 'claude-code' } } },
+        'user',
+        'Synthetic runtime override',
+      ),
+    ),
+  ).toBe(true);
+});
+
+it('ignores the runtime override of a deleted follow-up conversation', async () => {
+  const { context, target } = await lanesAroundFollowUp(false);
+  const writer = context.board.get<Conversation>('conversation', 'writer');
+  context.board.record(
+    'conversation',
+    { ...writer, configurations: { writer: { runtime: 'claude-code' } }, deletedAt: time },
+    'user',
+    'Synthetic deleted override',
+  );
+  expect(await queueMayStart(context, target, 'target-root')).toBe(false);
+});
+
+it('lets a follow-up whose permission check fails block only its own lane', async () => {
+  const context = await fixture();
+  const target = queuedLane(context, 'Target').lane;
+  seedFollowUp(context);
+  queueState.ensureQueue(context, 'scout');
+  context.taskPermissionsAllow = () => {
+    throw new Error('role not found.');
+  };
+  expect(await queueMayStart(context, target, 'target-root')).toBe(true);
+  queueState.patchQueue(context, 'conversation:scout', { order: 0 });
+  await expect(queueMayStart(context, target, 'target-root')).rejects.toThrow('role not found.');
+});
+
+it('launches an eligible follow-up from the task drain', async () => {
+  const context = await fixture();
+  seedFollowUp(context);
+  vi.mocked(context.startChatRun).mockImplementationOnce(async () => {
+    const saved: Run = {
+      id: 'run-follow-up',
+      cardId: null,
+      roleId: 'writer',
+      runtime: 'codex',
+      status: 'running',
+      message: 'Synthetic follow-up run',
+      startedAt: time,
+      finishedAt: null,
+      mode: 'chat',
+      threadId: 'writer',
+      taskId: 'follow-up',
+    };
+    context.board.record('run', saved, 'orchestrator', 'Synthetic follow-up run');
+    return saved;
+  });
+  context.closing = false;
+  await drainTasks(context);
+  context.closing = true;
+  expect(context.startChatRun).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(context.startChatRun).mock.calls[0]?.slice(0, 4)).toEqual([
+    'writer',
+    'Synthetic follow-up',
+    null,
+    'writer',
+  ]);
+  expect(storedTask(context).status).toBe('running');
+});
+
+/** `queueMayStart` as of 37609c25, kept to compare the lane index with the original scan. */
+const originalQueueMayStart = async (context: CrewContext, id: string, root: string) => {
+  const active = queueState.activeQueues(context);
+  if (active.get(id)?.has(root)) return true;
+  const roles = context.board.list<Role>('role');
+  const tasks = tasksWithStatus(context, ['queued']);
+  for (const queue of context.board
+    .list<WorkQueue>('work_queue')
+    .sort((a, b) => a.order - b.order)) {
+    if (
+      active.has(queue.id) ||
+      queue.paused ||
+      queueState.queueWaiting(context, queue.id) ||
+      queue.id.startsWith('routine:')
+    )
+      continue;
+    const head = queueState.queueRequests(context, queue.id)[0];
+    const readyRequest =
+      head?.deliveries.some((d) => d.status === 'queued') && !(await requestProblem(context, head));
+    const readyFollowUp = tasks.some((task) => {
+      const role = roles.find((r) => r.id === task.roleId);
+      if (!role || !context.taskPermissionsAllow(task)) return false;
+      const thread = context.board
+        .list<Conversation>('conversation')
+        .find((c) => c.id === task.threadId);
+      const config =
+        task.mode === 'workflow' ? role : { ...role, ...thread?.configurations[task.roleId] };
+      const ready =
+        task.status === 'queued' &&
+        queueState.taskLane(context, task) === queue.id &&
+        taskParentReady(context, task) &&
+        role.enabled &&
+        !role.retiredAt &&
+        !context.configuring.has(role.id) &&
+        !context.runtimeMaintenance.held(config) &&
+        context.runtimes.some((r) => r.id === config?.runtime && r.available);
+      if (!ready) return false;
+      if (task.mode !== 'workflow' || !task.cardId) return true;
+      const card = context.board.get<Card>('card', task.cardId);
+      const prepare = workflowSeat(role) === 'writer' && needsFirstDraftBrief(card);
+      return !workflowContextProblem(role, card, prepare);
+    });
+    if (readyRequest || readyFollowUp) return queue.id === id;
+  }
+  return true;
+};
+
+it('admits the same lanes as the original scan across a large fictional board', async () => {
+  const context = await fixture();
+  const roles = ['scout', 'writer', 'reviewer'];
+  for (let index = 0; index < 36; index++) {
+    const { thread, lane } = queuedLane(context, `Lane ${index}`, roles[index % 3]);
+    if (index % 7 === 3) queueState.patchQueue(context, lane, { paused: true, reason: 'Held' });
+    if (index % 9 === 5)
+      context.board.record(
+        'conversation',
+        { ...thread, configurations: { [roles[index % 3]]: { runtime: 'claude-code' } } },
+        'user',
+        'Synthetic override',
+      );
+    const parent: Run = {
+      id: `parent-${index}`,
+      cardId: null,
+      roleId: 'scout',
+      runtime: 'codex',
+      status: index % 5 === 0 ? 'running' : 'completed',
+      message: 'Synthetic parent',
+      startedAt: time,
+      finishedAt: time,
+      mode: 'chat',
+      threadId: thread.id,
+    };
+    context.board.record('run', parent, 'user', 'Synthetic parent');
+    if (index % 4 === 1)
+      context.board.record(
+        'task',
+        {
+          id: `task-${index}`,
+          parentRunId: parent.id,
+          rootRunId: parent.id,
+          roleId: roles[(index + 1) % 3],
+          cardId: null,
+          mode: 'chat',
+          trigger: 'message',
+          threadId: roles[(index + 1) % 3],
+          content: 'Synthetic follow-up',
+          status: 'queued',
+          runId: null,
+          error: '',
+          createdAt: time,
+        } satisfies AgentTask,
+        'scout',
+        'Synthetic follow-up',
+      );
+    if (index % 11 === 6)
+      context.board.record(
+        'user_input',
+        {
+          id: `question-${index}`,
+          threadId: thread.id,
+          sourceThreadId: thread.id,
+          roleId: 'scout',
+          runId: parent.id,
+          messageId: `question-message-${index}`,
+          cardId: null,
+          question: 'Synthetic question',
+          reason: '',
+          continuationNotes: '',
+          options: [],
+          multiSelect: false,
+          createdAt: time,
+          status: 'pending',
+        } satisfies UserInputRequest,
+        'scout',
+        'Synthetic question',
+      );
+  }
+  const compare = async (state: string) => {
+    const lanes = context.board.list<WorkQueue>('work_queue').map((queue) => queue.id);
+    for (const lane of [...lanes, 'conversation:absent'])
+      for (const root of ['target-root', `parent-${lanes.indexOf(lane)}`])
+        expect(await queueMayStart(context, lane, root), `${state} ${lane}`).toBe(
+          await originalQueueMayStart(context, lane, root),
+        );
+  };
+  await compare('pristine');
+  context.runtimes = available(false);
+  await compare('runtimes unavailable');
+  context.runtimes = available(true);
+  const queues = context.board.list<WorkQueue>('work_queue');
+  for (let index = 0; index < queues.length; index += 4)
+    queueState.patchQueue(context, queues[index]!.id, { paused: true, reason: 'Held' });
+  queuedLane(context, 'Newest ready lane');
+  await compare('newest ready lane');
 });
