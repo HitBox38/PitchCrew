@@ -30,8 +30,16 @@ export const resolveDaemonSettings = (
 };
 
 export const defaultPort = 4417;
-export const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-export const cliEntry = fileURLToPath(new URL('../cli.ts', import.meta.url));
+export const repositoryRoot = fileURLToPath(
+  new URL(process.env.PITCHCREW_BUNDLE ? '../' : '../../../../', import.meta.url),
+);
+// The bundled runtime keeps this file as a forwarder, so the service task and MCP configs work.
+export const cliEntry = fileURLToPath(
+  new URL(
+    process.env.PITCHCREW_BUNDLE ? '../packages/orchestrator/src/cli.ts' : '../cli.ts',
+    import.meta.url,
+  ),
+);
 
 export interface DaemonSettings {
   directory: string;

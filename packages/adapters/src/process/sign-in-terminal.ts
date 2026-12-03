@@ -40,9 +40,14 @@ export const startSignInTerminal = (options: SignInTerminalOptions) => {
   const helperEnvironment = { ...process.env };
   delete helperEnvironment.WATCH_REPORT_DEPENDENCIES;
   delete helperEnvironment.NODE_OPTIONS;
-  const worker = fork(fileURLToPath(new URL('./sign-in-terminal-worker.ts', import.meta.url)), [], {
+  const bundled = !!process.env.PITCHCREW_BUNDLE;
+  const entry = bundled ? './node-sign-in-terminal.mjs' : './sign-in-terminal-worker.ts';
+  const worker = fork(fileURLToPath(new URL(entry, import.meta.url)), [], {
     execPath: nodeExecutable(),
-    execArgv: ['--max-old-space-size=96', '--import', import.meta.resolve('tsx')],
+    execArgv: [
+      '--max-old-space-size=96',
+      ...(bundled ? [] : ['--import', import.meta.resolve('tsx')]),
+    ],
     env: helperEnvironment,
     windowsHide: true,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

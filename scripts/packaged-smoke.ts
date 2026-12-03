@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { waitForSmokeExit } from './desktop-smoke-exit.ts';
+import { checkBundledRuntime } from './packaged-runtime-check.ts';
 
 const output = resolve('dist/releases');
 const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-packaged-check-'));
@@ -42,6 +43,8 @@ execFileSync(
     env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'browsers') },
   },
 );
+const runtimeFiles = await checkBundledRuntime(runtime);
+console.log(`Bundled runtime checks passed (${runtimeFiles} files).`);
 const env: NodeJS.ProcessEnv = {
   ...process.env,
   PITCHCREW_POSTHOG_DISABLED: '1',

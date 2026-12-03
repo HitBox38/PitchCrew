@@ -24,7 +24,8 @@ export const startPackagedDaemon = async (
   onPhase: (phase: DaemonBootPhase) => void = () => {},
 ) => {
   const runtime = join(resources, 'runtime');
-  launcher = fork(join(runtime, 'scripts/packaged-launcher.ts'), [], {
+  // The bundled launcher; its daemon runs dist/cli.js from the same flat bundle.
+  launcher = fork(join(runtime, 'dist/launcher.js'), [], {
     execPath: join(runtime, 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun'),
     execArgv: ['--no-env-file', '--no-install'],
     cwd: runtime,

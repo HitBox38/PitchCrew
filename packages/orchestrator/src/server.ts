@@ -115,7 +115,9 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   const service = new CrewService(
     options.directory,
     url,
-    fileURLToPath(new URL('../../mcp/src/cli.ts', import.meta.url)),
+    fileURLToPath(
+      new URL(process.env.PITCHCREW_BUNDLE ? './mcp.js' : '../../mcp/src/cli.ts', import.meta.url),
+    ),
     options.dev ?? false,
     options.browserLaunch,
     diagnostics,

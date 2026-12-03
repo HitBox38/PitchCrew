@@ -28,11 +28,12 @@ export class IsolatedWorker extends EventEmitter {
       return;
     }
     const message = { type: 'start', entry: entry.href, options: encodeWorkerValue(options) };
-    const child = fork(fileURLToPath(new URL('./isolated-worker-host.ts', import.meta.url)), [], {
+    const bundled = !!process.env.PITCHCREW_BUNDLE;
+    const host = bundled ? './node-isolated-host.mjs' : './isolated-worker-host.ts';
+    const child = fork(fileURLToPath(new URL(host, import.meta.url)), [], {
       execPath: nodeExecutable(),
-      // Materialized workspace packages can live below node_modules in desktop installers,
-      // where Node deliberately disables native TypeScript stripping. Keep their loader.
-      execArgv: ['--import', import.meta.resolve('tsx')],
+      // Source launches keep tsx's loader; the bundled runtime runs plain JavaScript.
+      execArgv: bundled ? [] : ['--import', import.meta.resolve('tsx')],
       serialization: 'json',
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       windowsHide: true,

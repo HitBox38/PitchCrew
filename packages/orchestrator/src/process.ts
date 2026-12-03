@@ -12,6 +12,8 @@ export const sourceExecArguments = () =>
     ? [
         '--no-env-file',
         '--no-install',
-        `--config=${fileURLToPath(new URL('../../../bunfig.toml', import.meta.url))}`,
+        `--config=${fileURLToPath(new URL(process.env.PITCHCREW_BUNDLE ? '../bunfig.toml' : '../../../bunfig.toml', import.meta.url))}`,
       ]
-    : ['--import', import.meta.resolve('tsx')];
+    : process.env.PITCHCREW_BUNDLE
+      ? []
+      : ['--import', import.meta.resolve('tsx')];
