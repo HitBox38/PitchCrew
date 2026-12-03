@@ -80,7 +80,7 @@ export const conversationAction = async (
       !context.runtimes.some(
         (runtime) =>
           runtime.id === (item.configurations[target.id]?.runtime ?? target.runtime) &&
-          runtime.available,
+          (runtime.available || runtime.checking),
       ))
   )
     throw new Error('Choose an available participant.');
