@@ -1,7 +1,8 @@
 import { smokeRuntimeUpdates } from './smoke-runtime-updates.ts';
 import { smokeSettingsNavigation } from './smoke-settings.ts';
 import { installSmokeShutdownCheck } from './smoke-shutdown.ts';
-import { checkStartupPage } from './smoke-startup-page.ts';
+import { checkStartupPage, sinceLaunch } from './smoke-startup-page.ts';
+import { daemonMarks } from './startup.ts';
 import { smokeUserQuestions, smokeDraftRequest, smokeDraftText } from './smoke-user-questions.ts';
 import { app, clipboard, nativeTheme, type BrowserWindow, type NativeImage } from 'electron';
 import { clickSmokeMcpCopy, smokeExternalMcp, smokeMcpCopyRequest } from './smoke-external-mcp.ts';
@@ -78,7 +79,7 @@ export const installSmokeCheck = (
   if (!smokeFile) return Promise.resolve();
   const quit = installSmokeShutdownCheck(window, smokeFile);
   let startupBridge: string | undefined;
-  let startupPageTiming: { loadedMs: number; stepMs: number } | undefined;
+  let startupPageTiming: { loadedMs: number; stepRenderedMs: number } | undefined;
   const startupChecked = checkStartupPage(window, startupPage).then(({ bridge, ...timing }) => {
     startupBridge = bridge;
     startupPageTiming = timing;
@@ -108,7 +109,19 @@ export const installSmokeCheck = (
               option().click();
               return waitFor(() => !document.querySelector('.command-palette'));
             };
+            // The workspace renders main only with its first snapshot. Time its paint, then one
+            // local interaction: the command palette opens and paints.
+            const painted = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const uiReady = await waitFor(() => !!document.querySelector('main'));
+            await painted();
+            const mainPaintedAt = Date.now();
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }));
+            const paletteOpened = await waitFor(() => !!document.querySelector('.command-palette'));
+            await painted();
+            const interactiveAt = Date.now();
+            document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            if (!paletteOpened || !await waitFor(() => !document.querySelector('.command-palette')))
+              throw new Error('The command palette did not open and close for the startup interaction.');
             if ('pitchcrewBoot' in window) throw new Error('The app document exposes the startup bridge.');
             const startup = window.pitchcrewStartup;
             if (!startup || Object.keys(startup).join(',') !== 'getTiming')
@@ -274,7 +287,7 @@ export const installSmokeCheck = (
               runtimeUpdatesReady = await ${smokeRuntimeUpdates};
               interactionChecks.externalMcpConfiguration = await ${smokeExternalMcp};
             }
-            return { startupTiming: timing, blockedLinkToastReady, runtimeUpdatesReady, userQuestionsReady, conversationNavigationReady, interactionChecks, title: document.title, requireType: typeof require, apiStatus: response.status, cards: snapshot.cards.length, roles: snapshot.roles.length, uiReady, styleChecks, sheetChecks, onboardingReady, retainedRuntimeReady, insightsReady, appUpdatesReady, chatReady, chatResponded, chatTabsReady, chatAttachmentsReady, chatStreamingUpdates, routerHistoryReady, featurePanelsReady, notificationsInAppOnly, notificationPanelReady, notificationToastReady, notificationToastChecks };
+            return { startupTiming: timing, mainPaintedAt, interactiveAt, blockedLinkToastReady, runtimeUpdatesReady, userQuestionsReady, conversationNavigationReady, interactionChecks, title: document.title, requireType: typeof require, apiStatus: response.status, cards: snapshot.cards.length, roles: snapshot.roles.length, uiReady, styleChecks, sheetChecks, onboardingReady, retainedRuntimeReady, insightsReady, appUpdatesReady, chatReady, chatResponded, chatTabsReady, chatAttachmentsReady, chatStreamingUpdates, routerHistoryReady, featurePanelsReady, notificationsInAppOnly, notificationPanelReady, notificationToastReady, notificationToastChecks };
           })()`,
       );
       if (result.interactionChecks?.externalMcpConfiguration) {
@@ -338,6 +351,14 @@ export const installSmokeCheck = (
           ...result,
           startupBridge,
           startupPageTiming,
+          // From process launch: daemon first health answer and ready, then the workspace's
+          // main painted with its first snapshot and after one local interaction.
+          startupMilestones: {
+            daemonHealthMs: Math.round(daemonMarks.healthMs),
+            daemonReadyMs: Math.round(daemonMarks.readyMs),
+            mainPaintedMs: sinceLaunch(result.mainPaintedAt),
+            interactiveMs: sinceLaunch(result.interactiveAt),
+          },
           windowStayedHidden: !windowShown && !windowFocused,
           chrome,
           themeSourceRestored: nativeTheme.themeSource === initialTheme,

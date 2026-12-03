@@ -9,7 +9,12 @@ import { installDesktopPermissions } from './permissions.ts';
 import { installSmokeCheck } from './smoke.ts';
 import { startPackagedDaemon, stopPackagedDaemon, ownsPackagedDaemon } from './packaged.ts';
 import { registerDesktopUpdates } from './updates/index.ts';
-import { installStartupTiming } from './startup.ts';
+import {
+  daemonMarks,
+  finishDaemonMarks,
+  installStartupTiming,
+  markDaemonPhase,
+} from './startup.ts';
 import { runStartup } from './startup-sequence.ts';
 const createWindow = () => {
   const created = new BrowserWindow({
@@ -87,7 +92,7 @@ const openApp = (target: BrowserWindow) => {
   target.webContents.on('did-finish-load', () => void nativeBrowsers?.register().catch(() => {}));
   if (!startupTimingInstalled) {
     startupTimingInstalled = true;
-    installStartupTiming(target, origin, () => daemonReadyMs);
+    installStartupTiming(target, origin, () => daemonMarks.readyMs);
   }
   return target.loadURL(url);
 };
@@ -108,7 +113,6 @@ const openedWindows = new WeakSet<BrowserWindow>();
 let nativeBrowsers: Awaited<ReturnType<typeof startNativeBrowsers>> | undefined;
 let daemonReady = !app.isPackaged;
 let startupTimingInstalled = false;
-let daemonReadyMs = 0;
 let updates: Awaited<ReturnType<typeof registerDesktopUpdates>> | undefined;
 let boot: ReturnType<typeof installBootPage> | undefined;
 const appIcon = nativeImage.createFromPath(
@@ -146,8 +150,12 @@ if (primaryInstance)
       await runStartup({
         showStartupPage: () => startup.window.loadURL(startupPage),
         prepare: async () => {
-          if (app.isPackaged) url = await startPackagedDaemon(process.resourcesPath, page.phase);
-          daemonReadyMs = process.uptime() * 1000;
+          if (app.isPackaged)
+            url = await startPackagedDaemon(process.resourcesPath, (phase) => {
+              markDaemonPhase(phase);
+              page.phase(phase);
+            });
+          finishDaemonMarks();
           page.phase({ id: 'updates' });
           updates = await registerDesktopUpdates(
             () => window,
