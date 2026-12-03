@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import metadata from '../../../package.json' with { type: 'json' };
 import type { CrewContext } from '../src/crew/types.ts';
+import { acquireDaemonLock } from '../src/background/lock.ts';
 import { runDaemon, type DaemonProcess } from '../src/daemon.ts';
 import * as server from '../src/server.ts';
 import { isolateRuntimes, reservePort, restoreRuntimes } from './helpers/daemon.ts';
@@ -130,6 +131,8 @@ describe('command-line daemon boot', () => {
         app: 'pitchcrew',
         version: metadata.version,
         service: false,
+        // A caller that started the daemon can tell it from another one on the same port.
+        pid: process.pid,
         ready: false,
         phase: { id: 'migration', detail: 'Fixture step', progress: 0.25 },
       });
@@ -156,6 +159,7 @@ describe('command-line daemon boot', () => {
       app: 'pitchcrew',
       version: metadata.version,
       service: false,
+      pid: process.pid,
       ready: true,
     });
     for (const response of await foreignRequests(port)) expect(response.status).toBe(403);
@@ -279,6 +283,31 @@ describe('command-line daemon boot', () => {
     expect(await started).toBeUndefined();
     expect(await lockReleased(directory)).toBe(true);
     expect(await refused(port)).toBe(true);
+  });
+
+  it('exits after a bounded wait for an initialization that never settles, leaving its lock', async () => {
+    const { directory, port, argv } = await workspace();
+    const process = fakeProcess();
+    process.host.stopWait = 300;
+    void runDaemon(argv, process.host, async () => ({
+      createDaemon: () => new Promise<never>(() => {}),
+    }));
+    await expect.poll(() => health(port).catch(() => null)).toMatchObject({ ready: false });
+    process.stop();
+    expect(await process.exited).toBe(0);
+    // The stuck initialization may still own the board, so the lock stays until this process
+    // ends; a replacement then claims the lock of the exited owner and opens the workspace.
+    expect(await lockReleased(directory)).toBe(false);
+    expect(await refused(port)).toBe(true);
+    const replacement = await acquireDaemonLock(
+      directory,
+      { port, service: false },
+      { isAlive: () => false, answers: async () => false, now: Date.now, bootTime: () => 0 },
+    );
+    await replacement.release();
+    const next = (await runDaemon(argv, fakeProcess().host))!;
+    daemons.push(next);
+    expect(await health(port)).toMatchObject({ ready: true });
   });
 
   it('frees its port after a clean shutdown with an HTTP connection still open', async () => {

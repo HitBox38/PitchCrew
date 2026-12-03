@@ -22,6 +22,7 @@ export const createDaemonBoot = (port: number, service: boolean, log: (line: str
         app: 'pitchcrew',
         version: metadata.version,
         service,
+        pid: process.pid,
         ready: false,
         phase,
       });

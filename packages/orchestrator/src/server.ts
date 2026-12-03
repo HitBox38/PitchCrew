@@ -209,6 +209,8 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       app: 'pitchcrew',
       version: metadata.version,
       service: options.service ?? false,
+      // Tells a caller that started this daemon apart from another one on the same port.
+      pid: process.pid,
       ready: true,
     }));
     registerSnapshot(app, service);

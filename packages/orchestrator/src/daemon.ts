@@ -12,6 +12,8 @@ export interface DaemonProcess {
   exit(code: number): void;
   /** Calls `stop` on a termination signal, or with `true` for the launcher's graceful IPC stop. */
   onStop(stop: (finishUpdates: boolean) => void): void;
+  /** How long a stop waits for a cancelled initialization to settle; 10 s unless a test sets it. */
+  stopWait?: number;
 }
 
 const nodeProcess: DaemonProcess = {
@@ -36,7 +38,9 @@ const nodeProcess: DaemonProcess = {
  * phase while the server module loads and the board opens. From the lock to Fastify adopting the
  * listener, this function owns both: any failure closes the listener, releases the lock once and
  * exits 1; a stop request exits 0. A stop during initialization cancels it and waits for it to
- * close the board before the lock is released.
+ * close the board before the lock is released. One that does not settle within the stop wait
+ * may still own the board: the process exits without releasing the lock, and the next daemon
+ * replaces the lock of the exited owner.
  */
 export const runDaemon = async (
   argv: readonly string[],
@@ -90,8 +94,17 @@ export const runDaemon = async (
     boot.cancel();
     try {
       // Initialization owns the board until it settles; a cancelled one closes it on its way out.
-      const started = daemon ?? (await starting?.catch(() => undefined));
-      if (started) {
+      const stuck = Symbol('stuck');
+      const started =
+        daemon ??
+        (await Promise.race([
+          starting?.catch(() => undefined),
+          new Promise<typeof stuck>((done) =>
+            setTimeout(done, host.stopWait ?? 10_000, stuck).unref(),
+          ),
+        ]));
+      if (started === stuck) boot.close();
+      else if (started) {
         if (finishUpdates) await started.service.runtimeMaintenance.finishBeforeShutdown();
         await started.close();
       } else {
