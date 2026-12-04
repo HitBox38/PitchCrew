@@ -247,6 +247,7 @@ it('acknowledges startup and lets held work open Queue without hiding user quest
   const work = {
     pending: undefined,
     starting: true,
+    preparing: false,
     spinning: false,
     label: 'Agent on hold',
     reason: 'Confirm the job brief.',
@@ -258,9 +259,18 @@ it('acknowledges startup and lets held work open Queue without hiding user quest
   expect(next.disabled).toBe(false);
   next.perform();
   expect(openQueue).toHaveBeenCalledOnce();
-  expect(jobNextAction({ ...held, work: { ...work, spinning: true } })).toMatchObject({
-    label: 'Starting agent…',
-    disabled: true,
+  // Only a reserved start disables the dock; a pending request on this job does not.
+  expect(
+    jobNextAction({ ...held, work: { ...work, preparing: true, spinning: true } }),
+  ).toMatchObject({ label: 'Starting agent…', disabled: true });
+  const requested = {
+    ...work,
+    spinning: true,
+    pending: { cardId: 'job', path: '/queue/actions', label: 'Starting agent…' },
+  };
+  expect(jobNextAction({ ...held, work: requested })).toMatchObject({
+    label: 'View queued action',
+    disabled: false,
   });
   const waiting = { id: 'waiting', status: 'waiting', threadId: 'application' } as Run;
   // Without a pending question there is nothing to answer, only a chat to read.
@@ -557,4 +567,48 @@ it('offers the full list of requested changes beside Revise application', () => 
   ]);
   next.alternates?.[0]?.perform();
   expect(base.openApplication).toHaveBeenLastCalledWith('reviews');
+});
+
+it('leaves the dock unchanged while a request on this job is pending', () => {
+  const base = model();
+  const work = {
+    pending: { cardId: 'job', path: '/queue/actions', label: 'Starting agent…' },
+    starting: false,
+    preparing: false,
+    spinning: true,
+    label: 'Starting agent…',
+    reason: undefined,
+    roleId: null,
+  };
+  const next = jobNextAction({ ...base, work } as unknown as CardDetailsModel);
+  expect(next).toMatchObject({ kind: 'draft', label: 'Draft application', disabled: false });
+});
+
+it('returns the request from every action that sends one, so only its control shows pending', async () => {
+  const sent = () => Promise.resolve({});
+  const base = model({ act: vi.fn(sent) });
+  const brief = { ...base.brief, startDraft: vi.fn(sent), reviewPacket: vi.fn(sent) };
+  const thenable = (value: unknown) =>
+    typeof (value as PromiseLike<unknown> | undefined)?.then === 'function';
+  expect(thenable(jobNextAction({ ...base, brief }).perform())).toBe(true);
+  const review = jobNextAction({
+    ...base,
+    brief,
+    card: { ...base.card, state: 'in_review', packet: {} },
+  } as unknown as CardDetailsModel);
+  expect(review.label).toBe('Review packet');
+  expect(thenable(review.perform())).toBe(true);
+  expect(brief.reviewPacket).toHaveBeenCalledOnce();
+  const confirm = vi.fn(sent);
+  const editing = jobNextAction({
+    ...base,
+    tab: 'application',
+    sections: ['brief'],
+    brief: { ...brief, editing: true, confirm, confirmDisabled: false },
+  } as unknown as CardDetailsModel);
+  expect(editing.label).toBe('Confirm brief');
+  expect(thenable(editing.perform())).toBe(true);
+  const outcome = jobNextAction({ ...base, card: { ...base.card, state: 'submitted' } });
+  expect(thenable(outcome.choices?.[0]?.perform())).toBe(true);
+  expect(base.act).toHaveBeenCalledOnce();
 });

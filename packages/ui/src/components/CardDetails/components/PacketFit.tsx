@@ -4,7 +4,7 @@ import type { CardDetailsModel } from '../types.ts';
 import { jobRole, launchBlocker } from '../helpers.ts';
 import { keyedItems } from '@/lib/list-keys.ts';
 import { runtimeLabels } from '@/lib/labels.ts';
-import { Button } from '@pitchcrew/design-system/button';
+import { PendingButton } from './PendingButton.tsx';
 
 export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
   const { card, data, busy, brief } = model;
@@ -50,11 +50,12 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
         </>
       ) : null}
       <div className="detail-inline-actions">
-        <Button
+        <PendingButton
           variant="ghost"
           size="sm"
           disabled={busy || brief.editing || queued || !!blocker}
-          onClick={() =>
+          icon={<RefreshCw size={14} />}
+          perform={() =>
             model.act(
               '/queue/actions',
               { cardId: card.id, roleId: role?.id, action: 'reevaluate' },
@@ -62,9 +63,8 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
             )
           }
         >
-          <RefreshCw size={14} />
           {queued ? 'Reevaluation queued' : 'Reevaluate with packet'}
-        </Button>
+        </PendingButton>
       </div>
       <p className="detail-run-meta">
         {blocker ||

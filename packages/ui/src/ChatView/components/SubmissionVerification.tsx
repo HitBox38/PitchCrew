@@ -18,9 +18,8 @@ export const SubmissionVerification = (
   if (!card || !approval) return null;
   const pending = attempts.find((attempt) => attempt.status === 'uncertain');
   const hidden = pending && later.includes(pending.id);
-  const act = (path: string, body?: unknown, success?: string) => {
-    void action(path, 'POST', body, success).catch(() => {});
-  };
+  const act = (path: string, body?: unknown, success?: string) =>
+    action(path, 'POST', body, success).catch(() => {});
   return (
     <div className="chat-submission-verification">
       {!pending && !attempts.some((attempt) => attempt.status === 'confirmed') ? (

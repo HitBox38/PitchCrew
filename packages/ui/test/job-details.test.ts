@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Page, type Route } from 'playwright';
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { adapters } from '../../adapters/src/index.ts';
 import type { Card, RunContext, Run, UserInputRequest } from '@pitchcrew/core';
@@ -433,14 +433,19 @@ test('acknowledges agent startup before the request completes, shares it with th
     await page.unroute(launchUrl);
   });
   const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
-  await sheet.getByRole('button', { name: 'Draft application', exact: true }).click();
-  const starting = sheet.getByRole('button', { name: 'Starting agent…', exact: true });
-  await starting.waitFor();
-  expect(await starting.isDisabled()).toBe(true);
-  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isDisabled()).toBe(
-    true,
-  );
-  expect(await starting.locator('svg').count()).toBe(1);
+  const draft = sheet.getByRole('button', { name: 'Draft application', exact: true });
+  const disabled = () =>
+    sheet.locator('button:disabled').evaluateAll((items) => items.map((item) => item.outerHTML));
+  const before = await disabled();
+  await draft.click();
+  // Only the pressed control waits, beside its own label; the header carries the job's progress.
+  await expect.poll(() => draft.getAttribute('aria-busy')).toBe('true');
+  await sheet.getByRole('status').getByText('Starting agent…', { exact: true }).waitFor();
+  expect(await draft.locator('svg.spin').count()).toBe(1);
+  // Nothing else in the sheet became disabled.
+  expect((await disabled()).length).toBe(before.length + 1);
+  expect(await draft.isDisabled()).toBe(true);
+  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isEnabled()).toBe(true);
   await sheet.getByRole('button', { name: 'Close dialog', exact: true }).click();
   const job = page.locator(`#board-job-${card.id}`);
   await job.getByRole('status').getByText('Starting agent…', { exact: true }).waitFor();
@@ -474,20 +479,143 @@ test('shows immediate feedback on a stage button and in the sheet header until t
   const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
   await sheet.getByRole('tab', { name: 'Activity', exact: true }).click();
   // A manual status change is one quiet menu beside the job's status.
-  await sheet.getByRole('button', { name: 'Change…', exact: true }).click();
+  const disabled = () =>
+    sheet.locator('button:disabled').evaluateAll((items) => items.map((item) => item.outerHTML));
+  const change = sheet.getByRole('button', { name: 'Change…', exact: true });
+  await change.waitFor();
+  const before = await disabled();
+  await change.click();
   await page.getByRole('menuitem', { name: 'Mark withdrawn', exact: true }).click();
   const moving = sheet.getByRole('button', { name: 'Moving…', exact: true });
   await moving.waitFor();
   expect(await moving.isDisabled()).toBe(true);
-  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isDisabled()).toBe(
-    true,
-  );
+  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isEnabled()).toBe(true);
+  // Only Change… waits; nothing else in the sheet became disabled.
+  expect((await disabled()).length).toBe(before.length + 1);
   expect(await moving.locator('svg.spin').count()).toBe(1);
   await sheet.getByRole('status').getByText('Moving to Withdrawn…', { exact: true }).waitFor();
   expect(host.daemon.service.board.get<Card>('card', card.id).state).toBe('shortlisted');
   release();
   await sheet.locator('.clay-job-progress .detail-closed[data-state="withdrawn"]').waitFor();
   expect(host.daemon.service.board.get<Card>('card', card.id).state).toBe('withdrawn');
+});
+
+/** Holds requests to `url` until released; one still held when the test ends is aborted. */
+const hold = async (
+  onTestFinished: (fn: () => Promise<void>) => void,
+  url: string,
+  respond = (route: Route) => route.continue(),
+): Promise<() => void> => {
+  let release!: () => void;
+  let finished = false;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await gate;
+    // The next test's navigation may already have settled this request.
+    if (finished) return route.abort().catch(() => {});
+    await respond(route);
+  });
+  onTestFinished(async () => {
+    finished = true;
+    release();
+    await page.unroute(url);
+  });
+  return release;
+};
+
+test('shows a move and a launch overlapping on one job each on its own control', async ({
+  onTestFinished,
+}) => {
+  const releaseLaunch = await hold(
+    onTestFinished,
+    `${host.daemon.url}/api/queue/actions`,
+    (route) => route.fulfill({ status: 409, json: { error: 'Fictional startup failed' } }),
+  );
+  const releaseMove = await hold(onTestFinished, `${host.daemon.url}/api/cards/${card.id}/move`);
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const draft = sheet.getByRole('button', { name: 'Draft application', exact: true });
+  await draft.click();
+  await expect.poll(() => draft.getAttribute('aria-busy')).toBe('true');
+  await sheet.getByRole('tab', { name: 'Activity', exact: true }).click();
+  const change = sheet.getByRole('button', { name: 'Change…', exact: true });
+  expect(await change.isEnabled()).toBe(true);
+  await change.click();
+  await page.getByRole('menuitem', { name: 'Mark withdrawn', exact: true }).click();
+  // The move names itself on Change… although the job's first pending entry is the launch.
+  const moving = sheet.getByRole('button', { name: 'Moving…', exact: true });
+  await moving.waitFor();
+  expect(await moving.getAttribute('aria-busy')).toBe('true');
+  expect(await draft.getAttribute('aria-busy')).toBe('true');
+  releaseLaunch();
+  await expect.poll(() => draft.getAttribute('aria-busy')).toBeNull();
+  expect(await moving.isVisible()).toBe(true);
+  releaseMove();
+  await expect
+    .poll(() => host.daemon.service.board.get<Card>('card', card.id).state)
+    .toBe('withdrawn');
+  await expect.poll(() => moving.count()).toBe(0);
+});
+
+test('shows a held outcome on its own wide dock button and leaves the other outcomes enabled', async ({
+  onTestFinished,
+}) => {
+  const { packet } = await import('../../board/test/fixtures/packet.ts');
+  const board = host.daemon.service.board;
+  board.record(
+    'card',
+    { ...board.get<Card>('card', card.id), state: 'submitted', packet },
+    'user',
+    'Fictional submitted packet',
+  );
+  await page.reload();
+  await page.locator(`#board-job-${card.id} .clay-job-card`).click();
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const choices = sheet.getByRole('group', { name: 'Record outcome', exact: true });
+  const first = choices.getByRole('button').first();
+  await first.waitFor();
+  const label = (await first.textContent())!.trim();
+  const release = await hold(onTestFinished, `${host.daemon.url}/api/cards/${card.id}/move`);
+  await first.click();
+  const pressed = choices.getByRole('button', { name: label, exact: true });
+  await expect.poll(() => pressed.getAttribute('aria-busy')).toBe('true');
+  expect(await pressed.locator('svg.spin').count()).toBe(1);
+  expect(await pressed.isDisabled()).toBe(true);
+  // Only the pressed outcome waits; the rest stay available.
+  expect(
+    await choices
+      .getByRole('button')
+      .evaluateAll((items) => items.filter((item) => (item as HTMLButtonElement).disabled).length),
+  ).toBe(1);
+  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isEnabled()).toBe(true);
+  release();
+  await expect.poll(() => board.get<Card>('card', card.id).state).not.toBe('submitted');
+  await expect.poll(() => sheet.locator('[aria-busy=true]').count()).toBe(0);
+});
+
+test('never lets a replaced dock action inherit the pending state of the one pressed before it', async ({
+  onTestFinished,
+}) => {
+  const { packet } = await import('../../board/test/fixtures/packet.ts');
+  await hold(onTestFinished, `${host.daemon.url}/api/queue/actions`);
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const draft = sheet.getByRole('button', { name: 'Draft application', exact: true });
+  await draft.click();
+  await expect.poll(() => draft.getAttribute('aria-busy')).toBe('true');
+  // A snapshot changes the job's step while the launch is still in flight.
+  const board = host.daemon.service.board;
+  board.record(
+    'card',
+    { ...board.get<Card>('card', card.id), state: 'in_review', packet },
+    'user',
+    'Fictional drafted packet',
+  );
+  const review = sheet.getByRole('button', { name: 'Review packet', exact: true });
+  await review.waitFor();
+  expect(await review.isEnabled()).toBe(true);
+  expect(await review.getAttribute('aria-busy')).toBeNull();
+  expect(await review.locator('svg.spin').count()).toBe(0);
 });
 
 test('reevaluates a submitted job with the whole packet and shows a separate packet rating', async () => {

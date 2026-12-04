@@ -1,4 +1,4 @@
-import { useJobWork } from '@/components/JobWorkStatus/hooks/useJobWork.ts';
+import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import { LoaderCircle } from 'lucide-react';
 import type { OutcomeActionsProps } from '@/components/CardDetails/types.ts';
 import { Button } from '@pitchcrew/design-system/button';
@@ -16,10 +16,12 @@ import { outcomeTargets } from '../helpers.ts';
 
 /** A quiet "Change…" menu for a manual status change, beside the job's current status. */
 export const OutcomeActions = ({ card, working, run, act }: OutcomeActionsProps) => {
-  const { pending } = useJobWork(card);
+  // This job's own move, even while another of its actions (a launch) is still pending.
+  const moving = useWorkspaceStore(
+    (state) => state.pendingJobActions[card.id]?.find((entry) => entry.targetState)?.targetState,
+  );
   const targets = outcomeTargets(card.state);
   if (!targets.length) return null;
-  const moving = pending?.targetState;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
