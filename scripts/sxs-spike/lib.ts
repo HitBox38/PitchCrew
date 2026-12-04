@@ -162,7 +162,8 @@ export const asList = <T>(value: T[] | T | object): T[] =>
 export const taskXml = async () =>
   (await exec(join(system32, 'schtasks.exe'), ['/Query', '/TN', 'Pitchcrew', '/XML'])).stdout;
 
-export const uninstallKey = '9bfa4265-23ab-559d-9075-c0b07f2e37ed';
+/** electron-builder's NSIS APP_GUID for `dev.pitchcrew.app` (see prepare-desktop-release.ts). */
+export const uninstallKey = 'aa05cb8c-d94c-530b-8748-510a7bac66b0';
 
 export const registrySnapshot = async () => ({
   uninstall: (

@@ -93,14 +93,15 @@ if (process.platform === 'win32') {
   // electron-builder names the uninstall entry after this UUID of the app id.
   const builder = createRequire(createRequire(import.meta.url).resolve('electron-builder'));
   const { UUID } = builder('builder-util-runtime') as {
-    UUID: { v5(name: string, namespace: string): string };
+    UUID: { v5(name: string, namespace: Buffer): string; parse(uuid: string): Buffer };
   };
   await stageVersionedLayout({
     staging,
     desktop: 'packages/desktop',
     version: metadata.version,
     shell: shellIdentity(metadata.devDependencies.electron, bunVersion),
-    uninstallKey: UUID.v5('dev.pitchcrew.app', '50e065bc-3134-11e6-9bab-38c9862bdaf3'),
+    // electron-builder's NSIS APP_GUID: a v5 UUID of the appId in its parsed namespace.
+    uninstallKey: UUID.v5('dev.pitchcrew.app', UUID.parse('50e065bc-3134-11e6-9bab-38c9862bdaf3')),
   });
   await writeFile(
     join(app, 'package.json'),

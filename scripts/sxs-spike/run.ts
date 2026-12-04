@@ -86,6 +86,8 @@ const record = async (id: string, title: string, check: () => Promise<Record<str
       // The job log keeps these even when the evidence upload does not run.
       recentEvents: readEvents(events).slice(-20),
     };
+    // A window left open would turn the next scenario's launch into a second instance.
+    await closeApps().catch(() => {});
   }
   result.ms = Date.now() - started;
   results.push(result);
@@ -444,7 +446,10 @@ await record(
   'T8',
   'A version with a file in use is kept, then deleted at a later start',
   async () => {
-    const kept = eventsSince(switchStarted).find((entry) => entry.event === 'cleanup');
+    // B's first start, not A's own cleanup when T4 launched it.
+    const kept = eventsSince(switchStarted).find(
+      (entry) => entry.event === 'cleanup' && entry.pid === usableB?.pid,
+    );
     expect(
       kept && (kept.kept as string[]).includes('1.90.0'),
       `cleanup did not keep A: ${JSON.stringify(kept)}`,
@@ -689,7 +694,9 @@ await record(
     await closeApps().catch(() => {});
     const canary = 'V:\\canary.txt';
     await writeFile(canary, 'fixture');
-    await exec(bun, [...flags, forwarder, 'service', 'uninstall']);
+    const service = await exec(bun, [...flags, forwarder, 'service', 'uninstall']);
+    // Whatever still runs from the install folder keeps its files, and its daemon the port.
+    const afterService = { daemon: await health(1000), processes: await processesUnder(install) };
     await exec(join(install, 'Uninstall Pitchcrew.exe'), ['/S']);
     await waitFor('uninstall', () => !existsSync(exe), 300_000);
     await waitFor('INSTDIR removed', () => !existsSync(install), 120_000).catch(() => {});
@@ -698,6 +705,9 @@ await record(
     return {
       installRemoved: !existsSync(install),
       left: existsSync(install) ? await readdir(install) : [],
+      serviceUninstall: { code: service.code, stdout: service.stdout.slice(-2000) },
+      afterService,
+      afterUninstall: await processesUnder(install),
     };
   },
 );
