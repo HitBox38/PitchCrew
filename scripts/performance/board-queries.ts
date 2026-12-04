@@ -83,7 +83,10 @@ try {
         'Fictional customization',
       );
       // These fixture-only drops reproduce the previous schema without modifying application data.
-      board.db.exec('DROP INDEX entities_kind; DROP INDEX events_entity_id;');
+      // A fresh board is in the blob format, whose event index is the covering history index.
+      board.db.exec(
+        `DROP INDEX entities_kind; DROP INDEX ${board.format ? 'events_entity_history' : 'events_entity_id'};`,
+      );
       const before = measure(board);
       board.close();
       board = undefined;
