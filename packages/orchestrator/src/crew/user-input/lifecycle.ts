@@ -78,20 +78,24 @@ const settleOrigin = (context: CrewContext, run: Run, status: 'completed' | 'can
 };
 export const cancelUserQuestions = (
   context: CrewContext,
-  matches: (q: UserInputRequest) => boolean,
+  /** `header` reads a question's run without its configuration or activity. */
+  matches: (
+    q: UserInputRequest,
+    header: (runId: string) => Omit<Run, 'configuration' | 'activity'>,
+  ) => boolean,
   reason: string,
   effect: (action: () => void) => void = (action) => action(),
   actor: 'user' | 'system' = 'user',
 ): void => {
   const questions = context.board.list<UserInputRequest>('user_input');
-  const selected = new Set(questions.filter(matches).map((q) => q.id));
-  // The closure below compares request IDs across every question pair; read each run's header
-  // once instead of parsing its configuration snapshot per comparison. `get` reports a missing run.
+  // Matching and the closure below read runs for every question; read each run's header once
+  // instead of parsing its configuration snapshot per question. `get` reports a missing run.
   const headers = runHeaders(
     context.board,
     questions.map((q) => q.runId),
   );
   const header = (id: string) => headers.get(id) ?? context.board.get<Run>('run', id);
+  const selected = new Set(questions.filter((q) => matches(q, header)).map((q) => q.id));
   let changed = true;
   while (changed) {
     changed = false;

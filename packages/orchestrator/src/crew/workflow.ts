@@ -531,8 +531,8 @@ export const cancelRun = (context: CrewContext, id: string): void => {
   const rootRunId = run.rootRunId ?? run.id;
   cancelUserQuestions(
     context,
-    (q) => {
-      const origin = context.board.get<Run>('run', q.runId);
+    (q, header) => {
+      const origin = header(q.runId);
       return (origin.rootRunId ?? origin.id) === rootRunId;
     },
     'The run chain was stopped by the user.',

@@ -695,6 +695,58 @@ it('reads only running, owned or controller-held runs for Stop, Move and run can
     expect(sql).toMatch(/\$\.status|\bid\s*(=|IN)|\$\.cardId|\$\.threadId/);
 });
 
+it('matches a cancelled run chain to its questions without parsing other runs in full', () => {
+  const context = fixture();
+  Object.assign(context, {
+    streamingMessages: new Map(),
+    deepReviewExecutions: new Map(),
+    publishChat: () => {},
+    drainTasks: async () => {},
+    drainConversationQueue: async () => {},
+  });
+  save(context, 'role', writer);
+  const origin = thread(context, 'origin');
+  queue(context, origin);
+  run(context, 'live', { status: 'running', finishedAt: null });
+  const sentinel = 'OTHER_RUN_CONFIGURATION_MUST_NOT_BE_PARSED';
+  const question = (id: string, runId: string, status: UserInputRequest['status']) =>
+    save(context, 'user_input', {
+      id,
+      threadId: origin.id,
+      sourceThreadId: origin.id,
+      roleId: 'writer',
+      runId,
+      messageId: `${id}-message`,
+      cardId: null,
+      question: 'Synthetic question',
+      reason: '',
+      continuationNotes: '',
+      options: [],
+      multiSelect: false,
+      createdAt: time,
+      status,
+    } satisfies UserInputRequest);
+  // Every saved question is matched against the chain; its run's configuration is never needed.
+  for (let index = 0; index < 50; index++) {
+    const configuration = { revision: sentinel } as unknown as Run['configuration'];
+    run(context, `old-${index}`, { configuration });
+    question(`old-question-${index}`, `old-${index}`, 'answered');
+  }
+  question('live-question', 'live', 'pending');
+  const original = JSON.parse;
+  vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+    if (text.includes(sentinel)) throw new Error('Another run was parsed in full.');
+    return original(text, reviver);
+  });
+  const controller = new AbortController();
+  context.controllers.set('live', controller);
+  cancelRun(context, 'live');
+  expect(controller.signal.aborted).toBe(true);
+  const status = (id: string) => context.board.get<UserInputRequest>('user_input', id).status;
+  expect(status('live-question')).toBe('cancelled');
+  expect(status('old-question-0')).toBe('answered');
+});
+
 it('reuses fixed scheduler reads on one connection while rebinding every lookup', () => {
   const context = fixture();
   const followup = task(context, 'followup', { cardId: 'job' });
