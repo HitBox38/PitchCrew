@@ -711,11 +711,14 @@ it('shows job-linked routines in their job queue and keeps job-free routines out
 it('orders new board action, delegation and routine requests after every saved order, including a future one', async () => {
   const { daemon, request } = await setup();
   const { board } = daemon.service;
-  // Mixed history: empty and legacy orders, an interrupt placement and a lane moved into the future.
+  // Mixed history: empty and legacy orders, an interrupt placement, a lane moved into the future and
+  // a pending legacy decimal string beyond it, which the lane comparator reads as a number.
   const future = Date.now() + 86_400_000;
+  const legacy = String(future + 10_000);
   const insert = board.db.prepare('INSERT INTO entities(kind,id,json) VALUES (?,?,?)');
-  for (const order of [null, 'legacy-order', -50, future]) {
+  for (const order of [null, 'legacy-order', -50, future, legacy]) {
     const id = randomUUID();
+    const pending = order === legacy;
     insert.run(
       'chat_request',
       id,
@@ -727,7 +730,7 @@ it('orders new board action, delegation and routine requests after every saved o
         attachments: [],
         createdAt: new Date().toISOString(),
         order,
-        deliveries: [],
+        deliveries: pending ? [{ roleId: 'scout', status: 'queued', runId: null, error: '' }] : [],
       }),
     );
   }
@@ -760,6 +763,6 @@ it('orders new board action, delegation and routine requests after every saved o
     .list<ChatRequest>('chat_request')
     .find((item) => item.routine?.routineId === routine.id);
   const orders = [action.order, delegation.order, scheduled?.order];
-  expect(orders.every((order) => typeof order === 'number' && order > future)).toBe(true);
-  expect([...orders].sort((a, b) => a! - b!)).toEqual(orders);
+  expect(orders.every((order) => typeof order === 'number' && order > Number(legacy))).toBe(true);
+  expect(orders.every((order, index) => index === 0 || order! > orders[index - 1]!)).toBe(true);
 });

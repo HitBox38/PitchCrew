@@ -765,12 +765,16 @@ it('reads a new request order through the order index, never before now on an em
   expect(nextRequestOrder(context, 'queue')).toBeGreaterThanOrEqual(before);
   expect(nextRequestOrder(context, 'interrupt')).toBeLessThan(Date.now());
   const queries = prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('$.order'));
-  expect(queries).toHaveLength(2);
-  for (const sql of queries) {
-    const plan = context.board.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as {
-      detail: string;
-    }[];
-    expect(plan.some((row) => row.detail.includes('entities_chat_request_order'))).toBe(true);
-    expect(plan.some((row) => row.detail.includes('TEMP B-TREE'))).toBe(false);
+  // Each allocation reads the numeric bound and the (normally empty) legacy text orders.
+  expect(queries).toHaveLength(4);
+  const plans = queries.map((sql) =>
+    (context.board.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[])
+      .map((row) => row.detail)
+      .join(' '),
+  );
+  for (const plan of plans) {
+    expect(plan).toMatch(/entities_chat_request_(text_)?order/);
+    expect(plan).not.toContain('TEMP B-TREE');
   }
+  expect(plans.filter((plan) => plan.includes('entities_chat_request_text_order'))).toHaveLength(2);
 });
