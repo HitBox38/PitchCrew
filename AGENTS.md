@@ -59,7 +59,7 @@ packages/
   ui/             # browser/Electron React renderer and app-specific AI Elements compositions
   landing/        # standalone public Next.js website; Vercel deployment is separate
   desktop/        # sandboxed Electron main process
-scripts/          # desktop launcher, isolated desktop smoke test, legacy tracker converter, installer runtime bundle (bundle-runtime.ts, bundle-entries/)
+scripts/          # desktop launcher, isolated desktop smoke test, legacy tracker converter, installer runtime bundle (bundle-runtime.ts, bundle-entries/), Windows versioned layout (versioned-layout.ts), side-by-side update spike for CI runners only (sxs-spike/)
 docs/             # design decisions
 ```
 
