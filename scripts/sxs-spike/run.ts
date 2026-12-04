@@ -135,6 +135,12 @@ const closeApps = async () => {
   for (const entry of await electronProcesses()) await killTree(entry.ProcessId);
   await waitFor('app processes to exit', async () => !(await electronProcesses()).length, 60_000);
 };
+const screenshot = (name: string) =>
+  powershell(
+    `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save($env:SHOT)`,
+    { SHOT: join(evidence, name) },
+  ).catch(() => {});
+
 /** Stops the login task's daemon as the update handoff does: end the task, then its daemon. */
 const stopTask = async (cli = forwarder, runtime = bun) => {
   const stop = await exec(runtime, [...flags, cli, 'service', 'stop']);
@@ -653,27 +659,32 @@ await record(
       'installing',
       400_000,
     );
-    // T9b: Task Scheduler must not restart the old daemon while the installer runs.
+    // T9b: Task Scheduler must not restart the old daemon while the installer runs. The old
+    // daemon answers until the handoff stops it; an old answer after a silence is a restart.
     const answers: string[] = [];
-    let sawOld = false;
+    let stopped = false;
+    let restartedOld = false;
     const deadline = Date.now() + 70_000;
     while (Date.now() < deadline) {
       const value = await health(500);
       if (value) answers.push(`${Date.now() - installing.at}ms ${value.version}`);
-      if (value && value.version !== '1.93.0') sawOld = true;
+      if (!value && !stopped) {
+        stopped = true;
+        // The installer's progress page, a few seconds after the old daemon stopped.
+        void sleep(5000).then(() => screenshot('t9-installer.png'));
+      }
+      if (value && value.version !== '1.93.0' && stopped) restartedOld = true;
       if (value?.version === '1.93.0') break;
       await sleep(1000);
     }
-    await powershell(
-      `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save($env:SHOT)`,
-      { SHOT: join(evidence, 't9-screen.png') },
-    ).catch(() => {});
+    await screenshot('t9-screen.png');
     await waitForVersion('1.93.0', 600_000).catch(async () => {
       // The installer starts the app as the signed-in user; start the login task when it cannot.
       await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
       await waitForVersion('1.93.0', 300_000);
     });
     const ready = Date.now();
+    expect(!restartedOld, `the old daemon restarted: ${answers.join(', ')}`);
     const serving = await servingBuild();
     expect(
       serving.current.commit === fakeCommit('1.93.0'),
@@ -685,7 +696,7 @@ await record(
     await fixtureRead();
     return {
       confirmToUsableMs: ready - installing.at,
-      restartedOldDaemon: sawOld,
+      restartedOldDaemon: restartedOld,
       healthDuringInstall: answers,
       updateOld: existsSync(`${install}.update-old`),
     };
@@ -750,11 +761,14 @@ await record(
     const installMs = Date.now() - started;
     expect(update.code === 0, `A installer exited ${update.code}`);
     expect(sawUpdateOld, 'resources were not renamed aside');
-    expect((await electronProcesses()).length === 0, 'the app started before the task check');
+    // An update's installer starts the app (installer.nsh), which starts the login task.
+    const appStarted = (await electronProcesses()).length > 0;
     await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
     await waitForVersion('1.90.0', 300_000);
     const taskReadyMs = Date.now() - started;
     expect((await taskXml()) === legacyTask, 'the 1.3.0 task XML changed');
+    // That app has no evidence settings; close it so this launch is the first instance.
+    await closeApps();
     const relaunched = launch();
     await event(
       relaunched,
@@ -762,7 +776,7 @@ await record(
       'A usable',
     );
     await closeApps();
-    return { installMs, taskReadyMs, sawUpdateOld };
+    return { installMs, taskReadyMs, sawUpdateOld, appStarted };
   },
 );
 
