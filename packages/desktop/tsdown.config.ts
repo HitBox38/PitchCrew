@@ -19,4 +19,16 @@ export default defineConfig([
     failOnWarn: true,
     deps: { neverBundle: ['electron'] },
   },
+  {
+    // The local startup page is a classic script: file: documents cannot load ES modules.
+    entry: { startup: 'startup/startup.ts' },
+    format: 'iife',
+    platform: 'browser',
+    outDir: 'dist/startup',
+    outputOptions: { entryFileNames: '[name].js' },
+    clean: false,
+    dts: false,
+    failOnWarn: true,
+    copy: [{ from: ['startup/index.html', 'startup/startup.css'], to: 'dist/startup' }],
+  },
 ]);

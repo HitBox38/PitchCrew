@@ -1,6 +1,6 @@
 import { closedStage } from '@/board-stages.ts';
 import { ClayDraggableJob } from '@/ClayInterface/components/ClayDraggableJob.tsx';
-import { jobSignals } from '@/ClayInterface/signals.ts';
+import { jobSignals, noSignal } from '@/ClayInterface/signals.ts';
 import type { ClosedJobsProps } from '../types.ts';
 import { useJobPage } from '../hooks/useJobPage.ts';
 import { useColumnSort } from '../hooks/useColumnSort.ts';
@@ -54,7 +54,7 @@ export const ClosedJobs = ({
           <ClayDraggableJob
             key={card.id}
             card={card}
-            signal={signals.get(card.id) ?? {}}
+            signal={signals.get(card.id) ?? noSignal}
             data={data}
             working={working}
             dragging={dragging}

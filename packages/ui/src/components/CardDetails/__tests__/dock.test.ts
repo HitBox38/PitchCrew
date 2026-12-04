@@ -191,3 +191,14 @@ it('tints the dock ochre when the step’s own decision waits, by the header’s
   const leadValue = { ...value, card: lead, data: { ...value.data, cards: [lead] } };
   expect(dock(leadValue as CardDetailsModel).material).toBe('raised');
 });
+
+it('names a request in flight in the sentence and keeps the step and its controls', () => {
+  const pending = { cardId: 'job', path: '/queue/actions', label: 'Starting agent…' };
+  const value = model({ work: { pending, starting: false, spinning: true } as never });
+  expect(dock(value)).toMatchObject({
+    material: 'raised',
+    line: 'Starting agent…',
+    detail: 'Writer · Demo · No AI calls',
+  });
+  expect(jobNextAction(value)).toMatchObject({ kind: 'draft', disabled: false });
+});

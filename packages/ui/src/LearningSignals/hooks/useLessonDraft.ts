@@ -3,10 +3,11 @@ import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import type { Card } from '@pitchcrew/core';
 import { lessonLimits } from '@pitchcrew/core/insights';
 import { useState } from 'react';
+import { useLearningSaving } from './useLearningSaving.ts';
 
 export const useLessonDraft = (card: Card, onDirtyChange?: (dirty: boolean) => void) => {
   const action = useWorkspaceStore((state) => state.action);
-  const working = useWorkspaceStore((state) => state.working);
+  const working = useLearningSaving(card.id);
   const [text, setText] = useState('');
   useDirtyNotification(Boolean(text.trim()), onDirtyChange);
   const lessons = card.lessons ?? [];

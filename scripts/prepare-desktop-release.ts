@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { access, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { bundleRuntime, runtimeExternals } from './bundle-runtime.ts';
 import {
-  materializeWorkspacePackages,
   pruneRuntimeDependencies,
+  pruneRuntimeFiles,
+  stageRuntimePackages,
   stageRuntimeSources,
 } from './installer-runtime.ts';
 
@@ -42,8 +44,8 @@ if (
   )
 )
   files.push('bunfig.toml');
-await stageRuntimeSources(root, runtime, [...files, 'bun.lock', 'scripts/packaged-launcher.ts']);
-await cp('packages/ui/dist', join(runtime, 'packages/ui/dist'), { recursive: true });
+await stageRuntimeSources(root, runtime, [...files, 'bun.lock']);
+await bundleRuntime(root, join(runtime, 'dist'));
 const app = join(staging, 'app');
 await mkdir(join(app, 'node_modules'), { recursive: true });
 await cp('packages/desktop/dist', join(app, 'dist'), { recursive: true });
@@ -73,8 +75,9 @@ execFileSync(
   ['--no-env-file', 'install', '--production', '--frozen-lockfile', '--linker', 'hoisted'],
   { cwd: runtime, stdio: 'inherit' },
 );
-await pruneRuntimeDependencies(runtime, ['desktop']);
-await materializeWorkspacePackages(runtime);
+await pruneRuntimeDependencies(runtime, runtimeExternals);
+await pruneRuntimeFiles(runtime);
+await stageRuntimePackages(root, runtime);
 execFileSync(
   node.path,
   [join(runtime, 'node_modules/playwright/cli.js'), 'install', 'chromium', '--no-shell'],

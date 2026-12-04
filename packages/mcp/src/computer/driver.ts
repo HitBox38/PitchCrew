@@ -19,9 +19,12 @@ import { browserFrameStream } from './frame-stream.ts';
 export const launchBrowser = async (profile?: string): Promise<BrowserDriver> => {
   try {
     const { chromium } = await import('playwright');
+    // Headless mode of the full Chromium: installers ship it without Playwright's headless shell.
+    const channel = 'chromium';
     if (profile) {
       await mkdir(profile, { recursive: true, mode: 0o700 });
       const context = await chromium.launchPersistentContext(profile, {
+        channel,
         headless: true,
         chromiumSandbox: true,
         viewport: { width: 1280, height: 800 },
@@ -36,16 +39,19 @@ export const launchBrowser = async (profile?: string): Promise<BrowserDriver> =>
         throw error;
       }
     }
-    const browser = await chromium.launch({ headless: true, chromiumSandbox: true });
+    const browser = await chromium.launch({ channel, headless: true, chromiumSandbox: true });
     try {
       return await createBrowserDriver(browser);
     } catch (error) {
       await browser.close();
       throw error;
     }
-  } catch {
+  } catch (error) {
+    // The daemon's own log keeps the reason, such as a missing browser or an unusable sandbox.
+    console.error('Could not open the local browser.', error);
     throw new Error(
       'Could not open the local browser. Install Chromium with bun run browser:install.',
+      { cause: error },
     );
   }
 };

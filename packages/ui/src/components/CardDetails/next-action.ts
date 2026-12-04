@@ -16,7 +16,6 @@ import type { CardDetailsModel } from './types.ts';
 /** What the dock is showing, so its line and material follow the same decision as its buttons. */
 export type JobNowKind =
   | JobStep
-  | 'pending'
   | 'running'
   | 'waiting'
   | 'uncertain'
@@ -31,8 +30,11 @@ export type JobNowKind =
 
 export type JobNextAction = {
   label: string;
+  /** Names the operation and target when the label repeats across targets (each run's Cancel). */
+  key?: string;
   hint?: string | null;
-  perform: () => void;
+  /** Returns the request's promise when it sends one, so only the pressed control shows pending. */
+  perform: () => unknown;
   disabled?: boolean;
   roleId?: string;
   /** A launch that setup (agent, runtime or profile notes) blocks; the hint names what to fix. */
@@ -94,7 +96,7 @@ const briefReviewAction = ({
         hint: brief.confirmationHint || confirmsWhat(brief.draft.form),
         acts: true,
         disabled: brief.confirmDisabled,
-        perform: () => void brief.confirm(),
+        perform: () => brief.confirm(),
       }
     : {
         kind: brief.editing ? 'brief-editing' : 'confirm-brief',
@@ -128,7 +130,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
           }
         : snapshotStepFacts(card, data.approvals),
     );
-  const launch = (label: string, perform: () => void, roleId = runRole): JobNextAction => ({
+  const launch = (label: string, perform: () => unknown, roleId = runRole): JobNextAction => ({
     label,
     perform,
     hint: launchBlocker(data, roleId),
@@ -142,21 +144,12 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   const asked =
     waiting?.threadId &&
     data.userInputs?.some((input) => input.runId === waiting.id && input.status === 'pending');
-  const pending = model.work?.pending;
-  // Keep the question dock mounted while its brief action saves.
-  if (pending && !(asked && pending.path === `/cards/${card.id}/application-context/confirm`))
-    return {
-      kind: 'pending',
-      label: pending.label,
-      hint: pending.targetState ? 'Saving the job’s new stage.' : 'Your request is being prepared.',
-      disabled: true,
-      perform: () => {},
-    };
   const uncertain = card.submissionAttempts?.findLast((attempt) => attempt.status === 'uncertain');
   if (run)
     return {
       kind: 'running',
       label: 'Cancel run',
+      key: `cancel-${run.id}`,
       hint: run.message,
       perform: () => act(`/runs/${run.id}/cancel`),
       secondary: true,
@@ -227,13 +220,14 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       ],
     };
   }
+  // Queued work the daemon confirmed; only a reserved start disables the dock.
   if (model.work?.starting)
     return {
       kind: 'starting',
-      label: model.work.spinning ? 'Starting agent…' : 'View queued action',
+      label: model.work.preparing ? 'Starting agent…' : 'View queued action',
       hint: model.work.reason || 'This job already has queued work.',
-      disabled: model.work.spinning,
-      perform: model.work.spinning ? () => {} : model.openQueue,
+      disabled: model.work.preparing,
+      perform: model.work.preparing ? () => {} : model.openQueue,
     };
   if (card.owner)
     return {
@@ -272,7 +266,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
     case 'prepare-brief': {
       // A lead's dock keeps one glaze: Shortlist stays a quiet alternative.
       const lead = card.state === 'lead' ? [{ ...shortlist, quiet: true }] : [];
-      const extract = () => void Promise.resolve(brief.extract()).catch(() => {});
+      const extract = () => Promise.resolve(brief.extract()).catch(() => {});
       // The dock names the agent the brief column has chosen.
       const extractor =
         brief.available?.find((role) => role.id === brief.roleId)?.name ?? 'An agent';
@@ -353,7 +347,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
           label: 'Inspect application form',
           hint: 'An agent opens the form and lists its required fields and files.',
           disabled: model.busy,
-          perform: () => void Promise.resolve(brief.inspectForm()).catch(() => {}),
+          perform: () => Promise.resolve(brief.inspectForm()).catch(() => {}),
           alternates: [
             {
               label: 'I’ll check it myself',
@@ -381,9 +375,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
     case 'revise': {
       const action = launch(
         step === 'revise' ? 'Revise application' : 'Draft application',
-        () => {
-          void Promise.resolve(brief.startDraft()).catch(() => {});
-        },
+        () => Promise.resolve(brief.startDraft()).catch(() => {}),
         brief.roleId,
       );
       // Requested changes without a saved packet: an earlier draft produced nothing to revise.
@@ -402,9 +394,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
         card.packet
           ? launch(
               'Review packet',
-              () => {
-                void Promise.resolve(brief.reviewPacket()).catch(() => {});
-              },
+              () => Promise.resolve(brief.reviewPacket()).catch(() => {}),
               brief.reviewer?.id,
             )
           : {

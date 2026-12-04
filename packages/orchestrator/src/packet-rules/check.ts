@@ -16,7 +16,9 @@ export const boundedPacketCheck = (
     const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`), {
       execArgv: [],
       workerData: {
-        module: import.meta.resolve('@pitchcrew/packet/rules'),
+        module: process.env.PITCHCREW_BUNDLE
+          ? new URL('./node-rules.mjs', import.meta.url).href
+          : import.meta.resolve('@pitchcrew/packet/rules'),
         packet,
         profile,
         rules,
@@ -55,8 +57,12 @@ export const boundedPacketCheck = (
 const packetRulesTimeoutMs = 2000;
 const bootstrap = `
 import { parentPort, workerData } from 'node:worker_threads';
-import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};
-register();
+${
+  process.env.PITCHCREW_BUNDLE
+    ? ''
+    : `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};
+register();`
+}
 const { checkPacket } = await import(workerData.module);
 parentPort.postMessage(checkPacket(workerData.packet, workerData.profile, workerData.rules));
 `;

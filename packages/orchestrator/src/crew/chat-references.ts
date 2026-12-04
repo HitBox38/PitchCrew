@@ -34,7 +34,8 @@ export const resolveChatReferences = (
     return (
       role?.enabled &&
       !role.retiredAt &&
-      context.runtimes.some((entry) => entry.id === runtime && entry.available)
+      // A runtime still being checked after startup keeps its messages; the queue holds them.
+      context.runtimes.some((entry) => entry.id === runtime && (entry.available || entry.checking))
     );
   });
   const skills = context.skills();

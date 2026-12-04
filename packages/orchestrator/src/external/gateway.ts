@@ -134,7 +134,9 @@ export const externalCall = async (
               !context.runtimeMaintenance.limit(runtime) &&
               enabled &&
               !retiredAt &&
-              context.runtimes.some((item) => item.id === runtime && item.available),
+              context.runtimes.some(
+                (item) => item.id === runtime && (item.available || item.checking),
+              ),
           })),
       };
     }

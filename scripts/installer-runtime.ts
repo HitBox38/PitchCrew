@@ -1,23 +1,15 @@
-import {
-  cp,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  readlink,
-  realpath,
-  rename,
-  rm,
-  unlink,
-} from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+/**
+ * Stages only what the frozen production install needs: the manifests, lockfile, Bun config and
+ * dependency patches. The daemon, MCP server and workers ship as the bundle in dist/.
+ */
 export const stageRuntimeSources = async (root: string, runtime: string, files: string[]) => {
   for (const file of new Set(files)) {
     if (
-      !file.startsWith('packages/') &&
+      !/^packages\/[^/]+\/package\.json$/.test(file) &&
       !file.startsWith('patches/') &&
-      file !== 'scripts/packaged-launcher.ts' &&
       !['package.json', 'bun.lock', 'bunfig.toml'].includes(file)
     )
       continue;
@@ -27,10 +19,25 @@ export const stageRuntimeSources = async (root: string, runtime: string, files: 
   }
 };
 
-export const pruneRuntimeDependencies = async (
-  runtime: string,
-  additionalPackages: string[] = [],
-) => {
+/**
+ * After the install, the workspace manifests leave and the runtime keeps the built UI, the packet
+ * fonts and the one-line forwarder that the login service task and pasted MCP configs start.
+ */
+export const stageRuntimePackages = async (root: string, runtime: string) => {
+  await rm(join(runtime, 'packages'), { recursive: true, force: true });
+  await cp(join(root, 'packages/ui/dist'), join(runtime, 'packages/ui/dist'), { recursive: true });
+  await cp(join(root, 'packages/packet/fonts'), join(runtime, 'packages/packet/fonts'), {
+    recursive: true,
+  });
+  await mkdir(join(runtime, 'packages/orchestrator/src'), { recursive: true });
+  await writeFile(
+    join(runtime, 'packages/orchestrator/src/cli.ts'),
+    "import '../../../dist/cli.js';\n",
+  );
+};
+
+/** Keeps the packages the bundle loads at run time, with their dependencies; removes the rest. */
+export const pruneRuntimeDependencies = async (runtime: string, externals: string[]) => {
   runtime = await realpath(runtime);
   const modules = join(runtime, 'node_modules');
   const visited = new Set<string>();
@@ -41,13 +48,6 @@ export const pruneRuntimeDependencies = async (
     const parts = path.split(sep);
     needed.add(parts[0].startsWith('@') ? join(parts[0], parts[1]) : parts[0]);
   };
-  const queue = [
-    join(runtime, 'packages/orchestrator'),
-    ...additionalPackages.map((name) => {
-      if (!/^[a-z-]+$/.test(name)) throw new Error('Invalid runtime package name.');
-      return join(runtime, 'packages', name);
-    }),
-  ];
   const findDependency = async (folder: string, name: string) => {
     if (!/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name)) throw new Error('Invalid dependency name.');
     for (let current = folder; current.startsWith(runtime); current = dirname(current)) {
@@ -64,6 +64,12 @@ export const pruneRuntimeDependencies = async (
     }
     return null;
   };
+  const queue: string[] = [];
+  for (const name of externals) {
+    const folder = await findDependency(runtime, name);
+    if (!folder) throw new Error(`Missing runtime dependency ${name}.`);
+    queue.push(folder);
+  }
   while (queue.length) {
     const folder = queue.pop()!;
     if (visited.has(folder)) continue;
@@ -91,35 +97,60 @@ export const pruneRuntimeDependencies = async (
     await rm(target, { recursive: true, force: true });
   };
   for (const name of await readdir(modules)) {
+    // Command shims point at removed packages; Bun's own metadata folders stay.
+    if (name === '.bin') await rm(join(modules, name), { recursive: true, force: true });
     if (name.startsWith('.')) continue;
     if (name.startsWith('@')) {
       for (const entry of await readdir(join(modules, name))) await removeUnused(join(name, entry));
+      if (!(await readdir(join(modules, name))).length)
+        await rm(join(modules, name), { recursive: true });
     } else await removeUnused(name);
   }
 };
 
-// Ship ordinary workspace package directories: Windows installers cannot retain workspace links.
-export const materializeWorkspacePackages = async (runtime: string) => {
-  runtime = await realpath(runtime);
-  const packages = join(runtime, 'packages');
-  const scopes = [
-    join(runtime, 'node_modules/@pitchcrew'),
-    ...(await readdir(packages)).map((name) => join(packages, name, 'node_modules/@pitchcrew')),
-  ];
-  for (const scope of scopes) {
-    const aliases = await readdir(scope).catch(() => []);
-    for (const alias of aliases) {
-      const link = join(scope, alias);
-      if (!(await lstat(link)).isSymbolicLink()) continue;
-      const source = await realpath(resolve(dirname(link), await readlink(link)));
-      if (dirname(source) !== packages) throw new Error('Workspace dependency escapes runtime.');
-      const copy = `${link}-bundled`;
-      await cp(source, copy, {
-        recursive: true,
-        filter: (path) => basename(path) !== 'node_modules',
-      });
-      await unlink(link);
-      await rename(copy, link);
+// Package folders nothing at run time reads. legacy/build and standard_fonts stay for PDF.js.
+const unusedFolders: Record<string, string[]> = {
+  'better-sqlite3': ['deps', 'src'],
+  'node-pty': ['src', 'scripts'],
+  'pdfjs-dist': ['build', 'web', 'types', 'image_decoders', 'legacy/web', 'legacy/image_decoders'],
+};
+const unusedFile = (name: string) =>
+  /\.d\.[cm]?ts$|\.map$/.test(name) || (name.endsWith('.md') && !/^licen[cs]e/i.test(name));
+
+// C++ headers that native packages declare as dependencies but only their builds read.
+const buildOnlyPackages = new Set(['node-addon-api']);
+
+/** Removes type declarations, source maps, documentation, tests and unused package parts. */
+export const pruneRuntimeFiles = async (runtime: string) => {
+  const modules = join(await realpath(runtime), 'node_modules');
+  const visit = async (folder: string, packageName?: string): Promise<void> => {
+    const entries = await readdir(folder, { withFileTypes: true });
+    if (packageName !== undefined && entries.some((entry) => entry.name === 'package.json'))
+      for (const name of ['test', 'docs', ...(unusedFolders[packageName] ?? [])])
+        await rm(join(folder, name), { recursive: true, force: true });
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) {
+        const scoped = basename(folder).startsWith('@');
+        // A folder directly in node_modules (or in a scope there) is a package root.
+        const child =
+          basename(folder) === 'node_modules'
+            ? entry.name
+            : scoped && basename(dirname(folder)) === 'node_modules'
+              ? `${basename(folder)}/${entry.name}`
+              : undefined;
+        if (child && buildOnlyPackages.has(child)) await rm(path, { recursive: true, force: true });
+        else await visit(path, child);
+      } else if (unusedFile(entry.name)) await rm(path, { force: true });
     }
-  }
+  };
+  await visit(modules);
+};
+
+/** Counts files below a folder, for the installer size gate. */
+export const countFiles = async (folder: string): Promise<number> => {
+  let count = 0;
+  for (const entry of await readdir(folder, { withFileTypes: true }))
+    count += entry.isDirectory() ? await countFiles(join(folder, entry.name)) : 1;
+  return count;
 };

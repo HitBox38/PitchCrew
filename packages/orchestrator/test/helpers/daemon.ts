@@ -133,6 +133,8 @@ export const setup = async (
   }
   resources.push({ daemon, directory });
   await reservation.listen(daemon.http);
+  // Runtimes are checked after startup; fixtures start from checked runtimes.
+  await daemon.service.runtimesChecked();
   const response = await fetch(daemon.url);
   const cookie = response.headers.get('set-cookie')!.split(';')[0];
   return { daemon, directory, request, cookie, port };

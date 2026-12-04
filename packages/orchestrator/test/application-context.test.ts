@@ -309,6 +309,13 @@ describe('application source boundary', () => {
   });
 
   it('fails closed on malformed extraction and unsupported runtime isolation', async () => {
+    // Hermes is found installed, so the second request passes the launch guard to the isolation check.
+    vi.spyOn(adapters.hermes, 'detect').mockResolvedValue({
+      id: 'hermes',
+      available: true,
+      version: '0.22.2',
+      detail: 'Fixture installed.',
+    });
     const { daemon, request } = await setup();
     const card = daemon.service.createCard({
       company: 'Fixture',

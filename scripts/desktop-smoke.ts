@@ -69,6 +69,7 @@ try {
     throw new Error('Electron smoke check showed or focused its window.');
   if (
     result.apiStatus !== 200 ||
+    result.startupBridge !== 'subscribe' ||
     result.requireType !== 'undefined' ||
     result.roles !== defaultRoleIds.length ||
     !result.iconLoaded ||

@@ -160,21 +160,25 @@ describe('packet decision guidance', () => {
       tone: 'plum',
       live: true,
     });
-    data.computerApprovals = [
-      {
-        id: 'browser',
-        cardId: 'job',
-        roleId: 'submitter',
-        status: 'pending',
-        reason: 'Approve the final click',
-        createdAt: '2026-11-03T00:00:00.000Z',
-      },
-    ] as Snapshot['computerApprovals'];
-    expect(decisions(data).map((item) => item.id)).toEqual(['approval', 'browser']);
-    const signal = jobSignals(data).get('job')!;
+    // Snapshots are replaced, never changed in place (job signals are kept per snapshot).
+    const asking = {
+      ...data,
+      computerApprovals: [
+        {
+          id: 'browser',
+          cardId: 'job',
+          roleId: 'submitter',
+          status: 'pending',
+          reason: 'Approve the final click',
+          createdAt: '2026-11-03T00:00:00.000Z',
+        },
+      ] as Snapshot['computerApprovals'],
+    };
+    expect(decisions(asking).map((item) => item.id)).toEqual(['approval', 'browser']);
+    const signal = jobSignals(asking).get('job')!;
     expect(signal.decision?.id).toBe('browser');
     expect(signalAsks(signal)).toBe(true);
-    expect(columnBeads(data.cards, jobSignals(data))[0]).toMatchObject({
+    expect(columnBeads(asking.cards, jobSignals(asking))[0]).toMatchObject({
       tone: 'ochre',
       live: false,
     });
@@ -221,10 +225,10 @@ describe('packet decision guidance', () => {
       live: true,
     });
     // A request the user approved that has not run yet still waits on them, as before.
-    data.computerApprovals.push(step('mine', {}));
-    expect(decisions(data).map((item) => item.id)).toEqual(['approval', 'mine']);
-    expect(jobAsks('job', data)).toBe(true);
-    expect(columnBeads(data.cards, jobSignals(data))[0]).toMatchObject({ tone: 'ochre' });
+    const mine = { ...data, computerApprovals: [...data.computerApprovals, step('mine', {})] };
+    expect(decisions(mine).map((item) => item.id)).toEqual(['approval', 'mine']);
+    expect(jobAsks('job', mine)).toBe(true);
+    expect(columnBeads(mine.cards, jobSignals(mine))[0]).toMatchObject({ tone: 'ochre' });
   });
 
   it('selects the newest current packet for direct handoff navigation', () => {

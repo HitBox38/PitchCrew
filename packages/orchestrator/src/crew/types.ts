@@ -73,6 +73,10 @@ export interface CrewContext {
   configuring: Set<RoleId>;
   deciding: Set<string>;
   runtimes: RuntimeInfo[];
+  /** Runtimes show saved health until the first check after startup; no work starts meanwhile. */
+  runtimesPending?: boolean;
+  /** The first runtime check after startup; settles, never rejects. */
+  runtimeCheck?: Promise<void>;
   runtimeMaintenance: import('../runtime-maintenance/index.ts').RuntimeMaintenance;
   runtimeSetup: import('../runtime-setup/index.ts').RuntimeSetupManager;
   runtimeAuth: import('../runtime-setup/auth.ts').RuntimeAuthManager;
@@ -86,7 +90,7 @@ export interface CrewContext {
   chatUpdate(includeMessages: boolean): ChatStreamUpdate;
   subscribeChat(listener: (messagesChanged: boolean) => void): () => void;
   publishChat(messagesChanged?: boolean): void;
-  initialize(seedSkills?: boolean): Promise<void>;
+  initialize(seedSkills?: boolean, deferRuntimeCheck?: boolean): Promise<void>;
   detect(): Promise<RuntimeInfo[]>;
   runtimeModels(id: RuntimeId, refresh?: boolean): Promise<RuntimeModelCatalog>;
   snapshot(options?: SnapshotOptions): Promise<Snapshot>;

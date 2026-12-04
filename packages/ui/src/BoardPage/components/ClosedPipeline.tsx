@@ -13,7 +13,7 @@ export const ClosedPipeline = ({ filtered, jobMutations, ...props }: ClosedPipel
     usePipelineDrag(jobMutations);
   if (!data) return null;
   const cards = filtered.map((card) =>
-    pending?.id === card.id && pending.from === card.state ? { ...card, state: pending.to } : card,
+    pending[card.id]?.from === card.state ? { ...card, state: pending[card.id]!.to } : card,
   );
   return (
     <DragDropProvider

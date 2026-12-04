@@ -240,7 +240,7 @@ describe('HTTP framework contracts', () => {
     const app = Fastify();
     apps.push(app);
     await app.register(cookiePlugin);
-    registerSessionSecurity(app, { port: 15004 }, 'http://127.0.0.1:15004', new Set());
+    registerSessionSecurity(app, { port: 15004 }, new Set());
     await registerUi(app, false, uiRoot);
     const headers = { host: '127.0.0.1:15004' };
     for (const url of ['/', '/chat/scout', '/skills?filter=scout', '/activity?q=fixture']) {

@@ -20,7 +20,13 @@ import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
 import { relatedConversation } from '../conversations.ts';
 import { findEntity } from './queries.ts';
-import { ensureQueue, queueRequests, queueWaiting, saveRequest } from './state.ts';
+import {
+  ensureQueue,
+  nextRequestOrder,
+  queueRequests,
+  queueWaiting,
+  saveRequest,
+} from './state.ts';
 import { workflowStateSkip } from '../workflow-state.ts';
 export const queueBoardAction = (
   context: CrewContext,
@@ -28,7 +34,8 @@ export const queueBoardAction = (
   onReused?: () => void,
 ): ChatRequest => {
   const request = enqueueBoardAction(context, data, undefined, onReused);
-  void context.drainConversationQueue();
+  // The request is committed; the response goes out before the drain's launch work runs.
+  setImmediate(() => void context.drainConversationQueue());
   return request;
 };
 
@@ -82,10 +89,7 @@ export const enqueueBoardAction = (
     deepReviewOptions: input.deepReviewOptions,
     mode: 'workflow',
     createdAt: new Date().toISOString(),
-    order: Math.max(
-      Date.now(),
-      ...context.board.list<ChatRequest>('chat_request').map((r) => r.order + 1),
-    ),
+    order: nextRequestOrder(context, 'queue'),
     deliveries: [{ roleId: role.id, status: 'queued', runId: null, error: '' }],
   };
   context.board.db.transaction(() => {
@@ -124,8 +128,10 @@ export const requestProblem = async (
       request.boardAction || request.routine
         ? role
         : { ...role, ...thread.configurations[role.id] };
-    if (!context.runtimes.some((r) => r.id === config.runtime && r.available))
-      return 'Install the assigned runtime in Settings.';
+    // Saved health is for display only; nothing starts before the runtime has been checked.
+    const runtime = context.runtimes.find((r) => r.id === config.runtime);
+    if (context.runtimesPending || runtime?.checking) return 'Checking runtimes…';
+    if (!runtime?.available) return 'Install the assigned runtime in Settings.';
     const prepare = card && preparesDraftBrief(request, role, card);
     preparingBrief ||= !!prepare;
     if (request.boardAction || prepare) {

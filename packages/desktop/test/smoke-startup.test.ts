@@ -50,8 +50,14 @@ vi.mock('electron', () => ({
     restore = vi.fn();
     close = vi.fn();
     isDestroyed = vi.fn(() => false);
-    loadURL = vi.fn();
-    webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() });
+    webContents = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler: vi.fn(),
+      send: vi.fn(),
+      mainFrame: { url: '' },
+    });
+    loadURL = vi.fn(async (target: string) => {
+      this.webContents.mainFrame.url = target;
+    });
     constructor() {
       super();
       electron.windows.push(this);
@@ -76,6 +82,7 @@ vi.mock('../src/updates/index.ts', () => ({
 vi.mock('../src/packaged.ts', () => ({
   startPackagedDaemon: vi.fn(),
   stopPackagedDaemon: vi.fn(),
+  ownsPackagedDaemon: vi.fn(() => false),
 }));
 
 beforeEach(() => {
@@ -192,4 +199,69 @@ test('quitting waits for owned browser cleanup before allowing the normal app qu
   finish();
   await vi.waitFor(() => expect(electron.app.quit).toHaveBeenCalledOnce());
   expect(electron.app.exit).not.toHaveBeenCalled();
+});
+
+type StartupWindow = EventEmitter & {
+  loadURL: Mock;
+  webContents: EventEmitter & {
+    setWindowOpenHandler: Mock;
+    send: Mock;
+    mainFrame: { url: string };
+  };
+};
+const packagedStart = async () => {
+  electron.app.isPackaged = true;
+  const packaged = await import('../src/packaged.ts');
+  let answer!: (url: string) => void;
+  vi.mocked(packaged.startPackagedDaemon).mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await import('../src/main.ts');
+  await vi.waitFor(() => expect(electron.windows).toHaveLength(1));
+  return { window: electron.windows[0] as unknown as StartupWindow, answer, packaged };
+};
+
+test('shows the local startup page before the daemon answers and refuses page navigations until the app opens', async () => {
+  const { window, answer, packaged } = await packagedStart();
+  expect(window.loadURL).toHaveBeenCalledOnce();
+  expect(window.loadURL.mock.calls[0][0]).toMatch(/^file:.*\/startup\/index\.html$/);
+  const openHandler = window.webContents.setWindowOpenHandler.mock.calls[0][0];
+  expect(openHandler({ url: 'https://example.invalid' })).toEqual({ action: 'deny' });
+  const navigation = { preventDefault: vi.fn() };
+  window.webContents.emit('will-navigate', navigation, 'http://127.0.0.1:14421/');
+  expect(navigation.preventDefault).toHaveBeenCalledOnce();
+  const onPhase = vi.mocked(packaged.startPackagedDaemon).mock.calls[0][1]!;
+  onPhase({ id: 'board' });
+  expect(window.webContents.send).toHaveBeenLastCalledWith('pitchcrew:boot:phase', [
+    expect.objectContaining({ id: 'board' }),
+  ]);
+  answer('http://127.0.0.1:14421');
+  await vi.waitFor(() => expect(window.loadURL).toHaveBeenLastCalledWith('http://127.0.0.1:14421'));
+  const appNavigation = { preventDefault: vi.fn() };
+  window.webContents.emit('will-navigate', appNavigation, 'http://127.0.0.1:14421/settings');
+  expect(appNavigation.preventDefault).not.toHaveBeenCalled();
+});
+
+test('marks the failed step on the startup page before the native error dialog', async () => {
+  electron.app.isPackaged = true;
+  const packaged = await import('../src/packaged.ts');
+  vi.mocked(packaged.startPackagedDaemon).mockImplementation(async (_resources, onPhase) => {
+    onPhase?.({ id: 'spawn' });
+    throw new Error('Fixture daemon failure.');
+  });
+  await import('../src/main.ts');
+  const { dialog } = await import('electron');
+  await vi.waitFor(() =>
+    expect(dialog.showErrorBox).toHaveBeenCalledWith(
+      'Pitchcrew could not start',
+      'Fixture daemon failure.',
+    ),
+  );
+  const window = electron.windows[0] as unknown as StartupWindow;
+  expect(window.webContents.send).toHaveBeenLastCalledWith('pitchcrew:boot:phase', [
+    expect.objectContaining({ id: 'spawn', error: 'Fixture daemon failure.' }),
+  ]);
+  expect(electron.app.quit).toHaveBeenCalled();
 });

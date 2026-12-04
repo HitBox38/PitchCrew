@@ -66,9 +66,14 @@ it('the actual launcher stops and recovers its daemon over IPC while preserving 
   child.stderr?.on('data', (data) => {
     output += String(data);
   });
+  // Startup phases arrive before the URL; this test reads the replies that follow them.
+  const nextReply = async (): Promise<unknown> => {
+    const [message] = await once(child, 'message');
+    return (message as { type?: string }).type === 'phase' ? nextReply() : message;
+  };
   const receive = () =>
     Promise.race([
-      once(child, 'message').then(([message]) => message),
+      nextReply(),
       once(child, 'exit').then(() => {
         throw new Error(`Launcher exited: ${output}`);
       }),

@@ -10,7 +10,7 @@ import { unsettledChatRequests } from '../queue/queries.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { snapshotRevision } from '../snapshot-revision.ts';
 import { saveRequest } from '../conversation-queue.ts';
-import { activeQueues, concurrency } from '../queue/state.ts';
+import { activeQueues, concurrency, nextRequestOrder } from '../queue/state.ts';
 import { runLifecycle, taskLifecycle, type ChatRequest } from '@pitchcrew/core';
 import { drainConversationQueue } from '../conversation-queue.ts';
 import { relatedConversation, conversations } from '../conversations.ts';
@@ -95,9 +95,13 @@ export const schedulerCheck = async (context: CrewContext, now = new Date()): Pr
   }
 };
 
-/** Returns whether the pass ran; it does not while closing, initializing or already scheduling. */
+/**
+ * Returns whether the pass ran; it does not while closing, initializing, waiting for the first
+ * runtime check or already scheduling. Its end changes the revision, so the next check runs a pass.
+ */
 export const tickRoutines = async (context: CrewContext, now = new Date()): Promise<boolean> => {
-  if (context.closing || context.initializing || context.scheduling) return false;
+  if (context.closing || context.initializing || context.runtimesPending || context.scheduling)
+    return false;
   context.scheduling = true;
   try {
     context.runtimeMaintenance.pruneLimits();
@@ -230,10 +234,7 @@ export const tickRoutines = async (context: CrewContext, now = new Date()): Prom
             content: routine.content,
             attachments: [],
             createdAt: now.toISOString(),
-            order: Math.max(
-              Date.now(),
-              ...context.board.list<ChatRequest>('chat_request').map((r) => r.order + 1),
-            ),
+            order: nextRequestOrder(context, 'queue'),
             routine: { routineId: routine.id, scheduledFor },
             deliveries: [{ roleId: role.id, status: 'queued', runId: null, error: '' }],
           };

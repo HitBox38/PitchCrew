@@ -12,7 +12,9 @@ export const readAttachmentText = async (
       execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 256 },
       workerData: {
-        module: import.meta.resolve('@pitchcrew/packet/attachment-text'),
+        module: process.env.PITCHCREW_BUNDLE
+          ? new URL('./node-attachment-text.mjs', import.meta.url).href
+          : import.meta.resolve('@pitchcrew/packet/attachment-text'),
         bytes,
         mimeType,
       },
@@ -49,8 +51,12 @@ export const readAttachmentText = async (
 
 const bootstrap = `
 import { parentPort, workerData } from 'node:worker_threads';
-import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};
-register();
+${
+  process.env.PITCHCREW_BUNDLE
+    ? ''
+    : `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};
+register();`
+}
 const { attachmentText } = await import(workerData.module);
 parentPort.postMessage(await attachmentText(workerData.bytes, workerData.mimeType));
 `;

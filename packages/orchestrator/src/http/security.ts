@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
+import { loopbackRequestProblem } from './loopback.ts';
 
 /** Routes that authenticate themselves (or need no session) instead of using the UI session. */
 const openRoutes = new Set(['/api/health', '/api/agent', '/api/external-mcp']);
@@ -7,19 +8,11 @@ const openRoutes = new Set(['/api/health', '/api/agent', '/api/external-mcp']);
 export const registerSessionSecurity = (
   app: FastifyInstance,
   options: { port: number; dev?: boolean; analyticsHost?: string },
-  url: string,
   sessions: Set<string>,
 ) => {
   app.addHook('onRequest', async (req, res) => {
-    if (req.headers.host !== `127.0.0.1:${options.port}`) {
-      return res.status(403).send({ error: 'Use the loopback address printed by Pitchcrew.' });
-    }
-    if (
-      (req.headers.origin && req.headers.origin !== url) ||
-      req.headers['sec-fetch-site'] === 'cross-site'
-    ) {
-      return res.status(403).send({ error: 'Cross-origin access is not allowed.' });
-    }
+    const problem = loopbackRequestProblem(req.headers, options.port);
+    if (problem) return res.status(403).send({ error: problem });
     // Vite middleware and SSE write directly to the Node response.
     if (!options.dev)
       res.raw.setHeader(

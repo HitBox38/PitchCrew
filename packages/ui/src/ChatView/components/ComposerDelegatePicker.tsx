@@ -6,6 +6,7 @@ import { Checkbox } from '@pitchcrew/design-system/checkbox';
 import { RoleAvatar } from '@/components/RoleAvatar/index.tsx';
 import { delegationRoundLimits } from '@pitchcrew/core/delegation-rounds';
 import { ComposerRecovery } from './ComposerRecovery.tsx';
+import { delegateCandidates } from '../presentation.ts';
 
 export const ComposerDelegatePicker = ({
   data,
@@ -27,13 +28,7 @@ export const ComposerDelegatePicker = ({
   const [chosen, setChosen] = useState<string[]>([]);
   const leadId = conversation?.leadId ?? participants[0] ?? '';
   const limit = delegationRoundLimits.delegates;
-  const agents = data.roles.filter(
-    (role) =>
-      role.id !== leadId &&
-      !role.retiredAt &&
-      role.enabled &&
-      data.runtimes.some((runtime) => runtime.id === role.runtime && runtime.available),
-  );
+  const agents = delegateCandidates(data, leadId);
   const lead = data.roles.find((role) => role.id === leadId);
   const text = draft.trim();
   return (

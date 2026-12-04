@@ -36,7 +36,12 @@ const workflowRole = (context: CrewContext, seat: 'reviewer' | 'writer', id?: st
   if (!role || !role.enabled || role.retiredAt || workflowSeat(role) !== seat)
     throw new Error(`Configure and enable a ${seat} in Crew first.`);
   assertApplicationRuntime(role);
-  if (!context.runtimes.some((runtime) => runtime.id === role.runtime && runtime.available))
+  // A runtime still being checked is accepted here; the launch guard holds the run until it answers.
+  if (
+    !context.runtimes.some(
+      (runtime) => runtime.id === role.runtime && (runtime.available || runtime.checking),
+    )
+  )
     throw new Error(`The ${seat} runtime is unavailable. Check Crew settings.`);
   return { ...role, workflow: seat };
 };

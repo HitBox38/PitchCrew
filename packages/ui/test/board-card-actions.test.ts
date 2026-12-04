@@ -1,7 +1,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { deleteJob } from '../../board/src/index.ts';
-import type { Card, Run } from '@pitchcrew/core';
+import type { Card, Run, UserInputRequest } from '@pitchcrew/core';
 import { cleanup, setup, confirmFixtureApplication } from './helpers/daemon.ts';
 
 let host: Awaited<ReturnType<typeof setup>>;
@@ -346,6 +346,301 @@ test('a pending status save shows a loader, then restores the original card and 
   await expect.poll(focusedLabel).toBe(menuName());
   expect(await page.locator(`#board-job-${card.id}`).getAttribute('data-card-state')).toBe('lead');
 });
+
+test('a crew action held on one job leaves its other actions and every other job available', async ({
+  onTestFinished,
+}) => {
+  await host.daemon.service.saveProfile(
+    'experience.md',
+    '# Experience\n\nBuilt fictional React interfaces.',
+  );
+  for (const job of [card, next]) await confirmFixtureApplication(host.request, job.id);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let finished = false;
+  onTestFinished(() => {
+    finished = true;
+    release();
+  });
+  await page.route('**/api/queue/actions', async (route) => {
+    if (route.request().postDataJSON()?.cardId !== card.id) return route.continue();
+    await gate;
+    if (finished) return route.abort().catch(() => {});
+    await route.fulfill({ status: 409, json: { error: 'Fictional startup failed' } });
+  });
+  await page.reload();
+  await menu().click();
+  await page.getByRole('menuitem', { name: 'Evaluate fit', exact: true }).click();
+  const job = page.locator(`#board-job-${card.id}`);
+  const starting = job.getByRole('status').getByText('Starting agent…', { exact: true });
+  await starting.waitFor();
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  // The held job keeps its other actions.
+  await menu().click();
+  for (const name of ['Shortlist', 'Mark withdrawn', 'Delete job…', 'Move to…'])
+    expect(
+      await page.getByRole('menuitem', { name, exact: true }).getAttribute('aria-disabled'),
+    ).not.toBe('true');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  // Another job keeps its menu, crew action and drag, and its own action completes meanwhile.
+  expect(await page.locator(`#board-job-${next.id}`).getAttribute('data-movable')).toBe('true');
+  await page
+    .getByRole('button', { name: `Actions for ${next.title} at ${next.company}`, exact: true })
+    .click();
+  const evaluate = page.getByRole('menuitem', { name: 'Evaluate fit', exact: true });
+  expect(await evaluate.getAttribute('aria-disabled')).not.toBe('true');
+  await evaluate.click();
+  await expect.poll(() => host.daemon.service.board.get<Card>('card', next.id).fit).not.toBeNull();
+  expect(await starting.isVisible()).toBe(true);
+  release();
+  await page.getByText('Fictional startup failed', { exact: true }).waitFor();
+  await expect.poll(() => job.getByRole('status').count()).toBe(0);
+});
+
+test('a crew press on a job that waits on the user still shows its progress on the card', async ({
+  onTestFinished,
+}) => {
+  await host.daemon.service.saveProfile(
+    'experience.md',
+    '# Experience\n\nBuilt fictional React interfaces.',
+  );
+  await confirmFixtureApplication(host.request, card.id);
+  const question: UserInputRequest = {
+    id: `asks-${card.id}`,
+    roleId: 'scout',
+    runId: 'asks-run',
+    cardId: card.id,
+    threadId: 'asks-thread',
+    sourceThreadId: 'asks-thread',
+    messageId: 'asks-message',
+    status: 'pending',
+    question: 'Which fictional location would you prefer?',
+    options: [],
+    reason: '',
+    continuationNotes: '',
+    multiSelect: false,
+    createdAt: new Date().toISOString(),
+  };
+  host.daemon.service.board.record('user_input', question, 'scout', 'Fictional question');
+  onTestFinished(() => {
+    host.daemon.service.board.record(
+      'user_input',
+      { ...question, status: 'cancelled' },
+      'scout',
+      'Fixture cleanup',
+    );
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let finished = false;
+  onTestFinished(() => {
+    finished = true;
+    release();
+  });
+  await page.route('**/api/queue/actions', async (route) => {
+    await gate;
+    if (finished) return route.abort().catch(() => {});
+    await route.fulfill({ status: 409, json: { error: 'Fictional startup failed' } });
+  });
+  await page.reload();
+  const job = page.locator(`#board-job-${card.id}`);
+  await job.locator('.clay-job-card[data-asks]').waitFor();
+  await menu().click();
+  await page.getByRole('menuitem', { name: 'Evaluate fit', exact: true }).click();
+  // The menu closed on press; the card's line is the only place the press can show.
+  await job.getByRole('status').getByText('Starting agent…', { exact: true }).waitFor();
+  release();
+  await page.getByText('Fictional startup failed', { exact: true }).waitFor();
+  await expect.poll(() => job.getByRole('status').count()).toBe(0);
+  expect(await job.locator('.clay-job-card[data-asks]').count()).toBe(1);
+});
+
+test('a board card that skips unrelated updates still follows its own crew run to the result', async () => {
+  await host.daemon.service.saveProfile(
+    'experience.md',
+    '# Experience\n\nBuilt fictional React interfaces.',
+  );
+  await confirmFixtureApplication(host.request, card.id);
+  await page.reload();
+  const job = page.locator(`#board-job-${card.id}`);
+  await menu().click();
+  await page.getByRole('menuitem', { name: 'Evaluate fit', exact: true }).click();
+  await expect.poll(() => host.daemon.service.board.get<Card>('card', card.id).fit).not.toBeNull();
+  const fit = String(host.daemon.service.board.get<Card>('card', card.id).fit);
+  // Chat frames and refreshes keep arriving while it runs; the card shows its own outcome.
+  await expect.poll(() => job.locator('.clay-job-card-fit').textContent()).toContain(fit);
+  await expect.poll(() => job.getByRole('status').count()).toBe(0);
+  await expect.poll(() => job.getAttribute('data-movable')).toBe('true');
+  expect(await job.locator('.clay-job-card[data-working]').count()).toBe(0);
+  expect(await page.locator(`#board-job-${next.id} .clay-job-card-fit`).textContent()).toBe(
+    'Not scored',
+  );
+});
+
+test('overlapping keyboard moves keep their own previews and restore focus once, after both', async ({
+  onTestFinished,
+}) => {
+  const gates = new Map<string, () => void>();
+  const held = new Map<string, Promise<void>>();
+  for (const job of [card, next])
+    held.set(job.id, new Promise<void>((resolve) => gates.set(job.id, resolve)));
+  let finished = false;
+  onTestFinished(() => {
+    finished = true;
+    for (const release of gates.values()) release();
+  });
+  for (const job of [card, next])
+    await page.route(`**/api/cards/${job.id}/status`, async (route) => {
+      await held.get(job.id);
+      if (finished) return route.abort().catch(() => {});
+      await route.continue();
+    });
+  const nextMenu = `Actions for ${next.title} at ${next.company}`;
+  await menu().focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Move to…', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Changes requested', exact: true }).press('Enter');
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: nextMenu, exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Shortlist', exact: true }).press('Enter');
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  const shown = (id: string) => page.locator(`#board-job-${id}`).getAttribute('data-card-state');
+  await expect.poll(() => shown(card.id)).toBe('changes_requested');
+  await expect.poll(() => shown(next.id)).toBe('shortlisted');
+  // Count focus restorations from here on.
+  await page.evaluate(() => {
+    const record = window as unknown as { restored: string[] };
+    record.restored = [];
+    document.addEventListener('focusin', (event) => {
+      const target = event.target as Element;
+      if (target.matches('.job-actions-trigger'))
+        record.restored.push(target.getAttribute('aria-label') ?? '');
+    });
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  const restored = () =>
+    page.evaluate(() => (window as unknown as { restored: string[] }).restored);
+  // The later move settles first: the earlier one keeps its preview and focus waits for it.
+  gates.get(next.id)!();
+  await expect
+    .poll(() => host.daemon.service.board.get<Card>('card', next.id).state)
+    .toBe('shortlisted');
+  await page.getByText('Moved to Shortlisted', { exact: true }).waitFor();
+  expect(await shown(card.id)).toBe('changes_requested');
+  expect(host.daemon.service.board.get<Card>('card', card.id).state).toBe('lead');
+  expect(await restored()).toEqual([]);
+  gates.get(card.id)!();
+  await expect
+    .poll(() => host.daemon.service.board.get<Card>('card', card.id).state)
+    .toBe('changes_requested');
+  await expect.poll(restored).toEqual([nextMenu]);
+  await page.getByText('Moved to Changes requested', { exact: true }).waitFor();
+  expect(await restored()).toEqual([nextMenu]);
+  expect(await shown(next.id)).toBe('shortlisted');
+});
+
+/** Holds each status save on this job in arrival order; returns one release per held request. */
+const holdStatusSaves = async (onTestFinished: (fn: () => void) => void, ids: string[]) => {
+  const releases: (() => void)[] = [];
+  let finished = false;
+  onTestFinished(() => {
+    finished = true;
+    for (const release of releases) release();
+  });
+  for (const id of ids)
+    await page.route(`**/api/cards/${id}/status`, async (route) => {
+      await new Promise<void>((resolve) => releases.push(resolve));
+      if (finished) return route.abort().catch(() => {});
+      await route.continue();
+    });
+  return releases;
+};
+
+const recordFocus = async () => {
+  await page.evaluate(() => {
+    const record = window as unknown as { restored: string[] };
+    record.restored = [];
+    document.addEventListener('focusin', (event) => {
+      const target = event.target as Element;
+      if (target.matches('.job-actions-trigger'))
+        record.restored.push(target.getAttribute('aria-label') ?? '');
+    });
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  return () => page.evaluate(() => (window as unknown as { restored: string[] }).restored);
+};
+
+test('two moves of one job restore focus only after both settle, whichever finishes first', async ({
+  onTestFinished,
+}) => {
+  const releases = await holdStatusSaves(onTestFinished, [card.id]);
+  await menu().focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Shortlist', exact: true }).press('Enter');
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  await expect.poll(() => releases.length).toBe(1);
+  await menu().focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Move to…', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Changes requested', exact: true }).press('Enter');
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  await expect.poll(() => releases.length).toBe(2);
+  const restored = await recordFocus();
+  // The later move settles first; the earlier one is still in flight, so focus waits.
+  releases[1]!();
+  await page.getByText('Moved to Changes requested', { exact: true }).waitFor();
+  expect(await restored()).toEqual([]);
+  releases[0]!();
+  await expect
+    .poll(() => host.daemon.service.board.get<Card>('card', card.id).state)
+    .toBe('shortlisted');
+  await expect.poll(restored).toEqual([menuName()]);
+});
+
+test('overlapping moves into one column reveal the page of the job moved last', async ({
+  onTestFinished,
+}) => {
+  const board = host.daemon.service.board;
+  board.record('card', { ...card, fit: 10 }, 'system', 'Fixture score');
+  const high = board.get<Card>('card', next.id);
+  board.record('card', { ...high, state: 'shortlisted', fit: 100 }, 'system', 'Fixture score');
+  const lowJob = host.daemon.service.createCard({ company: 'Low Studio', title: 'Analyst' });
+  board.record('card', { ...lowJob, state: 'shortlisted', fit: -1 }, 'system', 'Fixture score');
+  for (let i = 0; i < 22; i++) {
+    const job = host.daemon.service.createCard({ company: `Page Studio ${i}`, title: 'Engineer' });
+    board.record('card', { ...job, fit: i }, 'system', 'Fixture score');
+  }
+  await page.reload();
+  const leads = page.getByRole('region', { name: /^Leads, (?:\d+ of )?\d+$/ });
+  await leads.getByText('1–20 of 23', { exact: true }).waitFor();
+  const releases = await holdStatusSaves(onTestFinished, [lowJob.id, next.id]);
+  const toLeads = async (job: Card) => {
+    await page.getByRole('button', { name: `Actions for ${job.title} at ${job.company}` }).click();
+    await page.getByRole('menuitem', { name: 'Move to…', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'New lead', exact: true }).press('Enter');
+    await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  };
+  // The low-fit job lands on the second Leads page, the high-fit job on the first.
+  await toLeads(lowJob);
+  await expect.poll(() => releases.length).toBe(1);
+  await toLeads(next);
+  await expect.poll(() => releases.length).toBe(2);
+  const highMenu = `Actions for ${next.title} at ${next.company}`;
+  releases[1]!();
+  await expect.poll(() => board.get<Card>('card', next.id).state).toBe('lead');
+  releases[0]!();
+  await expect.poll(() => board.get<Card>('card', lowJob.id).state).toBe('lead');
+  await expect.poll(focusedLabel).toBe(highMenu);
+  await leads.getByText('1–20 of 25', { exact: true }).waitFor();
+  expect(await leads.locator(`#board-job-${next.id}`).count()).toBe(1);
+  expect(errors).toEqual([]);
+}, 30000);
 
 test('deleting the last job closes confirmation and focuses the empty board’s Add job action', async () => {
   deleteJob(host.daemon.service.board, next.id, 'user', 'Remove extra fixture');

@@ -32,6 +32,7 @@ import {
   sendFlightOrigin,
 } from '../send-flight.ts';
 import { effectiveComposerMode } from '../composer-retry.ts';
+import { runtimeUsable } from '@/lib/runtimes.ts';
 
 export const useChatView = (props: ChatViewProps) => {
   const { thread, action, working } = props;
@@ -137,7 +138,8 @@ export const useChatView = (props: ChatViewProps) => {
     return (
       agent?.enabled &&
       !agent.retiredAt &&
-      data.runtimes.some((runtime) => runtime.id === config?.runtime && runtime.available)
+      !!config?.runtime &&
+      runtimeUsable(data.runtimes, config.runtime)
     );
   });
   const cardId = conversation?.cardId ?? '';
