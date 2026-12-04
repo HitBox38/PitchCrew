@@ -7,6 +7,7 @@ import { lifecycleMode } from './lifecycle.ts';
 import { seedRoles } from './roles.ts';
 import { defaultInstructionStatuses } from './default-instructions.ts';
 import { classifyBoard, formatStamp, type BoardClass, type BoardFormat } from './format.ts';
+import { adoptMigration } from './migration-record.ts';
 import { boardIndexes, boardTables, boardTriggers } from './schema.ts';
 import type { BoardContext } from './types.ts';
 
@@ -56,6 +57,7 @@ export const createBoardContext = (filename: string): BoardContext => {
     db.exec(boardTables);
     for (const statement of [...boardIndexes(format), ...boardTriggers]) db.exec(statement);
     if (board.stamp < formatStamp(format)) db.pragma(`user_version = ${formatStamp(format)}`);
+    if (format) adoptMigration(db);
   })();
   return context;
 };

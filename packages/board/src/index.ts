@@ -224,5 +224,26 @@ export {
   inlineEventVersion,
   type BoardFormat,
 } from './board/format.ts';
+export {
+  migrationAttemptFile,
+  migrationFailureFile,
+  prepareBoard,
+  type MigrationStep,
+  type PrepareBoardOptions,
+  type PreparedBoard,
+} from './board/migration.ts';
+export {
+  acknowledgeStorageNotice,
+  backupFile,
+  backupRetentionMs,
+  boardFile,
+  candidateFile,
+  compactedDetail,
+  readMigrationRecord,
+  retainMigrationBackup,
+  storageNotice,
+  type MigrationRecord,
+  type StorageNotice,
+} from './board/migration-record.ts';
 export { findStoredEntity } from './board/events.ts';
 export { conversationHistory, searchConversationMessages } from './board/conversation-history.ts';
