@@ -22,6 +22,7 @@ const fixture = (overrides: Partial<UpdateHandoffDependencies> = {}) => {
       running = true;
     }),
     answers: vi.fn(async () => running),
+    ready: vi.fn(async () => running),
     sleep: vi.fn(async () => {}),
     ...overrides,
   };
@@ -70,6 +71,18 @@ it('rechecks service ownership at installation time', async () => {
   matchesService.mockResolvedValue(false);
   await expect(handoff.prepare()).rejects.toThrow('separately running');
   expect(deps.stopService).not.toHaveBeenCalled();
+});
+
+it('recovers only once the restarted daemon is ready, not when it first answers', async () => {
+  let checks = 0;
+  const ready = vi.fn(async () => ++checks > 3);
+  const { handoff } = fixture({ ready });
+  await handoff.prepare();
+  await handoff.recover();
+  expect(ready).toHaveBeenCalledTimes(4);
+  ready.mockResolvedValue(false);
+  await handoff.prepare();
+  await expect(handoff.recover()).rejects.toThrow('could not restart');
 });
 
 it('fails closed when a daemon still answers after the shutdown deadline', async () => {

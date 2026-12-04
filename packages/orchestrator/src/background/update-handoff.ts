@@ -9,6 +9,8 @@ export interface UpdateHandoffDependencies {
   stopOwned(): Promise<void>;
   startOwned(): Promise<void>;
   answers(): Promise<boolean>;
+  /** Whether a daemon answers and has opened its board. */
+  ready(): Promise<boolean>;
   sleep(ms: number): Promise<void>;
 }
 
@@ -40,8 +42,9 @@ export const createUpdateHandoff = (deps: UpdateHandoffDependencies) => {
       if (!stopped) return;
       if (serviceOwned) await deps.startService();
       else await deps.startOwned();
-      for (let i = 0; i < 240; i++) {
-        if (await deps.answers()) {
+      // An early listener answers before the board opens; only a ready daemon has recovered.
+      for (let i = 0; i < 480; i++) {
+        if (await deps.ready()) {
           stopped = false;
           return;
         }

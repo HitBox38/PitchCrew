@@ -169,13 +169,18 @@ export const planBoot = (facts: BootFacts): BootPlan => {
 };
 
 /**
- * Whether a version may open the board for the first time: the trial, the current version, or any
- * version of an installation without a state. A rolled-back or replaced version may not.
+ * Whether a version may open the board: the trial, the current version, or any version of an
+ * installation without a state. A rolled-back or replaced version may not, and neither may a trial
+ * whose start cannot be recorded (a process that cannot write the versions folder), since a
+ * rollback could then cross its board open.
  */
-export const mayOpenBoard = (state: VersionsState | null, version: string) =>
+export const mayOpenBoard = (state: VersionsState | null, version: string, recordable = true) =>
   !state ||
-  state.trial?.version === version ||
-  (state.current ? state.current === version : state.failed?.version !== version);
+  (state.trial?.version === version
+    ? recordable
+    : state.current
+      ? state.current === version
+      : state.failed?.version !== version);
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 

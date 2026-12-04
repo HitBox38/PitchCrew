@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { bootstrapContract, type ShellId } from '../packages/orchestrator/src/install-versions.ts';
 
 /**
- * The stable forwarder the login task and pasted MCP configs start. It runs the version in
- * `versions\state.json` (a trial first), else the version this installer shipped, else the newest
- * installed one. A missing or damaged state counts as absent; it never writes anything.
+ * The stable forwarder the login task and pasted MCP configs start. It runs the trial in
+ * `versions\state.json`, else its current version, else the version this installer shipped, else
+ * the newest installed one. A missing or damaged state counts as absent; it never writes anything.
  */
 export const forwarderSource = (
   baked: string,
@@ -17,16 +17,17 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 const versions = new URL('../../../../versions/', import.meta.url);
 const pattern = /^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/;
 const entry = (version) => new URL(\`\${version}/runtime/dist/cli.js\`, versions);
-let picked;
+let named = [];
 try {
   const state = JSON.parse(readFileSync(new URL('state.json', versions), 'utf8'));
-  picked = state?.trial?.version ?? state?.current;
+  // A trial whose payload is missing falls back to the current version, never past it.
+  named = [state?.trial?.version, state?.current];
 } catch {}
 let installed = [];
 try {
   installed = readdirSync(versions).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
 } catch {}
-const version = [picked, ${JSON.stringify(baked)}, ...installed].find(
+const version = [...named, ${JSON.stringify(baked)}, ...installed].find(
   (name) => typeof name === 'string' && pattern.test(name) && existsSync(entry(name)),
 );
 if (!version) throw new Error('No installed Pitchcrew version was found. Reinstall Pitchcrew.');

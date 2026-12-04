@@ -17,7 +17,7 @@ import {
 import { createBackgroundService } from '../packages/orchestrator/src/background/index.ts';
 import { prepareDaemon, stopsOnExit } from '../packages/orchestrator/src/background/launcher.ts';
 import {
-  isProcessAlive,
+  lockHeld,
   parseDaemonLock,
   probeDaemon,
 } from '../packages/orchestrator/src/background/lock.ts';
@@ -92,11 +92,13 @@ process.on('message', async (message: unknown) => {
 const stopFailedTrial = async (service: ReturnType<typeof createBackgroundService> | null) => {
   const failed = installResources && readState(installResources)?.failed?.version;
   if (!installResources || !failed || existsSync(boardOpenedFile(installResources, failed))) return;
+  // The failed version's lock, while its process still holds the folder in this boot: a process ID
+  // from before a restart can belong to an unrelated process now.
   const holder = async () => {
     const lock = parseDaemonLock(
       await readFile(join(settings.directory, lockFileName), 'utf8').catch(() => ''),
     );
-    return lock?.version === failed && lock.pid !== process.pid && isProcessAlive(lock.pid)
+    return lock?.version === failed && lock.pid !== process.pid && (await lockHeld(lock))
       ? lock
       : null;
   };
@@ -104,7 +106,9 @@ const stopFailedTrial = async (service: ReturnType<typeof createBackgroundServic
   const lock = await holder();
   if (!lock && health?.version !== failed) return;
   phase('rollback');
-  if (lock?.service || health?.service) await service?.stop();
+  // Only this installation's task: one that now runs another workspace is left alone.
+  if ((lock?.service || health?.service) && (await service?.matchesRuntime()))
+    await service?.stop();
   // Read again: only a process that still holds the folder as the failed version is stopped.
   const current = await holder();
   if (current)
@@ -208,6 +212,10 @@ try {
       if (!daemon || daemon.exitCode !== null) spawnDaemon();
     },
     answers: async () => !!(await probeDaemon(settings.port)),
+    ready: async () => {
+      const health = await probeDaemon(settings.port);
+      return !!health && health.ready !== false;
+    },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
   const url = `http://127.0.0.1:${settings.port}`;

@@ -8,6 +8,7 @@ import { checkGitHubRelease } from '@pitchcrew/orchestrator/release-check';
 import { canUpdatePackagedDaemon, packagedLayout, requestDaemonUpdate } from '../packaged.ts';
 import {
   bootstrapInfo,
+  readState,
   withStateLock,
   writeState,
   type BootstrapInfo,
@@ -144,11 +145,18 @@ const sideBySide = (info: BootstrapInfo): SideBySideUpdates => {
       const manifest = manifests.get(version)!;
       withStateLock(info.resources, (writable) => {
         if (!writable) throw new Error('This installation cannot be updated in place.');
+        const previous = readState(info.resources);
         writeState(info.resources, {
           current: info.version,
           trial: { version, commit: manifest.commit, attempt: 0 },
         });
-        promoteStage(info.resources, version);
+        try {
+          promoteStage(info.resources, version);
+        } catch (error) {
+          // Nothing starts a trial whose payload never arrived; a crash here rolls back instead.
+          writeState(info.resources, previous ?? { current: info.version });
+          throw error;
+        }
       });
       recordUpdateEvent('switch', { from: info.version, to: version });
       app.relaunch();

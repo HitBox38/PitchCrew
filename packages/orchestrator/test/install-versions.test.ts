@@ -115,6 +115,13 @@ describe('mayOpenBoard', () => {
     expect(mayOpenBoard({ failed: { version: '1.1.0', at: 'x' } }, '1.1.0')).toBe(false);
     expect(mayOpenBoard({ failed: { version: '1.1.0', at: 'x' } }, '1.0.0')).toBe(true);
   });
+
+  it('refuses a trial whose start cannot be recorded, so no rollback can cross it', () => {
+    const state = { current: '1.0.0', trial: { ...trial, attempt: 1 } };
+    expect(mayOpenBoard(state, '1.1.0', false)).toBe(false);
+    expect(mayOpenBoard(state, '1.0.0', false)).toBe(true);
+    expect(mayOpenBoard(null, '1.1.0', false)).toBe(true);
+  });
 });
 
 describe('state files', () => {

@@ -16,17 +16,26 @@ const builds = join(spikeRoot, 'builds');
 const releases = join(spikeRoot, 'releases');
 const work = join(spikeRoot, 'work');
 const serverSource = join(root, 'packages/orchestrator/src/server.ts');
-// The daemon's board-open step; faults go around it.
+const daemonSource = join(root, 'packages/orchestrator/src/daemon.ts');
+// The daemon's board-open step; most faults go around it.
 const boardStep = '  markBoardOpened();\n';
+// The early listener, which starts answering health after the data-folder lock is taken.
+const listenStep = '    await boot.listen();\n';
 const pause = '  await new Promise((resolve) => setTimeout(resolve, 20_000));\n';
 
-/** Daemon faults around the board-open step, compiled into a derived version's bundle. */
+/** Daemon faults compiled into a derived version's bundle: [source, step, replacement]. */
 const faults = {
-  none: boardStep,
-  'exit-before-board': `  process.exit(3);\n${boardStep}`,
-  'exit-after-marker': `${boardStep}  process.exit(4);\n`,
-  'slow-before-marker': `${pause}${boardStep}`,
-  'slow-after-marker': `${boardStep}${pause}`,
+  none: [serverSource, boardStep, boardStep],
+  'exit-before-board': [serverSource, boardStep, `  process.exit(3);\n${boardStep}`],
+  'exit-after-marker': [serverSource, boardStep, `${boardStep}  process.exit(4);\n`],
+  'slow-before-marker': [serverSource, boardStep, `${pause}${boardStep}`],
+  'slow-after-marker': [serverSource, boardStep, `${boardStep}${pause}`],
+  // Holds the data folder for 40 s without answering health.
+  'slow-before-listen': [
+    daemonSource,
+    listenStep,
+    `    await new Promise((resolve) => setTimeout(resolve, 40_000));\n${listenStep}`,
+  ],
 } as const;
 
 const setVersion = async (version: string) => {
@@ -79,16 +88,16 @@ const publishInstaller = async (name: string, version: string, commit: string) =
 const derive = async (name: string, version: string, fault: keyof typeof faults) => {
   log('derive release', { name, version, fault });
   const commit = fakeCommit(version);
-  const original = await readFile(serverSource, 'utf8');
-  if (!original.includes(boardStep))
-    throw new Error('The board-open step moved; update the spike.');
+  const [source, step, replacement] = faults[fault];
+  const original = await readFile(source, 'utf8');
+  if (!original.includes(step)) throw new Error(`The ${fault} step moved; update the spike.`);
   await setVersion(version);
   const dist = join(work, name, 'dist');
   try {
-    await writeFile(serverSource, original.replace(boardStep, faults[fault]));
+    await writeFile(source, original.replace(step, replacement));
     await bundleRuntime(root, dist);
   } finally {
-    await writeFile(serverSource, original);
+    await writeFile(source, original);
   }
   const a = join(builds, 'A', 'win-unpacked', 'resources');
   const resources = join(work, name, 'resources');
@@ -126,6 +135,7 @@ try {
   await derive('C2', '1.92.1', 'exit-after-marker');
   await derive('C3', '1.92.2', 'slow-before-marker');
   await derive('C4', '1.92.3', 'slow-after-marker');
+  await derive('C5', '1.92.4', 'slow-before-listen');
   await derive('F', '1.92.5', 'none');
   await writeFile(join(releases, 'server.json'), JSON.stringify({ latest: null }));
   const sizes: Record<string, number> = {};

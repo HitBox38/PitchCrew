@@ -124,16 +124,21 @@ const handOffUpdate = async (version: string) => {
   await target.loadURL(startupPage);
 };
 
-/** The install failed after the handoff: back to the workspace once the daemon serves again. */
+/** The install failed after the handoff: back to the workspace once the daemon is ready again. */
 const handBackUpdate = async (failure: string | null) => {
   const target = window;
   if (!handedOff || !boot || !target || target.isDestroyed()) return;
-  if (failure) {
-    boot.fail(failure);
-    return;
+  if (!failure) {
+    try {
+      await target.loadURL(url);
+      handedOff = false;
+      return;
+    } catch (error) {
+      failure = `The workspace did not open again (${String(error)}). Reopen Pitchcrew.`;
+      await target.loadURL(startupPage).catch(() => {});
+    }
   }
-  handedOff = false;
-  await target.loadURL(url);
+  boot.fail(failure);
 };
 
 /** A version whose app loaded becomes current; everything older is cleaned up in the background. */
@@ -276,7 +281,14 @@ if (primaryInstance)
     .catch((error: unknown) => {
       const info = bootstrapInfo();
       // A trial that failed before opening the board restarts into the previous version.
-      if (rollBackTrial(info)) {
+      let rolledBack = false;
+      try {
+        rolledBack = rollBackTrial(info);
+      } catch (rollbackError) {
+        // The trial stays recorded; the next start decides again. Report the startup failure.
+        console.error('Could not record the failed update.', rollbackError);
+      }
+      if (rolledBack) {
         recordUpdateEvent('rolled-back', { version: info?.version, error: String(error) });
         app.relaunch();
         app.quit();

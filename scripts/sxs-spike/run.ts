@@ -664,17 +664,17 @@ await record(
   async () => {
     await closeApps();
     await stopTask();
-    // C3 holds the data folder for 20 s before its board-open step, without answering.
-    const payload = join(versions, '1.92.2');
+    // C5 holds the data folder for 40 s before its early listener, so health never names it.
+    const payload = join(versions, '1.92.4');
     await rm(payload, { recursive: true, force: true });
     await mkdir(payload);
-    const archive = join(spikeRoot, 'releases', 'C3', 'Pitchcrew-1.92.2-win-x64-runtime.tar.gz');
+    const archive = join(spikeRoot, 'releases', 'C5', 'Pitchcrew-1.92.4-win-x64-runtime.tar.gz');
     const unpacked = await exec(join(system32, 'tar.exe'), ['-xzf', archive, '-C', payload]);
-    expect(unpacked.code === 0, `C3 not unpacked: ${unpacked.stderr}`);
+    expect(unpacked.code === 0, `C5 not unpacked: ${unpacked.stderr}`);
     // Its first start was counted already, so the next app start rolls it back.
     updateState(resources, () => ({
       current: '1.92.5',
-      trial: { version: '1.92.2', commit: fakeCommit('1.92.2'), attempt: 1 },
+      trial: { version: '1.92.4', commit: fakeCommit('1.92.4'), attempt: 1 },
     }));
     await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
     const lock = await waitFor(
@@ -685,7 +685,7 @@ await record(
             pid: number;
             version?: string;
           };
-          return value.version === '1.92.2' ? value : null;
+          return value.version === '1.92.4' ? { ...value, at: Date.now() } : null;
         } catch {
           return null;
         }
@@ -693,20 +693,78 @@ await record(
       15_000,
       100,
     );
+    expect(alive(lock.pid), 'the trial does not run');
+    expect(!(await health(1000)), 'the trial answered health before its rollback');
     const started = launch();
     const usable = await event(started, (entry) => entry.event === 'usable', 'usable', 400_000);
     expect(
       usable.version === '1.92.5' && usable.outcome === 'rolled-back',
       `ran ${usable.version} (${usable.outcome})`,
     );
+    const rollback = eventsSince(started).find(
+      (entry) => entry.event === 'phase' && entry.id === 'rollback',
+    );
+    expect(!!rollback, 'the launcher did not stop the trial');
+    // Still inside the trial's silent 40 s: only its lock could have identified it.
     expect(
-      eventsSince(started).some((entry) => entry.event === 'phase' && entry.id === 'rollback'),
-      'the launcher did not stop the trial',
+      rollback!.at - lock.at < 35_000,
+      `the rollback began ${rollback!.at - lock.at} ms after the trial took the folder`,
     );
     expect(!alive(lock.pid), 'the trial daemon still runs');
     await waitForVersion('1.92.5');
+    const serving = await servingBuild();
+    expect(
+      serving.current.commit === fakeCommit('1.92.5'),
+      `serving ${JSON.stringify(serving.current)}`,
+    );
     await closeApps();
-    return { trialPid: lock.pid, state: readState() };
+    return { trialPid: lock.pid, rollbackAfterMs: rollback!.at - lock.at, state: readState() };
+  },
+);
+
+/** Polls health for `ms` and lists every answer. */
+const answersFor = async (ms: number) => {
+  const since = Date.now();
+  const answers: string[] = [];
+  while (Date.now() - since < ms) {
+    const value = await health(500);
+    if (value) answers.push(`${Date.now() - since}ms ${value.version}`);
+    await sleep(1000);
+  }
+  return answers;
+};
+const lastTaskResult = async () =>
+  /Last Result:\s*(\S+)/.exec(
+    (await exec(schtasks, ['/Query', '/TN', 'Pitchcrew', '/V', '/FO', 'LIST'])).stdout,
+  )?.[1];
+
+await record(
+  'T9b',
+  "A crashed task daemon stays stopped once the update handoff's stop has run",
+  async () => {
+    const crash = async () => {
+      if (!(await health(1000))) await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
+      await waitForVersion('1.92.5');
+      const [daemon] = await daemonProcesses();
+      expect(daemon, 'no task daemon');
+      // A forced exit fails the task, so its one-minute restart-on-failure policy applies.
+      await exec(join(system32, 'taskkill.exe'), ['/F', '/PID', String(daemon!.ProcessId)]);
+      await waitForNoDaemon(60_000);
+    };
+    await closeApps();
+    // Control: what the policy does to a crash on its own (recorded, not required).
+    await crash();
+    const afterCrash = await lastTaskResult();
+    const restartedAlone = (await answersFor(75_000)).length > 0;
+    // The hazard: a crash just before "Restart to update", whose pending restart would start the
+    // old daemon while the installer replaces its files.
+    await crash();
+    await exec(bun, [...flags, forwarder, 'service', 'stop']);
+    const afterStop = await answersFor(75_000);
+    expect(!afterStop.length, `the old daemon restarted: ${afterStop.join(', ')}`);
+    await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
+    await waitForVersion('1.92.5');
+    return { afterCrash, restartedAlone, afterStop, afterHandoff: await lastTaskResult() };
   },
 );
 
@@ -727,8 +785,9 @@ await record(
       'installing',
       400_000,
     );
-    // T9b: Task Scheduler must not restart the old daemon while the installer runs. The old
-    // daemon answers until the handoff stops it; an old answer after a silence is a restart.
+    // Task Scheduler must not restart the old daemon while the installer runs (T9b forces a
+    // crash). The old daemon answers until the handoff stops it; an old answer after a silence
+    // is a restart.
     const answers: string[] = [];
     let stopped = false;
     let restartedOld = false;
@@ -826,21 +885,41 @@ await record(
         await sleep(200);
       }
     })();
+    // Task first: no app may start before the old task brings A up (the installer would).
+    const ifeo = `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\Pitchcrew.exe`;
+    const reg = join(system32, 'reg.exe');
+    const block = await exec(reg, [
+      'add',
+      ifeo,
+      '/v',
+      'Debugger',
+      '/t',
+      'REG_SZ',
+      '/d',
+      `${join(system32, 'cmd.exe')} /c rem`,
+      '/f',
+    ]);
+    expect(block.code === 0, `app start not blocked: ${block.stderr}`);
     const started = Date.now();
-    const update = await exec(setupA, ['--updated', '/S']);
-    polling = false;
-    await poll;
-    const installMs = Date.now() - started;
-    expect(update.code === 0, `A installer exited ${update.code}`);
-    expect(sawUpdateOld, 'resources were not renamed aside');
-    // An update's installer starts the app (installer.nsh), which starts the login task.
-    const appStarted = (await electronProcesses()).length > 0;
-    await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
-    await waitForVersion('1.90.0', 300_000);
-    const taskReadyMs = Date.now() - started;
+    let installMs = 0;
+    let taskReadyMs = 0;
+    try {
+      const update = await exec(setupA, ['--updated', '/S']);
+      polling = false;
+      await poll;
+      installMs = Date.now() - started;
+      expect(update.code === 0, `A installer exited ${update.code}`);
+      expect(sawUpdateOld, 'resources were not renamed aside');
+      expect(!(await electronProcesses()).length, 'an app started despite the block');
+      await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
+      await waitForVersion('1.90.0', 300_000);
+      taskReadyMs = Date.now() - started;
+      expect(!(await electronProcesses()).length, 'an app ran before the task was ready');
+    } finally {
+      polling = false;
+      await exec(reg, ['delete', ifeo, '/f']);
+    }
     expect((await taskXml()) === legacyTask, 'the 1.3.0 task XML changed');
-    // That app has no evidence settings; close it so this launch is the first instance.
-    await closeApps();
     const relaunched = launch();
     await event(
       relaunched,
@@ -848,7 +927,7 @@ await record(
       'A usable',
     );
     await closeApps();
-    return { installMs, taskReadyMs, sawUpdateOld, appStarted };
+    return { installMs, taskReadyMs, sawUpdateOld };
   },
 );
 
@@ -892,15 +971,22 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
     await stopTask().catch(() => {});
   } else outcomes.b = skip('(a) already installed D.');
   // (c) Extraction fails on a full volume; a reinstall recovers.
-  const free = Number(await powershell('(Get-PSDrive V).Free'));
-  await exec(join(system32, 'fsutil.exe'), [
+  const freeBytes = async () =>
+    Number(await powershell("[IO.DriveInfo]::new('V').AvailableFreeSpace"));
+  const fill = await exec(join(system32, 'fsutil.exe'), [
     'file',
     'createnew',
     'V:\\filler',
-    String(Math.max(free - 50 * 1024 * 1024, 0)),
+    String(Math.max((await freeBytes()) - 50 * 1024 * 1024, 0)),
   ]);
+  const freeAfterFill = await freeBytes();
   const c = await exec(setupD, ['--updated', '/S']);
   const launchable = existsSync(exe);
+  // A complete D: its payload's entry, its desktop main and the shared Chromium folder.
+  const complete =
+    existsSync(join(versions, '1.93.0', 'runtime', 'dist', 'cli.js')) &&
+    existsSync(join(versions, '1.93.0', 'runtime', 'desktop', 'dist', 'main.mjs')) &&
+    existsSync(join(resources, 'browsers'));
   await rm('V:\\filler', { force: true });
   const reinstall = await exec(setupD, ['/S', `/D=${install}`]);
   await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
@@ -908,14 +994,30 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
     () => true,
     () => false,
   );
-  outcomes.c = { exit: c.code, appExeLeft: launchable, reinstallExit: reinstall.code, recovered };
+  outcomes.c = {
+    fillExit: fill.code,
+    freeAfterFill,
+    exit: c.code,
+    complete,
+    appExeLeft: launchable,
+    reinstallExit: reinstall.code,
+    recovered,
+  };
   const b = outcomes.b as { exit?: number; launched?: string; updateOld?: boolean };
   expect(a.code !== 0 && usableA.version === '1.90.0', `(a) ${JSON.stringify(outcomes.a)}`);
   expect(
     b.exit !== 0 && b.launched === '1.90.0' && b.updateOld === false,
     `(b) ${JSON.stringify(outcomes.b)}`,
   );
-  expect(recovered && reinstall.code === 0, `(c) ${JSON.stringify(outcomes.c)}`);
+  // The first install must actually fail on the full volume, by its exit code or a missing payload.
+  expect(
+    fill.code === 0 &&
+      freeAfterFill < 100 * 1024 * 1024 &&
+      (c.code !== 0 || !complete) &&
+      recovered &&
+      reinstall.code === 0,
+    `(c) ${JSON.stringify(outcomes.c)}`,
+  );
   return outcomes;
 });
 

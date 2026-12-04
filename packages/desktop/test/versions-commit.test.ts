@@ -70,14 +70,14 @@ it('deletes other versions and leftover stages, and keeps the state', async () =
   ]);
 });
 
-it('keeps the versions the state names and the stage this process is filling', async () => {
+it('keeps the versions the state names and stages a live process is filling', async () => {
   const own = `.stage-1.3.0-${process.pid}`;
-  for (const name of ['1.0.0', '1.1.0', '1.2.0', own, '.stage-1.3.0-1'])
+  for (const name of ['1.0.0', '1.1.0', '1.2.0', own, '.stage-1.3.0-999999'])
     await mkdir(join(resources, 'versions', name, 'runtime'), { recursive: true });
   // The state changed after this version committed: a new trial was switched to.
   writeState(resources, { current: '1.1.0', trial: { ...trial, version: '1.2.0' } });
   const result = await removeOtherVersions(info());
-  expect(result.removed.sort()).toEqual(['.stage-1.3.0-1', '1.0.0']);
+  expect(result.removed.sort()).toEqual(['.stage-1.3.0-999999', '1.0.0']);
   expect(await readdir(join(resources, 'versions'))).toEqual([
     own,
     '1.1.0',

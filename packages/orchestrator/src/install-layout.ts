@@ -26,10 +26,10 @@ export const payloadVersion = installResources ? basename(dirname(payloadRoot)) 
 export const shellRoot = installResources ? join(installResources, 'runtime') : payloadRoot;
 
 /**
- * Records, before the board first opens, that this version opened it. The desktop updater never
- * rolls back to an older version once this exists, because older versions cannot read what a
- * newer one writes. Under the version state's lock, a version that was rolled back or replaced
- * meanwhile refuses instead, so a rollback can never cross a board open.
+ * Records, before the board opens, that this version opened it. The desktop updater never rolls
+ * back to an older version once this exists, because older versions cannot read what a newer one
+ * writes. Under the version state's lock, a version the state no longer names refuses instead,
+ * even one that opened the board before, so a rollback can never cross a board open.
  */
 export const markBoardOpened = () => {
   if (!installResources || !payloadVersion) return;
@@ -37,12 +37,10 @@ export const markBoardOpened = () => {
   const version = payloadVersion;
   withStateLock(resources, (writable) => {
     const marker = boardOpenedFile(resources, version);
-    if (existsSync(marker)) return;
-    if (!mayOpenBoard(readState(resources), version))
+    if (!mayOpenBoard(readState(resources), version, writable || existsSync(marker)))
       throw new Error(
-        `Pitchcrew ${version} is no longer the installed version, so it does not open the board.`,
+        `Pitchcrew ${version} is not the installed version this start may use, so it does not open the board.`,
       );
-    // A folder this user cannot write never holds a trial, so there is nothing to roll back.
-    if (writable) writeFileSync(marker, '');
+    if (writable && !existsSync(marker)) writeFileSync(marker, '');
   });
 };

@@ -46,6 +46,15 @@ it('starts the baked version without a state, the current version, and a trial f
   expect(run()).toBe('1.1.0');
 });
 
+it('falls back from a trial whose payload is missing to the current version', async () => {
+  await install('1.2.0');
+  await state({
+    current: '1.1.0',
+    trial: { version: '1.3.0', commit: 'a'.repeat(40), attempt: 0 },
+  });
+  expect(run()).toBe('1.1.0');
+});
+
 it('treats a damaged state or a missing payload as absent', async () => {
   await state('{"current":');
   expect(run()).toBe('1.0.0');

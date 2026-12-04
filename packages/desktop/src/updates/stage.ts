@@ -118,13 +118,15 @@ export const fetchManifest = async (url: string, fetcher: typeof fetch, signal: 
       return null;
     }
     let text = '';
+    let bytes = 0;
     const decoder = new TextDecoder();
     for await (const chunk of Readable.fromWeb(
       response.body as import('node:stream/web').ReadableStream,
     )) {
-      text += decoder.decode(chunk as Uint8Array, { stream: true });
+      bytes += (chunk as Uint8Array).byteLength;
       // Leaving the loop cancels the rest of the body.
-      if (text.length > manifestLimit) return null;
+      if (bytes > manifestLimit) return null;
+      text += decoder.decode(chunk as Uint8Array, { stream: true });
     }
     return parseManifest(JSON.parse(text + decoder.decode()));
   } catch {

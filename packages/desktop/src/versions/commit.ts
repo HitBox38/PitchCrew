@@ -45,14 +45,25 @@ export const rollBackTrial = (info: BootstrapInfo | null) => {
   );
 };
 
+/** Whether a stage's process is still alive: another user's desktop may be filling it. */
+const filling = (name: string) => {
+  const pid = Number(/^\.stage-.+-(\d+)(?:\.tar\.gz)?$/.exec(name)?.[1]);
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
 /**
  * Deletes every other version and leftover stage. Under the state's lock, so a version the state
- * still names and a stage this process is filling stay. A folder with a file in use cannot be
+ * still names and a stage a live process is filling stay. A folder with a file in use cannot be
  * renamed aside, so it stays until a later start.
  */
 export const removeOtherVersions = async (info: BootstrapInfo) => {
   const folder = versionsFolder(info.resources);
-  const own = new RegExp(`^\\.stage-.+-${process.pid}(?:\\.tar\\.gz)?$`);
   const removed: string[] = [];
   const kept: string[] = [];
   const doomed: [name: string, path: string][] = [];
@@ -61,7 +72,7 @@ export const removeOtherVersions = async (info: BootstrapInfo) => {
     const state = readState(info.resources);
     const named = [info.version, state?.current, state?.trial?.version];
     for (const name of readdirSync(folder)) {
-      if (named.includes(name) || own.test(name)) continue;
+      if (named.includes(name) || filling(name)) continue;
       if (!(versionPattern.test(name) || /^\.(?:stage|delete)-/.test(name))) continue;
       if (name.startsWith('.delete-')) {
         doomed.push([name, join(folder, name)]);
