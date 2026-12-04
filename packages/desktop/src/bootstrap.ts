@@ -34,7 +34,8 @@ else {
   try {
     if (!existsSync(versionsFolder(resources))) throw new Error('No installed version found.');
     // A failed trial's daemon that the login task still runs is stopped by the next launcher.
-    const plan = withStateLock(resources, () => {
+    // A per-machine install this user cannot write boots the planned version without recording it.
+    const plan = withStateLock(resources, (writable) => {
       const result = planBoot({
         state: readState(resources),
         baked: installed.baked,
@@ -42,7 +43,7 @@ else {
         boardOpened: (version) => existsSync(boardOpenedFile(resources, version)),
         now: () => new Date().toISOString(),
       });
-      if (result.write) writeState(resources, result.write);
+      if (writable && result.write) writeState(resources, result.write);
       return result;
     });
     const info: BootstrapInfo = {

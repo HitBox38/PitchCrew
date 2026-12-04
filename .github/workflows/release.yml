@@ -46,6 +46,14 @@ jobs:
           archive=$(jq -r .file "$runtime")
           test "$archive" = "${runtime%.json}.tar.gz"
           test "$(jq -r .sha512 "$runtime")" = "$(openssl dgst -sha512 -binary "$archive" | base64 -w0)"
+          test "$(jq -r .size "$runtime")" = "$(stat -c %s "$archive")"
+          # The pair belongs to this build: its commit, and the version and architecture of its installer.
+          test "$(jq -r .commit "$runtime")" = "$BUILD_SHA"
+          test "$(jq -r .shell.arch "$runtime")" = x64
+          runtime_version=$(jq -r .version "$runtime")
+          test "$runtime" = "Pitchcrew-$runtime_version-win-x64-runtime.json"
+          test -f "Pitchcrew-$runtime_version-win-x64.exe"
+          grep -qx "version: $runtime_version" latest-x64.yml
           for manifest in latest-x64.yml latest-x64-linux.yml latest-arm64-mac.yml latest-x64-mac.yml; do
             test -s "$manifest"
           done

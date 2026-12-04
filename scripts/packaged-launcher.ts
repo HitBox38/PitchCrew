@@ -16,7 +16,11 @@ import {
 } from '../packages/orchestrator/src/background/host.ts';
 import { createBackgroundService } from '../packages/orchestrator/src/background/index.ts';
 import { prepareDaemon, stopsOnExit } from '../packages/orchestrator/src/background/launcher.ts';
-import { parseDaemonLock, probeDaemon } from '../packages/orchestrator/src/background/lock.ts';
+import {
+  isProcessAlive,
+  parseDaemonLock,
+  probeDaemon,
+} from '../packages/orchestrator/src/background/lock.ts';
 import { resolveDaemonSettings } from '../packages/orchestrator/src/background/settings.ts';
 import { createUpdateHandoff } from '../packages/orchestrator/src/background/update-handoff.ts';
 import {
@@ -79,28 +83,39 @@ process.on('message', async (message: unknown) => {
   }
 });
 /**
- * After a rollback, the version whose trial failed can still answer here: the login task may have
- * started it before the rollback was written. It is identified by its health version and stopped
- * (the service, else the daemon lock's process) before this version starts. If it opened the board
- * meanwhile, the update moves forward instead: older versions cannot read what it wrote.
+ * After a rollback, the version whose trial failed can still run: the login task may have started
+ * it before the rollback was written. It is found by the data-folder lock it holds before it
+ * answers, or by its health version, and stopped (the service, else the lock's process) before
+ * this version starts. If it opened the board meanwhile, the update moves forward instead: older
+ * versions cannot read what it wrote.
  */
 const stopFailedTrial = async (service: ReturnType<typeof createBackgroundService> | null) => {
   const failed = installResources && readState(installResources)?.failed?.version;
   if (!installResources || !failed || existsSync(boardOpenedFile(installResources, failed))) return;
+  const holder = async () => {
+    const lock = parseDaemonLock(
+      await readFile(join(settings.directory, lockFileName), 'utf8').catch(() => ''),
+    );
+    return lock?.version === failed && lock.pid !== process.pid && isProcessAlive(lock.pid)
+      ? lock
+      : null;
+  };
   const health = await probeDaemon(settings.port);
-  if (health?.version !== failed) return;
+  const lock = await holder();
+  if (!lock && health?.version !== failed) return;
   phase('rollback');
-  if (health.service) await service?.stop();
-  const lock = parseDaemonLock(
-    await readFile(join(settings.directory, lockFileName), 'utf8').catch(() => ''),
-  );
-  if (lock?.port === settings.port && lock.pid !== process.pid)
+  if (lock?.service || health?.service) await service?.stop();
+  // Read again: only a process that still holds the folder as the failed version is stopped.
+  const current = await holder();
+  if (current)
     try {
-      process.kill(lock.pid);
+      process.kill(current.pid);
     } catch {
       // Already gone.
     }
-  for (let i = 0; i < 150 && (await probeDaemon(settings.port, 200)); i++)
+  const running = async () =>
+    (await probeDaemon(settings.port, 200))?.version === failed || !!(await holder());
+  for (let i = 0; i < 150 && (await running()); i++)
     await new Promise((resolve) => setTimeout(resolve, 200));
   const resources = installResources;
   const crossed = updateState(resources, (state) =>
@@ -113,6 +128,10 @@ const stopFailedTrial = async (service: ReturnType<typeof createBackgroundServic
       `Pitchcrew ${failed} opened your board while it was being stopped, so this earlier version cannot open it. Reopen Pitchcrew to continue with ${failed}.`,
     );
   }
+  if (await running())
+    throw new Error(
+      `Pitchcrew ${failed} is still running and could not be stopped. Restart your computer, then reopen Pitchcrew.`,
+    );
 };
 process.on('SIGTERM', () => void stop());
 process.on('SIGINT', () => void stop());

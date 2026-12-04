@@ -1,7 +1,10 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { assertDataDirectoryOutsideRepository } from '../data-directory.ts';
-import { shellRoot } from '../install-layout.ts';
+import {
+  assertDataDirectoryOutsideInstall,
+  assertDataDirectoryOutsideRepository,
+} from '../data-directory.ts';
+import { installResources, shellRoot } from '../install-layout.ts';
 
 /** Value of `--name value` in an argument list. */
 export const flagValue = (argv: readonly string[], name: string) => {
@@ -26,6 +29,7 @@ export const resolveDaemonSettings = (
     flagValue(argv, '--home') ?? env.PITCHCREW_HOME ?? join(home, '.pitchcrew'),
   );
   assertDataDirectoryOutsideRepository(repositoryRoot, directory);
+  if (installResources) assertDataDirectoryOutsideInstall(installResources, directory);
   return { directory, port };
 };
 

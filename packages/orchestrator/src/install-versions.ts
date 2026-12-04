@@ -1,15 +1,6 @@
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 /** Bumped whenever the contract between the installed shell and a version payload changes. */
 export const bootstrapContract = 1;
@@ -188,31 +179,41 @@ export const mayOpenBoard = (state: VersionsState | null, version: string) =>
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** Runs `change` while holding `state.lock`; a lock older than 30 s belongs to a crashed writer. */
-export const withStateLock = <T>(resources: string, change: () => T): T => {
-  const lock = join(versionsFolder(resources), 'state.lock');
-  for (let attempt = 0; ; attempt++) {
-    try {
-      closeSync(openSync(lock, 'wx'));
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      const age = (() => {
-        try {
-          return Date.now() - statSync(lock).mtimeMs;
-        } catch {
-          return 0;
-        }
-      })();
-      if (age > 30_000) rmSync(lock, { force: true });
-      else if (attempt > 200) throw new Error('The version state is locked by another start.');
-      else pause(50);
-    }
-  }
+/** Whether this user can write the versions folder; a per-machine install usually cannot. */
+const writable = (folder: string) => {
+  const probe = join(folder, `.probe-${process.pid}`);
   try {
-    return change();
+    writeFileSync(probe, '');
+    rmSync(probe, { force: true });
+    return true;
+  } catch (error) {
+    if (['EPERM', 'EACCES', 'EROFS'].includes((error as NodeJS.ErrnoException).code ?? ''))
+      return false;
+    throw error;
+  }
+};
+
+/**
+ * Runs `change` holding the version state's lock: an immediate transaction on an empty SQLite
+ * file, which the OS releases if its process dies. A versions folder this user cannot write runs
+ * `change(false)` without the lock: nobody but an elevated installer can change it.
+ */
+export const withStateLock = <T>(resources: string, change: (writable: boolean) => T): T => {
+  const folder = versionsFolder(resources);
+  if (!writable(folder)) return change(false);
+  const lock = new DatabaseSync(join(folder, 'state-lock.sqlite'), { timeout: 10_000 });
+  try {
+    try {
+      lock.exec('BEGIN IMMEDIATE');
+    } catch (error) {
+      if ((error as { errcode?: number }).errcode === 5)
+        throw new Error('The version state is locked by another start.');
+      throw error;
+    }
+    return change(true);
   } finally {
-    rmSync(lock, { force: true });
+    // Closing ends the transaction, which releases the lock.
+    lock.close();
   }
 };
 
@@ -236,13 +237,16 @@ export const writeState = (resources: string, state: VersionsState) => {
   }
 };
 
-/** Changes the state under its lock; `change` returns null to leave it as it is. */
+/**
+ * Changes the state under its lock; `change` returns null to leave it as it is. A folder this user
+ * cannot write changes nothing and returns null.
+ */
 export const updateState = (
   resources: string,
   change: (state: VersionsState | null) => VersionsState | null,
 ) =>
-  withStateLock(resources, () => {
-    const next = change(readState(resources));
+  withStateLock(resources, (canWrite) => {
+    const next = canWrite ? change(readState(resources)) : null;
     if (next) writeState(resources, next);
     return next;
   });

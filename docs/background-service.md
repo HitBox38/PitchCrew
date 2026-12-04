@@ -81,7 +81,7 @@ No other variable is copied into a service definition. Provider API keys stay ou
 
 ## One daemon per data folder
 
-A daemon writes `daemon.lock` to its data folder while it runs. A second daemon for the same folder refuses to start before it opens the board, so it cannot mark the first daemon's runs as interrupted. A daemon also refuses a port where another Pitchcrew daemon answers. A lock left by a crash or a restart is replaced automatically. A separate empty `daemon-lock.sqlite` file uses SQLite's operating-system locks to serialize competing claims and releases; it contains no board data, and a crash releases its lock automatically.
+A daemon writes `daemon.lock` to its data folder while it runs. A second daemon for the same folder refuses to start before it opens the board, so it cannot mark the first daemon's runs as interrupted. A daemon also refuses a port where another Pitchcrew daemon answers. A lock left by a crash or a restart is replaced automatically. On a versioned Windows installation the lock also records the payload version, so a launcher that rolled back an update stops only the failed trial's daemon, even before it answers. A separate empty `daemon-lock.sqlite` file uses SQLite's operating-system locks to serialize competing claims and releases; it contains no board data, and a crash releases its lock automatically.
 
 ## Startup and health
 

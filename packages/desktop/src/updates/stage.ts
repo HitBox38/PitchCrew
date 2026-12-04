@@ -6,14 +6,14 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
 } from 'node:fs';
-import { rename, rm, stat } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
-  payloadRoot,
   readShell,
   sameShell,
   versionPattern,
@@ -97,9 +97,10 @@ export const acceptsManifest = (
   }
 };
 
+/** Named for this process: cleanup at a later start removes stages no process is filling. */
 const stagePaths = (resources: string, version: string) => ({
-  folder: join(versionsFolder(resources), `.stage-${version}`),
-  archive: join(versionsFolder(resources), `.stage-${version}.tar.gz`),
+  folder: join(versionsFolder(resources), `.stage-${version}-${process.pid}`),
+  archive: join(versionsFolder(resources), `.stage-${version}-${process.pid}.tar.gz`),
 });
 
 const sha512 = async (file: string) => {
@@ -108,16 +109,24 @@ const sha512 = async (file: string) => {
   return hash.digest('base64');
 };
 
-/** Fetches a small JSON document with a size cap; null on any failure. */
+/** Fetches a small JSON document, capped while it reads; null on any failure. */
 export const fetchManifest = async (url: string, fetcher: typeof fetch, signal: AbortSignal) => {
   try {
     const response = await fetcher(url, { signal, redirect: 'follow' });
-    if (!response.ok) {
+    if (!response.ok || !response.body) {
       await response.body?.cancel();
       return null;
     }
-    const text = await response.text();
-    return text.length > manifestLimit ? null : parseManifest(JSON.parse(text));
+    let text = '';
+    const decoder = new TextDecoder();
+    for await (const chunk of Readable.fromWeb(
+      response.body as import('node:stream/web').ReadableStream,
+    )) {
+      text += decoder.decode(chunk as Uint8Array, { stream: true });
+      // Leaving the loop cancels the rest of the body.
+      if (text.length > manifestLimit) return null;
+    }
+    return parseManifest(JSON.parse(text + decoder.decode()));
   } catch {
     return null;
   }
@@ -147,7 +156,8 @@ const extract = (archive: string, folder: string, entries: number, progress: (n:
 
 /**
  * Downloads, checks and unpacks a version beside the running one. It writes only
- * `versions\.stage-<v>*` until the final rename and executes nothing it downloaded.
+ * `versions\.stage-<v>-<pid>*` and executes nothing it downloaded. The stage is not a version any
+ * start picks until `promoteStage` names it after the user confirmed the restart.
  */
 export const stageRuntime = async (options: {
   resources: string;
@@ -155,6 +165,8 @@ export const stageRuntime = async (options: {
   url: string;
   fetcher: typeof fetch;
   progress(step: StageStep, fraction: number): void;
+  /** How long the download may receive nothing before it fails; shorter in tests. */
+  stallMs?: number;
 }) => {
   const { resources, manifest, progress } = options;
   const { folder, archive } = stagePaths(resources, manifest.version);
@@ -164,12 +176,17 @@ export const stageRuntime = async (options: {
   const kept = earlier && (await sha512(archive)) === manifest.sha512;
   if (!kept) {
     progress('downloading', 0);
-    const response = await options.fetcher(options.url, { redirect: 'follow' });
-    if (!response.ok || !response.body) throw new Error('The update download failed.');
+    // A feed that stops sending fails the download instead of holding the update button.
+    const stalled = new AbortController();
+    const idle = setTimeout(
+      () => stalled.abort(new Error('The update download stalled.')),
+      options.stallMs ?? 60_000,
+    );
     const hash = createHash('sha512');
     let received = 0;
     const meter = new Transform({
       transform(chunk: Buffer, _encoding, done) {
+        idle.refresh();
         received += chunk.length;
         if (received > manifest.size) {
           done(new Error('The update download is larger than its release says.'));
@@ -181,17 +198,25 @@ export const stageRuntime = async (options: {
       },
     });
     try {
+      const response = await options.fetcher(options.url, {
+        redirect: 'follow',
+        signal: stalled.signal,
+      });
+      if (!response.ok || !response.body) throw new Error('The update download failed.');
       await pipeline(
         Readable.fromWeb(response.body as import('node:stream/web').ReadableStream),
         meter,
         createWriteStream(archive),
+        { signal: stalled.signal },
       );
       progress('verifying', 1);
       if (received !== manifest.size || hash.digest('base64') !== manifest.sha512)
         throw new Error('The update download did not match its checksum.');
     } catch (error) {
       await rm(archive, { force: true });
-      throw error;
+      throw stalled.signal.aborted ? stalled.signal.reason : error;
+    } finally {
+      clearTimeout(idle);
     }
   }
   progress('staging', 0);
@@ -218,14 +243,18 @@ export const stageRuntime = async (options: {
     await rm(folder, { recursive: true, force: true });
     throw error;
   }
-  const target = join(versionsFolder(resources), manifest.version);
-  // A leftover folder of the same version (an earlier failed trial) is replaced, never merged.
-  if (existsSync(target)) {
-    const aside = join(versionsFolder(resources), `.delete-${manifest.version}-${Date.now()}`);
-    await rename(target, aside);
-    void rm(aside, { recursive: true, force: true }).catch(() => {});
-  }
-  await rename(folder, target);
   await rm(archive, { force: true });
-  return payloadRoot(resources, manifest.version);
+};
+
+/**
+ * Makes this process's verified stage the payload of its version. Runs under the version state's
+ * lock, after the trial was written: a trial whose payload is missing rolls back at the next start.
+ */
+export const promoteStage = (resources: string, version: string) => {
+  const target = join(versionsFolder(resources), version);
+  // A leftover folder of the same version (an earlier failed trial) is replaced, never merged;
+  // cleanup at the next start deletes it.
+  if (existsSync(target))
+    renameSync(target, join(versionsFolder(resources), `.delete-${version}-${Date.now()}`));
+  renameSync(stagePaths(resources, version).folder, target);
 };

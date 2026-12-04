@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, test } from 'vitest';
 import {
   acceptsManifest,
+  fetchManifest,
   parseManifest,
+  promoteStage,
   stageRuntime,
   type RuntimeManifest,
 } from '../src/updates/stage.ts';
@@ -67,6 +69,27 @@ describe('runtime manifests', () => {
     expect(acceptsManifest({ ...manifest, browsers: 'chromium-1300' }, expected)).toBe(false);
     expect(acceptsManifest(manifest, expected)).toBe(true);
   });
+
+  it('stops reading a manifest past its size limit', async () => {
+    let sent = 0;
+    const endless = (async () =>
+      new Response(
+        new ReadableStream({
+          pull: (controller) => {
+            sent += 16_000;
+            controller.enqueue(new Uint8Array(16_000).fill(32));
+          },
+        }),
+      )) as unknown as typeof fetch;
+    expect(await fetchManifest('http://127.0.0.1:9/m', endless, AbortSignal.timeout(5000))).toBe(
+      null,
+    );
+    expect(sent).toBeLessThan(200_000);
+    const small = (async () => new Response(JSON.stringify(manifest))) as unknown as typeof fetch;
+    expect(await fetchManifest('http://127.0.0.1:9/m', small, AbortSignal.timeout(5000))).toEqual(
+      manifest,
+    );
+  });
 });
 
 const windowsTest = test.skipIf(process.platform !== 'win32');
@@ -119,7 +142,7 @@ windowsTest('downloads, checks and unpacks a version beside the running one', as
   const fixture = await archive();
   const { fetcher } = serve(fixture.bytes);
   const steps = new Set<string>();
-  const root = await stageRuntime({
+  await stageRuntime({
     resources,
     manifest: fixture.manifest,
     url: 'http://127.0.0.1:9/archive',
@@ -130,10 +153,59 @@ windowsTest('downloads, checks and unpacks a version beside the running one', as
       steps.add(step);
     },
   });
-  expect(root).toBe(join(resources, 'versions', '1.1.0', 'runtime'));
-  expect(existsSync(join(root, 'desktop', 'dist', 'main.mjs'))).toBe(true);
   expect([...steps]).toEqual(['downloading', 'verifying', 'staging']);
+  // Until the restart is confirmed, the stage is not a version any start picks.
+  const stage = `.stage-1.1.0-${process.pid}`;
+  expect(await readdir(join(resources, 'versions'))).toEqual([stage]);
+  expect(
+    existsSync(join(resources, 'versions', stage, 'runtime', 'desktop', 'dist', 'main.mjs')),
+  ).toBe(true);
+  promoteStage(resources, '1.1.0');
   expect(await readdir(join(resources, 'versions'))).toEqual(['1.1.0']);
+  expect(
+    existsSync(join(resources, 'versions', '1.1.0', 'runtime', 'desktop', 'dist', 'main.mjs')),
+  ).toBe(true);
+});
+
+windowsTest('replaces a leftover folder of the same version when it promotes', async () => {
+  const fixture = await archive();
+  await mkdir(join(resources, 'versions', '1.1.0', 'runtime', 'stale'), { recursive: true });
+  await stageRuntime({
+    resources,
+    manifest: fixture.manifest,
+    url: 'http://127.0.0.1:9/archive',
+    fetcher: serve(fixture.bytes).fetcher,
+    progress: () => {},
+  });
+  promoteStage(resources, '1.1.0');
+  const names = await readdir(join(resources, 'versions'));
+  expect(names).toContain('1.1.0');
+  expect(names.some((name) => name.startsWith('.delete-1.1.0-'))).toBe(true);
+  expect(existsSync(join(resources, 'versions', '1.1.0', 'runtime', 'stale'))).toBe(false);
+});
+
+windowsTest('fails a download that stops sending and keeps none of it', async () => {
+  const fixture = await archive();
+  const stalled = (async (_url: string, init?: RequestInit) =>
+    new Response(
+      new ReadableStream({
+        start: (controller) => {
+          controller.enqueue(new Uint8Array(fixture.bytes.subarray(0, 10)));
+          init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+        },
+      }),
+    )) as unknown as typeof fetch;
+  await expect(
+    stageRuntime({
+      resources,
+      manifest: fixture.manifest,
+      url: 'http://127.0.0.1:9/archive',
+      fetcher: stalled,
+      progress: () => {},
+      stallMs: 200,
+    }),
+  ).rejects.toThrow('stalled');
+  expect(await readdir(join(resources, 'versions'))).toEqual([]);
 });
 
 windowsTest('discards a download whose checksum differs and stages nothing', async () => {
@@ -164,7 +236,9 @@ windowsTest('keeps a verified download when its contents fail the checks', async
       progress: () => {},
     });
   await expect(stage()).rejects.toThrow('does not match its release');
-  expect(await readdir(join(resources, 'versions'))).toEqual(['.stage-1.1.0.tar.gz']);
+  expect(await readdir(join(resources, 'versions'))).toEqual([
+    `.stage-1.1.0-${process.pid}.tar.gz`,
+  ]);
   await expect(stage()).rejects.toThrow('does not match its release');
   expect(first.calls).toHaveLength(1);
 });

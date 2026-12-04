@@ -8,7 +8,8 @@ import { checkGitHubRelease } from '@pitchcrew/orchestrator/release-check';
 import { canUpdatePackagedDaemon, packagedLayout, requestDaemonUpdate } from '../packaged.ts';
 import {
   bootstrapInfo,
-  updateState,
+  withStateLock,
+  writeState,
   type BootstrapInfo,
 } from '@pitchcrew/orchestrator/install-versions';
 import { createDesktopUpdater, type SideBySideUpdates, type UpdateDriver } from './controller.ts';
@@ -18,6 +19,7 @@ import {
   acceptsManifest,
   fetchManifest,
   manifestName,
+  promoteStage,
   stageRuntime,
   type RuntimeManifest,
 } from './stage.ts';
@@ -140,10 +142,14 @@ const sideBySide = (info: BootstrapInfo): SideBySideUpdates => {
     },
     switch: (version) => {
       const manifest = manifests.get(version)!;
-      updateState(info.resources, () => ({
-        current: info.version,
-        trial: { version, commit: manifest.commit, attempt: 0 },
-      }));
+      withStateLock(info.resources, (writable) => {
+        if (!writable) throw new Error('This installation cannot be updated in place.');
+        writeState(info.resources, {
+          current: info.version,
+          trial: { version, commit: manifest.commit, attempt: 0 },
+        });
+        promoteStage(info.resources, version);
+      });
       recordUpdateEvent('switch', { from: info.version, to: version });
       app.relaunch();
       app.quit();
@@ -156,6 +162,8 @@ export const registerDesktopUpdates = async (
   origin: () => string,
   /** After the daemon stopped: closes browser guests and shows the startup page in update mode. */
   handOff: (version: string) => Promise<void> = async () => {},
+  /** After a failed install: the workspace again once the daemon serves, else the failure. */
+  handBack: (failure: string | null) => Promise<void> = async () => {},
 ) => {
   let installing = false;
   let reason = await disabledReason();
@@ -204,7 +212,15 @@ export const registerDesktopUpdates = async (
     },
     recover: async () => {
       installing = false;
-      await requestDaemonUpdate('recover-update');
+      try {
+        await requestDaemonUpdate('recover-update');
+      } catch (error) {
+        await handBack(
+          'Installation failed and the daemon could not restart. Reopen Pitchcrew to recover.',
+        );
+        throw error;
+      }
+      await handBack(null);
     },
     installing: () => {
       installing = true;

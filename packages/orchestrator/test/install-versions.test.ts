@@ -1,4 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -160,12 +163,55 @@ describe('state files', () => {
     expect(readState(resources)).toEqual({ current: '1.0.0' });
   });
 
-  it('waits for a held lock and replaces a stale one', async () => {
-    const lock = join(versions(), 'state.lock');
-    await writeFile(lock, '');
-    const old = new Date(Date.now() - 60_000);
-    await utimes(lock, old, old);
-    expect(withStateLock(resources, () => 'ran')).toBe('ran');
-    await expect(readFile(lock)).rejects.toThrow();
+  /** Another process holding the lock, as a slow or crashed start would. */
+  const holdLock = async (releaseAfterMs: number) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '-e',
+        `const db = new (require('node:sqlite').DatabaseSync)(process.argv[1]);
+         db.exec('BEGIN IMMEDIATE');
+         process.stdout.write('held');
+         setTimeout(() => process.exit(0), ${releaseAfterMs});`,
+        join(versions(), 'state-lock.sqlite'),
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    await once(child.stdout, 'data');
+    return child;
+  };
+
+  it('waits while another process holds the lock', async () => {
+    await holdLock(400);
+    const started = Date.now();
+    expect(withStateLock(resources, (writable) => writable)).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
   });
+
+  it('is free as soon as a process holding it is killed', async () => {
+    const child = await holdLock(60_000);
+    child.kill();
+    await once(child, 'exit');
+    const started = Date.now();
+    expect(withStateLock(resources, () => 'ran')).toBe('ran');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it.skipIf(process.platform !== 'win32')(
+    'reads a folder this user cannot write without locking or writing it',
+    async () => {
+      await writeFile(join(versions(), 'state.json'), JSON.stringify({ current: '1.0.0' }));
+      const icacls = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe');
+      // Everyone may read but not add files, like a per-machine install under Program Files.
+      execFileSync(icacls, [versions(), '/deny', '*S-1-1-0:(W)'], { stdio: 'ignore' });
+      try {
+        expect(withStateLock(resources, (writable) => writable)).toBe(false);
+        expect(updateState(resources, () => ({ current: '2.0.0' }))).toBeNull();
+        expect(readState(resources)).toEqual({ current: '1.0.0' });
+      } finally {
+        execFileSync(icacls, [versions(), '/remove:d', '*S-1-1-0'], { stdio: 'ignore' });
+      }
+      expect(existsSync(join(versions(), 'state-lock.sqlite'))).toBe(false);
+    },
+  );
 });

@@ -1,22 +1,30 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { readdir, rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { existsSync, readdirSync, renameSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import {
   boardOpenedFile,
+  readState,
   updateState,
   versionPattern,
   versionsFolder,
+  withStateLock,
+  writeState,
   type BootstrapInfo,
 } from '@pitchcrew/orchestrator/install-versions';
 
-/** After this version's app document loaded, it becomes the version every entry point starts. */
+/**
+ * After this version's app document loaded, it becomes the version every entry point starts.
+ * True once it is; false while the state names another trial or this user cannot write it.
+ */
 export const commitVersion = (info: BootstrapInfo) =>
-  updateState(info.resources, (state) => {
-    if (state?.trial && state.trial.version !== info.version) return null;
-    if (state?.current === info.version && !state.trial && !state.failed) return null;
-    return { current: info.version };
+  withStateLock(info.resources, (writable) => {
+    const state = readState(info.resources);
+    if (!writable || (state?.trial && state.trial.version !== info.version)) return false;
+    if (state?.current !== info.version || state.trial || state.failed)
+      writeState(info.resources, { current: info.version });
+    return true;
   });
 
 /**
@@ -38,42 +46,59 @@ export const rollBackTrial = (info: BootstrapInfo | null) => {
 };
 
 /**
- * Deletes every other version and leftover stage. A folder with a file in use cannot be renamed
- * aside, so it stays until a later start.
+ * Deletes every other version and leftover stage. Under the state's lock, so a version the state
+ * still names and a stage this process is filling stay. A folder with a file in use cannot be
+ * renamed aside, so it stays until a later start.
  */
 export const removeOtherVersions = async (info: BootstrapInfo) => {
   const folder = versionsFolder(info.resources);
+  const own = new RegExp(`^\\.stage-.+-${process.pid}(?:\\.tar\\.gz)?$`);
   const removed: string[] = [];
   const kept: string[] = [];
-  for (const name of await readdir(folder).catch(() => [] as string[])) {
-    if (name === info.version || !(versionPattern.test(name) || /^\.(?:stage|delete)-/.test(name)))
-      continue;
-    let target = join(folder, name);
-    if (!name.startsWith('.delete-')) {
-      const aside = join(folder, `.delete-${name}-${Date.now()}`);
-      try {
-        await rename(target, aside);
-        target = aside;
-      } catch {
-        kept.push(name);
+  const doomed: [name: string, path: string][] = [];
+  withStateLock(info.resources, (writable) => {
+    if (!writable) return;
+    const state = readState(info.resources);
+    const named = [info.version, state?.current, state?.trial?.version];
+    for (const name of readdirSync(folder)) {
+      if (named.includes(name) || own.test(name)) continue;
+      if (!(versionPattern.test(name) || /^\.(?:stage|delete)-/.test(name))) continue;
+      if (name.startsWith('.delete-')) {
+        doomed.push([name, join(folder, name)]);
         continue;
       }
+      const aside = join(folder, `.delete-${name}-${Date.now()}`);
+      try {
+        renameSync(join(folder, name), aside);
+        doomed.push([name, aside]);
+      } catch {
+        kept.push(name);
+      }
     }
-    await rm(target, { recursive: true, force: true }).then(
+  });
+  for (const [name, path] of doomed)
+    await rm(path, { recursive: true, force: true }).then(
       () => removed.push(name),
       () => kept.push(name),
     );
-  }
   return { removed, kept };
 };
 
 const run = promisify(execFile);
 
+/** Whether an uninstall entry's `"<folder>\Uninstall Pitchcrew.exe" /args` names `install`. */
+export const uninstallsFrom = (uninstallString: string, install: string) => {
+  const executable = /^\s*"([^"]+)"/.exec(uninstallString)?.[1];
+  return (
+    !!executable && resolve(dirname(executable)).toLowerCase() === resolve(install).toLowerCase()
+  );
+};
+
 /** Shows this version in Installed apps, in the uninstall entry of this installation only. */
 export const writeDisplayVersion = async (info: BootstrapInfo) => {
   if (!info.uninstallKey) return false;
   const reg = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe');
-  const install = dirname(info.resources).toLowerCase();
+  const install = dirname(info.resources);
   for (const hive of ['HKCU', 'HKLM']) {
     const key = `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${info.uninstallKey}`;
     const query = (value: string) =>
@@ -81,7 +106,8 @@ export const writeDisplayVersion = async (info: BootstrapInfo) => {
         ({ stdout }) => stdout,
         () => '',
       );
-    if (!(await query('UninstallString')).toLowerCase().includes(install)) continue;
+    const uninstall = /UninstallString\s+REG_SZ\s+(.+)/.exec(await query('UninstallString'))?.[1];
+    if (!uninstall || !uninstallsFrom(uninstall, install)) continue;
     if (
       (await query('DisplayVersion')).match(/DisplayVersion\s+REG_SZ\s+(\S+)/)?.[1] === info.version
     )

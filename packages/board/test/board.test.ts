@@ -110,7 +110,13 @@ describe('event-sourced board', () => {
       const raw = new Database(filename);
       expect(raw.pragma('user_version', { simple: true })).toBe(currentEventVersion + 1);
       expect(raw.prepare('SELECT count(*) AS count FROM events').get()).toEqual({ count: 0 });
+      // A newer board kept in rollback-journal mode stays in it: the refusal writes nothing.
+      raw.pragma('journal_mode = DELETE');
       raw.close();
+      expect(() => new Board(filename)).toThrow('newer version of Pitchcrew');
+      const after = new Database(filename);
+      expect(after.pragma('journal_mode', { simple: true })).toBe('delete');
+      after.close();
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

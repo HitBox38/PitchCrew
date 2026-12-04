@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { open, readFile, rm, stat } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { join } from 'node:path';
+import { payloadVersion } from '../install-layout.ts';
 import { lockFileName } from './paths.ts';
 import { withLockMutation } from './lock-mutation.ts';
 import type { DaemonHealth } from './launcher.ts';
@@ -63,6 +64,7 @@ export const parseDaemonLock = (text: string): DaemonLock | null => {
       startedAt: String(value.startedAt ?? ''),
       bootedAt: String(value.bootedAt ?? ''),
       token: value.token,
+      ...(typeof value.version === 'string' && { version: value.version }),
     };
   } catch {
     return null;
@@ -107,6 +109,7 @@ const claimDaemonLock = async (
     startedAt: new Date(checks.now()).toISOString(),
     bootedAt: new Date(checks.bootTime()).toISOString(),
     token: randomUUID(),
+    ...(payloadVersion && { version: payloadVersion }),
   };
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -155,6 +158,8 @@ export interface DaemonLock {
   startedAt: string;
   bootedAt: string;
   token: string;
+  /** The versioned payload that holds the folder, so a rollback stops only a failed trial. */
+  version?: string;
 }
 
 export interface LockChecks {

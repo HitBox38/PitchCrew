@@ -6,7 +6,7 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
@@ -373,10 +373,13 @@ await record('T4', 'Download and stage B while A keeps running', async () => {
         .map((entry) => entry.status),
     ),
   ];
+  const stage = (await readdir(versions)).find((name) => /^\.stage-1\.91\.0-\d+$/.test(name));
   expect(
-    existsSync(join(versions, '1.91.0', 'runtime', 'desktop', 'dist', 'main.mjs')),
+    !!stage && existsSync(join(versions, stage, 'runtime', 'desktop', 'dist', 'main.mjs')),
     'B not staged',
   );
+  // Unconfirmed, it is not a version any start can pick.
+  expect(!existsSync(join(versions, '1.91.0')), 'B bootable before the restart was confirmed');
   expect(!watched.unhealthySamples, `A unhealthy ${watched.unhealthySamples} times`);
   expect(!watched.executed.length, `executed: ${watched.executed.join(', ')}`);
   expect((await taskXml()) === baseline?.task, 'task XML changed');
@@ -623,6 +626,10 @@ await record(
     );
     await closeApps();
     await stopTask();
+    // Restart to update promotes the stage; this case starts the trial itself.
+    const stage = (await readdir(versions)).find((name) => /^\.stage-1\.92\.5-\d+$/.test(name));
+    expect(!!stage, 'F not staged');
+    await rename(join(versions, stage!), join(versions, '1.92.5'));
     updateState(resources, () => ({
       current: '1.92.3',
       trial: { version: '1.92.5', commit: fakeCommit('1.92.5'), attempt: 0 },
@@ -639,6 +646,67 @@ await record(
     await waitFor('commit', () => readState()?.current === '1.92.5' && !readState()?.trial, 60_000);
     await closeApps();
     return { daemons: daemons.map((entry) => entry.CommandLine), state: readState() };
+  },
+);
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+await record(
+  'T7c',
+  'A trial the login task still runs before its board opens is stopped by the rollback',
+  async () => {
+    await closeApps();
+    await stopTask();
+    // C3 holds the data folder for 20 s before its board-open step, without answering.
+    const payload = join(versions, '1.92.2');
+    await rm(payload, { recursive: true, force: true });
+    await mkdir(payload);
+    const archive = join(spikeRoot, 'releases', 'C3', 'Pitchcrew-1.92.2-win-x64-runtime.tar.gz');
+    const unpacked = await exec(join(system32, 'tar.exe'), ['-xzf', archive, '-C', payload]);
+    expect(unpacked.code === 0, `C3 not unpacked: ${unpacked.stderr}`);
+    // Its first start was counted already, so the next app start rolls it back.
+    updateState(resources, () => ({
+      current: '1.92.5',
+      trial: { version: '1.92.2', commit: fakeCommit('1.92.2'), attempt: 1 },
+    }));
+    await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
+    const lock = await waitFor(
+      'the trial holding the data folder',
+      () => {
+        try {
+          const value = JSON.parse(readFileSync(join(data, 'daemon.lock'), 'utf8')) as {
+            pid: number;
+            version?: string;
+          };
+          return value.version === '1.92.2' ? value : null;
+        } catch {
+          return null;
+        }
+      },
+      15_000,
+      100,
+    );
+    const started = launch();
+    const usable = await event(started, (entry) => entry.event === 'usable', 'usable', 400_000);
+    expect(
+      usable.version === '1.92.5' && usable.outcome === 'rolled-back',
+      `ran ${usable.version} (${usable.outcome})`,
+    );
+    expect(
+      eventsSince(started).some((entry) => entry.event === 'phase' && entry.id === 'rollback'),
+      'the launcher did not stop the trial',
+    );
+    expect(!alive(lock.pid), 'the trial daemon still runs');
+    await waitForVersion('1.92.5');
+    await closeApps();
+    return { trialPid: lock.pid, state: readState() };
   },
 );
 
@@ -678,13 +746,12 @@ await record(
       await sleep(1000);
     }
     await screenshot('t9-screen.png');
-    await waitForVersion('1.93.0', 600_000).catch(async () => {
-      // The installer starts the app as the signed-in user; start the login task when it cannot.
-      await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
-      await waitForVersion('1.93.0', 300_000);
-    });
+    // The installer starts the app as the signed-in user, and the app its daemon.
+    await waitForVersion('1.93.0', 600_000);
     const ready = Date.now();
+    expect(stopped, `the old daemon never stopped: ${answers.join(', ')}`);
     expect(!restartedOld, `the old daemon restarted: ${answers.join(', ')}`);
+    expect((await electronProcesses()).length > 0, 'the installer did not start the app');
     const serving = await servingBuild();
     expect(
       serving.current.commit === fakeCommit('1.93.0'),
@@ -714,9 +781,14 @@ await record(
     const service = await exec(bun, [...flags, forwarder, 'service', 'uninstall']);
     // Whatever still runs from the install folder keeps its files, and its daemon the port.
     const afterService = { daemon: await health(1000), processes: await processesUnder(install) };
-    await exec(join(install, 'Uninstall Pitchcrew.exe'), ['/S']);
+    const uninstall = await exec(join(install, 'Uninstall Pitchcrew.exe'), ['/S']);
+    expect(uninstall.code === 0, `the uninstaller exited ${uninstall.code}`);
     await waitFor('uninstall', () => !existsSync(exe), 300_000);
     await waitFor('INSTDIR removed', () => !existsSync(install), 120_000).catch(() => {});
+    expect(
+      !existsSync(install),
+      `installation left: ${existsSync(install) ? (await readdir(install)).join(', ') : ''}`,
+    );
     expect(existsSync(canary), 'canary removed');
     expect(existsSync(data), 'data folder removed');
     return {
@@ -837,7 +909,13 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
     () => false,
   );
   outcomes.c = { exit: c.code, appExeLeft: launchable, reinstallExit: reinstall.code, recovered };
-  expect((outcomes.a as { launched?: string }).launched, '(a) left no launchable app');
+  const b = outcomes.b as { exit?: number; launched?: string; updateOld?: boolean };
+  expect(a.code !== 0 && usableA.version === '1.90.0', `(a) ${JSON.stringify(outcomes.a)}`);
+  expect(
+    b.exit !== 0 && b.launched === '1.90.0' && b.updateOld === false,
+    `(b) ${JSON.stringify(outcomes.b)}`,
+  );
+  expect(recovered && reinstall.code === 0, `(c) ${JSON.stringify(outcomes.c)}`);
   return outcomes;
 });
 
@@ -847,4 +925,5 @@ log('spike finished', {
   skipped: results.filter((result) => result.pass === null).map((result) => result.id),
 });
 // Exit explicitly: a leftover child or handle otherwise keeps the step alive until the job times out.
-process.exit(results.some((result) => result.pass === false) ? 1 : 0);
+// Every case is required: a skipped one fails the run too.
+process.exit(results.every((result) => result.pass === true) ? 0 : 1);

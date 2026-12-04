@@ -65,7 +65,8 @@ jobs:
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
               --pattern 'Pitchcrew-1.3.0-win-x64.exe' --dir /c/sxs/legacy
           else
-            echo 'No 1.3.0 release found; T11 is skipped.'
+            echo 'No 1.3.0 release found for the first hop (T11).'
+            exit 1
           fi
       - name: Build A, D and the derived side-by-side releases
         run: |

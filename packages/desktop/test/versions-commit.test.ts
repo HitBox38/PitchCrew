@@ -3,7 +3,12 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, test } from 'vitest';
-import { commitVersion, removeOtherVersions, rollBackTrial } from '../src/versions/commit.ts';
+import {
+  commitVersion,
+  removeOtherVersions,
+  rollBackTrial,
+  uninstallsFrom,
+} from '../src/versions/commit.ts';
 import {
   bootstrapContract,
   readState,
@@ -29,10 +34,12 @@ afterEach(() => rm(resources, { recursive: true, force: true }));
 
 it('commits the running version once its app loaded', () => {
   writeState(resources, { current: '1.0.0', trial });
-  commitVersion(info());
+  expect(commitVersion(info())).toBe(true);
   expect(readState(resources)).toEqual({ current: '1.1.0' });
+  expect(commitVersion(info())).toBe(true);
+  // Another trial was written meanwhile: this version is not the one every entry point starts.
   writeState(resources, { current: '1.0.0', trial: { ...trial, version: '1.2.0' } });
-  commitVersion(info());
+  expect(commitVersion(info())).toBe(false);
   expect(readState(resources)?.trial?.version).toBe('1.2.0');
 });
 
@@ -56,8 +63,46 @@ it('deletes other versions and leftover stages, and keeps the state', async () =
   writeState(resources, { current: '1.1.0' });
   const result = await removeOtherVersions(info());
   expect(result.kept).toEqual([]);
-  expect(await readdir(join(resources, 'versions'))).toEqual(['1.1.0', 'state.json']);
+  expect(await readdir(join(resources, 'versions'))).toEqual([
+    '1.1.0',
+    'state-lock.sqlite',
+    'state.json',
+  ]);
 });
+
+it('keeps the versions the state names and the stage this process is filling', async () => {
+  const own = `.stage-1.3.0-${process.pid}`;
+  for (const name of ['1.0.0', '1.1.0', '1.2.0', own, '.stage-1.3.0-1'])
+    await mkdir(join(resources, 'versions', name, 'runtime'), { recursive: true });
+  // The state changed after this version committed: a new trial was switched to.
+  writeState(resources, { current: '1.1.0', trial: { ...trial, version: '1.2.0' } });
+  const result = await removeOtherVersions(info());
+  expect(result.removed.sort()).toEqual(['.stage-1.3.0-1', '1.0.0']);
+  expect(await readdir(join(resources, 'versions'))).toEqual([
+    own,
+    '1.1.0',
+    '1.2.0',
+    'state-lock.sqlite',
+    'state.json',
+  ]);
+});
+
+test.skipIf(process.platform !== 'win32')(
+  'writes the installed version only to the entry of this exact installation',
+  () => {
+    const install = 'D:\\Apps\\Pitchcrew';
+    expect(
+      uninstallsFrom('"D:\\Apps\\Pitchcrew\\Uninstall Pitchcrew.exe" /currentuser', install),
+    ).toBe(true);
+    expect(
+      uninstallsFrom('"d:\\apps\\pitchcrew\\Uninstall Pitchcrew.exe" /allusers', install),
+    ).toBe(true);
+    expect(
+      uninstallsFrom('"D:\\Apps\\Pitchcrew Test\\Uninstall Pitchcrew.exe" /currentuser', install),
+    ).toBe(false);
+    expect(uninstallsFrom('D:\\Apps\\Pitchcrew\\Uninstall Pitchcrew.exe', install)).toBe(false);
+  },
+);
 
 test.skipIf(process.platform !== 'win32')(
   'keeps a version whose file is in use and deletes it at a later start',

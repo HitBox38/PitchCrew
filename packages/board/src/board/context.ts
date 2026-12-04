@@ -34,10 +34,8 @@ export const createBoardContext = (filename: string): BoardContext => {
     defaultInstructionStatuses: () => defaultInstructionStatuses(context),
   };
 
-  context.db.pragma('journal_mode = WAL');
-  context.db.pragma('busy_timeout = 5000');
   // The board keeps the newest event version that opened it; an older build refuses it before
-  // writing, because it cannot decode that version's events.
+  // anything writes, even the journal mode, because it cannot decode that version's events.
   const format = context.db.pragma('user_version', { simple: true }) as number;
   if (format > currentEventVersion) {
     context.db.close();
@@ -45,6 +43,8 @@ export const createBoardContext = (filename: string): BoardContext => {
       `This board was opened by a newer version of Pitchcrew (board format ${format}; this version reads up to ${currentEventVersion}). Install the latest Pitchcrew to open it. Your data stays in its folder.`,
     );
   }
+  context.db.pragma('journal_mode = WAL');
+  context.db.pragma('busy_timeout = 5000');
   if (format < currentEventVersion) context.db.pragma(`user_version = ${currentEventVersion}`);
   context.db
     .exec(`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL);

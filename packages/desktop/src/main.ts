@@ -119,20 +119,38 @@ const handOffUpdate = async (version: string) => {
   await nativeBrowsers?.closeGuests();
   const target = window;
   if (!boot || !target || target !== bootWindow || target.isDestroyed()) return;
+  handedOff = true;
   boot.restart({ id: 'update', detail: `Version ${version}` });
   await target.loadURL(startupPage);
 };
 
+/** The install failed after the handoff: back to the workspace once the daemon serves again. */
+const handBackUpdate = async (failure: string | null) => {
+  const target = window;
+  if (!handedOff || !boot || !target || target.isDestroyed()) return;
+  if (failure) {
+    boot.fail(failure);
+    return;
+  }
+  handedOff = false;
+  await target.loadURL(url);
+};
+
 /** A version whose app loaded becomes current; everything older is cleaned up in the background. */
 const finishVersionStart = async (info: BootstrapInfo) => {
+  let committed = false;
   try {
-    commitVersion(info);
-    recordUpdateEvent('committed', { version: info.version });
+    committed = commitVersion(info);
+    recordUpdateEvent('committed', { version: info.version, committed });
   } catch (error) {
     console.error('Could not record the running version.', error);
   }
-  const { removed, kept } = await removeOtherVersions(info);
-  recordUpdateEvent('cleanup', { removed, kept });
+  // Only the version every entry point starts may delete the others or name itself installed.
+  if (!committed) return;
+  await removeOtherVersions(info).then(
+    (result) => recordUpdateEvent('cleanup', result),
+    (error: unknown) => console.error('Could not remove other versions.', error),
+  );
   await writeDisplayVersion(info).then(
     (written) => recordUpdateEvent('display-version', { written }),
     (error: unknown) => console.error('Could not update the installed version entry.', error),
@@ -159,6 +177,8 @@ let daemonReady = !app.isPackaged;
 let startupTimingInstalled = false;
 let updates: Awaited<ReturnType<typeof registerDesktopUpdates>> | undefined;
 let boot: ReturnType<typeof installBootPage> | undefined;
+/** Whether the window left the workspace for the startup page to install an update. */
+let handedOff = false;
 let bootWindow: BrowserWindow | undefined;
 const appIcon = nativeImage.createFromPath(
   fileURLToPath(new URL('../assets/icon.png', import.meta.url)),
@@ -207,6 +227,7 @@ if (primaryInstance)
             url = await startPackagedDaemon(process.resourcesPath, (phase) => {
               markDaemonPhase(phase);
               page.phase(phase);
+              recordUpdateEvent('phase', { id: phase.id });
             });
           finishDaemonMarks();
           page.phase({ id: 'updates' });
@@ -214,6 +235,7 @@ if (primaryInstance)
             () => window,
             () => new URL(url).origin,
             handOffUpdate,
+            handBackUpdate,
           );
           daemonReady = true;
           page.phase({ id: 'permissions' });

@@ -129,9 +129,11 @@
     ${endif}
   !macroend
 
-  # The template's uninstaller result handling, restoring the moved resources before quitting.
+  # The template's uninstaller result handling, restoring the moved resources before it quits or,
+  # when the old uninstaller could not launch, before it installs over the old app in place.
   !macro pitchcrewUninstallResult
     ${if} ${Errors}
+      !insertmacro pitchcrewRestoreResources
       DetailPrint `Uninstall was not successful. Not able to launch uninstaller!`
       Return
     ${endif}
