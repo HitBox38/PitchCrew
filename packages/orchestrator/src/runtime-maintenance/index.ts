@@ -151,6 +151,9 @@ export class RuntimeMaintenance {
       }
     if (changed) this.store.save();
   };
+  private holding = (cached: { result: RuntimeAuthentication }, now: number) =>
+    cached.result.status === 'missing' &&
+    now - Date.parse(cached.result.checkedAt) < authenticationTtl;
   held = (config: Configuration) => {
     if (this.limit(config.runtime)) return true;
     if (this.isUpdating(config.runtime)) return true;
@@ -159,8 +162,7 @@ export class RuntimeMaintenance {
       if (
         cached.config.runtime === config.runtime &&
         cached.config.model === config.model &&
-        cached.result.status === 'missing' &&
-        now - Date.parse(cached.result.checkedAt) < authenticationTtl
+        this.holding(cached, now)
       ) {
         // Only this case can hold work. A credentials save or environment change releases it.
         return key === this.key(config);
@@ -168,6 +170,17 @@ export class RuntimeMaintenance {
     }
     return false;
   };
+  /** Cached sign-in results that hold work now. Only their expiry changes this without an event. */
+  authenticationHolds = (): string[] => {
+    const now = this.host.now();
+    return [...this.authentication]
+      .filter(([, cached]) => this.holding(cached, now))
+      .map(([key]) => key);
+  };
+  /** An update from an earlier daemon is still being reconciled. */
+  get recovering() {
+    return !this.recovered;
+  }
   private key = (config: Configuration) => {
     const environment = Object.entries(process.env)
       .filter(([key]) => /AUTH|TOKEN|KEY|PROVIDER|BASE_URL|HOME|PATH/i.test(key))

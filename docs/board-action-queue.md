@@ -80,7 +80,7 @@ A skipped Writer follow-up records the reason and the queue continues. Identical
 
 ## Stop and resume
 
-Explicitly stopping current work cancels that work and pauses its job or standalone conversation queue. Pending requests remain saved, and the queue releases its workspace slot. The user must choose **Resume** before it can dispatch more pending work. Other queues continue independently.
+Explicitly stopping current work cancels that work and pauses its job or standalone conversation queue. Pending requests remain saved, and the queue releases its workspace slot. The user must choose **Resume** before it can dispatch more pending work. Other queues continue independently. Stop, run cancellation and Move read only the running, owned or controller-held runs they act on, never every run on the board.
 
 **Interrupt and send** cancels only the current job or standalone conversation's active action and its related follow-ups, puts the new message next, and continues the remaining queue after that message's work finishes. It does not stop other jobs using the same crew agent. The replacement begins after the cancelled work has released its resources and a workspace slot is available. Its failure or unmet prerequisites follow the ordinary queue rules.
 
@@ -91,6 +91,8 @@ Routine occurrences attached to a job enter that job's visible queue and follow 
 Routines without an attached job stay outside the new queues and the workspace queue view, even when they have a conversation for their history. They remain managed by the existing scheduler, count against the same five-slot default concurrency limit, and wait for capacity before starting.
 
 When a slot opens, eligible visible queued work takes priority over routine occurrences without a job. The scheduler starts those background routines when capacity remains after eligible queued work is served. Already-running routines finish normally. A sustained visible backlog can postpone background routines.
+
+Admission computes each lane's pending requests and its pending-question hold once per board change (`crew/queue/state.ts`, keyed by the event cursor and `data_version`), then evaluates every lane ahead of the one asking live, since runtime availability, configuration and permissions can change without a board write. Each drain pass makes one conversation drain; a scheduler tick that finds a task drain already running hands the conversation drain to it. A missing lane row is recreated with requests in insertion order.
 
 ## Successive stages and prerequisites
 

@@ -158,9 +158,7 @@ it('cancels queued work, pauses routines and retains separately saved memories',
     nextRunAt: null,
   });
   // The paused routine still names the deleted conversation; later ticks must keep working.
-  await expect(
-    daemon.service.tickRoutines(new Date('2035-01-01T09:00:00Z')),
-  ).resolves.toBeUndefined();
+  await expect(daemon.service.tickRoutines(new Date('2035-01-01T09:00:00Z'))).resolves.toBe(true);
   expect(board.get<AgentMemory>('agent_memory', memory.id)).toEqual(memory);
 });
 

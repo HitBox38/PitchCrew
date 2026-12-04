@@ -10,6 +10,7 @@ import {
 } from '@pitchcrew/core';
 import type { Board } from '@pitchcrew/board';
 import { workspaceEntities } from './workspace-entities.ts';
+import type { Frozen } from './frozen.ts';
 
 /** Large source documents and saved turn bodies are fetched only by their open views. */
 export const workspaceCards = (board: Board, deferDetails = false): Card[] => {
@@ -68,7 +69,7 @@ const workspaceRunReader = (deferDetails: boolean) =>
   );
 const readRuns = workspaceRunReader(false);
 const readRunsWithoutDetails = workspaceRunReader(true);
-export const workspaceRuns = (board: Board, deferDetails = false): Run[] =>
+export const workspaceRuns = (board: Board, deferDetails = false): readonly Frozen<Run>[] =>
   (deferDetails ? readRunsWithoutDetails : readRuns)(board);
 
 /** Recent activity keeps the event envelope and milestones; large source and turn bodies live in detail views. */

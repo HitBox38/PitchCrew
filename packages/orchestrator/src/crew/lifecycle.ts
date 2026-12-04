@@ -1,15 +1,15 @@
 import { workspaceQueue } from './queue/projection.ts';
 import { ensureQueue, patchQueue } from './queue/state.ts';
 import { activeRuns, queuedChatRequests } from './queue/queries.ts';
+import { workspaceRuns, workspaceEvents } from './workspace-projection.ts';
 import {
-  workspaceCards,
-  workspaceChatRequests,
-  workspaceRuns,
-  workspaceEvents,
-  workspaceTasks,
-  workspaceUserInputs,
-} from './workspace-projection.ts';
-import { workspaceMessages, runsWithStatus } from '@pitchcrew/board';
+  cachedWorkspaceCards,
+  cachedWorkspaceChatRequests,
+  cachedWorkspaceMessages,
+  cachedWorkspaceTasks,
+  cachedWorkspaceUserInputs,
+} from './workspace-sections.ts';
+import { runsWithStatus } from '@pitchcrew/board';
 import { workspaceApprovals, workspaceComputerApprovals } from './workspace-approvals.ts';
 import { activityRuns, finishChatActivity, restoreActivityCheckpoints } from './chat-activity.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
@@ -21,6 +21,9 @@ import {
   taskLifecycle,
   type PipelineReview,
   type AgentTask,
+  type ChatRequest,
+  type UserInputRequest,
+  type WorkspaceMessages,
   type Approval,
   type Card,
   type ChatMessage,
@@ -229,15 +232,17 @@ export const snapshot = async (
   // Finish filesystem reads before collecting board state, so no run can advance between entities.
   const profile = await readProfile(context.directory);
   const deferDetails = options?.workspace && options.deferWorkspaceDetails === true;
+  // The cached workspace sections are frozen and shared (`crew/frozen.ts`). The wire type is
+  // mutable, so they are cast below; any write to them throws.
   const snapshot: Snapshot = {
     quality: qualitySnapshot(context, profile),
     queue: workspaceQueue(context),
     userInputs: deferDetails
-      ? workspaceUserInputs(context.board)
+      ? (cachedWorkspaceUserInputs(context.board) as UserInputRequest[])
       : context.board.list('user_input'),
     conversations: conversations(context),
     chatRequests: options?.workspace
-      ? workspaceChatRequests(context.board)
+      ? (cachedWorkspaceChatRequests(context.board) as ChatRequest[])
       : context.board.list('chat_request'),
     memories: context.board
       .list<import('@pitchcrew/core').AgentMemory>('agent_memory')
@@ -249,20 +254,20 @@ export const snapshot = async (
     trackingSignals: context.board.list<TrackingSignal>('tracking_signal'),
     trackingScans: context.board.list<TrackingScan>('tracking_scan'),
     cards: options?.workspace
-      ? workspaceCards(context.board, deferDetails)
+      ? (cachedWorkspaceCards(context.board, deferDetails) as Card[])
       : context.board.list<Card>('card'),
     roles: context.board.list<Role>('role'),
     skills: context.skills(),
     starterSkillErrors: context.starterSkillErrors,
     skillProposals: context.board.list<SkillProposal>('skill_proposal'),
     runs: options?.workspace
-      ? workspaceRuns(context.board, deferDetails)
+      ? (workspaceRuns(context.board, deferDetails) as Run[])
       : context.board.list<Run>('run').reverse(),
     approvals: options?.workspace
-      ? workspaceApprovals(context.board)
+      ? (workspaceApprovals(context.board) as Approval[])
       : context.board.list<Approval>('approval').reverse(),
     computerApprovals: options?.workspace
-      ? workspaceComputerApprovals(context.board)
+      ? (workspaceComputerApprovals(context.board) as ComputerApproval[])
       : context.board.list<ComputerApproval>('computer_approval').reverse(),
     events: options?.workspace
       ? workspaceEvents(context.board, deferDetails)
@@ -278,13 +283,18 @@ export const snapshot = async (
     dataDirectory: context.directory,
     demoAvailable: context.dev && !context.board.list<Card>('card').some((c) => c.sample),
     ...(options?.workspace
-      ? { workspace: true as const, ...workspaceMessages(context.board) }
+      ? {
+          workspace: true as const,
+          ...(cachedWorkspaceMessages(context.board) as WorkspaceMessages),
+        }
       : { messages: context.board.list<ChatMessage>('message') }),
     streamingMessages: [...context.streamingMessages.values()],
     activityRuns: activityRuns(context),
     proposals: context.board.list<RoleProposal>('proposal'),
     pipelineReviews: context.board.list<PipelineReview>('pipeline_review').reverse(),
-    tasks: deferDetails ? workspaceTasks(context.board) : context.board.list<AgentTask>('task'),
+    tasks: deferDetails
+      ? (cachedWorkspaceTasks(context.board) as AgentTask[])
+      : context.board.list<AgentTask>('task'),
     delegationRounds:
       context.board.list<import('@pitchcrew/core').DelegationRound>('delegation_round'),
     routines: routines(context),

@@ -157,6 +157,48 @@ describe('workspace store', () => {
     expect(store.getState().data?.streamingMessages).toEqual([message]);
   });
 
+  it('asks polls for live streaming state only while the stream is down', async () => {
+    const store = createWorkspaceStore();
+    stop = store.getState().startSync();
+    await vi.advanceTimersByTimeAsync(0);
+    const paths = () => vi.mocked(api).mock.calls.map(([path]) => path);
+    expect(paths()).toEqual(['/snapshot?view=workspace&live=1']);
+    const [onState, onDisconnect] = vi.mocked(subscribeChatStream).mock.calls[0]!;
+    onState(stream);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(paths().at(-1)).toBe('/snapshot?view=workspace');
+    onDisconnect();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(paths().at(-1)).toBe('/snapshot?view=workspace&live=1');
+    onState(stream);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(paths().at(-1)).toBe('/snapshot?view=workspace');
+  });
+
+  it('rereads with live fields when the stream drops during a read without them', async () => {
+    const store = createWorkspaceStore();
+    stop = store.getState().startSync();
+    await vi.advanceTimersByTimeAsync(0);
+    const [onState, onDisconnect] = vi.mocked(subscribeChatStream).mock.calls[0]!;
+    onState(stream);
+    const held = deferred<Snapshot>();
+    const older = { ...message, content: 'An older reply' };
+    vi.mocked(api)
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValueOnce({ ...snapshot, streamingMessages: [message] });
+    await vi.advanceTimersByTimeAsync(2000);
+    onDisconnect();
+    // A full body built without live fields can carry streaming text from an older version.
+    held.resolve({ ...snapshot, streamingMessages: [older] });
+    await vi.advanceTimersByTimeAsync(0);
+    const paths = vi.mocked(api).mock.calls.map(([path]) => path);
+    expect(paths.slice(-2)).toEqual([
+      '/snapshot?view=workspace',
+      '/snapshot?view=workspace&live=1',
+    ]);
+    expect(store.getState().data?.streamingMessages).toEqual([message]);
+  });
+
   it('rechecks uncertain send receipts once after reconnect without posting or consuming the current draft', async () => {
     const submission = { id: '00000000-0000-4000-8000-000000000001', intent: 'queue' as const };
     useComposerStore.setState({
@@ -284,7 +326,7 @@ describe('workspace store', () => {
     expect(error).toMatchObject({ mutationAccepted: true, result, cause });
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
       '/user-input/question/answer',
-      '/snapshot?view=workspace',
+      '/snapshot?view=workspace&live=1',
     ]);
     expect(store.getState().toast).toBe('Refresh offline');
     expect(store.getState().working).toBe(false);
@@ -399,10 +441,10 @@ describe('workspace store', () => {
     await expect(store.getState().action('/save')).resolves.toEqual({ id: 'accepted' });
     expect(store.getState().data).toEqual(complete);
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
-      '/snapshot?view=workspace',
+      '/snapshot?view=workspace&live=1',
       '/save',
-      '/snapshot?view=workspace',
-      '/snapshot?view=workspace',
+      '/snapshot?view=workspace&live=1',
+      '/snapshot?view=workspace&live=1',
     ]);
     expect(vi.mocked(api).mock.calls.at(-1)?.[4]?.etag).toBeNull();
   });

@@ -1,5 +1,13 @@
-import { deliveryLifecycle, type AgentTask, type ChatRequest, type Run } from '@pitchcrew/core';
+import {
+  deliveryLifecycle,
+  type AgentTask,
+  type ChatRequest,
+  type Run,
+  type UserInputRequest,
+} from '@pitchcrew/core';
+import { runHeaders, runsForCard, runsForThread } from '@pitchcrew/board';
 import type { CrewContext } from '../types.ts';
+import { abortRunChains, tasksWithStatus } from './queries.ts';
 import { openRoundRoots, refreshOpenRounds } from '../delegation-rounds.ts';
 import { cancelUserQuestions } from '../user-input/lifecycle.ts';
 import { ensureQueue, patchQueue, queueRequests, saveRequest } from './state.ts';
@@ -98,31 +106,28 @@ export const stopConversationWork = (
     { paused: true, pauseKind: 'user', reason: 'Paused by you.' },
     effect,
   );
-  const runs = context.board.list<Run>('run');
-  const owned = runs.filter(
-    (run) =>
-      (queue.cardId ? run.cardId === queue.cardId : run.threadId === id) &&
-      (!rootId || (run.rootRunId ?? run.id) === rootId),
-  );
+  // The job's or conversation's own runs, through the card and thread indexes.
+  const owned = (
+    queue.cardId ? runsForCard(context.board, queue.cardId) : runsForThread(context.board, id)
+  ).filter((run) => !rootId || (run.rootRunId ?? run.id) === rootId);
   const roots = new Set([
     ...owned.map((run) => run.rootRunId ?? run.id),
     ...(rootId ? [] : openRoundRoots(context, id)),
   ]);
+  const questionRuns = runHeaders(
+    context.board,
+    context.board.list<UserInputRequest>('user_input').map((q) => q.runId),
+  );
   cancelUserQuestions(
     context,
-    (q) => roots.has(runs.find((run) => run.id === q.runId)?.rootRunId ?? q.runId),
+    (q) => roots.has(questionRuns.get(q.runId)?.rootRunId ?? q.runId),
     'Stopped by you.',
     effect,
   );
-  for (const run of runs)
-    if (roots.has(run.rootRunId ?? run.id)) {
-      effect(() => {
-        context.controllers.get(run.id)?.abort();
-        context.streamingMessages.delete(run.id);
-      });
-    }
-  for (const task of context.board.list<AgentTask>('task'))
-    if (roots.has(task.rootRunId) && task.status === 'queued')
+  // Chain runs in other threads are reached through their roots.
+  abortRunChains(context, roots, effect);
+  for (const task of tasksWithStatus(context, ['queued']))
+    if (roots.has(task.rootRunId))
       context.board.record(
         'task',
         { ...task, status: 'cancelled', error: 'Stopped by you.' },
