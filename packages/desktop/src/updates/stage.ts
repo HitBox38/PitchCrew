@@ -1,6 +1,13 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -12,7 +19,7 @@ import {
   versionPattern,
   versionsFolder,
   type ShellId,
-} from '../versions/state.ts';
+} from '@pitchcrew/orchestrator/install-versions';
 
 /** `Pitchcrew-<v>-win-<arch>-runtime.json`, published beside the installer of the same build. */
 export interface RuntimeManifest {
@@ -83,6 +90,7 @@ export const acceptsManifest = (
   const stage = stagePaths(expected.resources, manifest.version).folder;
   try {
     mkdirSync(stage, { recursive: true });
+    rmSync(stage, { recursive: true, force: true });
     return true;
   } catch {
     return false;

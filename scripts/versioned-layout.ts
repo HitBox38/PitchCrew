@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { bootstrapContract, type ShellId } from '../packages/desktop/src/versions/state.ts';
+import { bootstrapContract, type ShellId } from '../packages/orchestrator/src/install-versions.ts';
 
 /**
  * The stable forwarder the login task and pasted MCP configs start. It runs the version in

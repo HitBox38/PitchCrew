@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boardOpenedFile, mayOpenBoard, readState, withStateLock } from './install-versions.ts';
 
 /** The runtime this code runs from: the bundle's root, or the repository in a checkout. */
 export const payloadRoot = resolve(
@@ -24,10 +25,20 @@ export const shellRoot = installResources ? join(installResources, 'runtime') : 
 /**
  * Records, before the board first opens, that this version opened it. The desktop updater never
  * rolls back to an older version once this exists, because older versions cannot read what a
- * newer one writes.
+ * newer one writes. Under the version state's lock, a version that was rolled back or replaced
+ * meanwhile refuses instead, so a rollback can never cross a board open.
  */
 export const markBoardOpened = () => {
-  if (!versionedPayload) return;
-  const marker = join(dirname(payloadRoot), '.board-opened');
-  if (!existsSync(marker)) writeFileSync(marker, '');
+  if (!installResources) return;
+  const resources = installResources;
+  const version = basename(dirname(payloadRoot));
+  withStateLock(resources, () => {
+    const marker = boardOpenedFile(resources, version);
+    if (existsSync(marker)) return;
+    if (!mayOpenBoard(readState(resources), version))
+      throw new Error(
+        `Pitchcrew ${version} is no longer the installed version, so it does not open the board.`,
+      );
+    writeFileSync(marker, '');
+  });
 };

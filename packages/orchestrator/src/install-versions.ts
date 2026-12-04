@@ -152,7 +152,11 @@ export const planBoot = (facts: BootFacts): BootPlan => {
   if (!state) return { version: fallback, outcome: 'fallback' };
   const current = usable(state.current) ? state.current : fallback;
   const { trial } = state;
-  if (!trial) return { version: current, outcome: usable(state.current) ? 'current' : 'fallback' };
+  // A current version whose payload is gone is replaced by the one that runs instead.
+  if (!trial)
+    return usable(state.current)
+      ? { version: current, outcome: 'current' }
+      : { version: current, write: { current }, outcome: 'fallback' };
   const rollback: BootPlan = {
     version: current,
     write: { current, failed: { version: trial.version, at: facts.now() } },
@@ -172,6 +176,15 @@ export const planBoot = (facts: BootFacts): BootPlan => {
     };
   return rollback;
 };
+
+/**
+ * Whether a version may open the board for the first time: the trial, the current version, or any
+ * version of an installation without a state. A rolled-back or replaced version may not.
+ */
+export const mayOpenBoard = (state: VersionsState | null, version: string) =>
+  !state ||
+  state.trial?.version === version ||
+  (state.current ? state.current === version : state.failed?.version !== version);
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 

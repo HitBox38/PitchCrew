@@ -2,7 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { boardOpenedFile, readState, updateState } from '../packages/desktop/src/versions/state.ts';
+import {
+  boardOpenedFile,
+  readState,
+  updateState,
+} from '../packages/orchestrator/src/install-versions.ts';
 import { installResources } from '../packages/orchestrator/src/install-layout.ts';
 import { lockFileName } from '../packages/orchestrator/src/background/paths.ts';
 import {
@@ -98,8 +102,13 @@ const stopFailedTrial = async (service: ReturnType<typeof createBackgroundServic
     }
   for (let i = 0; i < 150 && (await probeDaemon(settings.port, 200)); i++)
     await new Promise((resolve) => setTimeout(resolve, 200));
-  if (existsSync(boardOpenedFile(installResources, failed))) {
-    updateState(installResources, () => ({ current: failed }));
+  const resources = installResources;
+  const crossed = updateState(resources, (state) =>
+    state?.failed?.version === failed && existsSync(boardOpenedFile(resources, failed))
+      ? { current: failed }
+      : null,
+  );
+  if (crossed) {
     throw new Error(
       `Pitchcrew ${failed} opened your board while it was being stopped, so this earlier version cannot open it. Reopen Pitchcrew to continue with ${failed}.`,
     );

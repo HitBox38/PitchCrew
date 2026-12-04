@@ -1,7 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import type { DaemonBootPhase } from '@pitchcrew/core/desktop-startup';
 import { join } from 'node:path';
-import { bootstrapInfo, payloadRoot } from './versions/state.ts';
+import { bootstrapInfo, payloadRoot } from '@pitchcrew/orchestrator/install-versions';
 
 /** A launcher startup step, checked before it reaches the startup page. */
 const bootPhase = (message: Record<string, unknown>): DaemonBootPhase | undefined => {

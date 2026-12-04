@@ -9,7 +9,7 @@ import {
   readState,
   writeState,
   type BootstrapInfo,
-} from '../src/versions/state.ts';
+} from '@pitchcrew/orchestrator/install-versions';
 
 let resources: string;
 const info = (overrides: Partial<BootstrapInfo> = {}): BootstrapInfo => ({

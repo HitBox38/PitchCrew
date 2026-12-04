@@ -9,7 +9,7 @@ import {
   versionPattern,
   versionsFolder,
   type BootstrapInfo,
-} from './state.ts';
+} from '@pitchcrew/orchestrator/install-versions';
 
 /** After this version's app document loaded, it becomes the version every entry point starts. */
 export const commitVersion = (info: BootstrapInfo) =>
@@ -24,10 +24,11 @@ export const commitVersion = (info: BootstrapInfo) =>
  * the board was opened there is no going back: older versions cannot read what it wrote.
  */
 export const rollBackTrial = (info: BootstrapInfo | null) => {
-  if (info?.outcome !== 'trial' || existsSync(boardOpenedFile(info.resources, info.version)))
-    return false;
+  if (info?.outcome !== 'trial') return false;
+  // Under the lock: the daemon writes its marker under the same lock, so one of them wins.
   return !!updateState(info.resources, (state) =>
-    state?.trial?.version === info.version
+    state?.trial?.version === info.version &&
+    !existsSync(boardOpenedFile(info.resources, info.version))
       ? {
           ...(state.current && { current: state.current }),
           failed: { version: info.version, at: new Date().toISOString() },

@@ -11,7 +11,7 @@ import {
   stageRuntime,
   type RuntimeManifest,
 } from '../src/updates/stage.ts';
-import { bootstrapContract, type ShellId } from '../src/versions/state.ts';
+import { bootstrapContract, type ShellId } from '@pitchcrew/orchestrator/install-versions';
 
 const shell: ShellId = {
   platform: 'win32',

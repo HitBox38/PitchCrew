@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/server.ts",
-    "./release-check": "./src/app-updates/github.ts"
+    "./release-check": "./src/app-updates/github.ts",
+    "./install-versions": "./src/install-versions.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.2",

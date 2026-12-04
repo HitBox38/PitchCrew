@@ -13,7 +13,7 @@ import {
   writeState,
   type BootstrapInfo,
   type ShellId,
-} from './versions/state.ts';
+} from '@pitchcrew/orchestrator/install-versions';
 
 /**
  * The only code in the Windows app archive. It picks the installed version under the version
@@ -31,32 +31,17 @@ else {
     uninstallKey?: string;
   };
   const { shell } = installed;
-  const port = Number(process.env.PITCHCREW_PORT ?? 4417);
-  // A trial daemon that is already answering (started by the login task) joins the trial instead
-  // of being rolled back underneath; its own start decides the outcome.
-  const answering = await fetch(`http://127.0.0.1:${port}/api/health`, {
-    signal: AbortSignal.timeout(1000),
-  })
-    .then((response) => response.json() as Promise<{ app?: string; version?: string }>)
-    .catch(() => null);
   try {
     if (!existsSync(versionsFolder(resources))) throw new Error('No installed version found.');
+    // A failed trial's daemon that the login task still runs is stopped by the next launcher.
     const plan = withStateLock(resources, () => {
-      const state = readState(resources);
-      const joined =
-        !!state?.trial &&
-        answering?.app === 'pitchcrew' &&
-        answering.version === state.trial.version;
       const result = planBoot({
-        state,
+        state: readState(resources),
         baked: installed.baked,
         installed: installedVersions(resources, shell),
-        boardOpened: (version) => joined || existsSync(boardOpenedFile(resources, version)),
+        boardOpened: (version) => existsSync(boardOpenedFile(resources, version)),
         now: () => new Date().toISOString(),
       });
-      // Joining a running trial is not yet a commit: the trial's own start records the outcome.
-      if (joined && result.outcome === 'committed')
-        return { version: result.version, outcome: 'trial' as const };
       if (result.write) writeState(resources, result.write);
       return result;
     });

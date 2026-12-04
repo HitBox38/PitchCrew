@@ -6,7 +6,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkGitHubRelease } from '@pitchcrew/orchestrator/release-check';
 import { canUpdatePackagedDaemon, packagedLayout, requestDaemonUpdate } from '../packaged.ts';
-import { bootstrapInfo, updateState, type BootstrapInfo } from '../versions/state.ts';
+import {
+  bootstrapInfo,
+  updateState,
+  type BootstrapInfo,
+} from '@pitchcrew/orchestrator/install-versions';
 import { createDesktopUpdater, type SideBySideUpdates, type UpdateDriver } from './controller.ts';
 import { recordUpdateEvent, updateE2E } from './e2e.ts';
 import { trustedUpdateSender, updateChannels } from './ipc.ts';

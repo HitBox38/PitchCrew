@@ -18,7 +18,11 @@ import {
   rollBackTrial,
   writeDisplayVersion,
 } from './versions/commit.ts';
-import { boardOpenedFile, bootstrapInfo, type BootstrapInfo } from './versions/state.ts';
+import {
+  boardOpenedFile,
+  bootstrapInfo,
+  type BootstrapInfo,
+} from '@pitchcrew/orchestrator/install-versions';
 import {
   daemonMarks,
   finishDaemonMarks,
@@ -184,6 +188,13 @@ if (primaryInstance)
     .whenReady()
     .then(async () => {
       if (process.platform === 'darwin') app.dock?.setIcon(appIcon);
+      if (updateE2E) {
+        const info = bootstrapInfo();
+        recordUpdateEvent('started', {
+          version: info?.version ?? app.getVersion(),
+          outcome: info?.outcome ?? null,
+        });
+      }
       // The window and its local startup page come first; every later step reports to it.
       const startup = createWindow();
       const page = installBootPage(startup.window, startupPage);
@@ -231,7 +242,13 @@ if (primaryInstance)
         const version = info?.version ?? app.getVersion();
         recordUpdateEvent('usable', { version, outcome: info?.outcome ?? null });
         if (updateE2E.from === version)
-          for (const step of updateE2E.steps) await updates?.actions[step]();
+          for (const step of updateE2E.steps) {
+            recordUpdateEvent('step', { step });
+            if (step !== 'wait') await updates?.actions[step]();
+            else
+              while (!existsSync(updateE2E.go))
+                await new Promise((resolve) => setTimeout(resolve, 250));
+          }
       }
     })
     .catch((error: unknown) => {

@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   bootstrapContract,
   installedVersions,
+  mayOpenBoard,
   planBoot,
   readState,
   updateState,
   withStateLock,
   type BootFacts,
   type ShellId,
-} from '../src/versions/state.ts';
+} from '../src/install-versions.ts';
 
 const shell: ShellId = {
   platform: 'win32',
@@ -91,7 +92,25 @@ describe('planBoot', () => {
       version: '1.1.0',
       outcome: 'fallback',
     });
-    expect(planBoot(facts({ state: { current: '0.8.0' }, baked: '0.9.0' })).version).toBe('1.1.0');
+    expect(planBoot(facts({ state: { current: '0.8.0' }, baked: '0.9.0' }))).toEqual({
+      version: '1.1.0',
+      write: { current: '1.1.0' },
+      outcome: 'fallback',
+    });
+  });
+});
+
+describe('mayOpenBoard', () => {
+  it('lets only the trial or current version open the board, and any version without a state', () => {
+    expect(mayOpenBoard(null, '1.1.0')).toBe(true);
+    expect(mayOpenBoard({ current: '1.0.0', trial: { ...trial, attempt: 1 } }, '1.1.0')).toBe(true);
+    expect(mayOpenBoard({ current: '1.0.0', trial: { ...trial, attempt: 1 } }, '1.0.0')).toBe(true);
+    expect(mayOpenBoard({ current: '1.0.0', failed: { version: '1.1.0', at: 'x' } }, '1.1.0')).toBe(
+      false,
+    );
+    expect(mayOpenBoard({ current: '1.0.0' }, '1.1.0')).toBe(false);
+    expect(mayOpenBoard({ failed: { version: '1.1.0', at: 'x' } }, '1.1.0')).toBe(false);
+    expect(mayOpenBoard({ failed: { version: '1.1.0', at: 'x' } }, '1.0.0')).toBe(true);
   });
 });
 

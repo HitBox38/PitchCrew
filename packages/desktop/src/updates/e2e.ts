@@ -11,8 +11,10 @@ export const updateE2E = log
   ? {
       from: process.env.PITCHCREW_UPDATE_E2E_FROM ?? '',
       steps: (process.env.PITCHCREW_UPDATE_E2E_STEPS ?? '').split(',').filter(Boolean) as Array<
-        'check' | 'download' | 'install'
+        'check' | 'download' | 'install' | 'wait'
       >,
+      /** `wait` pauses until the harness creates this file. */
+      go: process.env.PITCHCREW_UPDATE_E2E_GO ?? '',
     }
   : null;
 
