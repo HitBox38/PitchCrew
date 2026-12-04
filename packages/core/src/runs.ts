@@ -8,6 +8,11 @@ import type { ActivityToolKind } from './tool-activity.ts';
 import type { ToolFailureReason } from './tool-failures.ts';
 import { type CardState, type RoleId, type RuntimeId } from './states.ts';
 
+/** A sub-document stored once in a board's `blobs` table: the SHA-256 of its exact JSON text. */
+export interface BlobRef {
+  blob: string;
+}
+
 /**
  * User-visible turn activity. A tool step may carry its kind, one line of public detail (a
  * command, path, query, host or named target) and, once failed, a readable reason; all are
@@ -82,7 +87,16 @@ export interface Run {
   activityTruncated?: boolean;
   routineId?: string;
   scheduledFor?: string;
-  configuration?: { role: Role; revision: string; skills: Skill[]; skillsRevision: string };
+  /**
+   * The launch snapshot. A board in the blob format keeps the skills of a stored run as a
+   * `BlobRef`; read them through the board's `runSkills`.
+   */
+  configuration?: {
+    role: Role;
+    revision: string;
+    skills: Skill[] | BlobRef;
+    skillsRevision: string;
+  };
   /**
    * Effective model and reasoning, derived from `configuration.role` for compact views that omit
    * the configuration snapshot. Never stored in events; absent means the CLI default.

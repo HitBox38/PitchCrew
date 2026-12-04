@@ -57,6 +57,7 @@ const executeReviewStagePrepared = async (
   live.controller.signal.addEventListener('abort', abort, { once: true });
   childSignal?.addEventListener('abort', abort, { once: true });
   if (childSignal?.aborted) controller.abort();
+  const skills = live.skills.get(role.id) ?? context.skills(role.id);
   const run: Run = {
     writingGuide: guideForRun(context),
     id: child?.runId ?? randomUUID(),
@@ -81,7 +82,7 @@ const executeReviewStagePrepared = async (
     startedAt: new Date().toISOString(),
     finishedAt: null,
     inputPacketDigest: live.expectedPacketDigest,
-    configuration: runConfiguration(role, live.skills.get(role.id) ?? context.skills(role.id)),
+    configuration: runConfiguration(role, skills),
   };
   const token = randomUUID();
   const directory = join(context.directory, 'roles', role.id, 'runs', run.id);
@@ -93,7 +94,7 @@ const executeReviewStagePrepared = async (
     await context.writeRunInstructions(
       directory,
       role,
-      budgetRequest ? [] : run.configuration!.skills,
+      budgetRequest ? [] : skills,
       budgetRequest ? [] : selectedSkills,
     );
     const currentCard = assertReviewCurrent(context, live);
@@ -121,7 +122,7 @@ const executeReviewStagePrepared = async (
           card: inputCard,
           purpose: run.purpose,
           role,
-          skills: run.configuration!.skills,
+          skills,
           selectedSkills,
           profile: live.profile,
           userAnswers: applicationUserAnswers(context, card.id, role.id, run.purpose),

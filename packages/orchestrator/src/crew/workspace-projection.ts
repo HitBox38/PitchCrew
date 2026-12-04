@@ -1,5 +1,4 @@
 import {
-  decodeEvent,
   type AgentTask,
   type BoardEvent,
   type Card,
@@ -8,7 +7,13 @@ import {
   type Run,
   type UserInputRequest,
 } from '@pitchcrew/core';
-import { fixedRead, type Board } from '@pitchcrew/board';
+import {
+  BoardStorageError,
+  decodeStoredEvent,
+  fixedRead,
+  type BlobCache,
+  type Board,
+} from '@pitchcrew/board';
 import { workspaceEntities } from './workspace-entities.ts';
 import type { Frozen } from './frozen.ts';
 
@@ -99,8 +104,8 @@ const runDetails = [
   'reviewBudgetRequest',
   'reviewStage',
 ];
-const withoutRunDetails = (path: '$' | '$.data', deferDetails: boolean) =>
-  `json_remove(json, ${(deferDetails ? runDetails : runDetails.slice(0, 2))
+const withoutRunDetails = (path: '$' | '$.data', deferDetails: boolean, column = 'json') =>
+  `json_remove(${column}, ${(deferDetails ? runDetails : runDetails.slice(0, 2))
     .map((field) => `'${path}.${field}'`)
     .join(',')})`;
 const workspaceRunReader = (deferDetails: boolean) =>
@@ -115,39 +120,66 @@ const readRunsWithoutDetails = workspaceRunReader(true);
 export const workspaceRuns = (board: Board, deferDetails = false): readonly Frozen<Run>[] =>
   (deferDetails ? readRunsWithoutDetails : readRuns)(board);
 
-/** Recent activity keeps the event envelope and milestones; large source and turn bodies live in detail views. */
+const blankPacketBodies = (event: BoardEvent): BoardEvent => {
+  const card = event.data as Card;
+  if (!card.packet || typeof card.packet !== 'object') return event;
+  return {
+    ...event,
+    data: {
+      ...card,
+      packet: { ...card.packet, coverLetter: '', formAnswers: '', note: '', claims: [] },
+    } as unknown as Card,
+  };
+};
+
+/**
+ * Recent activity keeps the event envelope and milestones; large source and turn bodies live in
+ * detail views. Run and card sub-documents may be stored as blobs: the SQL never reads inside a
+ * card's packet or assessments, and a run's model comes from its stored role.
+ */
 export const workspaceEvents = (board: Board, deferDetails = false): BoardEvent[] => {
-  const card = `json_set(json_remove(json,'$.data.sourceHtml','$.data.formAssessments',
-    '$.data.applicationContext'), '$.data.description','')`;
-  const compactCard = `CASE WHEN json_type(json,'$.data.packet')='object'
-    THEN json_set(${card}, '$.data.packet.coverLetter','', '$.data.packet.formAnswers','',
-      '$.data.packet.note','', '$.data.packet.claims',json('[]'))
-    ELSE ${card} END`;
-  const compactBodies = `WHEN json_extract(json,'$.kind') IN ('task','message','chat_request')
-    THEN json_set(json,'$.data.content','')
-    WHEN json_extract(json,'$.kind')='user_input'
-    THEN json_set(json,'$.data.continuationNotes','')`;
+  // Deferred: whole assessments and brief stay out; packet bodies are blanked after decoding.
+  const card = deferDetails
+    ? `json_set(json_remove(e.json,'$.data.sourceHtml','$.data.formAssessments',
+    '$.data.applicationContext'), '$.data.description','')`
+    : `json_set(json_remove(e.json,'$.data.sourceHtml'),'$.data.description','')`;
+  const roleField = (field: 'model' | 'reasoning') =>
+    `coalesce(nullif(json_extract(e.json,'$.data.configuration.role.${field}'),''),
+      nullif(json_extract(role.json,'$.${field}'),''), json_extract(e.json,'$.data.${field}'))`;
+  const compactBodies = `WHEN json_extract(e.json,'$.kind') IN ('task','message','chat_request')
+    THEN json_set(e.json,'$.data.content','')
+    WHEN json_extract(e.json,'$.kind')='user_input'
+    THEN json_set(e.json,'$.data.continuationNotes','')`;
   const rows = board.db
     .prepare(
-      `SELECT id, CASE
-         WHEN json_extract(json,'$.kind')='card'
-           THEN ${deferDetails ? compactCard : "json_set(json_remove(json,'$.data.sourceHtml'),'$.data.description','')"}
-         WHEN json_extract(json,'$.kind')='run'
-           THEN json_patch(${withoutRunDetails('$.data', deferDetails)},
-             json_object('data',json_object(
-               'model',coalesce(nullif(json_extract(json,'$.data.configuration.role.model'),''),json_extract(json,'$.data.model')),
-               'reasoning',coalesce(nullif(json_extract(json,'$.data.configuration.role.reasoning'),''),json_extract(json,'$.data.reasoning')))))
-         WHEN json_extract(json,'$.kind') IN ('deep_review','review_subagent')
-           THEN json_remove(json,'$.data.originalResume','$.data.finalResume','$.data.before','$.data.after','$.data.assessment')
-         WHEN json_extract(json,'$.kind')='approval'
-           THEN json_remove(json,'$.data.artifacts','$.data.packet','$.data.documentVerification')
-         WHEN json_extract(json,'$.kind')='computer_approval'
-           THEN json_remove(json,'$.data.page','$.data.uploadContent','$.data.uploadPreview')
+      `SELECT e.id, CASE
+         WHEN json_extract(e.json,'$.kind')='card' THEN ${card}
+         WHEN json_extract(e.json,'$.kind')='run'
+           THEN json_patch(${withoutRunDetails('$.data', deferDetails, 'e.json')},
+             json_object('data',json_object('model',${roleField('model')},'reasoning',${roleField('reasoning')})))
+         WHEN json_extract(e.json,'$.kind') IN ('deep_review','review_subagent')
+           THEN json_remove(e.json,'$.data.originalResume','$.data.finalResume','$.data.before','$.data.after','$.data.assessment')
+         WHEN json_extract(e.json,'$.kind')='approval'
+           THEN json_remove(e.json,'$.data.artifacts','$.data.packet','$.data.documentVerification')
+         WHEN json_extract(e.json,'$.kind')='computer_approval'
+           THEN json_remove(e.json,'$.data.page','$.data.uploadContent','$.data.uploadPreview')
          ${deferDetails ? compactBodies : ''}
-         ELSE json END AS json FROM events ORDER BY id DESC LIMIT 100`,
+         ELSE e.json END AS json,
+         json_type(e.json,'$.data.configuration.role.blob') = 'text' AND role.digest IS NULL AS missingRole
+       FROM events e
+       LEFT JOIN blobs role ON role.digest = json_extract(e.json,'$.data.configuration.role.blob')
+       ORDER BY e.id DESC LIMIT 100`,
     )
-    .all() as { id: number; json: string }[];
-  return rows.map((row) => ({ ...decodeEvent(row.json), id: row.id }));
+    .all() as { id: number; json: string; missingRole: number | null }[];
+  const cache: BlobCache = new Map();
+  return rows.map((row) => {
+    if (row.missingRole)
+      throw new BoardStorageError(
+        `The board is missing the stored data for event ${row.id} at data.configuration.role.`,
+      );
+    const event = decodeStoredEvent(board, row, cache);
+    return deferDetails && event.kind === 'card' ? blankPacketBodies(event) : event;
+  });
 };
 
 /** Retryable work and the subtask rows on delegation cards still need their instructions. */

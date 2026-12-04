@@ -16,7 +16,6 @@ export const editJob = (board: Board, cardId: string, data: unknown): Card => {
     if (saved !== card) return saved;
     if (JSON.stringify(card.tags) === JSON.stringify(next.tags)) return card;
     const tagged = { ...next, updatedAt: new Date().toISOString() };
-    board.record('card', tagged, 'user', 'User edited job tags');
-    return tagged;
+    return board.record('card', tagged, 'user', 'User edited job tags').data as Card;
   })();
 };

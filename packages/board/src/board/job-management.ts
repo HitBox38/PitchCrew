@@ -55,9 +55,9 @@ export const changeJobState = (
     if (card.state === state) return card;
     const now = new Date().toISOString();
     const next: Card = { ...card, state, owner: null, updatedAt: now, statusEffectiveAt: now };
-    board.record('card', next, actor, reason);
+    const saved = board.record('card', next, actor, reason).data as Card;
     invalidateApprovals(board, cardId, actor, now);
-    return next;
+    return saved;
   })();
 };
 

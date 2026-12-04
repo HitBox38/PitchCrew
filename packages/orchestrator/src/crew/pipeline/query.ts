@@ -1,5 +1,4 @@
 import {
-  decodeEvent,
   pipelineQuery,
   type BoardEvent,
   type Card,
@@ -8,7 +7,7 @@ import {
   type Run,
   type Skill,
 } from '@pitchcrew/core';
-import type { Board } from '@pitchcrew/board';
+import { decodeStoredEvent, runSkills, type Board } from '@pitchcrew/board';
 import { configRevision, packetDigest } from './snapshots.ts';
 export const eventSummary = (event: BoardEvent) => {
   const base = {
@@ -109,7 +108,9 @@ export const readPipeline = (board: Board, input: unknown): Record<string, unkno
       throw new Error('Run is outside the requested dates.');
     return boundedDetail({
       runId: run.id,
-      configuration: run.configuration ?? null,
+      configuration: run.configuration
+        ? { ...run.configuration, skills: runSkills(board, run) }
+        : null,
       inputPacketDigest: run.inputPacketDigest,
       outputPacketDigest: run.outputPacketDigest,
     });
@@ -169,7 +170,7 @@ export const readPipeline = (board: Board, input: unknown): Record<string, unkno
   for (const row of rows.slice(0, query.limit)) {
     const raw = JSON.parse(row.json) as Card & Role & Run & PipelineReview;
     const item = events
-      ? eventSummary({ ...decodeEvent(row.json), id: row.cursor })
+      ? eventSummary(decodeStoredEvent(board, { id: row.cursor, json: row.json }))
       : query.section === 'cards'
         ? {
             id: raw.id,

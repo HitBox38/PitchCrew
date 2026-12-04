@@ -71,6 +71,7 @@ export type { AgentCapabilities, Role, RoleProposal } from './roles.ts';
 export { compactRun, runResultSchema } from './runs.ts';
 export type {
   AgentTask,
+  BlobRef,
   Run,
   RunResult,
   RunActivity,

@@ -160,8 +160,9 @@ export const saveApplicationContext = (
     const message = confirm
       ? 'Confirmed application brief and requirements'
       : 'Extracted application brief for user review';
-    if (staleApproval) board.crewMove(next, actor, message);
-    else board.record('card', next, actor, message);
+    const saved = staleApproval
+      ? board.crewMove(next, actor, message)
+      : (board.record('card', next, actor, message).data as Card);
     if (!same || staleApproval) {
       for (const approval of board.list<Approval>('approval'))
         if (approval.cardId === cardId && approvalLifecycle.is('open', approval.status))
@@ -180,7 +181,7 @@ export const saveApplicationContext = (
             'Invalidated browser approval after application context changed',
           );
     }
-    return next;
+    return saved;
   })();
 };
 

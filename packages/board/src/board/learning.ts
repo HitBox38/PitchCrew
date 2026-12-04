@@ -48,8 +48,7 @@ export const addCardLesson = (board: Board, cardId: string, data: unknown): Card
       lessons: [...lessons, { id: randomUUID(), text, createdAt: now }],
       updatedAt: now,
     };
-    board.record('card', next, 'user', 'Added a lesson');
-    return next;
+    return board.record('card', next, 'user', 'Added a lesson').data as Card;
   })();
 };
 export const removeCardLesson = (board: Board, cardId: string, lessonId: string): Card => {
@@ -62,8 +61,8 @@ export const removeCardLesson = (board: Board, cardId: string, lessonId: string)
       lessons: card.lessons.filter((lesson) => lesson.id !== lessonId),
       updatedAt: new Date().toISOString(),
     };
-    board.record('card', next, 'user', 'Removed a lesson; history keeps the original');
-    return next;
+    return board.record('card', next, 'user', 'Removed a lesson; history keeps the original')
+      .data as Card;
   })();
 };
 /** Moves every card from one tag to another. Dropping the old tag keeps cards within 10 tags. */
@@ -89,8 +88,9 @@ export const mergeTags = (
       }
       if (tags.length > 10) throw new Error(`${card.company} would exceed 10 tags.`);
       const next: Card = { ...card, tags, updatedAt: new Date().toISOString() };
-      board.record('card', next, 'user', `Merged tag ${from} into ${to}`);
-      changed.push(next);
+      changed.push(
+        board.record('card', next, 'user', `Merged tag ${from} into ${to}`).data as Card,
+      );
     }
     if (!changed.length) throw new Error(`No application has the tag ${from}.`);
     return { from, to, cards: changed };

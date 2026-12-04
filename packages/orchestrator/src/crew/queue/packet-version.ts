@@ -1,4 +1,4 @@
-import { digestPacket, fixedRead } from '@pitchcrew/board';
+import { digestPacket, fixedRead, resolveStoredValue } from '@pitchcrew/board';
 import type { Card, ChatRequest, Packet } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 
@@ -6,6 +6,7 @@ export const newerPacketReason =
   'Skipped because a newer packet was saved after this work was queued.';
 
 // Compare with the card snapshot before the work was first recorded, including legacy requests.
+// The packet may be a stored-data marker: it is resolved in JS, never here.
 const packetWhenQueued = fixedRead(`
   SELECT json_extract(json, '$.data.packet') AS packet
   FROM events
@@ -30,11 +31,10 @@ export const newerPacketSaved = (
     | { packet: string | null }
     | undefined;
   if (!record) return false;
-  return (
-    record.packet === null ||
-    digestPacket(card.id, JSON.parse(record.packet) as Packet) !==
-      digestPacket(card.id, card.packet)
-  );
+  if (record.packet === null) return true;
+  // A missing stored packet throws: that is a storage fault, never a newer packet.
+  const queued = resolveStoredValue(context.board, record.packet, `job ${card.id}'s queued packet`);
+  return digestPacket(card.id, queued as Packet) !== digestPacket(card.id, card.packet);
 };
 
 /** External Scout relays use a leading Writer address and a numbered part on the first line. */

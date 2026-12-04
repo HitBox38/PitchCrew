@@ -18,6 +18,8 @@ export type HistoryEntry = Pick<BoardEvent, 'id' | 'kind' | 'actor' | 'message' 
 export interface BoardContext {
   filename: string;
   db: Database.Database;
+  /** 1 stores run and card sub-documents as blobs (v45); 0 writes inline v44 events. */
+  format: import('./format.ts').BoardFormat;
   /** Whether an undeclared status move is refused or saved with a warning. */
   lifecycleMode: import('./lifecycle.ts').LifecycleMode;
   /** Undeclared moves already reported by this board, one entry per edge. */

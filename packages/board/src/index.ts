@@ -94,6 +94,10 @@ export class Board {
   get db() {
     return this.context.db;
   }
+  /** 1 stores run and card sub-documents as blobs (v45); 0 is a not-yet-migrated inline board. */
+  get format() {
+    return this.context.format;
+  }
   /** How undeclared status moves are handled: refused, saved with a warning, or unchecked. */
   get lifecycleMode() {
     return this.context.lifecycleMode;
@@ -205,5 +209,20 @@ export {
   type MessageThread,
 } from './board/workspace-messages.ts';
 export { fixedRead } from './board/fixed-read.ts';
+export {
+  decodeStoredEvent,
+  isBlobRef,
+  resolveStoredValue,
+  runSkills,
+  type BlobCache,
+} from './board/blobs.ts';
+export {
+  BoardFormatError,
+  BoardRecoveryError,
+  BoardStorageError,
+  blobFormatVersion,
+  inlineEventVersion,
+  type BoardFormat,
+} from './board/format.ts';
 export { findStoredEntity } from './board/events.ts';
 export { conversationHistory, searchConversationMessages } from './board/conversation-history.ts';
