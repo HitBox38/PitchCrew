@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
+  "ignoreCommand": "node ignore-preview-build.ts",
   "installCommand": "npx --yes bun@1.4.4 install --frozen-lockfile",
   "buildCommand": "npx --yes bun@1.4.4 run build"
 }
