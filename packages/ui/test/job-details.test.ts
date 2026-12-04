@@ -558,6 +558,26 @@ test('shows a move and a launch overlapping on one job each on its own control',
   await expect.poll(() => moving.count()).toBe(0);
 });
 
+test('a held Shortlist in the dock leaves Activity’s Change… available', async ({
+  onTestFinished,
+}) => {
+  const lead = host.daemon.service.createCard({ company: 'Fictional Lead', title: 'Designer' });
+  await page.reload();
+  await page.locator(`#board-job-${lead.id} .clay-job-card`).click();
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  await sheet.getByRole('tab', { name: 'Activity', exact: true }).click();
+  const change = sheet.getByRole('button', { name: 'Change…', exact: true });
+  await change.waitFor();
+  await hold(onTestFinished, `${host.daemon.url}/api/cards/${lead.id}/move`);
+  const shortlist = sheet.getByRole('button', { name: 'Shortlist', exact: true });
+  await shortlist.click();
+  await expect.poll(() => shortlist.getAttribute('aria-busy')).toBe('true');
+  // Change… did not send this move, so it keeps its own label and stays available.
+  expect(await change.isEnabled()).toBe(true);
+  expect(await change.getAttribute('aria-busy')).not.toBe('true');
+  expect(await sheet.getByRole('button', { name: 'Moving…', exact: true }).count()).toBe(0);
+});
+
 test('shows a held outcome on its own wide dock button and leaves the other outcomes enabled', async ({
   onTestFinished,
 }) => {

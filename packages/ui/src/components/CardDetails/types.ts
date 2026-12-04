@@ -26,7 +26,7 @@ export type JobStateProps = Pick<CardDetailsModel, 'card'>;
 export type JobOverviewProps = CardDetailsModel;
 export type JobPacketProps = Pick<CardDetailsModel, 'document' | 'setDocument' | 'card'>;
 export type JobTabsProps = CardDetailsModel;
-export type OutcomeActionsProps = Pick<CardDetailsModel, 'card' | 'working' | 'run' | 'act'>;
+export type OutcomeActionsProps = Pick<CardDetailsModel, 'card' | 'working' | 'run'>;
 export type PacketDocumentPickerProps = Pick<CardDetailsModel, 'document' | 'setDocument'>;
 /** `handedOff`: the run is waiting, but the user already answered its question. */
 export type JobAgent = { run: Run; name: string; detail?: string; handedOff?: boolean };

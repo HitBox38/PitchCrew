@@ -6,6 +6,8 @@ export interface PendingJobAction {
   path: string;
   label: string;
   targetState?: CardState;
+  /** The control that sent it, when that control alone shows the request (Activity's Change…). */
+  control?: string;
 }
 /** Resolve before the first await so every job surface acknowledges the same click. */
 export const pendingJobAction = (

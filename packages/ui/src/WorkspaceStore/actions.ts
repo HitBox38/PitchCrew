@@ -23,6 +23,7 @@ export const createWorkspaceActions = (
     action: async (path, method = 'POST', body, success, options) => {
       // A job's action marks only that job; `working` stays for workspace-wide work.
       const jobAction = pendingJobAction(path, method, body, get().data);
+      if (jobAction && options?.control) jobAction.control = options.control;
       if (jobAction)
         set((state) => ({
           pendingJobActions: {
