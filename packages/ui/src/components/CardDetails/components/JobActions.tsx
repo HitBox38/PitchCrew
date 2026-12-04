@@ -6,6 +6,7 @@ import { jobDock, pendingQuestion } from '../dock.ts';
 import { QuestionDock } from './QuestionDock.tsx';
 import { Button } from '@pitchcrew/design-system/button';
 import { LoaderCircle } from 'lucide-react';
+import { Fragment, useId } from 'react';
 
 /** The dock's buttons come from the same decision as its sentence: one glaze at most. */
 export const JobActions = (model: JobActionsProps) => {
@@ -13,26 +14,32 @@ export const JobActions = (model: JobActionsProps) => {
   const dock = jobDock(model, next);
   const spinning = !!model.work.pending || (model.work.starting && model.work.spinning);
   const { question } = next.kind === 'waiting' ? pendingQuestion(model) : {};
-  const alternates = next.alternates?.map((alternate) => {
+  const hintId = useId();
+  const alternates = next.alternates?.map((alternate, index) => {
     const pending = alternate.acts ? model.work.pending : undefined;
-    // A disabled alternate says why (such as the brief still loading) on hover and when read aloud.
-    const why = alternate.disabled ? (alternate.hint ?? undefined) : undefined;
+    // A disabled alternate shows why beside it (such as the brief still loading), as menus do.
+    const why = alternate.disabled && alternate.hint ? `${hintId}-${index}` : undefined;
     return (
-      <Button
-        key={alternate.label}
-        title={why}
-        aria-description={why}
-        variant={alternate.quiet ? 'ghost' : 'outline'}
-        aria-busy={pending ? true : undefined}
-        disabled={
-          alternate.quiet && !alternate.acts
-            ? alternate.disabled
-            : model.busy || model.working || alternate.disabled
-        }
-        onClick={alternate.perform}
-      >
-        {pending?.label ?? alternate.label}
-      </Button>
+      <Fragment key={alternate.label}>
+        {why ? (
+          <span id={why} className="self-center text-xs text-muted-foreground">
+            {alternate.hint}
+          </span>
+        ) : null}
+        <Button
+          aria-describedby={why}
+          variant={alternate.quiet ? 'ghost' : 'outline'}
+          aria-busy={pending ? true : undefined}
+          disabled={
+            alternate.quiet && !alternate.acts
+              ? alternate.disabled
+              : model.busy || model.working || alternate.disabled
+          }
+          onClick={alternate.perform}
+        >
+          {pending?.label ?? alternate.label}
+        </Button>
+      </Fragment>
     );
   });
   if (question)

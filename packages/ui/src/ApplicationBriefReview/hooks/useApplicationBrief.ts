@@ -13,8 +13,12 @@ import {
 } from '../helpers.ts';
 import type { ApplicationBriefProps, ContextResponse } from '../types.ts';
 
-const briefKey = (context: Card['applicationContext'] | null) =>
-  context ? [context.revision, context.confirmedRevision, context.confirmedAt].join() : '';
+/** The saved job version a brief was read from: every posting, brief or form write changes it. */
+const cardVersion = (card: Card) => `${card.updatedAt}|${card.formAssessments?.at(-1)?.id ?? ''}`;
+const readVersion = (read: ContextResponse) => `${read.updatedAt}|${read.formAssessmentId ?? ''}`;
+/** What the editor works from, without the version: a tag edit rereads the same brief. */
+const briefContent = (read: ContextResponse | null) =>
+  JSON.stringify(read && { ...read, updatedAt: null, formAssessmentId: null });
 
 export const useApplicationBrief = ({
   card,
@@ -25,27 +29,18 @@ export const useApplicationBrief = ({
 }: ApplicationBriefProps) => {
   const action = useWorkspaceStore((state) => state.action);
   const runtimes = useWorkspaceStore((state) => state.data?.runtimes);
+  // The newest read, and the one the editor and summary show; they differ only while editing.
+  const [latest, setLatest] = useState<ContextResponse | null>(null);
   const [loaded, setLoaded] = useState<ContextResponse | null>(null);
   const [draft, setDraft] = useState<ExtractedJob>(emptyBrief);
   const [error, setError] = useState('');
-  // The last read's failure, kept apart from action errors: only a failed read offers Retry.
-  const [readError, setReadError] = useState('');
+  const [readError, setReadError] = useState<{ version: string; message: string } | null>(null);
   const [attempt, retry] = useState(0);
   const [editing, setEditing] = useState(false);
   const editingRef = useRef(editing);
-  // The baseline both reads compare against: the effect's refetch and `perform`'s save.
   const loadedRef = useRef(loaded);
   const savingRef = useRef(false);
-  // The posting arrives after the sheet opens, so it is not in the key. Every source change writes
-  // a new `updatedAt`, which refetches; an unchanged result is ignored below.
-  const sourceKey = JSON.stringify([
-    card.company,
-    card.title,
-    card.location,
-    card.salary,
-    card.url,
-    card.formAssessments?.at(-1)?.id,
-  ]);
+  const version = cardVersion(card);
   useEffect(() => {
     editingRef.current = editing;
   }, [editing]);
@@ -78,39 +73,29 @@ export const useApplicationBrief = ({
   const [formRoleId, setFormRoleId] = useState(
     () => formAgents.find((role) => role.id === 'submitter')?.id ?? formAgents[0]?.id ?? '',
   );
+  // One read per saved version (and per Retry or save); a newer request cancels an older one.
   useEffect(() => {
     let cancelled = false;
     void api<ContextResponse>(`/cards/${card.id}/application-context`)
       .then((result) => {
         if (cancelled) return;
-        setReadError('');
-        if (savingRef.current) return;
-        // A tag edit or status move refetches the same brief; that is no change to the open editor.
-        if (JSON.stringify(result) === JSON.stringify(loadedRef.current)) return;
-        if (editingRef.current) {
-          setError(
-            'The brief changed while you were editing. Close and reopen the job to review its current version.',
-          );
-          return;
-        }
+        setLatest(result);
+        // An open editor keeps its baseline unless the brief itself is unchanged.
+        if (editingRef.current && briefContent(result) !== briefContent(loadedRef.current)) return;
         setLoaded(result);
-        setDraft(briefFromContext(result));
+        if (!editingRef.current) setDraft(briefFromContext(result));
       })
       .catch((failure) => {
         if (!cancelled)
-          setReadError(failure instanceof Error ? failure.message : 'Could not load the brief.');
+          setReadError({
+            version,
+            message: failure instanceof Error ? failure.message : 'Could not load the brief.',
+          });
       });
     return () => {
       cancelled = true;
     };
-  }, [
-    card.id,
-    card.applicationContext?.revision,
-    card.applicationContext?.confirmedAt,
-    card.updatedAt,
-    sourceKey,
-    attempt,
-  ]);
+  }, [card.id, version, attempt]);
   const perform = async (path: string, body: unknown, message: string) => {
     setError('');
     savingRef.current = true;
@@ -122,29 +107,29 @@ export const useApplicationBrief = ({
       setError(failure instanceof Error ? failure.message : 'Action failed.');
     } finally {
       savingRef.current = false;
-      // Reads have one path, the effect, whose newest request replaces any older one.
       retry((value) => value + 1);
     }
   };
-  // A posting edit clears the saved brief, so a response that no longer matches the saved card,
-  // or whose refresh failed, decides no facts and opens no editor until a read succeeds.
-  const current =
-    loaded && !readError && briefKey(loaded.context) === briefKey(card.applicationContext)
-      ? loaded
-      : null;
+  // Only a read of the saved version is used; until one arrives the brief is loading.
+  const current = latest && readVersion(latest) === version ? latest : null;
+  const failed = !current && readError?.version === version;
+  const changed = editing && !busy && !!current && briefContent(current) !== briefContent(loaded);
+  const notice = changed
+    ? 'The brief changed while you were editing. Cancel editing to load its current version.'
+    : '';
   const confirmationHint =
-    (!current && (readError || error)) ||
+    (changed && 'Cancel editing to load the current brief.') ||
     briefConfirmationBlocker({ loaded: current, draft, busy, linked: Boolean(card.url) });
   // Footer and inline buttons share this action; a second press during a save is ignored.
   const confirm = () =>
-    loaded &&
+    current &&
     !confirmationHint &&
     !savingRef.current &&
     perform(
       'application-context/confirm',
       {
-        sourceRevision: loaded.sourceRevision,
-        expectedRevision: loaded.context?.revision ?? null,
+        sourceRevision: current.sourceRevision,
+        expectedRevision: current.context?.revision ?? null,
         context: normalizedBrief(draft),
       },
       'Application brief confirmed',
@@ -196,17 +181,19 @@ export const useApplicationBrief = ({
     setDraft,
     loaded,
     current,
-    error: readError || error,
-    failed: Boolean(readError),
+    error: (failed && readError?.message) || notice || error,
+    failed,
     retry: () => {
       setError('');
-      setReadError('');
+      setReadError(null);
       retry((value) => value + 1);
     },
     editing,
     setEditing,
+    // Leaving the editor adopts the newest read; a stale one is replaced by the read under way.
     cancelEditing: () => {
-      setDraft(loaded ? briefFromContext(loaded) : emptyBrief());
+      setLoaded(latest);
+      setDraft(latest ? briefFromContext(latest) : emptyBrief());
       setEditing(false);
     },
     available,

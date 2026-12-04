@@ -7,9 +7,10 @@ const checkDirectory = async (directory: string, requireSharedDisclosures = fals
     if (entry.isDirectory()) {
       if (entry.name !== '__tests__') await checkDirectory(filename, requireSharedDisclosures);
     } else if (requireSharedDisclosures && entry.name.endsWith('.css')) {
-      // Blanks comments but keeps their newlines, so reported lines stay right.
-      const content = (await readFile(filename, 'utf8')).replace(/\/\*[\s\S]*?\*\//g, (comment) =>
-        comment.replace(/[^\n]/g, ' '),
+      // Blanks comments and quoted strings but keeps their newlines, so reported lines stay right.
+      const content = (await readFile(filename, 'utf8')).replace(
+        /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
+        (comment) => comment.replace(/[^\n]/g, ' '),
       );
       for (const match of content.matchAll(/[+~]\s*\*/g)) {
         const line = content.slice(0, match.index).split('\n').length;

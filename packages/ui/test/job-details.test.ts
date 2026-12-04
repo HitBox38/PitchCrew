@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { adapters } from '../../adapters/src/index.ts';
 import type { Card, RunContext, Run, UserInputRequest } from '@pitchcrew/core';
 import { cleanup, confirmFixtureApplication, finish, setup } from './helpers/daemon.ts';
+import { formAssessment } from '../../board/test/fixtures/form.ts';
 let host: Awaited<ReturnType<typeof setup>>;
 let browser: Browser;
 let page: Page;
@@ -546,8 +547,10 @@ test('takes the dock step from the saved job until its brief loads', async ({ on
   const manual = sheet().getByRole('button', { name: 'I’ll check it myself', exact: true });
   await manual.waitFor();
   expect(await manual.isDisabled()).toBe(true);
-  expect(await manual.getAttribute('title')).toBe('Loading the brief…');
-  expect(await manual.getAttribute('aria-description')).toBe('Loading the brief…');
+  // The reason shows beside the disabled control, which describes it for screen readers.
+  const reason = page.locator(`[id="${await manual.getAttribute('aria-describedby')}"]`);
+  expect(await reason.textContent()).toBe('Loading the brief…');
+  expect(await reason.isVisible()).toBe(true);
   await closeSheet();
   // A brief that still needs confirmation opens the editor only once its baseline has loaded.
   record({
@@ -731,6 +734,100 @@ test('stops using a confirmed brief once the posting changes, and Retry brief lo
   await expect.poll(() => retry.count()).toBe(0);
   expect(await draft.count()).toBe(0);
   expect(await ledger.count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+/** Opens a job once its brief has been read, so the dock has a loaded brief to compare with. */
+const openWithBrief = async (id: string) => {
+  const briefUrl = `${host.daemon.url}/api/cards/${id}/application-context`;
+  const read = page.waitForResponse((response) => response.url() === briefUrl);
+  await openJob(id);
+  await (await read).finished();
+  return briefUrl;
+};
+
+test('treats the brief as loading after a posting edit on a job without one', async ({
+  onTestFinished,
+}) => {
+  await closeSheet();
+  const job = host.daemon.service.createCard({
+    company: 'Fictional Draft Studio',
+    title: 'Interface Engineer',
+    description: 'A fictional posting.',
+    location: '',
+    salary: '',
+    url: '',
+  });
+  host.daemon.service.moveCard(job.id, 'shortlisted');
+  const briefUrl = await openWithBrief(job.id);
+  const write = sheet().getByRole('button', { name: 'Write it myself', exact: true });
+  await expect.poll(() => write.isEnabled()).toBe(true);
+  const release = await hold(briefUrl, onTestFinished);
+  await editPosting(job.id, 'A fictional revised posting.');
+  // The loaded brief was read from the earlier posting, so the editor waits for the new read.
+  await expect.poll(() => write.isDisabled()).toBe(true);
+  release();
+  await expect.poll(() => write.isEnabled()).toBe(true);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('stops offering a draft once a newer form inspection is saved', async ({ onTestFinished }) => {
+  await closeSheet();
+  const briefUrl = await openWithBrief(card.id);
+  const draft = sheet().getByRole('button', { name: 'Draft application', exact: true });
+  await draft.waitFor();
+  const release = await hold(briefUrl, onTestFinished);
+  host.daemon.service.board.updateCard(
+    card.id,
+    { formAssessments: [formAssessment(card.id)] },
+    'submitter',
+    'Inspected fictional form',
+  );
+  // The confirmed brief adopted no inspected form, so the saved card now asks for a review.
+  await expect.poll(() => draft.count()).toBe(0);
+  const review = sheet().getByRole('button', { name: 'Review brief', exact: true });
+  await review.waitFor();
+  expect(await review.isDisabled()).toBe(true);
+  release();
+  await expect.poll(() => review.isEnabled()).toBe(true);
+  expect(await draft.count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('adopts a newer brief saved elsewhere once editing is cancelled', async () => {
+  await openBrief();
+  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
+  const context = sheet().getByRole('textbox', { name: 'Company context', exact: true });
+  await context.fill('A fictional unsaved context.');
+  const { result } = await host.request<{
+    sourceRevision: string;
+    context: { revision: string };
+  }>(`/cards/${card.id}/application-context`);
+  const saved = await host.request(`/cards/${card.id}/application-context/confirm`, 'POST', {
+    sourceRevision: result.sourceRevision,
+    expectedRevision: result.context.revision,
+    context: {
+      brief: {
+        companyContext: 'A fictional newer brief.',
+        responsibilities: ['Build interfaces.'],
+        qualifications: ['React and TypeScript.'],
+        constraints: [],
+      },
+      requirements: [],
+      flagged: [],
+      form: { status: 'manual' },
+    },
+  });
+  expect(saved.response.status).toBe(200);
+  // The newer read is kept while the edits stay open, then adopted when they are cancelled.
+  await briefChanged().waitFor();
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
+  await sheet().getByText('A fictional newer brief.', { exact: true }).waitFor();
+  expect(await sheet().getByRole('button', { name: 'Edit brief', exact: true }).isEnabled()).toBe(
+    true,
+  );
+  expect(await briefChanged().count()).toBe(0);
   expect(errors).toEqual([]);
 }, 30000);
 

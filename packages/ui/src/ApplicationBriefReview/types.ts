@@ -26,4 +26,7 @@ export interface ContextResponse {
   flagged: ExtractedJob['flagged'];
   form: ExtractedJob['form'] | null;
   formCurrent: boolean;
+  /** The saved job version this read describes. */
+  updatedAt: string;
+  formAssessmentId: string | null;
 }

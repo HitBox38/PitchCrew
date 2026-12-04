@@ -16,6 +16,8 @@ const loaded: ContextResponse = {
   flagged: [],
   form: null,
   formCurrent: false,
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  formAssessmentId: null,
 };
 
 describe('brief confirmation blocker', () => {
