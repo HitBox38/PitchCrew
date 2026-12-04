@@ -667,3 +667,67 @@ it('keeps a later job’s queued row when an earlier job’s refresh returns las
   expect(store.getState().pendingJobActions).toEqual({});
   expect(store.getState().working).toBe(false);
 });
+
+it('keeps a job’s confirmed queue row through a stream drop, a late poll and an older stream frame', async () => {
+  const late = deferred<WorkspaceDelta>();
+  const post = deferred<unknown>();
+  const queued = {
+    ...snapshot,
+    queue: { queues: [{ cardId: 'job' }] } as unknown as Snapshot['queue'],
+  };
+  let reads = 0;
+  vi.mocked(api).mockImplementation(async (path, _method, _body, _signal, conditional) => {
+    if (path === '/queue/actions') return post.promise;
+    reads += 1;
+    if (reads === 1) {
+      conditional?.updateEtag('W/"before"');
+      return snapshot;
+    }
+    if (reads === 2) {
+      const response = await late.promise;
+      conditional?.updateEtag('W/"late"');
+      return response;
+    }
+    conditional?.updateEtag('W/"queued"');
+    return queued;
+  });
+  const store = createWorkspaceStore();
+  stop = store.getState().startSync();
+  await vi.advanceTimersByTimeAsync(0);
+  const [onState, onDisconnect] = vi.mocked(subscribeChatStream).mock.calls[0]!;
+  onState(stream);
+  // A poll read before the press is still in flight when the job's request is sent.
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reads).toBe(2);
+  const pressed = store
+    .getState()
+    .action('/queue/actions', 'POST', { cardId: 'job', action: 'fit' });
+  expect(store.getState().pendingJobActions.job).toHaveLength(1);
+  // The stream drops and reconnects before the request is answered.
+  onDisconnect();
+  onState({ messages: [{ ...message, id: 'reply' }], streamingMessages: [] });
+  post.resolve({});
+  await pressed;
+  // The reconnect dropped the patch base, so the action's refresh is a full read.
+  expect(vi.mocked(api).mock.calls.at(-1)?.[4]?.etag).toBeNull();
+  expect(store.getState().data?.queue?.queues.map((queue) => queue.cardId)).toEqual(['job']);
+  expect(store.getState().data?.messages.map((item) => item.id)).toEqual(['reply']);
+  expect(store.getState().pendingJobActions).toEqual({});
+  // The earlier poll answers last, from before the press: it must not remove the row.
+  late.resolve({
+    kind: 'workspace-delta',
+    base: 'W/"before"',
+    patch: { fields: { queue: { value: { queues: [] } } } },
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(store.getState().data?.queue?.queues.map((queue) => queue.cardId)).toEqual(['job']);
+  // A stream frame carries chat only, so even an older one leaves the queue as confirmed.
+  onState(stream);
+  expect(store.getState().data?.queue?.queues.map((queue) => queue.cardId)).toEqual(['job']);
+  expect(store.getState().data?.streamingMessages).toEqual([message]);
+  // Polling continues from the action's read.
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(vi.mocked(api).mock.calls.at(-1)?.[4]?.etag).toBe('W/"queued"');
+  expect(store.getState().data?.queue?.queues.map((queue) => queue.cardId)).toEqual(['job']);
+  expect(store.getState().working).toBe(false);
+});

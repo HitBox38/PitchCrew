@@ -460,6 +460,28 @@ test('a crew press on a job that waits on the user still shows its progress on t
   expect(await job.locator('.clay-job-card[data-asks]').count()).toBe(1);
 });
 
+test('a board card that skips unrelated updates still follows its own crew run to the result', async () => {
+  await host.daemon.service.saveProfile(
+    'experience.md',
+    '# Experience\n\nBuilt fictional React interfaces.',
+  );
+  await confirmFixtureApplication(host.request, card.id);
+  await page.reload();
+  const job = page.locator(`#board-job-${card.id}`);
+  await menu().click();
+  await page.getByRole('menuitem', { name: 'Evaluate fit', exact: true }).click();
+  await expect.poll(() => host.daemon.service.board.get<Card>('card', card.id).fit).not.toBeNull();
+  const fit = String(host.daemon.service.board.get<Card>('card', card.id).fit);
+  // Chat frames and refreshes keep arriving while it runs; the card shows its own outcome.
+  await expect.poll(() => job.locator('.clay-job-card-fit').textContent()).toContain(fit);
+  await expect.poll(() => job.getByRole('status').count()).toBe(0);
+  await expect.poll(() => job.getAttribute('data-movable')).toBe('true');
+  expect(await job.locator('.clay-job-card[data-working]').count()).toBe(0);
+  expect(await page.locator(`#board-job-${next.id} .clay-job-card-fit`).textContent()).toBe(
+    'Not scored',
+  );
+});
+
 test('overlapping keyboard moves keep their own previews and restore focus once, after both', async ({
   onTestFinished,
 }) => {

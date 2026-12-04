@@ -1,5 +1,6 @@
 import { dropStages } from '../board-stages.ts';
-import type { Card, CardState, Snapshot } from '@pitchcrew/core';
+import type { Card, CardState, Run, Snapshot } from '@pitchcrew/core';
+import { cardIndex } from '../lib/card-index.ts';
 import { stateLabels } from '../lib/labels.ts';
 
 export type PipelineStage = (typeof dropStages)[number];
@@ -24,11 +25,10 @@ export const pipelineDrop = (card: Card, stage: PipelineStage, data: Snapshot): 
   return statusDrop(card, stage.states[0], data);
 };
 
-export const canDragJob = (card: Card, data: Snapshot) => {
-  return (
-    !card.owner && !data.runs.some((run) => run.cardId === card.id && run.status === 'running')
-  );
-};
+const runningJobs = cardIndex<Run>((run) => run.status === 'running');
+
+export const canDragJob = (card: Card, data: Snapshot) =>
+  !card.owner && !runningJobs(data.runs).has(card.id);
 
 /** Board search: company, title, location and tags, across every job before sorting and paging. */
 export const matchesJobQuery = (card: Card, query: string) =>
