@@ -6,7 +6,7 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 
 export const spikeRoot = process.env.SXS_ROOT ?? 'C:\\sxs';
@@ -220,6 +220,75 @@ export const hold = async (file: string) => {
   return async () => {
     child.stdin.end('\n');
     await new Promise((resolve) => child.once('exit', resolve));
+  };
+};
+
+// A message box is a visible #32770 dialog owned by setup's main window (GW_OWNER = 4); closing
+// it answers Cancel where there is one and OK otherwise. Prints each answered dialog's text.
+const setupDialogScript = `Add-Type @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class SetupDialogs {
+  delegate bool Proc(IntPtr window, IntPtr data);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Proc proc, IntPtr data);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint relation);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint GetDlgItemText(IntPtr window, int id, StringBuilder text, int size);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+  public static List<string> Close(uint[] pids) {
+    var texts = new List<string>();
+    EnumWindows((window, data) => {
+      uint pid;
+      GetWindowThreadProcessId(window, out pid);
+      var name = new StringBuilder(64);
+      GetClassName(window, name, 64);
+      if (Array.IndexOf(pids, pid) >= 0 && IsWindowVisible(window) && GetWindow(window, 4) != IntPtr.Zero && name.ToString() == "#32770") {
+        var text = new StringBuilder(2048);
+        GetDlgItemText(window, 0xFFFF, text, 2048);
+        texts.Add(text.ToString().Replace("\\r", " ").Replace("\\n", " "));
+        PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+      }
+      return true;
+    }, IntPtr.Zero);
+    return texts;
+  }
+}
+'@
+$ids = [uint32[]]@(Get-Process -Name $env:SETUP_NAME -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+if ($ids.Count) { [SetupDialogs]::Close($ids) }`;
+
+/**
+ * Answers setup's message boxes as a user who gives up would, until the returned function stops it
+ * and lists their texts. Updates show setup's UI, so an unanswered dialog would otherwise wait on
+ * this unattended runner until `exec` kills setup, skipping its own failure handling.
+ */
+export const answerSetupDialogs = (setup: string) => {
+  const answered: string[] = [];
+  let answering = true;
+  // Encoded: the C# quotes would not survive Windows PowerShell's -Command parsing.
+  const encoded = Buffer.from(setupDialogScript, 'utf16le').toString('base64');
+  const loop = (async () => {
+    while (answering) {
+      const out = await run(
+        powershellPath,
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+        { env: { ...process.env, SETUP_NAME: basename(setup, '.exe') }, windowsHide: true },
+      ).then(
+        ({ stdout }) => stdout,
+        () => '',
+      );
+      answered.push(...out.split(/\r?\n/).filter(Boolean));
+      await sleep(1000);
+    }
+  })();
+  return async () => {
+    answering = false;
+    await loop;
+    return answered;
   };
 };
 

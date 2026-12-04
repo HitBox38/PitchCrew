@@ -14,6 +14,7 @@ import {
   type VersionsState,
 } from '../../packages/orchestrator/src/install-versions.ts';
 import {
+  answerSetupDialogs,
   asList,
   displayVersion,
   evidence,
@@ -947,8 +948,16 @@ await record(
       (entry) => entry.event === 'usable' && entry.version === '1.90.0',
       'A usable',
     );
+    // The started app removes the resources moved aside; closing it first would leave them to T12.
+    await waitFor(
+      'the started app to remove the moved-aside resources',
+      () => !existsSync(`${install}.update-old`),
+      180_000,
+      1000,
+    );
+    const oldResourcesRemovedMs = Date.now() - relaunched;
     await closeApps();
-    return { installMs, taskReadyMs, sawUpdateOld };
+    return { installMs, taskReadyMs, sawUpdateOld, oldResourcesRemovedMs };
   },
 );
 
@@ -957,9 +966,14 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
   const outcomes: Record<string, unknown> = {};
   await closeApps().catch(() => {});
   await stopTask().catch(() => {});
+  // With a sibling present setup never moves resources, so (b) would pass without its rename.
+  const sibling = `${install}.update-old`;
+  expect(!existsSync(sibling), 'a resources sibling was left from before (a)');
   // (a) A busy file under resources: the rename is refused.
   let release = await hold(join(versions, '1.90.0', 'runtime', 'build-info.json'));
+  let answered = answerSetupDialogs(setupD);
   const a = await exec(setupD, ['--updated', '/S']);
+  const dialogsA = await answered();
   await release();
   const afterA = launch();
   const usableA = await event(
@@ -968,27 +982,33 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
     'app after (a)',
     400_000,
   );
-  outcomes.a = { exit: a.code, launched: usableA.version };
+  outcomes.a = { exit: a.code, launched: usableA.version, dialogs: dialogsA };
   await closeApps();
   await stopTask().catch(() => {});
   // (b) The old uninstaller fails after the rename: the rename is restored.
   if (usableA.version === '1.90.0') {
+    expect(
+      !existsSync(sibling),
+      `a resources sibling was left by (a): ${JSON.stringify(outcomes.a)}`,
+    );
     release = await hold(join(install, 'ffmpeg.dll'));
     // The rename must be witnessed, so the restore below is the installer's, not a skipped move.
     let moved = false;
     let polling = true;
     const poll = (async () => {
       while (polling) {
-        if (existsSync(`${install}.update-old`)) moved = true;
+        if (existsSync(sibling)) moved = true;
         await sleep(100);
       }
     })();
+    answered = answerSetupDialogs(setupD);
     const b = await exec(setupD, ['--updated', '/S']);
+    const dialogs = await answered();
     polling = false;
     await poll;
     await release();
     // Before A starts: a started app removes the sibling itself.
-    const updateOld = existsSync(`${install}.update-old`);
+    const updateOld = existsSync(sibling);
     const resourcesBack = existsSync(join(resources, 'app.asar'));
     const afterB = launch();
     const usableB = await event(
@@ -997,7 +1017,14 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
       'app after (b)',
       400_000,
     );
-    outcomes.b = { exit: b.code, launched: usableB.version, moved, updateOld, resourcesBack };
+    outcomes.b = {
+      exit: b.code,
+      launched: usableB.version,
+      moved,
+      updateOld,
+      resourcesBack,
+      dialogs,
+    };
     await closeApps();
     await stopTask().catch(() => {});
   } else outcomes.b = skip('(a) already installed D.');
