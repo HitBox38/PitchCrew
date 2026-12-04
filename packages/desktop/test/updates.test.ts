@@ -176,3 +176,75 @@ it('denies update IPC from child frames, other windows, cross-origin pages and m
   frame.url = 'invalid';
   expect(trustedUpdateSender(trusted, contents, origin)).toBe(false);
 });
+
+const sideBySide = (accepts: boolean | Error = true) => ({
+  accepts: vi.fn(async () => {
+    if (accepts instanceof Error) throw accepts;
+    return accepts;
+  }),
+  stage: vi.fn(
+    async (
+      _version: string,
+      progress: (step: 'downloading' | 'verifying' | 'staging', fraction: number) => void,
+    ) => {
+      progress('downloading', 0.5);
+      progress('verifying', 1);
+      progress('staging', 0.25);
+    },
+  ),
+  switch: vi.fn(),
+});
+
+it('stages a side-by-side update with step progress and switches to it after preparing', async () => {
+  const staging = sideBySide();
+  const { updates, driver, deps } = fixture({ sideBySide: staging });
+  await updates.check();
+  await updates.download();
+  const steps = vi
+    .mocked(deps.emit)
+    .mock.calls.map(([state]) => [state.status, state.downloadPercent]);
+  expect(steps).toEqual(
+    expect.arrayContaining([
+      ['downloading', 50],
+      ['verifying', 100],
+      ['staging', 25],
+      ['downloaded', 100],
+    ]),
+  );
+  expect(staging.stage).toHaveBeenCalledWith('0.2.0', expect.any(Function));
+  expect(driver.downloadUpdate).not.toHaveBeenCalled();
+  await updates.install();
+  expect(staging.switch).toHaveBeenCalledWith('0.2.0');
+  expect(driver.quitAndInstall).not.toHaveBeenCalled();
+  expect(vi.mocked(deps.prepare).mock.invocationCallOrder[0]).toBeLessThan(
+    staging.switch.mock.invocationCallOrder[0],
+  );
+});
+
+it('takes the installer path when the release cannot be staged side by side', async () => {
+  for (const refused of [false, new Error('no manifest')]) {
+    const staging = sideBySide(refused);
+    const { updates, driver } = fixture({ sideBySide: staging });
+    await updates.check();
+    await updates.download();
+    await updates.install();
+    expect(staging.stage).not.toHaveBeenCalled();
+    expect(driver.downloadUpdate).toHaveBeenCalled();
+    expect(driver.quitAndInstall).toHaveBeenCalledWith(true, true);
+    expect(staging.switch).not.toHaveBeenCalled();
+  }
+});
+
+it('reports a failed stage without offering the restart, and can retry', async () => {
+  const staging = sideBySide();
+  staging.stage.mockRejectedValueOnce(new Error('The update download did not match its checksum.'));
+  const { updates, deps } = fixture({ sideBySide: staging });
+  await updates.check();
+  await updates.download();
+  expect(updates.getState()).toMatchObject({ status: 'error', downloadedVersion: null });
+  await updates.install();
+  expect(deps.confirm).not.toHaveBeenCalled();
+  expect(staging.switch).not.toHaveBeenCalled();
+  await updates.download();
+  expect(updates.getState()).toMatchObject({ status: 'downloaded', downloadedVersion: '0.2.0' });
+});

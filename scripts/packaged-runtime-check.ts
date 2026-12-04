@@ -114,16 +114,22 @@ export const ownSession = async (url: string, child: ChildProcess) => {
   return headers;
 };
 
-/** The installed layout: one flat bundle, its externals, the forwarder and nothing from sources. */
-const checkLayout = async (runtime: string) => {
+/**
+ * The installed layout: one flat bundle, its externals, the forwarder and nothing from sources. A
+ * versioned Windows payload keeps the forwarder and Bun in the shell's stable runtime folder.
+ */
+const checkLayout = async (runtime: string, shell: string) => {
   const dist = await readdir(join(runtime, 'dist'), { withFileTypes: true });
   const problems = [
     dist.some((entry) => entry.isDirectory()) && 'dist/ has a subfolder',
     (await exists(join(runtime, 'node_modules/@pitchcrew'))) && 'workspace packages are installed',
     (await exists(join(runtime, 'node_modules/vite'))) && 'vite is installed',
     !(await exists(join(runtime, 'THIRD_PARTY_NOTICES.txt'))) && 'the notices file is missing',
-    (await readdir(join(runtime, 'packages/orchestrator/src'))).join() !== 'cli.ts' &&
+    (await readdir(join(shell, 'packages/orchestrator/src'))).join() !== 'cli.ts' &&
       'package sources were staged',
+    shell !== runtime &&
+      (await exists(join(runtime, 'packages/orchestrator'))) &&
+      'the versioned payload has its own forwarder',
     ...(await Promise.all(
       runtimeExternals.map(
         async (name) =>
@@ -132,7 +138,7 @@ const checkLayout = async (runtime: string) => {
     )),
   ].filter(Boolean);
   if (problems.length) throw new Error(`Bundled runtime layout: ${problems.join('; ')}.`);
-  const files = await countFiles(runtime);
+  const files = (await countFiles(runtime)) + (shell === runtime ? 0 : await countFiles(shell));
   console.log(`The bundled runtime has ${files} files (gate ${fileGate}).`);
   if (files > fileGate)
     throw new Error(`The bundled runtime has ${files} files, above the ${fileGate}-file gate.`);
@@ -172,16 +178,21 @@ const fixtureRuntime = async (runtime: string, scratch: string) => {
  * the bounded Node workers, each launched with its heap limit. Then the daemon opens Chromium from
  * its own bundled path, and external MCP initializes through the forwarder.
  */
-const checkDaemon = async (runtime: string, scratch: string, fixture: NodeJS.ProcessEnv) => {
+const checkDaemon = async (
+  runtime: string,
+  shell: string,
+  scratch: string,
+  fixture: NodeJS.ProcessEnv,
+) => {
   const home = fixture.HOME!;
   const port = await freePort();
   const trace = join(scratch, 'worker-trace.jsonl');
   const env = { ...fixture, PITCHCREW_WORKER_TRACE: trace };
-  const bun = join(runtime, 'bun', executable('bun'));
+  const bun = join(shell, 'bun', executable('bun'));
   const forwarder = 'packages/orchestrator/src/cli.ts';
   const args = ['--no-env-file', '--no-install'];
   const daemon = spawn(bun, [...args, forwarder, '--home', home, '--port', String(port)], {
-    cwd: runtime,
+    cwd: shell,
     env,
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     windowsHide: true,
@@ -309,7 +320,7 @@ const checkDaemon = async (runtime: string, scratch: string, fixture: NodeJS.Pro
     if (!mcp.stderr.includes('Cannot verify the scoped execution purpose'))
       throw new Error('The per-run MCP entry did not start.');
     spawnSync(bun, [...args, forwarder, 'mcp', 'enable', '--home', home], {
-      cwd: runtime,
+      cwd: shell,
       env,
       timeout: 30_000,
     });
@@ -327,7 +338,7 @@ const checkDaemon = async (runtime: string, scratch: string, fixture: NodeJS.Pro
       bun,
       [...args, forwarder, 'mcp', 'serve', '--home', home, '--port', String(port)],
       {
-        cwd: runtime,
+        cwd: shell,
         env,
         input: `${JSON.stringify(initialize)}\n`,
         encoding: 'utf8',
@@ -414,14 +425,14 @@ const checkWorkerHost = async (runtime: string, env: NodeJS.ProcessEnv) => {
     throw new Error('The bundled Node helper let a worker run past its heap limit.');
 };
 
-/** Checks an installed runtime folder and returns its file count. */
-export const checkBundledRuntime = async (runtime: string) => {
+/** Checks an installed runtime folder (and its stable shell folder) and returns its file count. */
+export const checkBundledRuntime = async (runtime: string, shell = runtime) => {
   const scratch = await mkdtemp(join(tmpdir(), 'pitchcrew-runtime-check-'));
   try {
-    const files = await checkLayout(resolve(runtime));
+    const files = await checkLayout(resolve(runtime), resolve(shell));
     const env = await fixtureEnvironment(scratch);
     await checkWorkerHost(resolve(runtime), env);
-    await checkDaemon(resolve(runtime), scratch, env);
+    await checkDaemon(resolve(runtime), resolve(shell), scratch, env);
     return files;
   } finally {
     await rm(scratch, { recursive: true, force: true });

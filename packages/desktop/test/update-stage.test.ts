@@ -1,0 +1,170 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, test } from 'vitest';
+import {
+  acceptsManifest,
+  parseManifest,
+  stageRuntime,
+  type RuntimeManifest,
+} from '../src/updates/stage.ts';
+import { bootstrapContract, type ShellId } from '../src/versions/state.ts';
+
+const shell: ShellId = {
+  platform: 'win32',
+  arch: 'x64',
+  electron: '44.11.1',
+  bun: '1.4.4',
+  bootstrapContract,
+};
+const commit = 'c'.repeat(40);
+const manifest: RuntimeManifest = {
+  version: '1.1.0',
+  commit,
+  shell,
+  browsers: 'chromium-1200',
+  file: 'Pitchcrew-1.1.0-win-x64-runtime.tar.gz',
+  sha512: `${'A'.repeat(86)}==`,
+  size: 10,
+  entries: 5,
+};
+
+let resources: string;
+beforeEach(async () => {
+  resources = await mkdtemp(join(tmpdir(), 'pitchcrew-stage-'));
+  await mkdir(join(resources, 'versions'), { recursive: true });
+  await mkdir(join(resources, 'browsers', 'chromium-1200'), { recursive: true });
+});
+afterEach(() => rm(resources, { recursive: true, force: true }));
+
+describe('runtime manifests', () => {
+  it('accepts only a complete manifest with safe names', () => {
+    expect(parseManifest(manifest)).toEqual(manifest);
+    for (const broken of [
+      { file: '..\\setup.exe' },
+      { file: 'Pitchcrew.exe' },
+      { browsers: '../chromium' },
+      { commit: 'main' },
+      { version: '../1.0.0' },
+      { sha512: 'abc' },
+      { size: -1 },
+      { shell: null },
+    ])
+      expect(parseManifest({ ...manifest, ...broken })).toBeNull();
+  });
+
+  it('switches side by side only for the pinned release on the same shell with its Chromium', () => {
+    const expected = { version: '1.1.0', commit, shell, resources };
+    expect(acceptsManifest(null, expected)).toBe(false);
+    expect(acceptsManifest({ ...manifest, commit: 'd'.repeat(40) }, expected)).toBe(false);
+    expect(acceptsManifest({ ...manifest, version: '1.2.0' }, expected)).toBe(false);
+    expect(
+      acceptsManifest({ ...manifest, shell: { ...shell, electron: '45.0.0' } }, expected),
+    ).toBe(false);
+    expect(acceptsManifest({ ...manifest, browsers: 'chromium-1300' }, expected)).toBe(false);
+    expect(acceptsManifest(manifest, expected)).toBe(true);
+  });
+});
+
+const windowsTest = test.skipIf(process.platform !== 'win32');
+
+/** A fixture payload archive built with the same Windows tar the updater extracts with. */
+const archive = async (overrides: { commit?: string } = {}) => {
+  const source = join(resources, 'source');
+  const runtime = join(source, 'runtime');
+  await mkdir(join(runtime, 'desktop', 'dist'), { recursive: true });
+  await mkdir(join(runtime, 'dist'), { recursive: true });
+  await writeFile(join(runtime, 'desktop', 'dist', 'main.mjs'), '');
+  await writeFile(join(runtime, 'dist', 'cli.js'), '');
+  await writeFile(
+    join(runtime, 'build-info.json'),
+    JSON.stringify({ commit: overrides.commit ?? commit }),
+  );
+  await writeFile(join(runtime, 'package.json'), JSON.stringify({ version: '1.1.0' }));
+  await writeFile(join(runtime, 'shell.json'), JSON.stringify({ shell }));
+  const file = join(resources, 'payload.tar.gz');
+  execFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), [
+    '-czf',
+    file,
+    '-C',
+    source,
+    'runtime',
+  ]);
+  await rm(source, { recursive: true });
+  const bytes = await readFile(file);
+  return {
+    bytes,
+    manifest: {
+      ...manifest,
+      size: bytes.length,
+      sha512: createHash('sha512').update(bytes).digest('base64'),
+      entries: 9,
+    },
+  };
+};
+
+const serve = (bytes: Buffer) => {
+  const calls: string[] = [];
+  const fetcher = (async (url: string) => {
+    calls.push(url);
+    return new Response(new Uint8Array(bytes));
+  }) as unknown as typeof fetch;
+  return { calls, fetcher };
+};
+
+windowsTest('downloads, checks and unpacks a version beside the running one', async () => {
+  const fixture = await archive();
+  const { fetcher } = serve(fixture.bytes);
+  const steps = new Set<string>();
+  const root = await stageRuntime({
+    resources,
+    manifest: fixture.manifest,
+    url: 'http://127.0.0.1:9/archive',
+    fetcher,
+    progress: (step, fraction) => {
+      expect(fraction).toBeGreaterThanOrEqual(0);
+      expect(fraction).toBeLessThanOrEqual(1);
+      steps.add(step);
+    },
+  });
+  expect(root).toBe(join(resources, 'versions', '1.1.0', 'runtime'));
+  expect(existsSync(join(root, 'desktop', 'dist', 'main.mjs'))).toBe(true);
+  expect([...steps]).toEqual(['downloading', 'verifying', 'staging']);
+  expect(await readdir(join(resources, 'versions'))).toEqual(['1.1.0']);
+});
+
+windowsTest('discards a download whose checksum differs and stages nothing', async () => {
+  const fixture = await archive();
+  const tampered = Buffer.from(fixture.bytes);
+  tampered[tampered.length - 1] ^= 1;
+  await expect(
+    stageRuntime({
+      resources,
+      manifest: fixture.manifest,
+      url: 'http://127.0.0.1:9/archive',
+      fetcher: serve(tampered).fetcher,
+      progress: () => {},
+    }),
+  ).rejects.toThrow('checksum');
+  expect(await readdir(join(resources, 'versions'))).toEqual([]);
+});
+
+windowsTest('keeps a verified download when its contents fail the checks', async () => {
+  const fixture = await archive({ commit: 'd'.repeat(40) });
+  const first = serve(fixture.bytes);
+  const stage = () =>
+    stageRuntime({
+      resources,
+      manifest: fixture.manifest,
+      url: 'http://127.0.0.1:9/archive',
+      fetcher: first.fetcher,
+      progress: () => {},
+    });
+  await expect(stage()).rejects.toThrow('does not match its release');
+  expect(await readdir(join(resources, 'versions'))).toEqual(['.stage-1.1.0.tar.gz']);
+  await expect(stage()).rejects.toThrow('does not match its release');
+  expect(first.calls).toHaveLength(1);
+});

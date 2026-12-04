@@ -1,4 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { boardOpenedFile, readState, updateState } from '../packages/desktop/src/versions/state.ts';
+import { installResources } from '../packages/orchestrator/src/install-layout.ts';
+import { lockFileName } from '../packages/orchestrator/src/background/paths.ts';
 import {
   currentPlatform,
   currentServiceSpec,
@@ -6,7 +12,7 @@ import {
 } from '../packages/orchestrator/src/background/host.ts';
 import { createBackgroundService } from '../packages/orchestrator/src/background/index.ts';
 import { prepareDaemon, stopsOnExit } from '../packages/orchestrator/src/background/launcher.ts';
-import { probeDaemon } from '../packages/orchestrator/src/background/lock.ts';
+import { parseDaemonLock, probeDaemon } from '../packages/orchestrator/src/background/lock.ts';
 import { resolveDaemonSettings } from '../packages/orchestrator/src/background/settings.ts';
 import { createUpdateHandoff } from '../packages/orchestrator/src/background/update-handoff.ts';
 import {
@@ -68,12 +74,44 @@ process.on('message', async (message: unknown) => {
     });
   }
 });
+/**
+ * After a rollback, the version whose trial failed can still answer here: the login task may have
+ * started it before the rollback was written. It is identified by its health version and stopped
+ * (the service, else the daemon lock's process) before this version starts. If it opened the board
+ * meanwhile, the update moves forward instead: older versions cannot read what it wrote.
+ */
+const stopFailedTrial = async (service: ReturnType<typeof createBackgroundService> | null) => {
+  const failed = installResources && readState(installResources)?.failed?.version;
+  if (!installResources || !failed || existsSync(boardOpenedFile(installResources, failed))) return;
+  const health = await probeDaemon(settings.port);
+  if (health?.version !== failed) return;
+  phase('rollback');
+  if (health.service) await service?.stop();
+  const lock = parseDaemonLock(
+    await readFile(join(settings.directory, lockFileName), 'utf8').catch(() => ''),
+  );
+  if (lock?.port === settings.port && lock.pid !== process.pid)
+    try {
+      process.kill(lock.pid);
+    } catch {
+      // Already gone.
+    }
+  for (let i = 0; i < 150 && (await probeDaemon(settings.port, 200)); i++)
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  if (existsSync(boardOpenedFile(installResources, failed))) {
+    updateState(installResources, () => ({ current: failed }));
+    throw new Error(
+      `Pitchcrew ${failed} opened your board while it was being stopped, so this earlier version cannot open it. Reopen Pitchcrew to continue with ${failed}.`,
+    );
+  }
+};
 process.on('SIGTERM', () => void stop());
 process.on('SIGINT', () => void stop());
 try {
   settings = resolveDaemonSettings(process.env);
   const spec = currentServiceSpec(settings);
   const service = spec && createBackgroundService(spec, nodeServiceHost);
+  await stopFailedTrial(service);
   const spawnDaemon = () => {
     daemon = spawn(
       process.execPath,

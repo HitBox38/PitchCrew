@@ -15,6 +15,8 @@ const labels: Record<string, string> = {
   permissions: 'Setting permissions',
   browsers: 'Starting the browser',
   open: 'Opening Pitchcrew',
+  update: 'Installing the update',
+  rollback: 'Stopping the version that failed to start',
 };
 
 /** Known steps have a label; an unknown one (such as a later migration) shows its own detail. */

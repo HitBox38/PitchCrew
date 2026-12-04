@@ -39,6 +39,10 @@ export interface BootstrapInfo {
   uninstallKey: string | null;
 }
 
+/** Set by the Windows bootstrap before it imports a versioned desktop main process. */
+export const bootstrapInfo = () =>
+  (globalThis as { pitchcrewBootstrap?: BootstrapInfo }).pitchcrewBootstrap ?? null;
+
 export const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 export const versionsFolder = (resources: string) => join(resources, 'versions');
 export const payloadRoot = (resources: string, version: string) =>
@@ -114,7 +118,7 @@ export const installedVersions = (resources: string, shell: ShellId) => {
     .filter((name) => {
       const root = payloadRoot(resources, name);
       return (
-        existsSync(join(root, 'desktop', 'main.mjs')) &&
+        existsSync(join(root, 'desktop', 'dist', 'main.mjs')) &&
         existsSync(join(root, 'dist', 'cli.js')) &&
         sameShell(readShell(join(root, 'shell.json')), shell)
       );

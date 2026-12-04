@@ -69,7 +69,7 @@ else {
     };
     Object.assign(globalThis, { pitchcrewBootstrap: info });
     await import(
-      pathToFileURL(join(payloadRoot(resources, plan.version), 'desktop', 'main.mjs')).href
+      pathToFileURL(join(payloadRoot(resources, plan.version), 'desktop', 'dist', 'main.mjs')).href
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

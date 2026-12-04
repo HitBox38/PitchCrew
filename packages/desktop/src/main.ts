@@ -1,6 +1,7 @@
 import { startNativeBrowsers } from './browser/lifecycle.ts';
 import { waitForRuntimeUpdates } from './runtime-maintenance.ts';
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, session } from 'electron';
+import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installBootPage } from './boot-page.ts';
@@ -10,6 +11,14 @@ import { installDesktopPermissions } from './permissions.ts';
 import { installSmokeCheck } from './smoke.ts';
 import { startPackagedDaemon, stopPackagedDaemon, ownsPackagedDaemon } from './packaged.ts';
 import { registerDesktopUpdates } from './updates/index.ts';
+import { recordUpdateEvent, updateE2E } from './updates/e2e.ts';
+import {
+  commitVersion,
+  removeOtherVersions,
+  rollBackTrial,
+  writeDisplayVersion,
+} from './versions/commit.ts';
+import { boardOpenedFile, bootstrapInfo, type BootstrapInfo } from './versions/state.ts';
 import {
   daemonMarks,
   finishDaemonMarks,
@@ -98,6 +107,36 @@ const openApp = (target: BrowserWindow) => {
   return target.loadURL(url);
 };
 
+/**
+ * The update is confirmed and the daemon stopped: browser guests close, and only then does the
+ * window leave the workspace for the startup page in update mode.
+ */
+const handOffUpdate = async (version: string) => {
+  await nativeBrowsers?.closeGuests();
+  const target = window;
+  if (!boot || !target || target !== bootWindow || target.isDestroyed()) return;
+  boot.restart({ id: 'update', detail: `Version ${version}` });
+  await target.loadURL(startupPage);
+};
+
+/** A version whose app loaded becomes current; everything older is cleaned up in the background. */
+const finishVersionStart = async (info: BootstrapInfo) => {
+  try {
+    commitVersion(info);
+    recordUpdateEvent('committed', { version: info.version });
+  } catch (error) {
+    console.error('Could not record the running version.', error);
+  }
+  const { removed, kept } = await removeOtherVersions(info);
+  recordUpdateEvent('cleanup', { removed, kept });
+  await writeDisplayVersion(info).then(
+    (written) => recordUpdateEvent('display-version', { written }),
+    (error: unknown) => console.error('Could not update the installed version entry.', error),
+  );
+};
+
+const releasePage = 'https://github.com/HitBox38/PitchCrew/releases';
+
 app.setName('Pitchcrew');
 const desktopCheckFile = process.env.PITCHCREW_SMOKE_FILE ?? process.env.PITCHCREW_E2E_FILE;
 const hiddenSmoke = !!desktopCheckFile && process.env.PITCHCREW_SMOKE_VISIBLE !== '1';
@@ -116,6 +155,7 @@ let daemonReady = !app.isPackaged;
 let startupTimingInstalled = false;
 let updates: Awaited<ReturnType<typeof registerDesktopUpdates>> | undefined;
 let boot: ReturnType<typeof installBootPage> | undefined;
+let bootWindow: BrowserWindow | undefined;
 const appIcon = nativeImage.createFromPath(
   fileURLToPath(new URL('../assets/icon.png', import.meta.url)),
 );
@@ -148,6 +188,7 @@ if (primaryInstance)
       const startup = createWindow();
       const page = installBootPage(startup.window, startupPage);
       boot = page;
+      bootWindow = startup.window;
       await runStartup({
         showStartupPage: () => startup.window.loadURL(startupPage),
         prepare: async () => {
@@ -161,6 +202,7 @@ if (primaryInstance)
           updates = await registerDesktopUpdates(
             () => window,
             () => new URL(url).origin,
+            handOffUpdate,
           );
           daemonReady = true;
           page.phase({ id: 'permissions' });
@@ -181,11 +223,30 @@ if (primaryInstance)
           if (!startup.window.isDestroyed()) await openApp(startup.window);
         },
       });
+      const info = bootstrapInfo();
       // The updated app is running: remove the resources its Windows installer moved aside.
       if (app.isPackaged && process.platform === 'win32') void removeOldResources(process.execPath);
+      if (info) void finishVersionStart(info);
+      if (updateE2E) {
+        const version = info?.version ?? app.getVersion();
+        recordUpdateEvent('usable', { version, outcome: info?.outcome ?? null });
+        if (updateE2E.from === version)
+          for (const step of updateE2E.steps) await updates?.actions[step]();
+      }
     })
     .catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
+      const info = bootstrapInfo();
+      // A trial that failed before opening the board restarts into the previous version.
+      if (rollBackTrial(info)) {
+        recordUpdateEvent('rolled-back', { version: info?.version, error: String(error) });
+        app.relaunch();
+        app.quit();
+        return;
+      }
+      let message = error instanceof Error ? error.message : String(error);
+      if (info && existsSync(boardOpenedFile(info.resources, info.version)))
+        message += `\n\nPitchcrew ${info.version} already opened your board, so it cannot go back to an earlier version. Reinstall ${info.version} from ${releasePage}. Your data stays in its folder.`;
+      recordUpdateEvent('failed', { version: info?.version ?? null, message });
       boot?.fail(message);
       if (hiddenSmoke) {
         console.error('Pitchcrew smoke startup failed:', error);

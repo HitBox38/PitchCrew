@@ -5,9 +5,18 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkGitHubRelease } from '@pitchcrew/orchestrator/release-check';
-import { canUpdatePackagedDaemon, requestDaemonUpdate } from '../packaged.ts';
-import { createDesktopUpdater, type UpdateDriver } from './controller.ts';
+import { canUpdatePackagedDaemon, packagedLayout, requestDaemonUpdate } from '../packaged.ts';
+import { bootstrapInfo, updateState, type BootstrapInfo } from '../versions/state.ts';
+import { createDesktopUpdater, type SideBySideUpdates, type UpdateDriver } from './controller.ts';
+import { recordUpdateEvent, updateE2E } from './e2e.ts';
 import { trustedUpdateSender, updateChannels } from './ipc.ts';
+import {
+  acceptsManifest,
+  fetchManifest,
+  manifestName,
+  stageRuntime,
+  type RuntimeManifest,
+} from './stage.ts';
 
 const disabledReason = async () => {
   if (!app.isPackaged) return 'Source launches use the release page to update.';
@@ -27,13 +36,43 @@ const disabledReason = async () => {
   return null;
 };
 
+const releases = 'https://github.com/HitBox38/PitchCrew/releases';
+const api = 'https://api.github.com/repos/HitBox38/PitchCrew';
+// Only the isolated end-to-end harness may point updates at its loopback release server.
+const e2eFeed = process.env.PITCHCREW_E2E_FILE ? process.env.PITCHCREW_UPDATE_FEED : undefined;
+const loopbackFeed = e2eFeed && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(e2eFeed) ? e2eFeed : null;
+const feed = loopbackFeed ?? releases;
+const fetcher: typeof fetch = loopbackFeed
+  ? (input, init) => fetch(String(input).replace(api, `${loopbackFeed}/api`), init)
+  : fetch;
+
+/** The pinned build of the last check; downloads never follow a later release. */
+let pinned: string | null = null;
+
 /** Resolves a validated SHA release before each check so a later release cannot change the download. */
-const updateDriver = (): UpdateDriver => {
-  const require = createRequire(join(process.resourcesPath, 'runtime', 'package.json'));
-  const { autoUpdater } = require('electron-updater') as { autoUpdater: AppUpdater };
+const updateDriver = (info: BootstrapInfo | null): UpdateDriver => {
+  const require = createRequire(
+    join(packagedLayout(process.resourcesPath).runtime, 'package.json'),
+  );
+  const updater = require('electron-updater') as {
+    autoUpdater: AppUpdater;
+    NsisUpdater: new (options?: null, app?: object) => AppUpdater;
+  };
+  let autoUpdater = updater.autoUpdater;
+  if (info) {
+    const { ElectronAppAdapter } = require('electron-updater/out/ElectronAppAdapter') as {
+      ElectronAppAdapter: new () => object;
+    };
+    // The app archive keeps the version the installer wrote; updates compare with the payload's.
+    const adapter = Object.create(new ElectronAppAdapter(), {
+      version: { get: () => info.version },
+    }) as object;
+    autoUpdater = new updater.NsisUpdater(null, adapter);
+  }
   const check = autoUpdater.checkForUpdates.bind(autoUpdater);
   autoUpdater.checkForUpdates = async () => {
-    const { latest } = await checkGitHubRelease(null, fetch, AbortSignal.timeout(10_000));
+    const { latest } = await checkGitHubRelease(null, fetcher, AbortSignal.timeout(10_000));
+    pinned = latest.commit;
     autoUpdater.setFeedURL({
       provider: 'generic',
       url: `${feed}/download/build-${latest.commit}/`,
@@ -45,28 +84,78 @@ const updateDriver = (): UpdateDriver => {
   return autoUpdater;
 };
 
+/** Stages a release beside the running version and restarts into it as a trial. */
+const sideBySide = (info: BootstrapInfo): SideBySideUpdates => {
+  const manifests = new Map<string, RuntimeManifest>();
+  const base = (commit: string) => `${feed}/download/build-${commit}/`;
+  return {
+    accepts: async (version) => {
+      const commit = pinned;
+      if (!commit) return false;
+      const manifest = await fetchManifest(
+        `${base(commit)}${manifestName(version, process.arch)}`,
+        fetcher,
+        AbortSignal.timeout(10_000),
+      );
+      const accepted = acceptsManifest(manifest, { ...info, version, commit });
+      recordUpdateEvent('manifest', { version, accepted });
+      if (accepted) manifests.set(version, manifest!);
+      return accepted;
+    },
+    stage: async (version, progress) => {
+      const manifest = manifests.get(version);
+      if (!manifest) throw new Error('No staged release.');
+      await stageRuntime({
+        resources: info.resources,
+        manifest,
+        url: `${base(manifest.commit)}${manifest.file}`,
+        fetcher,
+        progress,
+      });
+    },
+    switch: (version) => {
+      const manifest = manifests.get(version)!;
+      updateState(info.resources, () => ({
+        current: info.version,
+        trial: { version, commit: manifest.commit, attempt: 0 },
+      }));
+      recordUpdateEvent('switch', { from: info.version, to: version });
+      app.relaunch();
+      app.quit();
+    },
+  };
+};
+
 export const registerDesktopUpdates = async (
   getWindow: () => BrowserWindow | null,
   origin: () => string,
+  /** After the daemon stopped: closes browser guests and shows the startup page in update mode. */
+  handOff: (version: string) => Promise<void> = async () => {},
 ) => {
   let installing = false;
   let reason = await disabledReason();
   let driver: UpdateDriver | null = null;
+  const info = process.platform === 'win32' ? bootstrapInfo() : null;
   if (!reason) {
     try {
-      driver = updateDriver();
+      driver = updateDriver(info);
     } catch {
       reason = 'The updater is unavailable. Download the release manually.';
     }
   }
   const updates = createDesktopUpdater({
-    version: app.getVersion(),
+    version: info?.version ?? app.getVersion(),
     disabledReason: reason,
     driver,
-    emit: (state) => getWindow()?.webContents.send(updateChannels.changed, state),
+    sideBySide: info && driver ? sideBySide(info) : null,
+    emit: (state) => {
+      recordUpdateEvent('state', { status: state.status, percent: state.downloadPercent });
+      getWindow()?.webContents.send(updateChannels.changed, state);
+    },
     confirm: async (version) => {
       const window = getWindow();
       if (!window) return false;
+      if (updateE2E) return true;
       const result = await dialog.showMessageBox(window, {
         type: 'question',
         title: 'Install Pitchcrew update',
@@ -84,6 +173,7 @@ export const registerDesktopUpdates = async (
       if (!(await waitForRuntimeUpdates(origin(), getWindow())))
         throw new Error('Restart cancelled while finishing runtime maintenance.');
       await requestDaemonUpdate('prepare-update', version);
+      await handOff(version);
     },
     recover: async () => {
       installing = false;
@@ -107,7 +197,5 @@ export const registerDesktopUpdates = async (
       return action();
     });
   }
-  return { isInstalling: () => installing };
+  return { isInstalling: () => installing, actions };
 };
-
-const feed = 'https://github.com/HitBox38/PitchCrew/releases';

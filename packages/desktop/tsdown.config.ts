@@ -10,6 +10,16 @@ export default defineConfig([
     deps: { neverBundle: ['electron'], alwaysBundle: ['ws', /^zod(?:\/|$)/] },
   },
   {
+    // The Windows app archive's only code; a build of its own shares no chunk with main.
+    entry: { bootstrap: 'src/bootstrap.ts' },
+    format: 'esm',
+    outDir: 'dist',
+    clean: false,
+    dts: false,
+    failOnWarn: true,
+    deps: { neverBundle: ['electron'] },
+  },
+  {
     // Sandboxed Electron preloads must be CommonJS, even though the host uses ESM.
     entry: ['src/preload.ts', 'src/browser-floating-preload.ts', 'src/browser-guest-preload.ts'],
     format: 'cjs',

@@ -15,8 +15,11 @@ export const payloadRoot = resolve(
 export const versionedPayload =
   !!process.env.PITCHCREW_BUNDLE && existsSync(join(payloadRoot, 'shell.json'));
 
+/** The installation's `resources` folder when this is a versioned payload. */
+export const installResources = versionedPayload ? resolve(payloadRoot, '../../..') : null;
+
 /** Where stable entry points live; the payload itself outside a versioned installation. */
-export const shellRoot = versionedPayload ? resolve(payloadRoot, '../../../runtime') : payloadRoot;
+export const shellRoot = installResources ? join(installResources, 'runtime') : payloadRoot;
 
 /**
  * Records, before the board first opens, that this version opened it. The desktop updater never

@@ -44,6 +44,12 @@ export const installBootPage = (window: BrowserWindow, page: string) => {
       });
       send();
     },
+    /** Starts a new sequence, such as installing an update, with its first step. */
+    restart: (phase: DaemonBootPhase) => {
+      phases.length = 0;
+      phases.push({ ...phase, elapsedMs: Math.round(process.uptime() * 1000) });
+      send();
+    },
     fail: (message: string) => {
       const current = phases.at(-1);
       if (current) current.error = message;

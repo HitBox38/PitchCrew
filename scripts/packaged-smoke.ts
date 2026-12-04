@@ -28,8 +28,12 @@ const resources =
   process.platform === 'darwin'
     ? resolve(dirname(executable), '../Resources')
     : join(dirname(executable), 'resources');
-const runtime = join(resources, 'runtime');
-const runtimeFiles = await checkBundledRuntime(runtime);
+const shell = join(resources, 'runtime');
+// Windows installs run a versioned payload behind the stable shell runtime.
+const { version } = JSON.parse(await readFile('package.json', 'utf8')) as { version: string };
+const runtime =
+  process.platform === 'win32' ? join(resources, 'versions', version, 'runtime') : shell;
+const runtimeFiles = await checkBundledRuntime(runtime, shell);
 console.log(`Bundled runtime checks passed (${runtimeFiles} files).`);
 const env: NodeJS.ProcessEnv = {
   ...process.env,

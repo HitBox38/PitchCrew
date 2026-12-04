@@ -100,9 +100,9 @@ describe('state files', () => {
   const versions = () => join(resources, 'versions');
   const install = async (version: string, payloadShell: ShellId = shell) => {
     const root = join(versions(), version, 'runtime');
-    await mkdir(join(root, 'desktop'), { recursive: true });
+    await mkdir(join(root, 'desktop', 'dist'), { recursive: true });
     await mkdir(join(root, 'dist'), { recursive: true });
-    await writeFile(join(root, 'desktop', 'main.mjs'), '');
+    await writeFile(join(root, 'desktop', 'dist', 'main.mjs'), '');
     await writeFile(join(root, 'dist', 'cli.js'), '');
     await writeFile(join(root, 'shell.json'), JSON.stringify({ shell: payloadShell }));
   };

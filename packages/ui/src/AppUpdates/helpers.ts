@@ -1,5 +1,17 @@
 import type { AppUpdateInfo, DesktopUpdateState } from '@pitchcrew/core';
 
+const progressLabels: Partial<Record<DesktopUpdateState['status'], string>> = {
+  downloading: 'Downloading…',
+  verifying: 'Checking download…',
+  staging: 'Preparing update…',
+};
+
+/** The busy label of a native update step with a percentage, or null when none runs. */
+export const desktopUpdateProgress = (state: DesktopUpdateState | null) => {
+  const label = state && progressLabels[state.status];
+  return label ? `${label} ${state.downloadPercent ?? 0}%` : null;
+};
+
 export const updateControl = (
   info: AppUpdateInfo | null,
   desktop: DesktopUpdateState | null,
@@ -7,7 +19,8 @@ export const updateControl = (
   checking: boolean,
 ) => {
   const native = desktop?.enabled ? desktop : null;
-  const busy = native?.status === 'downloading' || native?.status === 'installing';
+  const progress = desktopUpdateProgress(native);
+  const busy = !!progress || native?.status === 'installing';
   const key = native ? native.availableVersion : info?.latest?.commit;
   const available = !!key && (native ? true : info?.status === 'available');
   const visible = available && (dismissed !== key || busy);
@@ -16,8 +29,8 @@ export const updateControl = (
   const label = visible
     ? native?.status === 'installing'
       ? 'Restarting…'
-      : native?.status === 'downloading'
-        ? `Downloading… ${native.downloadPercent ?? 0}%`
+      : progress
+        ? progress
         : native?.downloadedVersion
           ? 'Restart to update'
           : 'Download update'
@@ -39,7 +52,7 @@ export const updateControl = (
     version: native?.availableVersion ?? release?.version,
     message: native?.message ?? info?.message,
     ready: !!native?.downloadedVersion,
-    progress: native?.status === 'downloading' ? (native.downloadPercent ?? 0) : null,
+    progress: progress ? (native?.downloadPercent ?? 0) : null,
   };
 };
 
