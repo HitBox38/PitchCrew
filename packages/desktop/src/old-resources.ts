@@ -1,6 +1,11 @@
-import { existsSync } from 'node:fs';
-import { lstat, readdir, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+
+// Electron's fs treats app.asar as a folder and holds it open, so it can never remove it; its
+// original-fs is the plain one. Tests run in Node, where node:fs is already plain.
+const fs: typeof import('node:fs') = createRequire(import.meta.url)(
+  process.versions.electron ? 'original-fs' : 'node:fs',
+);
 
 /** Where the Windows installer moves the previous version's resources while it updates. */
 export const oldResourcesPath = (executable: string) => `${dirname(executable)}.update-old`;
@@ -16,15 +21,15 @@ export const backupMarker = '.pitchcrew-update-backup';
  */
 export const removeOldResources = async (executable: string) => {
   const path = oldResourcesPath(executable);
-  const stats = await lstat(path).catch(() => null);
-  if (!stats?.isDirectory() || stats.isSymbolicLink() || !existsSync(join(path, backupMarker)))
+  const stats = await fs.promises.lstat(path).catch(() => null);
+  if (!stats?.isDirectory() || stats.isSymbolicLink() || !fs.existsSync(join(path, backupMarker)))
     return false;
   let left = false;
-  for (const entry of await readdir(path).catch(() => []))
+  for (const entry of await fs.promises.readdir(path).catch(() => []))
     if (entry !== backupMarker)
-      await rm(join(path, entry), { recursive: true, force: true }).catch(() => {
+      await fs.promises.rm(join(path, entry), { recursive: true, force: true }).catch(() => {
         left = true;
       });
-  if (!left) await rm(path, { recursive: true, force: true }).catch(() => {});
+  if (!left) await fs.promises.rm(path, { recursive: true, force: true }).catch(() => {});
   return true;
 };
