@@ -427,6 +427,10 @@ describe('application source boundary', () => {
       )
     ).result;
     expect(captured.context.flagged).toHaveLength(2);
+    // The UI never receives the captured markup; the daemon still reads it to flag hidden text.
+    expect((await request<Card>(`/cards/${card.id}`)).result.sourceHtml).toBeUndefined();
+    const flagged = await request<{ flagged: unknown[] }>(`/cards/${card.id}/application-context`);
+    expect(flagged.result.flagged).toHaveLength(2);
     for (const field of ['companyContext', 'requirements'] as const) {
       const malicious = { ...brief(), flagged: captured.context.flagged };
       const hidden = captured.context.flagged[0]!.text;

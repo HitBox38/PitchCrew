@@ -8,24 +8,67 @@ import {
   type Run,
   type UserInputRequest,
 } from '@pitchcrew/core';
-import type { Board } from '@pitchcrew/board';
+import { fixedRead, type Board } from '@pitchcrew/board';
 import { workspaceEntities } from './workspace-entities.ts';
 import type { Frozen } from './frozen.ts';
 
-/** Large source documents and saved turn bodies are fetched only by their open views. */
-export const workspaceCards = (board: Board, deferDetails = false): Card[] => {
-  const card = `json_set(json_remove(json,'$.sourceHtml'), '$.description','')`;
-  const latestAssessment = `json_extract(json,'$.formAssessments[#-1]')`;
-  const compact = `CASE WHEN json_array_length(json,'$.formAssessments') > 0
-    THEN json_set(${card}, '$.formAssessments', json_array(json_set(json_remove(${latestAssessment},
+const workspaceCard = `json_set(json_remove(json,'$.sourceHtml'), '$.description','')`;
+const latestAssessment = `json_extract(json,'$.formAssessments[#-1]')`;
+const cardColumn = (deferDetails: boolean) =>
+  deferDetails
+    ? `CASE WHEN json_array_length(json,'$.formAssessments') > 0
+    THEN json_set(${workspaceCard}, '$.formAssessments', json_array(json_set(json_remove(${latestAssessment},
       '$.page.controls','$.page.diagnostics','$.page.elements','$.page.uninspected'), '$.page.text','')))
-    ELSE ${card} END`;
-  return (
+    ELSE ${workspaceCard} END`
+    : workspaceCard;
+
+/** Large source documents and saved turn bodies are fetched only by their open views. */
+export const workspaceCards = (board: Board, deferDetails = false): Card[] =>
+  (
     board.db
-      .prepare(`SELECT ${deferDetails ? compact : card} AS json
+      .prepare(`SELECT ${cardColumn(deferDetails)} AS json
     FROM entities WHERE kind='card' ORDER BY rowid`)
       .all() as { json: string }[]
   ).map((row) => JSON.parse(row.json) as Card);
+
+const changedCards = fixedRead(`SELECT DISTINCT json_extract(json,'$.entityId') AS id FROM events
+  WHERE id > ? AND id <= ? AND json_extract(json,'$.kind') = 'card'`);
+// The key columns precede `json`, so this reads no job document.
+const cardOrder = fixedRead(`SELECT id FROM entities WHERE kind='card' ORDER BY rowid`);
+const cardReaders = [false, true].map((deferDetails) =>
+  fixedRead(`SELECT id, ${cardColumn(deferDetails)} AS json FROM entities
+    WHERE kind='card' AND id IN (SELECT value FROM json_each(?))`),
+);
+
+/**
+ * `workspaceCards` after the job events in (`from`, `to`], from `previous` (read at `from`): only the
+ * jobs those events recorded are read again, and every other job keeps its object. `undefined`
+ * asks for a full read.
+ */
+export const patchWorkspaceCards = (
+  board: Board,
+  deferDetails: boolean,
+  previous: readonly Frozen<Card>[],
+  from: number,
+  to: number,
+): Frozen<Card>[] | undefined => {
+  // shortcut: a long gap is read in full, since listing its job events scans every event in it.
+  if (to - from > 256) return;
+  const ids = (changedCards(board.db).all(from, to) as { id: string }[]).map(({ id }) => id);
+  const read = cardReaders[Number(deferDetails)]!(board.db).all(JSON.stringify(ids)) as {
+    id: string;
+    json: string;
+  }[];
+  const fresh = new Map(read.map((row) => [row.id, JSON.parse(row.json) as Card]));
+  const kept = new Map(previous.map((card) => [card.id, card]));
+  const cards: Frozen<Card>[] = [];
+  for (const { id } of cardOrder(board.db).all() as { id: string }[]) {
+    const card = fresh.get(id) ?? kept.get(id);
+    // A job changed without a job event (a projection rebuild): read everything again.
+    if (!card) return;
+    cards.push(card);
+  }
+  return cards;
 };
 /** Runs keep only the effective model/reasoning from their configuration snapshot. */
 export const compactRunColumns = `json_extract(json,'$.configuration.role.model') AS model,

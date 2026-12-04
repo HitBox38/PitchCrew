@@ -1,6 +1,7 @@
 import type {
   AgentTask,
   Approval,
+  Card,
   ChatMessage,
   ChatRequest,
   Conversation,
@@ -246,7 +247,10 @@ it('compacts recent card and run events while preserving milestones, effective s
   expect(full.runs).toContainEqual(run);
   expect(compact.runs).toContainEqual({ ...smallRun, model: 'fixture-model', reasoning: 'high' });
   expect(board.history(run.id)).toEqual([runEvent]);
-  expect((await request(`/cards/${card.id}`)).result).toEqual(card);
+  // Job details reads the posting text; the captured markup is not sent to the UI.
+  const opened = (await request<Card>(`/cards/${card.id}`)).result;
+  expect(opened).toEqual(smallCard);
+  expect(opened.sourceHtml).toBeUndefined();
 });
 
 it('keeps the full API compatible while the UI loads bounded previews, history pages and full job details', async () => {
@@ -328,7 +332,10 @@ it('keeps the full API compatible while the UI loads bounded previews, history p
   });
   expect(compact.result.cards.find((item) => item.id === card.id)?.sourceHtml).toBeUndefined();
   expect(JSON.stringify(compact.result).length).toBeLessThan(JSON.stringify(full.result).length);
-  expect((await request(`/cards/${card.id}`)).result).toEqual(card);
+  const { sourceHtml: _markup, ...posting } = card;
+  const opened = (await request<Card>(`/cards/${card.id}`)).result;
+  expect(opened).toEqual(posting);
+  expect(opened.sourceHtml).toBeUndefined();
   const latest = (await request<ConversationHistoryPage>('/conversations/scout/history')).result;
   expect(latest.items.map((item) => item.id)).toEqual(
     messages.slice(-50).map((message) => message.id),

@@ -49,7 +49,7 @@ const footer = (patch: Partial<CardDetailsModel> = {}) =>
   jobNextAction({
     card,
     data: { roles: [], runs: [], runtimes: [], profile: [] },
-    brief: { loaded: { context: {} }, confirmed: true, draft: { requirements: [] } },
+    brief: { current: { context: {} }, confirmed: true, draft: { requirements: [] } },
     agents: [],
     exported: false,
     busy: false,

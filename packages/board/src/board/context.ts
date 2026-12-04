@@ -2,7 +2,7 @@ import type { BoardEvent } from '@pitchcrew/core';
 import Database from 'better-sqlite3';
 import { consumeApproval, decideApproval, requestApproval } from './approvals.ts';
 import { createCard, crewMove, hasActiveRun, move, updateCard } from './cards.ts';
-import { close, events, get, history, list, rebuild, record } from './events.ts';
+import { close, events, get, history, historyEntries, list, rebuild, record } from './events.ts';
 import { lifecycleMode } from './lifecycle.ts';
 import { seedRoles } from './roles.ts';
 import { defaultInstructionStatuses } from './default-instructions.ts';
@@ -21,6 +21,7 @@ export const createBoardContext = (filename: string): BoardContext => {
     record: (...args) => record(context, ...args),
     events: (...args) => events(context, ...args),
     history: (...args) => history(context, ...args),
+    historyEntries: (...args) => historyEntries(context, ...args),
     rebuild: (...args) => rebuild(context, ...args),
     createCard: (...args) => createCard(context, ...args),
     updateCard: (...args) => updateCard(context, ...args),

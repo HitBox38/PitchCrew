@@ -697,7 +697,7 @@ section:first-child > .md-shortcut-group {
   table-layout: auto !important;
 }
 /* Paragraphs inside a quote keep the blank line between them that the source has. */
-.md-editor .md-rendered .md-blockquote > * + * {
+.md-editor .md-rendered .md-blockquote > :where(:not(:first-child)) {
   margin-top: var(--md-line) !important;
 }
 /* A table written as a list item (directly or inside a quote) shows no bullet in Write; nor

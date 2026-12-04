@@ -20,17 +20,16 @@ import {
   taskLane,
 } from './state.ts';
 
-// Queue rows need only a job's title; full cards carry large assessments and source text.
-const cardTitles = fixedRead(`SELECT id, json_extract(json,'$.company') AS company,
-  json_extract(json,'$.title') AS title FROM entities WHERE kind='card'`);
+// Queue rows need only a job's title; full cards carry large assessments and source text. Which
+// jobs exist comes from the key column alone, and a title is read only for a lane that is shown.
+const cardIds = fixedRead(`SELECT id FROM entities WHERE kind='card'`);
+const cardTitle = fixedRead(`SELECT json_extract(json,'$.company') AS company,
+  json_extract(json,'$.title') AS title FROM entities WHERE kind='card' AND id = ?`);
 
 export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
   const active = activeQueues(context);
-  const cards = new Map(
-    (cardTitles(context.board.db).all() as Pick<Card, 'id' | 'company' | 'title'>[]).map((card) => [
-      card.id,
-      card,
-    ]),
+  const cards = new Set(
+    (cardIds(context.board.db).all() as Pick<Card, 'id'>[]).map((card) => card.id),
   );
   const conversations = context.board.list<Conversation>('conversation');
   const workQueues = context.board.list<WorkQueue>('work_queue');
@@ -64,6 +63,13 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
           taskLanes.get(t) === queue.id,
       );
       if (!requests.length && !relatedRuns.length && !relatedTasks.length) return [];
+      // Read apart from the IDs above, so a job another connection just deleted is skipped.
+      const card = queue.cardId
+        ? (cardTitle(context.board.db).get(queue.cardId) as
+            | Pick<Card, 'company' | 'title'>
+            | undefined)
+        : undefined;
+      if (queue.cardId && !card) return [];
       const waiting = queueWaiting(context, queue.id);
       const hold =
         queue.pauseKind === 'limit'
@@ -96,8 +102,8 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
             },
           }),
           reason,
-          title: queue.cardId
-            ? `${cards.get(queue.cardId)!.company}: ${cards.get(queue.cardId)!.title}`
+          title: card
+            ? `${card.company}: ${card.title}`
             : conversations.find((c) => c.id === queue.threadId)!.title,
           state,
           requests,

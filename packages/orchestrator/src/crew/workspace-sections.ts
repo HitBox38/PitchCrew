@@ -10,6 +10,7 @@ import type { BoardEvent, ChatMessage, WorkspaceMessages } from '@pitchcrew/core
 import { readDataVersion, readEventHead } from './board-cursor.ts';
 import { freeze, type Frozen } from './frozen.ts';
 import {
+  patchWorkspaceCards,
   workspaceCards,
   workspaceChatRequests,
   workspaceTasks,
@@ -42,10 +43,19 @@ const readView = <T>(board: Board, read: () => T): T => {
  * Reuses a workspace section until an event of one of its kinds is recorded or another connection
  * commits. `data_version` is read inside the read transaction that checks and rebuilds, so it names
  * the snapshot the value comes from. Values are frozen when built, because every caller shares them.
+ * `patch`, when given, updates the cached value from this connection's events since its cursor;
+ * it returns `undefined` to rebuild, and every commit by another connection rebuilds.
  */
 export const workspaceSection = <T>(
   kinds: readonly BoardEvent['kind'][],
   build: (board: Board, deferDetails: boolean) => T,
+  patch?: (
+    board: Board,
+    deferDetails: boolean,
+    previous: Frozen<T>,
+    from: number,
+    to: number,
+  ) => Frozen<T> | undefined,
 ) => {
   const changed = fixedRead(`SELECT 1 FROM events WHERE id > ? AND id <= ?
     AND json_extract(json,'$.kind') IN (${kinds.map(() => '?').join(',')}) LIMIT 1`);
@@ -59,21 +69,24 @@ export const workspaceSection = <T>(
       const entries = caches.get(board) ?? new Map<boolean, SectionCache<T>>();
       caches.set(board, entries);
       const cached = entries.get(deferDetails);
+      const current = cached?.version === version ? cached : undefined;
       if (
-        cached?.version === version &&
-        (cached.cursor === head || !changed(board.db).get(cached.cursor, head, ...kinds))
+        current &&
+        (current.cursor === head || !changed(board.db).get(current.cursor, head, ...kinds))
       ) {
-        cached.cursor = head;
-        return cached.value;
+        current.cursor = head;
+        return current.value;
       }
-      const value = freeze(build(board, deferDetails));
+      const patched = current && patch?.(board, deferDetails, current.value, current.cursor, head);
+      // Frozen parts are skipped, so freezing a patched value walks only what it read again.
+      const value = freeze((patched ?? build(board, deferDetails)) as T);
       entries.set(deferDetails, { cursor: head, version, value });
       return value;
     });
   };
 };
 
-export const cachedWorkspaceCards = workspaceSection(['card'], workspaceCards);
+export const cachedWorkspaceCards = workspaceSection(['card'], workspaceCards, patchWorkspaceCards);
 export const cachedWorkspaceChatRequests = workspaceSection(
   ['chat_request', 'conversation'],
   workspaceChatRequests,

@@ -19,7 +19,7 @@ export const ConfirmBrief = ({ model }: { model: ReturnType<typeof useApplicatio
         className="-ml-3 justify-self-start"
         variant="ghost"
         size="sm"
-        disabled={model.disabled}
+        disabled={model.saving}
         onClick={model.cancelEditing}
       >
         Cancel editing

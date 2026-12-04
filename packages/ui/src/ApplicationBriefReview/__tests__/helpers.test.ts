@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   acceptedFiles,
   briefConfirmationBlocker,
+  cardVersion,
   emptyBrief,
   fieldKind,
   formFindings,
   pageName,
+  readVersion,
   type InspectedField,
 } from '../helpers.ts';
 import type { ContextResponse } from '../types.ts';
+import type { Card } from '@pitchcrew/core';
 
 const loaded: ContextResponse = {
   sourceRevision: 'source-1',
@@ -16,7 +19,26 @@ const loaded: ContextResponse = {
   flagged: [],
   form: null,
   formCurrent: false,
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  formAssessmentId: null,
 };
+
+describe('brief read version', () => {
+  it('tells apart writes in the same millisecond that change the brief', () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    const confirmed = { revision: 2, confirmedRevision: 2, confirmedAt: at };
+    const read = { ...loaded, updatedAt: at, context: confirmed } as unknown as ContextResponse;
+    const card = (applicationContext: unknown) =>
+      ({ updatedAt: at, applicationContext }) as unknown as Card;
+    expect(readVersion(read)).toBe(cardVersion(card(confirmed)));
+    // A posting edit in the same millisecond clears the brief; a new confirmation revises it.
+    expect(readVersion(read)).not.toBe(cardVersion(card(null)));
+    expect(readVersion(read)).not.toBe(cardVersion(card({ ...confirmed, revision: 3 })));
+    expect(readVersion({ ...read, formAssessmentId: 'form-2' })).not.toBe(
+      cardVersion(card(confirmed)),
+    );
+  });
+});
 
 describe('brief confirmation blocker', () => {
   it('waits for the brief and active work before anything else', () => {

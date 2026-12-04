@@ -200,8 +200,8 @@
   font-weight: 400;
   color: var(--muted);
 }
-.detail-job > * + *,
-.detail-activity > * + * {
+.detail-job > :where(:not(:first-child)),
+.detail-activity > :where(:not(:first-child)) {
   margin-top: 24px;
 }
 /* Every tab starts on the same 4px text edge as the ledger and Activity rows; hairlines stay full. */
@@ -320,7 +320,7 @@
 .card-details-panel .detail-section-body [data-slot='accordion-content'][hidden] {
   padding: 0;
 }
-.detail-application > * + * {
+.detail-application > :where(:not(:first-child)) {
   margin-top: 16px;
 }
 .detail-packet-fit {

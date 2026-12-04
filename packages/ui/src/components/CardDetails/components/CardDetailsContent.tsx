@@ -3,21 +3,14 @@ import { EditOpportunity } from '@/App/constants.ts';
 import { Button } from '@pitchcrew/design-system/button';
 import { DiscardChanges } from '@/components/DiscardChanges/index.tsx';
 import { useCardDetails } from '../hooks/useCardDetails.ts';
-import type { CardDetailsProps, PacketFolder } from '../types.ts';
+import type { CardDetailsContentProps } from '../types.ts';
 import { JobSheet } from './JobSheet.tsx';
 import { JobSummary } from './JobSummary.tsx';
 import { JobTabs } from './JobTabs.tsx';
 import { JobActions } from './JobActions.tsx';
 
-export const CardDetailsContent = (
-  props: CardDetailsProps & {
-    sourceCurrent: boolean;
-    sourceError: string;
-    retrySource: () => void;
-    packetFolder: PacketFolder;
-  },
-) => {
-  const model = useCardDetails(props, props.sourceCurrent);
+export const CardDetailsContent = (props: CardDetailsContentProps) => {
+  const model = useCardDetails(props);
   return (
     <JobSheet onClose={model.onClose} comparing={model.comparing}>
       <div className="job-details-reading">

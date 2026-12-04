@@ -8,7 +8,6 @@ export const useCardSource = (card: Card, compact: boolean) => {
     id: string;
     updatedAt: string;
     description: string;
-    sourceHtml?: string;
   } | null>(null);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
@@ -23,7 +22,6 @@ export const useCardSource = (card: Card, compact: boolean) => {
             id: result.id,
             updatedAt: result.updatedAt,
             description: result.description,
-            sourceHtml: result.sourceHtml,
           });
         }
       })
@@ -35,10 +33,7 @@ export const useCardSource = (card: Card, compact: boolean) => {
   }, [compact, card.id, card.updatedAt, attempt]);
   const ready = !compact || source?.id === card.id;
   return {
-    card:
-      compact && source?.id === card.id
-        ? { ...card, description: source.description, sourceHtml: source.sourceHtml }
-        : card,
+    card: compact && source?.id === card.id ? { ...card, description: source.description } : card,
     ready,
     current: !compact || (source?.id === card.id && source.updatedAt === card.updatedAt),
     error,
