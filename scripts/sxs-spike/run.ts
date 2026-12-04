@@ -135,9 +135,14 @@ const closeApps = async () => {
   for (const entry of await electronProcesses()) await killTree(entry.ProcessId);
   await waitFor('app processes to exit', async () => !(await electronProcesses()).length, 60_000);
 };
-const stopTask = async () => {
-  await exec(schtasks, ['/End', '/TN', 'Pitchcrew']);
-  await waitForNoDaemon(60_000);
+/** Stops the login task's daemon as the update handoff does: end the task, then its daemon. */
+const stopTask = async (cli = forwarder, runtime = bun) => {
+  const stop = await exec(runtime, [...flags, cli, 'service', 'stop']);
+  await waitForNoDaemon(60_000).catch(async (error: unknown) => {
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)} service stop ${stop.code}: ${(stop.stderr || stop.stdout).slice(-500)}; answering ${JSON.stringify(await health(500))}; daemons ${JSON.stringify((await daemonProcesses()).map((entry) => entry.CommandLine))}`,
+    );
+  });
 };
 
 const readState = (): VersionsState | null => {
@@ -487,14 +492,15 @@ await record('T6', 'A trial whose daemon exits before the board rolls back to B'
     'C1 started',
     120_000,
   );
-  await event(
+  const rollback = await event(
     started,
     (entry) => entry.event === 'rolled-back' && entry.version === '1.92.0',
     'rollback',
     400_000,
   );
+  // B's first launch in this scenario was usable too; wait for the restarted one.
   const usable = await event(
-    started,
+    rollback.at,
     (entry) => entry.event === 'usable' && entry.version === '1.91.0',
     'B usable again',
     400_000,
@@ -728,7 +734,7 @@ await record(
     const legacyTask = await taskXml();
     await writeFile(join(evidence, 'task-1.3.0.xml'), legacyTask);
     // The 1.3.x handoff stops the task, then electron-updater starts the installer this way.
-    await stopTask();
+    await stopTask(legacyCli, legacyBun);
     let sawUpdateOld = false;
     let polling = true;
     const poll = (async () => {
