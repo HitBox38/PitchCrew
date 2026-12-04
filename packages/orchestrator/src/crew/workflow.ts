@@ -11,6 +11,7 @@ import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
 import { newerPacketReason } from './queue/packet-version.ts';
 import { assertSubmitterExport } from './queue/submitter.ts';
 import { ensureQueue, patchQueue, runLane } from './queue/state.ts';
+import { abortRunChains, findEntity, tasksWithStatus } from './queue/queries.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { documentReviewCycle } from '../quality/repair.ts';
 import { guideForRun, finishWritingCorrection } from '../quality/writing.ts';
@@ -516,9 +517,7 @@ export const cancelRun = (context: CrewContext, id: string): void => {
   const controller = context.controllers.get(parentId);
   if (!controller) throw new Error('This run is no longer active.');
   const lane = runLane(context, reviewRun);
-  const queue = context.board
-    .list<import('@pitchcrew/core').WorkQueue>('work_queue')
-    .find((q) => q.id === lane);
+  const queue = findEntity<import('@pitchcrew/core').WorkQueue>(context, 'work_queue', lane);
   if (queue && !queue.id.startsWith('routine:'))
     patchQueue(context, queue.id, { paused: true, pauseKind: 'user', reason: 'Paused by you.' });
   controller.abort();
@@ -532,16 +531,9 @@ export const cancelRun = (context: CrewContext, id: string): void => {
     },
     'The run chain was stopped by the user.',
   );
-  for (const sibling of context.board
-    .list<Run>('run')
-    .filter((r) => (r.rootRunId ?? r.id) === rootRunId)) {
-    context.controllers.get(sibling.id)?.abort();
-    context.streamingMessages.delete(sibling.id);
-  }
+  abortRunChains(context, new Set([rootRunId]));
   context.publishChat();
-  for (const task of context.board
-    .list<AgentTask>('task')
-    .filter((t) => t.rootRunId === rootRunId && t.status === 'queued'))
+  for (const task of tasksWithStatus(context, ['queued']).filter((t) => t.rootRunId === rootRunId))
     context.board.record(
       'task',
       { ...task, status: 'cancelled', error: 'The run chain was stopped by the user.' },

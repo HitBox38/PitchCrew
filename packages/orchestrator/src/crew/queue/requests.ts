@@ -106,9 +106,8 @@ export const requestProblem = async (
   context: CrewContext,
   request: ChatRequest,
 ): Promise<string> => {
-  const thread = context.board
-    .list<Conversation>('conversation')
-    .find((c) => c.id === request.threadId);
+  const stored = findEntity<Conversation>(context, 'conversation', request.threadId);
+  const thread = stored?.deletedAt == null ? stored : undefined;
   if (!thread) return 'This conversation was deleted.';
   const queue = ensureQueue(context, thread.id, request.rootRunId);
   if (queue.paused) return queue.reason || 'Queue paused.';
@@ -119,7 +118,7 @@ export const requestProblem = async (
       : undefined;
   let preparingBrief = false;
   for (const delivery of request.deliveries.filter((d) => d.status === 'queued')) {
-    const role = context.board.list<Role>('role').find((r) => r.id === delivery.roleId);
+    const role = findEntity<Role>(context, 'role', delivery.roleId);
     if (!role || role.retiredAt || !role.enabled) return 'Enable the assigned agent in Crew.';
     const config =
       request.boardAction || request.routine

@@ -6,9 +6,9 @@ import {
   type AgentTask,
   type Card,
   type ChatRequest,
-  type Run,
   type WorkQueue,
 } from '@pitchcrew/core';
+import { runsWithStatus } from '@pitchcrew/board';
 import type { CrewContext } from '../types.ts';
 import { assertSubmitterExport } from './submitter.ts';
 import { refreshRound, taskAwaitsRecovery } from '../delegation-rounds.ts';
@@ -74,11 +74,7 @@ export const updateQueue = (context: CrewContext, id: string, data: unknown) => 
       });
     })();
   } else if (input.action === 'move') {
-    if (
-      context.board
-        .list<Run>('run')
-        .some((r) => r.status === 'running' && runLane(context, r) === id)
-    )
+    if (runsWithStatus(context.board, ['running']).some((r) => runLane(context, r) === id))
       throw new Error('Running queues cannot be reordered.');
     const queues = context.board
       .list<WorkQueue>('work_queue')
@@ -117,9 +113,9 @@ export const updateQueue = (context: CrewContext, id: string, data: unknown) => 
       ...(paused ? {} : { order: nextOrder(context) }),
     });
     if (input.action === 'stop') {
-      for (const run of context.board
-        .list<Run>('run')
-        .filter((r) => r.status === 'running' && runLane(context, r) === id))
+      for (const run of runsWithStatus(context.board, ['running']).filter(
+        (r) => runLane(context, r) === id,
+      ))
         if (context.controllers.has(run.id)) context.cancelRun(run.id);
     }
     if (!paused) {

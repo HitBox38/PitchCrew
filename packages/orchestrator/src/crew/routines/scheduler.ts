@@ -7,7 +7,8 @@ import {
 } from '../queue/submitter.ts';
 import { reportDrainFailure } from '../queue/drain-failure.ts';
 import { unsettledChatRequests } from '../queue/queries.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { snapshotRevision } from '../snapshot-revision.ts';
 import { saveRequest } from '../conversation-queue.ts';
 import { activeQueues, concurrency } from '../queue/state.ts';
 import { runLifecycle, taskLifecycle, type ChatRequest } from '@pitchcrew/core';
@@ -20,23 +21,96 @@ import type { CrewContext } from '../types.ts';
 import { nextOccurrence } from './schedule.ts';
 import { routines } from './index.ts';
 
+/** Checks at once, so overdue work starts on arming, then every second. */
 export const startScheduler = (context: CrewContext): void => {
   if (context.schedulerTimer || context.closing) return;
-  context.schedulerTimer = setInterval(() => {
-    void tickRoutines(context).catch((error) => reportDrainFailure(context, 'scheduler', error));
-  }, 1000);
+  const check = () => {
+    void schedulerCheck(context).catch((error) => reportDrainFailure(context, 'scheduler', error));
+  };
+  context.schedulerTimer = setInterval(check, 1000);
   context.schedulerTimer.unref();
+  check();
 };
 
-export const tickRoutines = async (context: CrewContext, now = new Date()): Promise<void> => {
+const safetyInterval = 60_000;
+interface SchedulerGate {
+  checking: boolean;
+  lastRevision?: string;
+  lastPassAt?: number;
+  nextDeadline?: number;
+}
+const gates = new WeakMap<CrewContext, SchedulerGate>();
+
+/**
+ * Admission inputs: the board, runtime and in-memory state that can unblock queued work. The
+ * authentication holds in effect are taken before the pass, so one that ends during it, or later,
+ * changes the next check's revision.
+ */
+const schedulerRevision = async (context: CrewContext): Promise<string> =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        await snapshotRevision(context, { live: false }),
+        [...context.configuring],
+        context.profileWriting,
+        context.runtimeMaintenance.authenticationHolds(),
+      ]),
+    )
+    .digest('hex');
+
+/**
+ * Runs a scheduler pass only when an input changed, a routine comes due or its window ends, an
+ * interrupted runtime update is recovering, or a minute passed. Deadlines after the last pass's
+ * start are kept, so one that crossed during a long pass gets a pass right after it.
+ */
+export const schedulerCheck = async (context: CrewContext, now = new Date()): Promise<void> => {
+  const gate = gates.get(context) ?? { checking: false };
+  gates.set(context, gate);
+  if (gate.checking || context.scheduling) return;
+  gate.checking = true;
+  try {
+    const time = now.getTime();
+    const due =
+      gate.lastPassAt === undefined ||
+      (gate.nextDeadline !== undefined && gate.nextDeadline <= time) ||
+      context.runtimeMaintenance.recovering ||
+      time - gate.lastPassAt >= safetyInterval;
+    // A revision that cannot be computed runs the pass and records nothing to compare against.
+    const revision = await schedulerRevision(context).catch(() => undefined);
+    if (!due && revision !== undefined && revision === gate.lastRevision) return;
+    if (!(await tickRoutines(context, now))) return;
+    gate.lastRevision = revision;
+    gate.lastPassAt = time;
+    // A routine still due after this pass was postponed; the pass closes it once `endsAt < now`.
+    const upcoming = routines(context)
+      .filter((routine) => routine.enabled && !routine.deletedAt && routine.nextRunAt)
+      .map((routine) => {
+        const due = Date.parse(routine.nextRunAt!);
+        return due > time || !routine.endsAt ? due : Date.parse(routine.endsAt) + 1;
+      })
+      .filter((at) => at > time);
+    gate.nextDeadline = upcoming.length ? Math.min(...upcoming) : undefined;
+  } finally {
+    gate.checking = false;
+  }
+};
+
+/**
+ * Returns whether the pass ran; it does not while closing, initializing, waiting for the first
+ * runtime check or already scheduling. Its end changes the revision, so the next check runs a pass.
+ */
+export const tickRoutines = async (context: CrewContext, now = new Date()): Promise<boolean> => {
   if (context.closing || context.initializing || context.runtimesPending || context.scheduling)
-    return;
+    return false;
   context.scheduling = true;
   try {
     context.runtimeMaintenance.pruneLimits();
     await context.runtimeMaintenance.recover();
+    // A tick's own task drain starts the conversation drain when it finishes. A drain already in
+    // flight only records another pass, so the tick examines conversation requests itself.
+    const busy = context.draining;
     await context.drainTasks();
-    await drainConversationQueue(context);
+    if (busy) await drainConversationQueue(context);
     for (const candidate of routines(context).sort(
       (a, b) => Date.parse(a.nextRunAt ?? a.createdAt) - Date.parse(b.nextRunAt ?? b.createdAt),
     )) {
@@ -231,4 +305,5 @@ export const tickRoutines = async (context: CrewContext, now = new Date()): Prom
   } finally {
     context.scheduling = false;
   }
+  return true;
 };

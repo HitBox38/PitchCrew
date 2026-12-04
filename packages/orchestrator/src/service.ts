@@ -267,8 +267,8 @@ export class CrewService {
   runtimeRecommendation = (id: RoleId) => {
     return runtimeRecommendation(this.context, id);
   };
-  snapshotRevision = (): Promise<string> => {
-    return snapshotRevision(this.context);
+  snapshotRevision = (options?: { live?: boolean }): Promise<string> => {
+    return snapshotRevision(this.context, options);
   };
   snapshot = (options?: SnapshotOptions): Promise<Snapshot> => {
     return this.context.snapshot(options);
@@ -285,7 +285,7 @@ export class CrewService {
   startScheduler = (): void => {
     startScheduler(this.context);
   };
-  tickRoutines = (now?: Date): Promise<void> => {
+  tickRoutines = (now?: Date): Promise<boolean> => {
     return tickRoutines(this.context, now);
   };
   skills = (roleId?: RoleId): Skill[] => {

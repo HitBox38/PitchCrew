@@ -46,16 +46,21 @@ export const workspaceMessages = (board: Board): WorkspaceMessages => {
     notificationMessages.push(board.get<ChatMessage>('message', row.id));
     if (notificationMessages.length === 100) break;
   }
-  const event = board.db.prepare('SELECT max(id) AS id FROM events').get() as { id: number };
-  const changes = board.db.prepare('SELECT total_changes() AS n').get() as { n: number };
   return {
     messages,
     notificationMessages,
     messageHistory: {
-      revision: `${event.id}:${changes.n}:${board.db.pragma('data_version', { simple: true })}`,
+      revision: messageHistoryRevision(board),
       threads: Object.fromEntries(
         rows.map((row) => [row.thread, { count: row.count, incomingAt: row.incomingAt }]),
       ),
     },
   };
+};
+
+/** Open transcripts refetch when this changes, including delivery, run and task changes. */
+export const messageHistoryRevision = (board: Board): string => {
+  const event = board.db.prepare('SELECT max(id) AS id FROM events').get() as { id: number };
+  const changes = board.db.prepare('SELECT total_changes() AS n').get() as { n: number };
+  return `${event.id}:${changes.n}:${board.db.pragma('data_version', { simple: true })}`;
 };
