@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assertDataDirectoryOutsideRepository } from '../src/data-directory.ts';
+import {
+  assertDataDirectoryOutsideInstall,
+  assertDataDirectoryOutsideRepository,
+} from '../src/data-directory.ts';
 
 const root = resolve('fictional-workspace', 'repository');
 
@@ -59,5 +62,26 @@ describe('physical application data directory boundary', () => {
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
+  });
+});
+
+describe('installation data directory boundary', () => {
+  const install = resolve('fictional-drive', 'Pitchcrew');
+  const resources = join(install, 'resources');
+
+  it.each([
+    ['inside a version', join(resources, 'versions', '1.0.0', 'data')],
+    ['beside the resources', join(install, 'data')],
+    ['in the folder an update sets aside', join(`${install}.update-old`, 'data')],
+  ])('rejects a home %s', (_name, directory) => {
+    expect(() => assertDataDirectoryOutsideInstall(resources, directory)).toThrow(
+      'PITCHCREW_HOME must be outside the Pitchcrew installation folder.',
+    );
+  });
+
+  it('accepts a sibling sharing the installation name prefix', () => {
+    expect(() =>
+      assertDataDirectoryOutsideInstall(resources, resolve(install, '..', 'Pitchcrew Data')),
+    ).not.toThrow();
   });
 });

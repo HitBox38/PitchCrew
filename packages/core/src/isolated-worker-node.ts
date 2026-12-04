@@ -1,20 +1,23 @@
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Locate genuine Node for bounded V8 workers and Node-owned npm installations. */
 export const nodeExecutable = (): string => {
   const override = process.env.PITCHCREW_NODE_EXECUTABLE || undefined;
   if (override && !isAbsolute(override))
     throw new Error('PITCHCREW_NODE_EXECUTABLE must be an absolute path to Node.js.');
-  const bundled = join(
-    dirname(dirname(process.execPath)),
-    'node',
-    process.platform === 'win32' ? 'node.exe' : 'node',
-  );
-  const candidate =
-    override ??
-    (existsSync(bundled) ? bundled : !process.versions.bun ? process.execPath : pathNode());
+  const name = process.platform === 'win32' ? 'node.exe' : 'node';
+  // The bundled runtime's own Node (`dist/../node`), else one beside Bun: a versioned Windows
+  // payload keeps its Node while the installation's stable shell holds Bun.
+  const bundled = [
+    ...(process.env.PITCHCREW_BUNDLE
+      ? [fileURLToPath(new URL(`../node/${name}`, import.meta.url))]
+      : []),
+    join(dirname(dirname(process.execPath)), 'node', name),
+  ].find((path) => existsSync(path));
+  const candidate = override ?? bundled ?? (!process.versions.bun ? process.execPath : pathNode());
   let executable: string;
   let signature: string;
   try {

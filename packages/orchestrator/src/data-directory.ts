@@ -24,7 +24,11 @@ const physicalPath = (path: string): string => {
 };
 
 /** Keep mutable application data outside the repository, including filesystem aliases. */
-export const assertDataDirectoryOutsideRepository = (root: string, directory: string): void => {
+export const assertDataDirectoryOutsideRepository = (
+  root: string,
+  directory: string,
+  boundaryMessage = 'PITCHCREW_HOME must be outside the repository.',
+): void => {
   if (!isOutside(root, directory)) throw new Error(boundaryMessage);
   let physicalRoot: string;
   let physicalDirectory: string;
@@ -37,4 +41,16 @@ export const assertDataDirectoryOutsideRepository = (root: string, directory: st
   if (!isOutside(physicalRoot, physicalDirectory)) throw new Error(boundaryMessage);
 };
 
-const boundaryMessage = 'PITCHCREW_HOME must be outside the repository.';
+/**
+ * Updates replace versions and move the installation's resources aside, so data inside the
+ * installation, or its update-old sibling, would leave with an old version.
+ */
+export const assertDataDirectoryOutsideInstall = (resources: string, directory: string): void => {
+  const install = dirname(resolve(resources));
+  for (const root of [install, `${install}.update-old`])
+    assertDataDirectoryOutsideRepository(
+      root,
+      directory,
+      'PITCHCREW_HOME must be outside the Pitchcrew installation folder. Move the data folder elsewhere and set PITCHCREW_HOME to it.',
+    );
+};

@@ -45,6 +45,12 @@ windowsTest(
       `${root}\\resources\\runtime\\bun\\bun.exe`,
       `${root}-downloads\\resources\\runtime\\bun\\bun.exe`,
       `${root}\\resources\\runtime\\bun-backup\\bun.exe`,
+      `${root}\\resources\\versions\\1.2.0\\runtime\\node\\node.exe`,
+      `${root}\\resources\\browsers\\chromium-1200\\chrome-win64\\chrome.exe`,
+      `${root}\\resources\\versions\\1.2.0\\runtime\\node\\other.exe`,
+      `${root}\\resources\\versions\\1.2.0\\extra\\runtime\\node\\node.exe`,
+      `${root}-downloads\\resources\\browsers\\chrome.exe`,
+      `${root}\\resources\\browsers-old\\chrome.exe`,
     ];
     const { stdout } = await execute(
       powershell,
@@ -65,7 +71,7 @@ windowsTest(
         },
       },
     );
-    expect(JSON.parse(stdout)).toEqual([1, 2, 3, 12, 13]);
+    expect(JSON.parse(stdout)).toEqual([1, 2, 3, 12, 13, 16, 17]);
   },
 );
 

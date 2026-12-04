@@ -36,10 +36,24 @@ jobs:
       - name: Verify and stage release assets
         run: |
           mkdir assets
-          find release -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.zip' -o -name 'latest-*.yml' -o -name '*.blockmap' \) -exec cp {} assets/ \;
+          find release -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.zip' -o -name 'latest-*.yml' -o -name '*.blockmap' -o -name '*-runtime.tar.gz' -o -name '*-runtime.json' \) -exec cp {} assets/ \;
           cd assets
           test "$(find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) | wc -l)" -eq 5
           test "$(find . -maxdepth 1 -name '*.zip' | wc -l)" -eq 2
+          # The Windows side-by-side runtime: exactly one archive whose manifest names it and its SHA-512.
+          test "$(find . -maxdepth 1 -name '*-runtime.tar.gz' | wc -l)" -eq 1
+          runtime=$(basename "$(find . -maxdepth 1 -name '*-runtime.json')")
+          archive=$(jq -r .file "$runtime")
+          test "$archive" = "${runtime%.json}.tar.gz"
+          test "$(jq -r .sha512 "$runtime")" = "$(openssl dgst -sha512 -binary "$archive" | base64 -w0)"
+          test "$(jq -r .size "$runtime")" = "$(stat -c %s "$archive")"
+          # The pair belongs to this build: its commit, and the version and architecture of its installer.
+          test "$(jq -r .commit "$runtime")" = "$BUILD_SHA"
+          test "$(jq -r .shell.arch "$runtime")" = x64
+          runtime_version=$(jq -r .version "$runtime")
+          test "$runtime" = "Pitchcrew-$runtime_version-win-x64-runtime.json"
+          test -f "Pitchcrew-$runtime_version-win-x64.exe"
+          grep -qx "version: $runtime_version" latest-x64.yml
           for manifest in latest-x64.yml latest-x64-linux.yml latest-arm64-mac.yml latest-x64-mac.yml; do
             test -s "$manifest"
           done
@@ -73,7 +87,7 @@ jobs:
 
           SHA256SUMS contains the installer checksums. Board and profile data stay in the user's existing ~/.pitchcrew folder.
 
-          Windows and Linux users with updater-enabled builds can download in the app, then confirm installation and restart. Unsigned Mac builds use the manual .dmg installation. Update manifests and blockmaps are included for the in-app updater.
+          Windows and Linux users with updater-enabled builds can download in the app, then confirm installation and restart. Unsigned Mac builds use the manual .dmg installation. Update manifests and blockmaps are included for the in-app updater, and the Windows runtime archive with its manifest for side-by-side updates.
           EOF
             gh release create "$tag" --target "$BUILD_SHA" --draft \
               --title "Pitchcrew $version" --notes-file release-notes.md "${notes_args[@]}"

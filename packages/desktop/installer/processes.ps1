@@ -27,9 +27,13 @@ function Select-PitchcrewProcesses($Processes, [string[]] $Directories, [string]
     foreach ($root in $roots) {
       # Match only shipped executables. A download, uninstaller or sibling directory is not the app.
       $app = $path.Equals($root + $Executable, [StringComparison]::OrdinalIgnoreCase)
-      $node = $path.Equals($root + 'resources\runtime\node\node.exe', [StringComparison]::OrdinalIgnoreCase)
-      $bun = $path.Equals($root + 'resources\runtime\bun\bun.exe', [StringComparison]::OrdinalIgnoreCase)
-      $browser = $path.StartsWith($root + 'resources\runtime\browsers\', [StringComparison]::OrdinalIgnoreCase) -and
+      $relative = if ($path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $path.Substring($root.Length) } else { '' }
+      # Versioned installations keep Node in each version's runtime and share one Chromium folder.
+      $node = $relative -eq 'resources\runtime\node\node.exe' -or
+        $relative -match '^resources\\versions\\[^\\]+\\runtime\\node\\node\.exe$'
+      $bun = $relative -eq 'resources\runtime\bun\bun.exe'
+      $browser = ($relative.StartsWith('resources\runtime\browsers\', [StringComparison]::OrdinalIgnoreCase) -or
+        $relative.StartsWith('resources\browsers\', [StringComparison]::OrdinalIgnoreCase)) -and
         $name -in $browserExecutables
       if ($app -or $node -or $bun -or $browser) { $entry; break }
     }

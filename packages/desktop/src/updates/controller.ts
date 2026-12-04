@@ -14,10 +14,24 @@ export interface UpdateDriver {
   on(event: 'error', listener: (value: Error) => void): unknown;
 }
 
+/** Windows side-by-side updates; the installer path stays for everything this cannot take. */
+export interface SideBySideUpdates {
+  /** Whether this release can be staged beside the running version. */
+  accepts(version: string): Promise<boolean>;
+  /** Downloads, checks and unpacks it, reporting each step from 0 to 1. */
+  stage(
+    version: string,
+    progress: (step: 'downloading' | 'verifying' | 'staging', fraction: number) => void,
+  ): Promise<void>;
+  /** Starts the staged version as a trial; the app restarts into it. */
+  switch(version: string): void;
+}
+
 export interface UpdateDependencies {
   version: string;
   disabledReason: string | null;
   driver: UpdateDriver | null;
+  sideBySide?: SideBySideUpdates | null;
   emit(state: DesktopUpdateState): void;
   confirm(version: string): Promise<boolean>;
   prepare(version: string): Promise<void>;
@@ -38,6 +52,7 @@ export const createDesktopUpdater = (deps: UpdateDependencies) => {
     message: deps.disabledReason ?? 'Check for a newer Pitchcrew version.',
   };
   let busy = false;
+  let staged: string | null = null;
   let recovering = false;
   let recovery: Promise<void> | null = null;
   const set = (patch: Partial<DesktopUpdateState>) => {
@@ -120,7 +135,14 @@ export const createDesktopUpdater = (deps: UpdateDependencies) => {
         const version = state.availableVersion;
         set({ status: 'downloading', downloadPercent: 0, message: 'Downloading update…' });
         try {
-          await deps.driver!.downloadUpdate();
+          if (deps.sideBySide && (await deps.sideBySide.accepts(version).catch(() => false))) {
+            await deps.sideBySide.stage(version, (step, fraction) => {
+              const downloadPercent = Math.max(0, Math.min(100, Math.floor(fraction * 100)));
+              if (state.status !== step || state.downloadPercent !== downloadPercent)
+                set({ status: step, downloadPercent, message: stepMessages[step] });
+            });
+            staged = version;
+          } else await deps.driver!.downloadUpdate();
           set({
             status: 'downloaded',
             downloadedVersion: version,
@@ -143,11 +165,18 @@ export const createDesktopUpdater = (deps: UpdateDependencies) => {
           prepared = true;
           await deps.prepare(state.downloadedVersion);
           deps.installing();
-          deps.driver!.quitAndInstall(true, true);
+          if (staged === state.downloadedVersion) deps.sideBySide!.switch(staged);
+          else deps.driver!.quitAndInstall(true, true);
         } catch {
           if (prepared) await recoverInstallation();
           else failure('install the update');
         }
       }),
   };
+};
+
+const stepMessages = {
+  downloading: 'Downloading update…',
+  verifying: 'Checking the download…',
+  staging: 'Preparing the update…',
 };

@@ -33,7 +33,7 @@ bun run mcp enable --write
 bun run mcp config
 ```
 
-Copy the printed JSON into your agent app's MCP configuration and reconnect its Pitchcrew server. The generated command uses absolute paths for Bun and the CLI, so the client can launch it from any directory. Keep that checkout and Bun installation available; regenerate the configuration after moving them. Access is disabled until you run `enable`. For read-only access, use `bun run mcp enable` without `--write`.
+Copy the printed JSON into your agent app's MCP configuration and reconnect its Pitchcrew server. The generated command uses absolute paths for Bun and the CLI, so the client can launch it from any directory. Keep that checkout and Bun installation available; regenerate the configuration after moving them. The installed app's configuration (Settings > Accounts > Local agent apps) names the installation's `resources/runtime` Bun and CLI; on Windows those belong to the stable shell, so a configuration keeps working across side-by-side updates (see [App updates](app-updates.md#side-by-side-updates-on-windows)). Access is disabled until you run `enable`. For read-only access, use `bun run mcp enable` without `--write`.
 
 For a different workspace or daemon port, use matching values for enabling and configuration:
 

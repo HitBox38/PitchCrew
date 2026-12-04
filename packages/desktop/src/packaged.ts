@@ -1,6 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import type { DaemonBootPhase } from '@pitchcrew/core/desktop-startup';
 import { join } from 'node:path';
+import { bootstrapInfo, payloadRoot } from '@pitchcrew/orchestrator/install-versions';
 
 /** A launcher startup step, checked before it reaches the startup page. */
 const bootPhase = (message: Record<string, unknown>): DaemonBootPhase | undefined => {
@@ -19,14 +20,30 @@ const bootPhase = (message: Record<string, unknown>): DaemonBootPhase | undefine
   };
 };
 
+/**
+ * A versioned Windows install runs its payload with the shell's stable Bun and the shared Chromium;
+ * other installs keep everything in `resources/runtime`.
+ */
+export const packagedLayout = (resources: string) => {
+  const info = bootstrapInfo();
+  const shell = join(resources, 'runtime');
+  return info
+    ? {
+        runtime: payloadRoot(resources, info.version),
+        shell,
+        browsers: join(resources, 'browsers'),
+      }
+    : { runtime: shell, shell, browsers: join(shell, 'browsers') };
+};
+
 export const startPackagedDaemon = async (
   resources: string,
   onPhase: (phase: DaemonBootPhase) => void = () => {},
 ) => {
-  const runtime = join(resources, 'runtime');
+  const { runtime, shell, browsers } = packagedLayout(resources);
   // The bundled launcher; its daemon runs dist/cli.js from the same flat bundle.
   launcher = fork(join(runtime, 'dist/launcher.js'), [], {
-    execPath: join(runtime, 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun'),
+    execPath: join(shell, 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun'),
     execArgv: ['--no-env-file', '--no-install'],
     cwd: runtime,
     windowsHide: true,
@@ -37,7 +54,7 @@ export const startPackagedDaemon = async (
         'node',
         process.platform === 'win32' ? 'node.exe' : 'node',
       ),
-      PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'browsers'),
+      PLAYWRIGHT_BROWSERS_PATH: browsers,
     },
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });

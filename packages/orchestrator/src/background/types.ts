@@ -36,6 +36,8 @@ export interface ServiceSpec {
   node: string;
   /** The orchestrator CLI entry point. */
   cli: string;
+  /** The built UI the daemon serves; defaults to the repository's. */
+  ui?: string;
   /** The user's home folder. */
   home: string;
   /** Linux: XDG_CONFIG_HOME or ~/.config. */

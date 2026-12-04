@@ -44,7 +44,11 @@ export const createBackgroundService = (spec: ServiceSpec, host: ServiceHost) =>
 
   const assertInstallable = async () => {
     const path = pathFor(spec.platform);
-    if (!(await host.readFile(path.join(spec.repository, 'packages', 'ui', 'dist', 'index.html'))))
+    if (
+      !(await host.readFile(
+        spec.ui ?? path.join(spec.repository, 'packages', 'ui', 'dist', 'index.html'),
+      ))
+    )
       throw new Error(
         'Build the UI first with bun run build. The background service runs the production daemon.',
       );

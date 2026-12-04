@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { isProcessAlive, probeDaemon } from './lock.ts';
+import { payloadRoot } from '../install-layout.ts';
 import { cliEntry, repositoryRoot, type DaemonSettings } from './settings.ts';
 import type { CommandResult, ServiceHost, ServiceSpec } from './types.ts';
 
@@ -38,6 +39,7 @@ export const currentServiceSpec = (
     repository: repositoryRoot.replace(/[\\/]+$/, ''),
     node: process.execPath,
     cli: cliEntry,
+    ui: join(payloadRoot, 'packages', 'ui', 'dist', 'index.html'),
     home,
     configHome:
       env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME)

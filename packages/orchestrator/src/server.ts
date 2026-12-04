@@ -37,6 +37,7 @@ import { registerPacketRulesRoutes } from './http/routes/packet-rules.ts';
 import { registerUi } from './http/ui.ts';
 import { registerBackgroundServiceRoutes } from './http/routes/background-service.ts';
 import { CrewService, ensureDirectory } from './service.ts';
+import { markBoardOpened } from './install-layout.ts';
 import { acquireDaemonLock, type LockChecks } from './background/lock.ts';
 import type { DaemonBoot } from './boot.ts';
 import metadata from '../../../package.json' with { type: 'json' };
@@ -115,6 +116,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   // Loading the server module and opening the board both block; give health a turn between them.
   if (boot) await new Promise((resolve) => setTimeout(() => setImmediate(resolve), 0));
   if (boot?.cancelled()) throw new Error('Pitchcrew is stopping.');
+  markBoardOpened();
   const service = new CrewService(
     options.directory,
     url,

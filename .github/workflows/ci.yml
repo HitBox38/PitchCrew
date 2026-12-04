@@ -234,6 +234,8 @@ jobs:
             dist/releases/*.zip
             dist/releases/*.yml
             dist/releases/*.blockmap
+            dist/releases/*-runtime.tar.gz
+            dist/releases/*-runtime.json
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -254,6 +256,8 @@ jobs:
             dist/releases/*.zip
             dist/releases/*.yml
             dist/releases/*.blockmap
+            dist/releases/*-runtime.tar.gz
+            dist/releases/*-runtime.json
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
