@@ -4,6 +4,8 @@ Rules for contributors and coding agents. If a change makes anything here false,
 
 New events use the current version (`currentEventVersion` in `packages/core/src/events.ts`). Every earlier version stays decodable; never rewrite or delete stored events.
 
+Opening a board stamps SQLite's `user_version` with `currentEventVersion` before anything else is written. A build refuses a board stamped with a higher number, closing it unchanged and naming the newer board format, because it could not decode that build's events; the side-by-side updater never rolls back across that point (see [App updates](app-updates.md#side-by-side-updates-on-windows)). Boards from builds without the stamp read 0 and are stamped on their next open.
+
 The crew's `pitchcrew_get_history` reads an 8 KiB page of event IDs, actors, timestamps, messages and card states, newest first. Pass `nextCursor` as `beforeEventId` for older events. Pass an `eventId` from that card to read a historical field such as `data.feedback` or the full `message`. Long values use the same field paging as `pitchcrew_get_card`. The board retains each complete snapshot.
 
 - Version 42 adds the optional `personalApplicationAnswer` flag to user questions for missing personal facts in ordinary draft and review runs. Versions 1–41 remain decodable.

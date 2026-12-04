@@ -1,4 +1,4 @@
-import type { BoardEvent } from '@pitchcrew/core';
+import { currentEventVersion, type BoardEvent } from '@pitchcrew/core';
 import Database from 'better-sqlite3';
 import { consumeApproval, decideApproval, requestApproval } from './approvals.ts';
 import { createCard, crewMove, hasActiveRun, move, updateCard } from './cards.ts';
@@ -36,6 +36,16 @@ export const createBoardContext = (filename: string): BoardContext => {
 
   context.db.pragma('journal_mode = WAL');
   context.db.pragma('busy_timeout = 5000');
+  // The board keeps the newest event version that opened it; an older build refuses it before
+  // writing, because it cannot decode that version's events.
+  const format = context.db.pragma('user_version', { simple: true }) as number;
+  if (format > currentEventVersion) {
+    context.db.close();
+    throw new Error(
+      `This board was opened by a newer version of Pitchcrew (board format ${format}; this version reads up to ${currentEventVersion}). Install the latest Pitchcrew to open it. Your data stays in its folder.`,
+    );
+  }
+  if (format < currentEventVersion) context.db.pragma(`user_version = ${currentEventVersion}`);
   context.db
     .exec(`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(kind,id));
