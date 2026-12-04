@@ -25,7 +25,7 @@ export const ClayPipeline = ({ filtered, openCard, jobMutations, ...view }: Clay
   if (!data) return null;
   const signals = jobSignals(data);
   const preview = (card: Card) =>
-    pending?.id === card.id && pending.from === card.state ? { ...card, state: pending.to } : card;
+    pending[card.id]?.from === card.state ? { ...card, state: pending[card.id]!.to } : card;
   const cards = filtered.map(preview);
   const all = data.cards.map(preview);
   return (
@@ -43,7 +43,7 @@ export const ClayPipeline = ({ filtered, openCard, jobMutations, ...view }: Clay
         requestDelete={requestDelete}
         className="clay-columns"
         aria-label="Application pipeline"
-        aria-busy={!!pending}
+        aria-busy={Object.keys(pending).length > 0}
         data-dragging={active ? '' : undefined}
       >
         {(active ? dropStages : stages).map((stage) => (

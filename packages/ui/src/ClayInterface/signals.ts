@@ -5,6 +5,7 @@ import { briefRevisionConfirmed } from '../lib/job-step.ts';
 import { browserNeedsAction, packetNeedsAction } from '../lib/inbox.ts';
 import { questionPreview } from '../lib/question-preview.ts';
 import { executingRuns } from '../lib/work-queue.ts';
+import { shareEqual } from '../lib/share-equal.ts';
 import {
   packetDetails,
   packetStage,
@@ -121,7 +122,31 @@ export type JobSignal = { run?: Run; decision?: Decision; asks?: boolean };
 /** Presentation attention, distinct from a packet that is still listed while an agent prepares. */
 export const signalAsks = (signal: JobSignal) => signal.asks ?? !!signal.decision;
 
+/** A job with nothing running or waiting; one shared value so memoized cards compare it. */
+export const noSignal: JobSignal = Object.freeze({});
+
+const signalsBySnapshot = new WeakMap<Snapshot, Map<string, JobSignal>>();
+let previousSignals = new Map<string, JobSignal>();
+
+/**
+ * Each job's run and decision, built once per snapshot (snapshots are replaced, never changed in
+ * place). An unchanged job keeps its previous signal object, so board cards that receive it skip
+ * rendering when a stream frame or refresh changes something else.
+ */
 export const jobSignals = (data: Snapshot) => {
+  let signals = signalsBySnapshot.get(data);
+  if (!signals) {
+    const fresh = buildSignals(data);
+    signals = new Map(
+      [...fresh].map(([id, signal]) => [id, shareEqual(previousSignals.get(id), signal)]),
+    );
+    previousSignals = signals;
+    signalsBySnapshot.set(data, signals);
+  }
+  return signals;
+};
+
+const buildSignals = (data: Snapshot) => {
   const signals = new Map<string, JobSignal>();
   for (const run of executingRuns(data.runs)) {
     if (run.cardId) signals.set(run.cardId, { ...signals.get(run.cardId), run });

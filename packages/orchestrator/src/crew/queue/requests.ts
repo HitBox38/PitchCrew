@@ -20,7 +20,13 @@ import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
 import { relatedConversation } from '../conversations.ts';
 import { findEntity } from './queries.ts';
-import { ensureQueue, queueRequests, queueWaiting, saveRequest } from './state.ts';
+import {
+  ensureQueue,
+  nextRequestOrder,
+  queueRequests,
+  queueWaiting,
+  saveRequest,
+} from './state.ts';
 import { workflowStateSkip } from '../workflow-state.ts';
 export const queueBoardAction = (
   context: CrewContext,
@@ -28,7 +34,8 @@ export const queueBoardAction = (
   onReused?: () => void,
 ): ChatRequest => {
   const request = enqueueBoardAction(context, data, undefined, onReused);
-  void context.drainConversationQueue();
+  // The request is committed; the response goes out before the drain's launch work runs.
+  setImmediate(() => void context.drainConversationQueue());
   return request;
 };
 
@@ -82,10 +89,7 @@ export const enqueueBoardAction = (
     deepReviewOptions: input.deepReviewOptions,
     mode: 'workflow',
     createdAt: new Date().toISOString(),
-    order: Math.max(
-      Date.now(),
-      ...context.board.list<ChatRequest>('chat_request').map((r) => r.order + 1),
-    ),
+    order: nextRequestOrder(context, 'queue'),
     deliveries: [{ roleId: role.id, status: 'queued', runId: null, error: '' }],
   };
   context.board.db.transaction(() => {

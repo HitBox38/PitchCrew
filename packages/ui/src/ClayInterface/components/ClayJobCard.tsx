@@ -27,7 +27,8 @@ export const ClayJobCard = ({ card, signal, data, onOpen, buttonRef }: ClayJobCa
   const working = !!signal.run && !asks;
   // Requested, queued or held work that has no run yet, shown before the request completes.
   const work = useJobWork(card);
-  const waiting = !asks && !signal.run && work.label ? work : null;
+  // A request in flight shows even on a job that asks: its menu has closed, so this is its feedback.
+  const waiting = !signal.run && work.label && (!asks || work.pending) ? work : null;
   const agent = signal.decision?.roleId ?? signal.run?.roleId;
   const line = cardLine(card, signal, data);
   const progress = index !== null && index >= 2 && index <= 4;

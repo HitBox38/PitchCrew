@@ -1,4 +1,4 @@
-import { useJobWork } from '@/components/JobWorkStatus/hooks/useJobWork.ts';
+import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import { LoaderCircle } from 'lucide-react';
 import type { OutcomeActionsProps } from '@/components/CardDetails/types.ts';
 import { Button } from '@pitchcrew/design-system/button';
@@ -15,11 +15,15 @@ import type { CardState } from '@pitchcrew/core';
 import { outcomeTargets } from '../helpers.ts';
 
 /** A quiet "Change…" menu for a manual status change, beside the job's current status. */
-export const OutcomeActions = ({ card, working, run, act }: OutcomeActionsProps) => {
-  const { pending } = useJobWork(card);
+export const OutcomeActions = ({ card, working, run }: OutcomeActionsProps) => {
+  const action = useWorkspaceStore((state) => state.action);
+  // Only a move sent from this menu, so another control's move (Shortlist) leaves it available.
+  const moving = useWorkspaceStore(
+    (state) =>
+      state.pendingJobActions[card.id]?.find((entry) => entry.control === 'change')?.targetState,
+  );
   const targets = outcomeTargets(card.state);
   if (!targets.length) return null;
-  const moving = pending?.targetState;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -41,11 +45,13 @@ export const OutcomeActions = ({ card, working, run, act }: OutcomeActionsProps)
               key={state}
               className="min-h-9 pointer-coarse:min-h-11"
               onClick={() =>
-                act(
+                void action(
                   `/cards/${card.id}/move`,
+                  'POST',
                   { state },
                   `Moved to ${stateLabels[state as CardState]}`,
-                )
+                  { control: 'change' },
+                ).catch(() => {})
               }
             >
               {statusActionLabels[state] ?? `Mark ${stateLabels[state].toLowerCase()}`}

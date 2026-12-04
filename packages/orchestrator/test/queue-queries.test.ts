@@ -22,6 +22,7 @@ import {
 } from '../src/crew/queue/queries.ts';
 import {
   activeQueues,
+  nextRequestOrder,
   queueRequests,
   queueRequestsByLane,
   queueWaiting,
@@ -694,6 +695,58 @@ it('reads only running, owned or controller-held runs for Stop, Move and run can
     expect(sql).toMatch(/\$\.status|\bid\s*(=|IN)|\$\.cardId|\$\.threadId/);
 });
 
+it('matches a cancelled run chain to its questions without parsing other runs in full', () => {
+  const context = fixture();
+  Object.assign(context, {
+    streamingMessages: new Map(),
+    deepReviewExecutions: new Map(),
+    publishChat: () => {},
+    drainTasks: async () => {},
+    drainConversationQueue: async () => {},
+  });
+  save(context, 'role', writer);
+  const origin = thread(context, 'origin');
+  queue(context, origin);
+  run(context, 'live', { status: 'running', finishedAt: null });
+  const sentinel = 'OTHER_RUN_CONFIGURATION_MUST_NOT_BE_PARSED';
+  const question = (id: string, runId: string, status: UserInputRequest['status']) =>
+    save(context, 'user_input', {
+      id,
+      threadId: origin.id,
+      sourceThreadId: origin.id,
+      roleId: 'writer',
+      runId,
+      messageId: `${id}-message`,
+      cardId: null,
+      question: 'Synthetic question',
+      reason: '',
+      continuationNotes: '',
+      options: [],
+      multiSelect: false,
+      createdAt: time,
+      status,
+    } satisfies UserInputRequest);
+  // Every saved question is matched against the chain; its run's configuration is never needed.
+  for (let index = 0; index < 50; index++) {
+    const configuration = { revision: sentinel } as unknown as Run['configuration'];
+    run(context, `old-${index}`, { configuration });
+    question(`old-question-${index}`, `old-${index}`, 'answered');
+  }
+  question('live-question', 'live', 'pending');
+  const original = JSON.parse;
+  vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+    if (text.includes(sentinel)) throw new Error('Another run was parsed in full.');
+    return original(text, reviver);
+  });
+  const controller = new AbortController();
+  context.controllers.set('live', controller);
+  cancelRun(context, 'live');
+  expect(controller.signal.aborted).toBe(true);
+  const status = (id: string) => context.board.get<UserInputRequest>('user_input', id).status;
+  expect(status('live-question')).toBe('cancelled');
+  expect(status('old-question-0')).toBe('answered');
+});
+
 it('reuses fixed scheduler reads on one connection while rebinding every lookup', () => {
   const context = fixture();
   const followup = task(context, 'followup', { cardId: 'job' });
@@ -755,4 +808,25 @@ it('looks up one entity and selects chat requests by delivery status without par
     'paused-request',
   ]);
   expect(list.mock.calls.some(([kind]) => kind === 'task' || kind === 'chat_request')).toBe(false);
+});
+
+it('reads a new request order through the order index, never before now on an empty board', () => {
+  const context = fixture();
+  const prepare = vi.spyOn(context.board.db, 'prepare');
+  const before = Date.now();
+  expect(nextRequestOrder(context, 'queue')).toBeGreaterThanOrEqual(before);
+  expect(nextRequestOrder(context, 'interrupt')).toBeLessThan(Date.now());
+  const queries = prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('$.order'));
+  // Each allocation reads the numeric bound and the (normally empty) legacy text orders.
+  expect(queries).toHaveLength(4);
+  const plans = queries.map((sql) =>
+    (context.board.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[])
+      .map((row) => row.detail)
+      .join(' '),
+  );
+  for (const plan of plans) {
+    expect(plan).toMatch(/entities_chat_request_(text_)?order/);
+    expect(plan).not.toContain('TEMP B-TREE');
+  }
+  expect(plans.filter((plan) => plan.includes('entities_chat_request_text_order'))).toHaveLength(2);
 });

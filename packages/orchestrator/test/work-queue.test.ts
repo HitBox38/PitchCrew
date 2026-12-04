@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { adapters } from '@pitchcrew/adapters';
 import type {
@@ -51,6 +51,13 @@ const held = () => {
 };
 
 afterEach(cleanup);
+/** Holds conversation drains for one test; the mock returns to the real drain afterwards. */
+const heldDrains = () => {
+  vi.mocked(drainConversationQueue).mockResolvedValue();
+  onTestFinished(() => {
+    vi.mocked(drainConversationQueue).mockReset();
+  });
+};
 
 const boards: { board: Board; directory: string; context: CrewContext }[] = [];
 afterEach(async () => {
@@ -556,6 +563,8 @@ it('keeps a follow-up completed when its turn finishes before the launch returns
 });
 it('replays saved ordering and capacity and pauses only requests interrupted at startup', async () => {
   const { daemon, request } = await setup();
+  // Saved order and recovery are under test; a drain finishing a lane's work would reorder it.
+  heldDrains();
   const a = daemon.service.createCard({ company: 'Recovery A', title: 'Engineer' }),
     b = daemon.service.createCard({ company: 'Recovery B', title: 'Engineer' });
   const first = daemon.service.queueBoardAction({ cardId: a.id, action: 'draft' });
@@ -697,4 +706,63 @@ it('shows job-linked routines in their job queue and keeps job-free routines out
   expect(turns[2].context.request).toBe('Background action');
   expect(daemon.service.queue()).toMatchObject({ active: 1, background: 1, queues: [] });
   turns[2].complete();
+});
+
+it('orders new board action, delegation and routine requests after every saved order, including a future one', async () => {
+  const { daemon, request } = await setup();
+  const { board } = daemon.service;
+  // Mixed history: empty and legacy orders, an interrupt placement, a lane moved into the future and
+  // a pending legacy decimal string beyond it, which the lane comparator reads as a number.
+  const future = Date.now() + 86_400_000;
+  const legacy = String(future + 10_000);
+  const insert = board.db.prepare('INSERT INTO entities(kind,id,json) VALUES (?,?,?)');
+  for (const order of [null, 'legacy-order', -50, future, legacy]) {
+    const id = randomUUID();
+    const pending = order === legacy;
+    insert.run(
+      'chat_request',
+      id,
+      JSON.stringify({
+        id,
+        threadId: 'scout',
+        messageId: randomUUID(),
+        content: 'Historical fixture',
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        order,
+        deliveries: pending ? [{ roleId: 'scout', status: 'queued', runId: null, error: '' }] : [],
+      }),
+    );
+  }
+  heldDrains();
+  const card = daemon.service.createCard({ company: 'Order', title: 'Engineer' });
+  const action = (
+    await request<ChatRequest>('/queue/actions', 'POST', { cardId: card.id, action: 'fit' })
+  ).result;
+  const delegation = (
+    await request<ChatRequest>('/conversations/scout/delegate', 'POST', {
+      content: 'Compare fictional notes.',
+      roleIds: ['writer'],
+    })
+  ).result;
+  const { result: routine } = await request<{ id: string }>('/routines', 'POST', {
+    name: 'Fictional job check',
+    roleId: 'scout',
+    content: 'Check the fictional job.',
+    cardId: card.id,
+    startAt: '2030-01-01T09:00:00Z',
+    timezone: 'UTC',
+    cron: null,
+    intervalMinutes: null,
+    maxRuns: null,
+    endsAt: null,
+    enabled: true,
+  });
+  await daemon.service.tickRoutines(new Date('2030-01-01T09:00:00Z'));
+  const scheduled = board
+    .list<ChatRequest>('chat_request')
+    .find((item) => item.routine?.routineId === routine.id);
+  const orders = [action.order, delegation.order, scheduled?.order];
+  expect(orders.every((order) => typeof order === 'number' && order > Number(legacy))).toBe(true);
+  expect(orders.every((order, index) => index === 0 || order! > orders[index - 1]!)).toBe(true);
 });

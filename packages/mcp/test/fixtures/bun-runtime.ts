@@ -1,6 +1,7 @@
 /** Real-runtime contract check; deliberately independent of Vitest's Node host. */
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,90 @@ import { packet } from '../../../board/test/fixtures/packet.ts';
 import { createDaemon } from '../../../orchestrator/src/server.ts';
 import { readAttachmentText } from '../../../orchestrator/src/crew/attachments/text.ts';
 import { boundedPacketCheck } from '../../../orchestrator/src/packet-rules/check.ts';
+
+const boardActionClient = `
+import { connect } from 'node:net';
+const { FIXTURE_URL: url, FIXTURE_BODY: body, FIXTURE_HEADERS: headers } = process.env;
+if (process.env.FIXTURE_MODE === 'read') {
+  const response = await fetch(url, { method: 'POST', headers: JSON.parse(headers), body });
+  const text = await response.text();
+  console.log(JSON.stringify({ status: response.status, receivedAt: Date.now(), id: JSON.parse(text).id }));
+} else {
+  const { host } = new URL(url);
+  const lines = Object.entries({ ...JSON.parse(headers), host, 'content-length': Buffer.byteLength(body) });
+  const head = ['POST /api/queue/actions HTTP/1.1', ...lines.map(([key, value]) => key + ': ' + value)];
+  const socket = connect(Number(new URL(url).port), '127.0.0.1', () =>
+    socket.end(head.join('\\r\\n') + '\\r\\n\\r\\n' + body, () => socket.destroy()),
+  );
+}
+`;
+/**
+ * A board action's 202 reaches a separate process while its drain's synchronous work still runs,
+ * and a client that disconnects before reading the answer still gets exactly one drain.
+ */
+const boardActionAnswersBeforeDrain = async (
+  daemon: Awaited<ReturnType<typeof createDaemon>>,
+  directory: string,
+  headers: Record<string, string>,
+  cardId: string,
+) => {
+  const context = (
+    daemon.service as unknown as { context: { drainConversationQueue: () => Promise<void> } }
+  ).context;
+  const original = context.drainConversationQueue;
+  let drains = 0;
+  let blockEnd = 0;
+  context.drainConversationQueue = () => {
+    drains += 1;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    blockEnd = Date.now();
+    return Promise.resolve();
+  };
+  const { board } = daemon.service;
+  board.record('role', { ...board.get<Role>('role', 'scout'), enabled: true }, 'user', 'Scout');
+  const script = join(directory, 'board-action-client.ts');
+  await writeFile(script, boardActionClient);
+  const send = (mode: 'read' | 'disconnect', body: unknown) =>
+    new Promise<string>((resolve, reject) => {
+      const child = spawn(process.execPath, ['--no-env-file', '--no-install', script], {
+        env: {
+          ...process.env,
+          FIXTURE_MODE: mode,
+          FIXTURE_URL: `${daemon.url}/api/queue/actions`,
+          FIXTURE_HEADERS: JSON.stringify(headers),
+          FIXTURE_BODY: JSON.stringify(body),
+        },
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      let output = '';
+      child.stdout.on('data', (chunk) => (output += chunk));
+      child.once('error', reject);
+      child.once('exit', (code) =>
+        code === 0 ? resolve(output) : reject(new Error(`Board action client exited ${code}.`)),
+      );
+    });
+  const settled = async (count: number) => {
+    for (let attempt = 0; drains < count && attempt < 250; attempt++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(drains, count, 'Each accepted board action starts exactly one drain.');
+  };
+  try {
+    const answer = JSON.parse(await send('read', { cardId, action: 'fit' })) as {
+      status: number;
+      receivedAt: number;
+      id: string;
+    };
+    assert.equal(answer.status, 202);
+    await settled(1);
+    assert.ok(answer.receivedAt < blockEnd, 'Bun must flush the 202 before the drain runs.');
+    assert.equal(board.get<{ id: string }>('chat_request', answer.id).id, answer.id);
+    await send('disconnect', { cardId, action: 'fit', repeat: true });
+    await settled(2);
+  } finally {
+    context.drainConversationQueue = original;
+  }
+};
 
 assert.ok(process.versions.bun, 'This contract must execute in Bun, not a Node test host.');
 process.env.PITCHCREW_POSTHOG_DISABLED = '1';
@@ -100,6 +185,7 @@ try {
   assert.equal(created.status, 201);
   const card = (await created.json()) as Card;
   assert.equal(daemon.service.board.get<Card>('card', card.id).company, 'Bun fixture');
+  await boardActionAnswersBeforeDrain(daemon, directory, headers, card.id);
   assert.equal(
     (await request('/snapshot?view=workspace', { headers: { 'if-none-match': etag } })).status,
     200,
@@ -276,6 +362,7 @@ try {
         'HTTP session/Host/Origin gates',
         'conditional snapshot and workspace delta round trip after restart',
         'SSE flush/disconnect',
+        'board action answered before its drain, one drain per accepted action',
         'Node-bounded attachment/database/document helpers',
         'MCP stdio',
         'unapproved export rejection',
