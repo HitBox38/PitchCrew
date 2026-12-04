@@ -583,3 +583,87 @@ it('tracks overlapping starts independently and clears failed job requests', asy
   expect(store.getState().pendingJobActions).toEqual({});
   expect(store.getState().working).toBe(false);
 });
+
+it('marks job actions on their job only and keeps working for workspace-wide calls and the job editor', async () => {
+  const data: Snapshot = {
+    ...snapshot,
+    runs: [{ id: 'run', cardId: 'stopped' } as Snapshot['runs'][number]],
+    cards: [
+      {
+        id: 'resolved',
+        submissionAttempts: [{ id: 'attempt' }],
+      } as unknown as Snapshot['cards'][number],
+    ],
+    approvals: [{ id: 'approval', cardId: 'submitted' } as Snapshot['approvals'][number]],
+  };
+  // Each action's refresh returns the same jobs, so the next action can find its card.
+  vi.mocked(api).mockResolvedValue(data);
+  const store = createWorkspaceStore();
+  store.setState({ data });
+  const jobActions: [string, unknown, string, string][] = [
+    ['/queue/actions', { cardId: 'queued', action: 'fit' }, 'queued', 'Starting agent…'],
+    ['/cards/moved/move', { state: 'withdrawn' }, 'moved', 'Moving to Withdrawn…'],
+    ['/runs/run/cancel', undefined, 'stopped', 'Stopping agent…'],
+    ['/submissions/attempt/resolve', { confirmed: true }, 'resolved', 'Saving job…'],
+    ['/approvals/approval/submit', { method: 'agent' }, 'submitted', 'Starting agent…'],
+    ['/approvals/approval/submit', { method: 'manual' }, 'submitted', 'Saving job…'],
+  ];
+  for (const [path, body, cardId, label] of jobActions) {
+    const request = deferred<unknown>();
+    vi.mocked(api).mockReturnValueOnce(request.promise);
+    const pending = store.getState().action(path, 'POST', body);
+    expect(store.getState().working).toBe(false);
+    expect(store.getState().pendingJobActions[cardId]).toEqual([
+      expect.objectContaining({ cardId, path, label }),
+    ]);
+    request.resolve({});
+    await pending;
+    expect(store.getState().pendingJobActions).toEqual({});
+  }
+  for (const [path, method] of [
+    ['/cards/edited', 'PUT'],
+    ['/cards/deleted', 'DELETE'],
+    ['/queue/settings', 'PUT'],
+  ]) {
+    const request = deferred<unknown>();
+    vi.mocked(api).mockReturnValueOnce(request.promise);
+    const pending = store.getState().action(path, method, {});
+    expect(store.getState().working).toBe(true);
+    expect(store.getState().pendingJobActions).toEqual({});
+    request.resolve({});
+    await pending;
+    expect(store.getState().working).toBe(false);
+  }
+});
+
+it('keeps a later job’s queued row when an earlier job’s refresh returns last', async () => {
+  const first = deferred<unknown>();
+  const second = deferred<unknown>();
+  const firstRefresh = deferred<Snapshot>();
+  const queued = {
+    ...snapshot,
+    queue: { queues: [{ cardId: 'second' }] } as unknown as Snapshot['queue'],
+  };
+  vi.mocked(api)
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(firstRefresh.promise)
+    .mockResolvedValueOnce(queued);
+  const store = createWorkspaceStore();
+  const one = store.getState().action('/queue/actions', 'POST', { cardId: 'first', action: 'fit' });
+  const two = store
+    .getState()
+    .action('/queue/actions', 'POST', { cardId: 'second', action: 'fit' });
+  first.resolve({});
+  await vi.advanceTimersByTimeAsync(0);
+  second.resolve({});
+  await two;
+  expect(store.getState().data?.queue?.queues[0]?.cardId).toBe('second');
+  expect(store.getState().pendingJobActions.first).toHaveLength(1);
+  // The earlier refresh was read before the second action committed, so it must not repaint.
+  firstRefresh.resolve(snapshot);
+  await one;
+  expect(store.getState().data?.queue?.queues[0]?.cardId).toBe('second');
+  expect(store.getState().pendingJobActions).toEqual({});
+  expect(store.getState().working).toBe(false);
+});
