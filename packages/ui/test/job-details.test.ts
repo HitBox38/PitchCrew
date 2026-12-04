@@ -635,6 +635,30 @@ test('refreshes flagged posting text after a description-only edit on a job with
   expect(errors).toEqual([]);
 }, 30000);
 
+test('moves toasts beside an open job sheet without setting page-wide properties', async () => {
+  if (await sheet().count()) await closeSheet();
+  await openJob(card.id);
+  await sheet().waitFor();
+  const inset = () =>
+    page
+      .locator('.ui-toast-viewport')
+      .evaluate((node) => (node as HTMLElement).style.getPropertyValue('--toast-inset-bottom'));
+  // A custom property on the page root is inherited by every element, so setting one there
+  // restyled the whole page each time a dialog opened or closed.
+  const pageProperties = () =>
+    page.evaluate(() =>
+      [document.documentElement, document.body].flatMap((node) =>
+        [...node.style].filter((name) => name.startsWith('--')),
+      ),
+    );
+  await expect.poll(inset).toMatch(/^\d+px$/);
+  expect(await pageProperties()).toEqual([]);
+  await closeSheet();
+  await expect.poll(inset).toBe('');
+  expect(await pageProperties()).toEqual([]);
+  expect(errors).toEqual([]);
+}, 30000);
+
 test('acknowledges agent startup before the request completes, shares it with the board and recovers on failure', async ({
   onTestFinished,
 }) => {
