@@ -400,8 +400,9 @@ test('starts a Full access submission and verifies its captured outcome in chat'
   await expect.poll(() => seen.getAttribute('aria-busy')).toBe('true');
   expect(await seen.isDisabled()).toBe(true);
   await seen.dispatchEvent('click');
+  // The other resolution of this attempt waits too, so no contradictory resolve is sent.
   expect(
-    await page.getByRole('button', { name: 'It didn’t go through', exact: true }).isEnabled(),
+    await page.getByRole('button', { name: 'It didn’t go through', exact: true }).isDisabled(),
   ).toBe(true);
   release();
   await expect

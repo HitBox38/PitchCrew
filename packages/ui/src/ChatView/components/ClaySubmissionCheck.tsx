@@ -5,6 +5,7 @@ import { SourceBlock } from '@/components/SourceBlock/index.tsx';
 import { Button } from '@pitchcrew/design-system/button';
 import { ExternalConfirmation } from '@/components/CardDetails/components/ExternalConfirmation.tsx';
 import { PendingButton } from '@/components/CardDetails/components/PendingButton.tsx';
+import { useJobRequestPending } from '@/hooks/useJobRequestPending.ts';
 import type { JobOverviewProps } from '@/components/CardDetails/types.ts';
 import type { SubmissionFollowUpProps } from '../hooks/useSubmissionFollowUp.ts';
 import { ClaySubmissionFollowUp } from './ClaySubmissionFollowUp.tsx';
@@ -23,6 +24,8 @@ export const ClaySubmissionCheck = ({
   later: () => void;
   followUp: SubmissionFollowUpProps;
 }) => {
+  // Every resolution of this attempt waits while one is in flight.
+  const resolving = useJobRequestPending((path) => path === `/submissions/${attempt.id}/resolve`);
   const resolve = (confirmed: boolean) =>
     act(
       `/submissions/${attempt.id}/resolve`,
@@ -55,14 +58,14 @@ export const ClaySubmissionCheck = ({
       ) : null}
       <div className="clay-submission-actions">
         {attempt.confirmation ? (
-          <PendingButton size="sm" disabled={working} perform={() => resolve(true)}>
+          <PendingButton size="sm" disabled={working || resolving} perform={() => resolve(true)}>
             I see the confirmation
           </PendingButton>
         ) : null}
         <PendingButton
           size="sm"
           variant="outline"
-          disabled={working}
+          disabled={working || resolving}
           perform={() => resolve(false)}
         >
           It didn’t go through

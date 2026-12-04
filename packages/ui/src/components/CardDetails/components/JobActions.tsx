@@ -5,12 +5,15 @@ import { jobNextAction } from '../next-action.ts';
 import { jobDock, pendingQuestion } from '../dock.ts';
 import { QuestionDock } from './QuestionDock.tsx';
 import { PendingButton } from './PendingButton.tsx';
+import { useJobRequestPending } from '@/hooks/useJobRequestPending.ts';
 
 /** The dock's buttons come from the same decision as its sentence: one glaze at most. */
 export const JobActions = (model: JobActionsProps) => {
   const next = jobNextAction(model);
   const dock = jobDock(model, next);
   const { question } = next.kind === 'waiting' ? pendingQuestion(model) : {};
+  // Outcome choices are alternatives: one in flight holds the others.
+  const moving = useJobRequestPending((path) => path === `/cards/${model.card.id}/move`);
   const alternates = next.alternates?.map((alternate) => (
     <PendingButton
       key={alternate.label}
@@ -38,7 +41,7 @@ export const JobActions = (model: JobActionsProps) => {
         <OutcomeChoices
           label={next.label}
           choices={next.choices}
-          disabled={model.working || Boolean(model.run)}
+          disabled={model.working || Boolean(model.run) || moving}
         />
       ) : (
         <PendingButton

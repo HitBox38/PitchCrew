@@ -596,7 +596,7 @@ test('a held Shortlist in the dock leaves Activity’s Change… available', asy
   expect(await sheet.getByRole('button', { name: 'Moving…', exact: true }).count()).toBe(0);
 });
 
-test('shows a held outcome on its own wide dock button and leaves the other outcomes enabled', async ({
+test('shows a held outcome on its own wide dock button and holds the other outcomes until it settles', async ({
   onTestFinished,
 }) => {
   const { packet } = await import('../../board/test/fixtures/packet.ts');
@@ -620,12 +620,13 @@ test('shows a held outcome on its own wide dock button and leaves the other outc
   await expect.poll(() => pressed.getAttribute('aria-busy')).toBe('true');
   expect(await pressed.locator('svg.spin').count()).toBe(1);
   expect(await pressed.isDisabled()).toBe(true);
-  // Only the pressed outcome waits; the rest stay available.
+  // Only the pressed outcome spins; the other outcomes are alternatives, so they wait for it.
+  expect(await choices.locator('[aria-busy=true]').count()).toBe(1);
   expect(
     await choices
       .getByRole('button')
-      .evaluateAll((items) => items.filter((item) => (item as HTMLButtonElement).disabled).length),
-  ).toBe(1);
+      .evaluateAll((items) => items.every((item) => (item as HTMLButtonElement).disabled)),
+  ).toBe(true);
   expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isEnabled()).toBe(true);
   release();
   await expect.poll(() => board.get<Card>('card', card.id).state).not.toBe('submitted');
