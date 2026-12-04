@@ -20,7 +20,14 @@ let resources: string;
 const info = (overrides: Partial<BootstrapInfo> = {}): BootstrapInfo => ({
   resources,
   version: '1.1.0',
-  shell: { platform: 'win32', arch: 'x64', electron: '44.11.1', bun: '1.4.4', bootstrapContract },
+  shell: {
+    platform: 'win32',
+    arch: 'x64',
+    electron: '44.11.1',
+    bun: '1.4.4',
+    bootstrapContract,
+    code: 'a'.repeat(64),
+  },
   outcome: 'trial',
   uninstallKey: null,
   ...overrides,

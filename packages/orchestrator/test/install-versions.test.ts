@@ -23,6 +23,7 @@ const shell: ShellId = {
   electron: '44.11.1',
   bun: '1.4.4',
   bootstrapContract,
+  code: 'a'.repeat(64),
 };
 const facts = (overrides: Partial<BootFacts>): BootFacts => ({
   state: { current: '1.0.0' },
@@ -156,6 +157,7 @@ describe('state files', () => {
     await install('1.10.0');
     await install('1.9.0');
     await install('2.0.0', { ...shell, electron: '45.0.0' });
+    await install('2.1.0', { ...shell, code: 'b'.repeat(64) });
     await mkdir(join(versions(), '3.0.0', 'runtime'), { recursive: true });
     await mkdir(join(versions(), '.stage-4.0.0'));
     expect(installedVersions(resources, shell)).toEqual(['1.10.0', '1.9.0', '1.0.0']);

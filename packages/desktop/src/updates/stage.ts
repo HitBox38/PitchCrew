@@ -66,7 +66,9 @@ export const parseManifest = (value: unknown): RuntimeManifest | null => {
     typeof shell.arch === 'string' &&
     typeof shell.electron === 'string' &&
     typeof shell.bun === 'string' &&
-    Number.isInteger(shell.bootstrapContract);
+    Number.isInteger(shell.bootstrapContract) &&
+    typeof shell.code === 'string' &&
+    /^[0-9a-f]{64}$/.test(shell.code);
   return valid ? (value as RuntimeManifest) : null;
 };
 

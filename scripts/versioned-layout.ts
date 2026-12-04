@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { bootstrapContract, type ShellId } from '../packages/orchestrator/src/install-versions.ts';
 
 /**
@@ -34,13 +34,41 @@ if (!version) throw new Error('No installed Pitchcrew version was found. Reinsta
 await import(entry(version).href);
 `;
 
-export const shellIdentity = (electron: string, bun: string): ShellId => ({
+export const shellIdentity = (electron: string, bun: string, code: string): ShellId => ({
   platform: process.platform,
   arch: process.arch,
   electron,
   bun,
   bootstrapContract,
+  code,
 });
+
+/**
+ * The shell identity's `code`: a hash of what the installer freezes and a side-by-side update never
+ * replaces. That is the bootstrap bundle (with the version rules it inlines), the forwarder, Bun's
+ * config, and the installer scripts and electron-builder version behind the uninstaller the next
+ * installer runs. Line endings are normalized, so a checkout's settings cannot split one shell.
+ */
+export const shellCode = async (options: {
+  desktop: string;
+  bunfig: string;
+  electronBuilder: string;
+}) => {
+  const installer = join(options.desktop, 'installer');
+  const files = [
+    join(options.desktop, 'dist', 'bootstrap.mjs'),
+    options.bunfig,
+    ...(await readdir(installer)).sort().map((name) => join(installer, name)),
+  ];
+  const hash = createHash('sha256')
+    .update(`electron-builder ${options.electronBuilder}\n`)
+    .update(forwarderSource('0.0.0'));
+  for (const file of files)
+    hash
+      .update(`\n${basename(file)}\n`)
+      .update((await readFile(file, 'utf8')).replace(/\r\n/g, '\n'));
+  return hash.digest('hex');
+};
 
 /**
  * Windows installs a stable shell beside versioned payloads:

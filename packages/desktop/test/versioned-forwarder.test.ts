@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { forwarderSource } from '../../../scripts/versioned-layout.ts';
+import { forwarderSource, shellCode } from '../../../scripts/versioned-layout.ts';
 
 let resources: string;
 const versions = () => join(resources, 'versions');
@@ -69,4 +69,33 @@ it('falls back to the newest installed version when the baked one was removed', 
   await install('1.10.0');
   await state('damaged');
   expect(run()).toBe('1.10.0');
+});
+
+it('hashes what the installer freezes into the shell code, whatever the line endings', async () => {
+  const desktop = join(resources, 'desktop');
+  await mkdir(join(desktop, 'dist'), { recursive: true });
+  await mkdir(join(desktop, 'installer'), { recursive: true });
+  const bootstrap = join(desktop, 'dist', 'bootstrap.mjs');
+  const installer = join(desktop, 'installer', 'installer.nsh');
+  const bunfig = join(resources, 'bunfig.toml');
+  const code = async (files: Record<string, string>, electronBuilder = '26.15.3') => {
+    for (const [file, text] of Object.entries({
+      [bootstrap]: 'boot\n',
+      [installer]: 'a\nb\n',
+      [bunfig]: 'x = 1\n',
+      ...files,
+    }))
+      await writeFile(file, text);
+    return shellCode({ desktop, bunfig, electronBuilder });
+  };
+  const shell = await code({});
+  expect(shell).toMatch(/^[0-9a-f]{64}$/);
+  expect(await code({ [installer]: 'a\r\nb\r\n' })).toBe(shell);
+  for (const changed of [
+    { [bootstrap]: 'boot2\n' },
+    { [installer]: 'a\nc\n' },
+    { [bunfig]: 'x = 2\n' },
+  ])
+    expect(await code(changed)).not.toBe(shell);
+  expect(await code({}, '26.16.0')).not.toBe(shell);
 });

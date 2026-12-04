@@ -22,6 +22,7 @@ const shell: ShellId = {
   electron: '44.11.1',
   bun: '1.4.4',
   bootstrapContract,
+  code: 'a'.repeat(64),
 };
 const commit = 'c'.repeat(40);
 const manifest: RuntimeManifest = {
@@ -55,6 +56,7 @@ describe('runtime manifests', () => {
       { sha512: 'abc' },
       { size: -1 },
       { shell: null },
+      { shell: { ...shell, code: 'abc' } },
     ])
       expect(parseManifest({ ...manifest, ...broken })).toBeNull();
   });
@@ -66,6 +68,10 @@ describe('runtime manifests', () => {
     expect(acceptsManifest({ ...manifest, version: '1.2.0' }, expected)).toBe(false);
     expect(
       acceptsManifest({ ...manifest, shell: { ...shell, electron: '45.0.0' } }, expected),
+    ).toBe(false);
+    // The same Electron and Bun with another bootstrap or installer is another shell.
+    expect(
+      acceptsManifest({ ...manifest, shell: { ...shell, code: 'b'.repeat(64) } }, expected),
     ).toBe(false);
     expect(acceptsManifest({ ...manifest, browsers: 'chromium-1300' }, expected)).toBe(false);
     expect(acceptsManifest(manifest, expected)).toBe(true);

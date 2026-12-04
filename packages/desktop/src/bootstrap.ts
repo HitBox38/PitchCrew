@@ -31,6 +31,8 @@ else {
     uninstallKey?: string;
   };
   const { shell } = installed;
+  // Set once this start recorded a trial attempt, so the next start rolls back on its own.
+  let attempted = false;
   try {
     if (!existsSync(versionsFolder(resources))) throw new Error('No installed version found.');
     // A failed trial's daemon that the login task still runs is stopped by the next launcher.
@@ -43,7 +45,10 @@ else {
         boardOpened: (version) => existsSync(boardOpenedFile(resources, version)),
         now: () => new Date().toISOString(),
       });
-      if (writable && result.write) writeState(resources, result.write);
+      if (writable && result.write) {
+        writeState(resources, result.write);
+        attempted = result.outcome === 'trial';
+      }
       return result;
     });
     const info: BootstrapInfo = {
@@ -60,7 +65,9 @@ else {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (desktopCheckFile) console.error('Pitchcrew could not start:', error);
-    else
+    // A trial that cannot even load: the relaunch rolls back to the previous version.
+    if (attempted) app.relaunch();
+    else if (!desktopCheckFile)
       dialog.showErrorBox(
         'Pitchcrew could not start',
         `${message}\n\nReinstall Pitchcrew from https://github.com/HitBox38/PitchCrew/releases. Your data stays in its folder.`,

@@ -12,6 +12,12 @@ export interface ShellId {
   electron: string;
   bun: string;
   bootstrapContract: number;
+  /**
+   * SHA-256 of what the installer freezes and a side-by-side update never replaces (the bootstrap
+   * with the version rules it bundles, the forwarder, Bun's config and the uninstaller's sources),
+   * so changing any of them sends a release through the installer.
+   */
+  code: string;
 }
 
 /** `resources\versions\state.json`: the version every entry point starts. */
@@ -49,7 +55,8 @@ export const sameShell = (a: ShellId | null | undefined, b: ShellId | null | und
   a.arch === b.arch &&
   a.electron === b.electron &&
   a.bun === b.bun &&
-  a.bootstrapContract === b.bootstrapContract;
+  a.bootstrapContract === b.bootstrapContract &&
+  a.code === b.code;
 
 const json = (path: string): unknown => {
   try {

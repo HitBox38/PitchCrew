@@ -9,7 +9,7 @@ import {
   stageRuntimePackages,
   stageRuntimeSources,
 } from './installer-runtime.ts';
-import { shellIdentity, stageVersionedLayout } from './versioned-layout.ts';
+import { shellCode, shellIdentity, stageVersionedLayout } from './versioned-layout.ts';
 
 const root = resolve('.');
 const staging = resolve('dist/installer');
@@ -99,7 +99,15 @@ if (process.platform === 'win32') {
     staging,
     desktop: 'packages/desktop',
     version: metadata.version,
-    shell: shellIdentity(metadata.devDependencies.electron, bunVersion),
+    shell: shellIdentity(
+      metadata.devDependencies.electron,
+      bunVersion,
+      await shellCode({
+        desktop: 'packages/desktop',
+        bunfig: join(runtime, 'bunfig.toml'),
+        electronBuilder: metadata.devDependencies['electron-builder'],
+      }),
+    ),
     // electron-builder's NSIS APP_GUID: a v5 UUID of the appId in its parsed namespace.
     uninstallKey: UUID.v5('dev.pitchcrew.app', UUID.parse('50e065bc-3134-11e6-9bab-38c9862bdaf3')),
   });
