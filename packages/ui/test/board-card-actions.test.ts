@@ -545,6 +545,103 @@ test('overlapping keyboard moves keep their own previews and restore focus once,
   expect(await shown(next.id)).toBe('shortlisted');
 });
 
+/** Holds each status save on this job in arrival order; returns one release per held request. */
+const holdStatusSaves = async (onTestFinished: (fn: () => void) => void, ids: string[]) => {
+  const releases: (() => void)[] = [];
+  let finished = false;
+  onTestFinished(() => {
+    finished = true;
+    for (const release of releases) release();
+  });
+  for (const id of ids)
+    await page.route(`**/api/cards/${id}/status`, async (route) => {
+      await new Promise<void>((resolve) => releases.push(resolve));
+      if (finished) return route.abort().catch(() => {});
+      await route.continue();
+    });
+  return releases;
+};
+
+const recordFocus = async () => {
+  await page.evaluate(() => {
+    const record = window as unknown as { restored: string[] };
+    record.restored = [];
+    document.addEventListener('focusin', (event) => {
+      const target = event.target as Element;
+      if (target.matches('.job-actions-trigger'))
+        record.restored.push(target.getAttribute('aria-label') ?? '');
+    });
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  return () => page.evaluate(() => (window as unknown as { restored: string[] }).restored);
+};
+
+test('two moves of one job restore focus only after both settle, whichever finishes first', async ({
+  onTestFinished,
+}) => {
+  const releases = await holdStatusSaves(onTestFinished, [card.id]);
+  await menu().focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Shortlist', exact: true }).press('Enter');
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  await expect.poll(() => releases.length).toBe(1);
+  await menu().focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Move to…', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Changes requested', exact: true }).press('Enter');
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  await expect.poll(() => releases.length).toBe(2);
+  const restored = await recordFocus();
+  // The later move settles first; the earlier one is still in flight, so focus waits.
+  releases[1]!();
+  await page.getByText('Moved to Changes requested', { exact: true }).waitFor();
+  expect(await restored()).toEqual([]);
+  releases[0]!();
+  await expect
+    .poll(() => host.daemon.service.board.get<Card>('card', card.id).state)
+    .toBe('shortlisted');
+  await expect.poll(restored).toEqual([menuName()]);
+});
+
+test('overlapping moves into one column reveal the page of the job moved last', async ({
+  onTestFinished,
+}) => {
+  const board = host.daemon.service.board;
+  board.record('card', { ...card, fit: 10 }, 'system', 'Fixture score');
+  const high = board.get<Card>('card', next.id);
+  board.record('card', { ...high, state: 'shortlisted', fit: 100 }, 'system', 'Fixture score');
+  const lowJob = host.daemon.service.createCard({ company: 'Low Studio', title: 'Analyst' });
+  board.record('card', { ...lowJob, state: 'shortlisted', fit: -1 }, 'system', 'Fixture score');
+  for (let i = 0; i < 22; i++) {
+    const job = host.daemon.service.createCard({ company: `Page Studio ${i}`, title: 'Engineer' });
+    board.record('card', { ...job, fit: i }, 'system', 'Fixture score');
+  }
+  await page.reload();
+  const leads = page.getByRole('region', { name: /^Leads, (?:\d+ of )?\d+$/ });
+  await leads.getByText('1–20 of 23', { exact: true }).waitFor();
+  const releases = await holdStatusSaves(onTestFinished, [lowJob.id, next.id]);
+  const toLeads = async (job: Card) => {
+    await page.getByRole('button', { name: `Actions for ${job.title} at ${job.company}` }).click();
+    await page.getByRole('menuitem', { name: 'Move to…', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'New lead', exact: true }).press('Enter');
+    await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  };
+  // The low-fit job lands on the second Leads page, the high-fit job on the first.
+  await toLeads(lowJob);
+  await expect.poll(() => releases.length).toBe(1);
+  await toLeads(next);
+  await expect.poll(() => releases.length).toBe(2);
+  const highMenu = `Actions for ${next.title} at ${next.company}`;
+  releases[1]!();
+  await expect.poll(() => board.get<Card>('card', next.id).state).toBe('lead');
+  releases[0]!();
+  await expect.poll(() => board.get<Card>('card', lowJob.id).state).toBe('lead');
+  await expect.poll(focusedLabel).toBe(highMenu);
+  await leads.getByText('1–20 of 25', { exact: true }).waitFor();
+  expect(await leads.locator(`#board-job-${next.id}`).count()).toBe(1);
+  expect(errors).toEqual([]);
+}, 30000);
+
 test('deleting the last job closes confirmation and focuses the empty board’s Add job action', async () => {
   deleteJob(host.daemon.service.board, next.id, 'user', 'Remove extra fixture');
   await page.reload();
