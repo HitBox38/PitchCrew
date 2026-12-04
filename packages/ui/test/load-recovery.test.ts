@@ -203,3 +203,24 @@ test('opens the saved job while every new script is held and loads other section
     await fresh.close();
   }
 }, 30000);
+
+test('a job without a question loads neither the question form nor the Markdown renderer', async () => {
+  const fresh = await browser.newPage({ reducedMotion: 'reduce' });
+  const scripts: string[] = [];
+  fresh.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('.js')) scripts.push(path);
+  });
+  try {
+    await fresh.goto(host.daemon.url + '/pipeline');
+    await fresh.locator(`#board-job-${card.id} .clay-job-card`).click();
+    const sheet = fresh.getByRole('dialog', { name: 'Job details', exact: true });
+    await sheet.getByText(card.description, { exact: true }).waitFor();
+    // The sheet is eager, so what its question dock answers with must stay out of the app's load.
+    expect(scripts.filter((path) => /\/(MarkdownContent|QuestionAnswerForm)-/.test(path))).toEqual(
+      [],
+    );
+  } finally {
+    await fresh.close();
+  }
+}, 30000);

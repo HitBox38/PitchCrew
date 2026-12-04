@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { UserInputRequest } from '@pitchcrew/core';
 import { X } from 'lucide-react';
 import { Button } from '@pitchcrew/design-system/button';
@@ -7,11 +7,18 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@pitchcrew/design-system/collapsible';
-import { QuestionAnswerForm } from '@/UserQuestions/components/QuestionAnswerForm.tsx';
+import { PanelLoadBoundary } from '@/LoadRecovery/index.tsx';
+import { retryableLazy } from '@/lib/retryable-lazy.ts';
 import { JobActionFooter } from './JobActionFooter.tsx';
 import type { JobDock } from '../dock.ts';
 import type { JobNextAction } from '../next-action.ts';
 import type { CardDetailsModel } from '../types.ts';
+
+// The form renders questions as Markdown; that renderer stays out of the eager job sheet's load.
+const QuestionAnswerForm = retryableLazy(
+  () => import('@/UserQuestions/components/QuestionAnswerForm.tsx'),
+  'QuestionAnswerForm',
+);
 
 /**
  * A waiting agent's question is answered in place with the chat's own question form (its draft is
@@ -31,6 +38,10 @@ export const QuestionDock = ({
   children?: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
+  // A question is waiting, so fetch the form before Answer here is pressed.
+  useEffect(() => {
+    void QuestionAnswerForm.preload();
+  }, []);
   // While answering, the form carries the question; the dock keeps only what happens next.
   const shown = open ? { ...dock, line: '', tone: undefined } : dock;
   return (
@@ -52,13 +63,17 @@ export const QuestionDock = ({
             >
               <X size={14} aria-hidden="true" />
             </CollapsibleTrigger>
-            <QuestionAnswerForm
-              question={question}
-              action={model.action}
-              working={model.working}
-              active={open}
-              onResolved={() => setOpen(false)}
-            />
+            <PanelLoadBoundary subject="Answer form">
+              <Suspense fallback={<output>Loading answer form…</output>}>
+                <QuestionAnswerForm
+                  question={question}
+                  action={model.action}
+                  working={model.working}
+                  active={open}
+                  onResolved={() => setOpen(false)}
+                />
+              </Suspense>
+            </PanelLoadBoundary>
           </CollapsibleContent>
         }
       >
