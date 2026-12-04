@@ -1,7 +1,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { deleteJob } from '../../board/src/index.ts';
-import type { Card, Run } from '@pitchcrew/core';
+import type { Card, Run, UserInputRequest } from '@pitchcrew/core';
 import { cleanup, setup, confirmFixtureApplication } from './helpers/daemon.ts';
 
 let host: Awaited<ReturnType<typeof setup>>;
@@ -398,6 +398,66 @@ test('a crew action held on one job leaves its other actions and every other job
   release();
   await page.getByText('Fictional startup failed', { exact: true }).waitFor();
   await expect.poll(() => job.getByRole('status').count()).toBe(0);
+});
+
+test('a crew press on a job that waits on the user still shows its progress on the card', async ({
+  onTestFinished,
+}) => {
+  await host.daemon.service.saveProfile(
+    'experience.md',
+    '# Experience\n\nBuilt fictional React interfaces.',
+  );
+  await confirmFixtureApplication(host.request, card.id);
+  const question: UserInputRequest = {
+    id: `asks-${card.id}`,
+    roleId: 'scout',
+    runId: 'asks-run',
+    cardId: card.id,
+    threadId: 'asks-thread',
+    sourceThreadId: 'asks-thread',
+    messageId: 'asks-message',
+    status: 'pending',
+    question: 'Which fictional location would you prefer?',
+    options: [],
+    reason: '',
+    continuationNotes: '',
+    multiSelect: false,
+    createdAt: new Date().toISOString(),
+  };
+  host.daemon.service.board.record('user_input', question, 'scout', 'Fictional question');
+  onTestFinished(() => {
+    host.daemon.service.board.record(
+      'user_input',
+      { ...question, status: 'cancelled' },
+      'scout',
+      'Fixture cleanup',
+    );
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let finished = false;
+  onTestFinished(() => {
+    finished = true;
+    release();
+  });
+  await page.route('**/api/queue/actions', async (route) => {
+    await gate;
+    if (finished) return route.abort().catch(() => {});
+    await route.fulfill({ status: 409, json: { error: 'Fictional startup failed' } });
+  });
+  await page.reload();
+  const job = page.locator(`#board-job-${card.id}`);
+  await job.locator('.clay-job-card[data-asks]').waitFor();
+  await menu().click();
+  await page.getByRole('menuitem', { name: 'Evaluate fit', exact: true }).click();
+  // The menu closed on press; the card's line is the only place the press can show.
+  await job.getByRole('status').getByText('Starting agent…', { exact: true }).waitFor();
+  release();
+  await page.getByText('Fictional startup failed', { exact: true }).waitFor();
+  await expect.poll(() => job.getByRole('status').count()).toBe(0);
+  expect(await job.locator('.clay-job-card[data-asks]').count()).toBe(1);
 });
 
 test('overlapping keyboard moves keep their own previews and restore focus once, after both', async ({
