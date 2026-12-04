@@ -109,7 +109,9 @@ test('puts the role first, defers reviews and preserves the compact layout on mo
   await page.setViewportSize({ width: 1280, height: 800 });
   expect(errors).toEqual([]);
 });
-test('retains lesson and identifier drafts across sections and protects closing until saved', async () => {
+test('retains lesson and identifier drafts across sections and protects closing until saved', async ({
+  onTestFinished,
+}) => {
   await page.getByRole('tab', { name: 'Activity', exact: true }).click();
   await page.getByRole('button', { name: 'What you learned', exact: true }).click();
   const lesson = page.getByRole('textbox', { name: 'New lesson', exact: true });
@@ -128,24 +130,15 @@ test('retains lesson and identifier drafts across sections and protects closing 
       (await response.text()).includes('Keep this draft across tabs.'),
   );
   // The save is a job action: the form still waits for it, so a second press cannot add it twice.
-  const lessons = `${host.daemon.url}/api/cards/${card.id}/lessons`;
-  let releaseLesson!: () => void;
-  const lessonHeld = new Promise<void>((resolve) => {
-    releaseLesson = resolve;
-  });
-  await page.route(lessons, async (route) => {
-    await lessonHeld;
-    await route.continue();
-  });
+  const releaseLesson = await hold(
+    onTestFinished,
+    `${host.daemon.url}/api/cards/${card.id}/lessons`,
+  );
   const addLesson = page.getByRole('button', { name: 'Add lesson', exact: true });
-  try {
-    await addLesson.click();
-    await expect.poll(() => lesson.isDisabled()).toBe(true);
-    expect(await addLesson.isDisabled()).toBe(true);
-  } finally {
-    releaseLesson();
-  }
-  await page.unroute(lessons);
+  await addLesson.click();
+  await expect.poll(() => lesson.isDisabled()).toBe(true);
+  expect(await addLesson.isDisabled()).toBe(true);
+  releaseLesson();
   const updated = await refresh;
   expect(updated.request().headers()['x-pitchcrew-workspace-delta']).toBe('1');
   expect(await updated.json()).toMatchObject({ kind: 'workspace-delta' });
