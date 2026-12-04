@@ -182,7 +182,12 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       label: asked ? 'Answer in job chat' : 'Open job chat',
       hint: 'Your agent is waiting for you.',
       perform: () => model.openChat(waiting.threadId!, waiting.id),
-      alternates: canReviewBrief ? [briefReviewAction(model)] : undefined,
+      // A failed brief read keeps its Retry while the question holds the dock.
+      alternates: canReviewBrief
+        ? [briefReviewAction(model)]
+        : brief.failed
+          ? [{ label: 'Retry brief', quiet: true, perform: brief.retry }]
+          : undefined,
     };
   }
   if (uncertain) {

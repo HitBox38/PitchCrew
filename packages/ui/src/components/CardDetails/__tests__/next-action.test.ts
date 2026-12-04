@@ -276,6 +276,24 @@ it('acknowledges startup and lets held work open Queue without hiding user quest
   );
 });
 
+it('keeps Retry brief beside a pending question when the brief read failed', () => {
+  const base = model();
+  const retry = vi.fn();
+  const waiting = { id: 'waiting', status: 'waiting', threadId: 'application' } as Run;
+  const next = jobNextAction({
+    ...base,
+    brief: { ...base.brief, current: null, failed: true, editing: true, retry },
+    agents: [{ run: waiting, name: 'Writer' }],
+    data: {
+      ...base.data,
+      userInputs: [{ runId: waiting.id, status: 'pending' } as UserInputRequest],
+    },
+  });
+  expect(next.label).toBe('Answer in job chat');
+  next.alternates?.find((action) => action.label === 'Retry brief')?.perform();
+  expect(retry).toHaveBeenCalledOnce();
+});
+
 it.each([
   { state: 'lead', url: '', step: 'evaluate-fit' },
   { state: 'shortlisted', url: 'https://example.com/apply', step: 'check-form' },

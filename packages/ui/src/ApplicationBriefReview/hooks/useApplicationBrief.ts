@@ -3,19 +3,18 @@ import { api } from '@/api.ts';
 import { briefRevisionConfirmed, snapshotBriefConfirmed } from '@/lib/job-step.ts';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import { isolatesApplications } from '@/lib/runtimes.ts';
-import type { Card, ExtractedJob } from '@pitchcrew/core';
+import type { ExtractedJob } from '@pitchcrew/core';
 import { useEffect, useRef, useState } from 'react';
 import {
   briefConfirmationBlocker,
   briefFromContext,
+  cardVersion,
   emptyBrief,
   normalizedBrief,
+  readVersion,
 } from '../helpers.ts';
 import type { ApplicationBriefProps, ContextResponse } from '../types.ts';
 
-/** The saved job version a brief was read from: every posting, brief or form write changes it. */
-const cardVersion = (card: Card) => `${card.updatedAt}|${card.formAssessments?.at(-1)?.id ?? ''}`;
-const readVersion = (read: ContextResponse) => `${read.updatedAt}|${read.formAssessmentId ?? ''}`;
 /** What the editor works from, without the version: a tag edit rereads the same brief. */
 const briefContent = (read: ContextResponse | null) =>
   JSON.stringify(read && { ...read, updatedAt: null, formAssessmentId: null });
@@ -37,6 +36,7 @@ export const useApplicationBrief = ({
   const [readError, setReadError] = useState<{ version: string; message: string } | null>(null);
   const [attempt, retry] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const editingRef = useRef(editing);
   const loadedRef = useRef(loaded);
   const savingRef = useRef(false);
@@ -99,6 +99,7 @@ export const useApplicationBrief = ({
   const perform = async (path: string, body: unknown, message: string) => {
     setError('');
     savingRef.current = true;
+    setSaving(true);
     try {
       await action(`/cards/${card.id}/${path}`, 'POST', body, message);
       editingRef.current = false;
@@ -107,6 +108,7 @@ export const useApplicationBrief = ({
       setError(failure instanceof Error ? failure.message : 'Action failed.');
     } finally {
       savingRef.current = false;
+      setSaving(false);
       retry((value) => value + 1);
     }
   };
@@ -196,6 +198,7 @@ export const useApplicationBrief = ({
       setDraft(latest ? briefFromContext(latest) : emptyBrief());
       setEditing(false);
     },
+    saving,
     available,
     formAgents,
     formRoleId,
