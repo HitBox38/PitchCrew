@@ -1,5 +1,12 @@
-import { fixedRead, messageHistoryRevision, workspaceMessages, type Board } from '@pitchcrew/board';
-import type { BoardEvent, WorkspaceMessages } from '@pitchcrew/core';
+import {
+  fixedRead,
+  messageHistoryRevision,
+  messageThreads,
+  notificationMessages,
+  workspaceMessages,
+  type Board,
+} from '@pitchcrew/board';
+import type { BoardEvent, ChatMessage, WorkspaceMessages } from '@pitchcrew/core';
 import { readDataVersion, readEventHead } from './board-cursor.ts';
 import { freeze, type Frozen } from './frozen.ts';
 import {
@@ -73,13 +80,99 @@ export const cachedWorkspaceChatRequests = workspaceSection(
 );
 export const cachedWorkspaceUserInputs = workspaceSection(['user_input'], workspaceUserInputs);
 export const cachedWorkspaceTasks = workspaceSection(['task'], workspaceTasks);
-const messageSections = workspaceSection(
-  ['message', 'conversation', 'user_input', 'proposal', 'pipeline_review'],
-  (board) => {
-    const { messages, notificationMessages, messageHistory } = workspaceMessages(board);
-    return { messages, notificationMessages, threads: messageHistory!.threads };
-  },
-);
+type MessageSections = {
+  messages: ChatMessage[];
+  notificationMessages: ChatMessage[];
+  threads: Record<string, { count: number; incomingAt: string }>;
+};
+const messageKinds = ['message', 'conversation', 'user_input', 'proposal', 'pipeline_review'];
+// More message events than this since the cached read rebuild instead of patching row by row.
+const patchLimit = 32;
+const messageChanges = fixedRead(`SELECT json_extract(json,'$.kind') AS kind,
+  json_extract(json,'$.entityId') AS id, json_extract(json,'$.data.threadId') AS thread,
+  json_extract(json,'$.data.from') AS sender FROM events WHERE id > ? AND id <= ?
+  AND json_extract(json,'$.kind') IN (${messageKinds.map(() => '?').join(',')}) LIMIT ${patchLimit + 1}`);
+type MessageChange = { kind: string; id: string; thread: string | null; sender: string | null };
+
+const buildMessageSections = (board: Board): MessageSections => {
+  const { messages, notificationMessages, messageHistory } = workspaceMessages(board);
+  return {
+    messages,
+    notificationMessages: notificationMessages!,
+    threads: messageHistory!.threads,
+  };
+};
+
+/**
+ * Applies message events to the cached sections: each changed thread's row is re-read and every
+ * other frozen row kept. Notifications are re-read only when a message that can be one changed,
+ * since user and system messages never qualify. A conversation event for a thread without
+ * messages (a job's first press creates one) changes neither. Anything else rebuilds.
+ */
+const patchMessageSections = (
+  board: Board,
+  value: Frozen<MessageSections>,
+  changes: MessageChange[],
+): MessageSections | undefined => {
+  const relevant = changes.filter(
+    (change) => change.kind !== 'conversation' || Object.hasOwn(value.threads, change.id),
+  );
+  if (
+    changes.length > patchLimit ||
+    relevant.some((change) => change.kind !== 'message' || !change.thread)
+  )
+    return undefined;
+  const changed = new Set(relevant.map((change) => change.thread!));
+  const rows = new Map(messageThreads(board, [...changed]).map((row) => [row.thread, row]));
+  const notified = new Set(value.notificationMessages.map((item) => item.id));
+  const notify = relevant.some(
+    (change) => (change.sender !== 'user' && change.sender !== 'system') || notified.has(change.id),
+  );
+  // Previews keep thread order; a new thread goes where the rebuild's ORDER BY puts it.
+  const previews = value.messages.filter(
+    (item) => !changed.has(item.threadId) || rows.has(item.threadId),
+  ) as ChatMessage[];
+  const threads = { ...value.threads } as MessageSections['threads'];
+  for (const thread of changed) delete threads[thread];
+  for (const row of rows.values()) {
+    const index = previews.findIndex((item) => item.threadId >= row.thread);
+    if (previews[index]?.threadId === row.thread) previews[index] = row.preview;
+    else previews.splice(index < 0 ? previews.length : index, 0, row.preview);
+    threads[row.thread] = { count: row.count, incomingAt: row.incomingAt };
+  }
+  return {
+    messages: previews,
+    notificationMessages: notify
+      ? notificationMessages(board)
+      : (value.notificationMessages as ChatMessage[]),
+    threads,
+  };
+};
+
+const messageCaches = new WeakMap<Board, SectionCache<MessageSections>>();
+/** Like `workspaceSection`, but patches the cached value when only messages were appended or edited. */
+const messageSections = (board: Board): Frozen<MessageSections> => {
+  if (board.db.inTransaction && !views.has(board)) return freeze(buildMessageSections(board));
+  return readView(board, () => {
+    const version = readDataVersion(board.db);
+    const head = readEventHead(board.db);
+    const cached = messageCaches.get(board);
+    if (cached?.version === version && cached.cursor === head) return cached.value;
+    const changes =
+      cached?.version === version
+        ? (messageChanges(board.db).all(cached.cursor, head, ...messageKinds) as MessageChange[])
+        : undefined;
+    const value =
+      cached && changes && !changes.length
+        ? cached.value
+        : freeze(
+            (cached && changes && patchMessageSections(board, cached.value, changes)) ??
+              buildMessageSections(board),
+          );
+    messageCaches.set(board, { cursor: head, version, value });
+    return value;
+  });
+};
 
 /**
  * Cached previews and notifications, with a live transcript revision that every change advances.

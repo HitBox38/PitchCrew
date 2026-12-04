@@ -9,24 +9,42 @@ import {
 } from '@pitchcrew/core';
 import type { Board } from '../index.ts';
 
-/** Project small previews and the same latest 100 eligible notifications as the UI. */
-export const workspaceMessages = (board: Board): WorkspaceMessages => {
-  const rows = board.db
-    .prepare(`SELECT json_extract(json,'$.threadId') AS thread,
+const threadRows = (where: string) => `SELECT json_extract(json,'$.threadId') AS thread,
     count(*) AS count, max(rowid) AS latest,
     max(CASE WHEN json_extract(json,'$.from') != 'user' THEN json_extract(json,'$.createdAt') ELSE '' END) AS incomingAt
-    FROM entities WHERE kind='message' GROUP BY json_extract(json,'$.threadId')`)
-    .all() as {
-    thread: string;
-    count: number;
-    latest: number;
-    incomingAt: string;
-  }[];
+    FROM entities WHERE kind='message'${where}
+    GROUP BY json_extract(json,'$.threadId') ORDER BY json_extract(json,'$.threadId')`;
+
+export interface MessageThread {
+  thread: string;
+  preview: ChatMessage;
+  count: number;
+  incomingAt: string;
+}
+
+/** Each thread's small latest-message preview and counts, in thread order; or only `threads`. */
+export const messageThreads = (board: Board, threads?: readonly string[]): MessageThread[] => {
+  const rows = (
+    threads
+      ? threads.flatMap((thread) =>
+          board.db.prepare(threadRows(" AND json_extract(json,'$.threadId') = ?")).all(thread),
+        )
+      : board.db.prepare(threadRows('')).all()
+  ) as { thread: string; count: number; latest: number; incomingAt: string }[];
   const get = board.db.prepare('SELECT json FROM entities WHERE rowid=?');
-  const messages = rows.map((row) => {
+  return rows.map((row) => {
     const message = JSON.parse((get.get(row.latest) as { json: string }).json) as ChatMessage;
-    return { ...message, content: message.content.slice(0, 240) };
+    return {
+      thread: row.thread,
+      preview: { ...message, content: message.content.slice(0, 240) },
+      count: row.count,
+      incomingAt: row.incomingAt,
+    };
   });
+};
+
+/** The latest 100 messages the UI notifies about; user and system messages never qualify. */
+export const notificationMessages = (board: Board): ChatMessage[] => {
   const data = {
     conversations: board.list<Conversation>('conversation'),
     userInputs: board.list<UserInputRequest>('user_input'),
@@ -37,22 +55,28 @@ export const workspaceMessages = (board: Board): WorkspaceMessages => {
       .flatMap((p) => (p.noticeMessageId ? [p.noticeMessageId] : [])),
     ...board.list<PipelineReview>('pipeline_review').map((p) => p.noticeMessageId),
   ]);
-  const notificationMessages: ChatMessage[] = [];
+  const found: ChatMessage[] = [];
   const candidates = board.db.prepare(`SELECT id, json_set(json,'$.content','') AS json
     FROM entities WHERE kind='message' AND json_extract(json,'$.from') NOT IN ('user','system')
     ORDER BY json_extract(json,'$.createdAt') DESC, id`);
   for (const row of candidates.iterate() as Iterable<{ id: string; json: string }>) {
     if (!isNotificationMessage(JSON.parse(row.json) as ChatMessage, data, notices)) continue;
-    notificationMessages.push(board.get<ChatMessage>('message', row.id));
-    if (notificationMessages.length === 100) break;
+    found.push(board.get<ChatMessage>('message', row.id));
+    if (found.length === 100) break;
   }
+  return found;
+};
+
+/** Project small previews and the same latest 100 eligible notifications as the UI. */
+export const workspaceMessages = (board: Board): WorkspaceMessages => {
+  const threads = messageThreads(board);
   return {
-    messages,
-    notificationMessages,
+    messages: threads.map((row) => row.preview),
+    notificationMessages: notificationMessages(board),
     messageHistory: {
       revision: messageHistoryRevision(board),
       threads: Object.fromEntries(
-        rows.map((row) => [row.thread, { count: row.count, incomingAt: row.incomingAt }]),
+        threads.map((row) => [row.thread, { count: row.count, incomingAt: row.incomingAt }]),
       ),
     },
   };

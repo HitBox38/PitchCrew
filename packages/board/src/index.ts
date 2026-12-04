@@ -194,7 +194,13 @@ export class Board {
     return this.context.defaultInstructionStatuses();
   };
 }
-export { messageHistoryRevision, workspaceMessages } from './board/workspace-messages.ts';
+export {
+  messageHistoryRevision,
+  messageThreads,
+  notificationMessages,
+  workspaceMessages,
+  type MessageThread,
+} from './board/workspace-messages.ts';
 export { fixedRead } from './board/fixed-read.ts';
 export { findStoredEntity } from './board/events.ts';
 export { conversationHistory, searchConversationMessages } from './board/conversation-history.ts';
