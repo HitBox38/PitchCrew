@@ -588,6 +588,8 @@ it('marks job actions on their job only and keeps working for workspace-wide cal
   const data: Snapshot = {
     ...snapshot,
     runs: [{ id: 'run', cardId: 'stopped' } as Snapshot['runs'][number]],
+    // A run the stream has started but no refresh has listed yet.
+    activityRuns: [{ id: 'started', cardId: 'starting' } as Snapshot['runs'][number]],
     cards: [
       {
         id: 'resolved',
@@ -604,6 +606,7 @@ it('marks job actions on their job only and keeps working for workspace-wide cal
     ['/queue/actions', { cardId: 'queued', action: 'fit' }, 'queued', 'Starting agent…'],
     ['/cards/moved/move', { state: 'withdrawn' }, 'moved', 'Moving to Withdrawn…'],
     ['/runs/run/cancel', undefined, 'stopped', 'Stopping agent…'],
+    ['/runs/started/cancel', undefined, 'starting', 'Stopping agent…'],
     ['/submissions/attempt/resolve', { confirmed: true }, 'resolved', 'Saving job…'],
     ['/approvals/approval/submit', { method: 'agent' }, 'submitted', 'Starting agent…'],
     ['/approvals/approval/submit', { method: 'manual' }, 'submitted', 'Saving job…'],

@@ -25,7 +25,12 @@ export const pendingJobAction = (
   const cardId =
     cardPath?.[1] ??
     (path === '/queue/actions' ? input?.cardId : undefined) ??
-    (cancelledRun ? data?.runs.find((run) => run.id === cancelledRun[1])?.cardId : null) ??
+    // A just-started run may be listed only in stream activity, as the job's Cancel sees it.
+    (cancelledRun
+      ? [...(data?.runs ?? []), ...(data?.activityRuns ?? [])].find(
+          (run) => run.id === cancelledRun[1],
+        )?.cardId
+      : null) ??
     (resolved
       ? data?.cards.find((card) =>
           card.submissionAttempts?.some((attempt) => attempt.id === resolved[1]),
