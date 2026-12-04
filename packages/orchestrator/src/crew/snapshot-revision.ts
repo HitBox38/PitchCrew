@@ -44,6 +44,8 @@ export const snapshotRevision = async (
     skillUpdates: context.skillUpdateChecks.revision(),
     profileOrganization: context.profileOrganization.get(),
     runtimes: context.runtimes,
+    // Queue reasons read it; it can change while the runtime list stays the same.
+    runtimesPending: context.runtimesPending ?? false,
     runtimeMaintenance: context.runtimeMaintenance.revision(),
     connectors: context.connectors.status(),
     detectors: context.detectors.revision(),

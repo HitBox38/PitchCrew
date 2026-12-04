@@ -1,6 +1,6 @@
 import type { RuntimeInfo } from '@pitchcrew/core';
 import { describe, expect, it } from 'vitest';
-import { isolatesApplications, resolveRuntime } from '../runtimes.ts';
+import { isolatesApplications, resolveRuntime, runtimeUsable } from '../runtimes.ts';
 
 const codex: RuntimeInfo = {
   id: 'codex',
@@ -44,5 +44,15 @@ describe('application isolation trait', () => {
     expect(isolatesApplications([{ ...codex, applicationIsolation: true }], 'codex')).toBe(true);
     expect(isolatesApplications([codex], 'codex')).toBe(false);
     expect(isolatesApplications([codex], 'demo')).toBe(true);
+  });
+});
+
+describe('runtime readiness for new work', () => {
+  it('treats a runtime being checked as usable and a checked missing one as unavailable', () => {
+    const missing = { ...codex, available: false };
+    expect(runtimeUsable([codex], 'codex')).toBe(true);
+    expect(runtimeUsable([missing], 'codex')).toBe(false);
+    expect(runtimeUsable([{ ...missing, checking: true }], 'codex')).toBe(true);
+    expect(runtimeUsable([codex], 'claude-code')).toBe(false);
   });
 });

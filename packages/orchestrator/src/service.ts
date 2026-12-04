@@ -61,6 +61,7 @@ import {
 import { deleteRoutine, routines, saveRoutine } from './crew/routines/index.ts';
 import { startScheduler, tickRoutines } from './crew/routines/scheduler.ts';
 import { runtimeRecommendation } from './crew/runtime-recommendations.ts';
+import { checkRuntimesAfterStartup } from './crew/models.ts';
 import { SkillUpdates } from './crew/skill-updates.ts';
 import { externalCall } from './external/gateway.ts';
 export const ensureDirectory = async (directory: string) => {
@@ -246,11 +247,19 @@ export class CrewService {
   subscribeChat = (listener: (messagesChanged: boolean) => void): (() => void) => {
     return this.context.subscribeChat(listener);
   };
-  initialize = (seedSkills?: boolean): Promise<void> => {
-    return this.context.initialize(seedSkills);
+  initialize = (seedSkills?: boolean, deferRuntimeCheck?: boolean): Promise<void> => {
+    return this.context.initialize(seedSkills, deferRuntimeCheck);
+  };
+  /** Starts the first runtime check after startup, once, and settles when it finishes. */
+  checkRuntimesAfterStartup = (): Promise<void> => {
+    return checkRuntimesAfterStartup(this.context);
   };
   detect = (): Promise<RuntimeInfo[]> => {
     return this.context.detect();
+  };
+  /** Settles after the first runtime check that follows startup; it never rejects. */
+  runtimesChecked = (): Promise<void> => {
+    return this.context.runtimeCheck ?? Promise.resolve();
   };
   runtimeModels = (id: RuntimeId, refresh?: boolean): Promise<RuntimeModelCatalog> => {
     return this.context.runtimeModels(id, refresh);

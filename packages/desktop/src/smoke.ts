@@ -1,6 +1,8 @@
 import { smokeRuntimeUpdates } from './smoke-runtime-updates.ts';
 import { smokeSettingsNavigation } from './smoke-settings.ts';
 import { installSmokeShutdownCheck } from './smoke-shutdown.ts';
+import { checkStartupPage, sinceLaunch } from './smoke-startup-page.ts';
+import { daemonMarks } from './startup.ts';
 import { smokeUserQuestions, smokeDraftRequest, smokeDraftText } from './smoke-user-questions.ts';
 import { app, clipboard, nativeTheme, type BrowserWindow, type NativeImage } from 'electron';
 import { clickSmokeMcpCopy, smokeExternalMcp, smokeMcpCopyRequest } from './smoke-external-mcp.ts';
@@ -23,7 +25,11 @@ import { smokeSheetBounds, smokeOpenCreation, smokeCloseCreation } from './smoke
 import { smokeLinks } from './smoke-links.ts';
 
 /** Runs only for the isolated desktop smoke harness, after the window's first load. */
-export const installSmokeCheck = (window: BrowserWindow, appIcon: NativeImage) => {
+export const installSmokeCheck = (
+  window: BrowserWindow,
+  appIcon: NativeImage,
+  startupPage: string,
+): Promise<unknown> => {
   const smokeFile = process.env.PITCHCREW_SMOKE_FILE;
   let windowShown = window.isVisible();
   let windowFocused = window.isFocused();
@@ -70,12 +76,21 @@ export const installSmokeCheck = (window: BrowserWindow, appIcon: NativeImage) =
       windowFocused = true;
     });
   }
-  const quit = smokeFile ? installSmokeShutdownCheck(window, smokeFile) : () => app.quit();
-  if (smokeFile)
-    window.webContents.once('did-finish-load', async () => {
-      try {
-        const result = await window!.webContents.executeJavaScript(
-          `(async () => {
+  if (!smokeFile) return Promise.resolve();
+  const quit = installSmokeShutdownCheck(window, smokeFile);
+  let startupBridge: string | undefined;
+  let startupPageTiming: { loadedMs: number; stepRenderedMs: number } | undefined;
+  const startupChecked = checkStartupPage(window, startupPage).then(({ bridge, ...timing }) => {
+    startupBridge = bridge;
+    startupPageTiming = timing;
+  });
+  let appChecked = false;
+  window.webContents.on('did-finish-load', async () => {
+    if (appChecked || window.webContents.getURL() === startupPage) return;
+    appChecked = true;
+    try {
+      const result = await window!.webContents.executeJavaScript(
+        `(async () => {
             const response = await fetch('/api/snapshot', { headers: { 'x-pitchcrew-client': 'ui' } });
             const snapshot = await response.json();
             const waitFor = async (test) => {
@@ -94,7 +109,20 @@ export const installSmokeCheck = (window: BrowserWindow, appIcon: NativeImage) =
               option().click();
               return waitFor(() => !document.querySelector('.command-palette'));
             };
+            // The workspace renders main only with its first snapshot. Time its paint, then one
+            // local interaction: the command palette opens and paints.
+            const painted = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const uiReady = await waitFor(() => !!document.querySelector('main'));
+            await painted();
+            const mainPaintedAt = Date.now();
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }));
+            const paletteOpened = await waitFor(() => !!document.querySelector('.command-palette'));
+            await painted();
+            const interactiveAt = Date.now();
+            document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            if (!paletteOpened || !await waitFor(() => !document.querySelector('.command-palette')))
+              throw new Error('The command palette did not open and close for the startup interaction.');
+            if ('pitchcrewBoot' in window) throw new Error('The app document exposes the startup bridge.');
             const startup = window.pitchcrewStartup;
             if (!startup || Object.keys(startup).join(',') !== 'getTiming')
               throw new Error('Desktop startup bridge is missing or exposes extra capabilities.');
@@ -259,81 +287,92 @@ export const installSmokeCheck = (window: BrowserWindow, appIcon: NativeImage) =
               runtimeUpdatesReady = await ${smokeRuntimeUpdates};
               interactionChecks.externalMcpConfiguration = await ${smokeExternalMcp};
             }
-            return { blockedLinkToastReady, runtimeUpdatesReady, userQuestionsReady, conversationNavigationReady, interactionChecks, title: document.title, requireType: typeof require, apiStatus: response.status, cards: snapshot.cards.length, roles: snapshot.roles.length, uiReady, styleChecks, sheetChecks, onboardingReady, retainedRuntimeReady, insightsReady, appUpdatesReady, chatReady, chatResponded, chatTabsReady, chatAttachmentsReady, chatStreamingUpdates, routerHistoryReady, featurePanelsReady, notificationsInAppOnly, notificationPanelReady, notificationToastReady, notificationToastChecks };
+            return { startupTiming: timing, mainPaintedAt, interactiveAt, blockedLinkToastReady, runtimeUpdatesReady, userQuestionsReady, conversationNavigationReady, interactionChecks, title: document.title, requireType: typeof require, apiStatus: response.status, cards: snapshot.cards.length, roles: snapshot.roles.length, uiReady, styleChecks, sheetChecks, onboardingReady, retainedRuntimeReady, insightsReady, appUpdatesReady, chatReady, chatResponded, chatTabsReady, chatAttachmentsReady, chatStreamingUpdates, routerHistoryReady, featurePanelsReady, notificationsInAppOnly, notificationPanelReady, notificationToastReady, notificationToastChecks };
           })()`,
-        );
-        if (result.interactionChecks?.externalMcpConfiguration) {
-          // Windows stores native clipboard text with CRLF line endings.
-          const actual = (await clipboard.readText()).replaceAll('\r\n', '\n');
-          const expected = result.interactionChecks.externalMcpConfiguration;
-          if (actual !== expected)
-            throw new Error(
-              'Desktop MCP copy did not write the exact configuration to the native clipboard.',
-            );
-          result.interactionChecks.externalMcpCopied = true;
-          delete result.interactionChecks.externalMcpConfiguration;
-        }
-        if (result.appUpdatesReady) {
-          await writeFile(
-            `${smokeFile}.updates.png`,
-            (await window.webContents.capturePage(undefined, { stayHidden: true })).toPNG(),
+      );
+      if (result.interactionChecks?.externalMcpConfiguration) {
+        // Windows stores native clipboard text with CRLF line endings.
+        const actual = (await clipboard.readText()).replaceAll('\r\n', '\n');
+        const expected = result.interactionChecks.externalMcpConfiguration;
+        if (actual !== expected)
+          throw new Error(
+            'Desktop MCP copy did not write the exact configuration to the native clipboard.',
           );
-          // The title-bar checks below expect the bounded chat layout, not a scrolling Settings page.
-          await window.webContents.executeJavaScript(
-            `(async () => { document.querySelector('nav[aria-label="Chats"] a[href="/chat/scout"]')?.click(); for (let i = 0; i < 80; i++) { if (document.querySelector('[role="textbox"][aria-label="Message Scout"]')) return; await new Promise((resolve) => setTimeout(resolve, 100)); } throw new Error('Could not restore chat after update checks.'); })()`,
-          );
-        }
-        const chrome = [];
-        const initialTheme = nativeTheme.themeSource;
-        for (const theme of ['light', 'dark'] as const) {
-          const layout = await window!.webContents.executeJavaScript(
-            `(async()=>{localStorage.setItem('pitchcrew-theme','${theme}');document.documentElement.dataset.theme='${theme}';await new Promise(r=>setTimeout(r,100));const bar=document.querySelector('.desktop-titlebar');const sidebar=document.querySelector('[data-slot="sidebar-container"]');return {platform:document.documentElement.dataset.desktop,height:bar.getBoundingClientRect().height,background:getComputedStyle(bar).backgroundColor,dragRegion:getComputedStyle(bar).getPropertyValue('-webkit-app-region'),sidebarTop:sidebar.getBoundingClientRect().top,overflow:document.documentElement.scrollHeight>innerHeight};})()`,
-          );
-          chrome.push({ theme, ...layout, nativeTheme: nativeTheme.themeSource });
-          // Exercise the compact desktop used by Windows CI on every platform.
-          const size = window.getContentSize();
-          window.setContentSize(1024, 768);
-          result.sheetChecks[theme] = await window.webContents.executeJavaScript(smokeOpenCreation);
-          await writeFile(
-            `${smokeFile}.sheet-${theme}.png`,
-            (await window.webContents.capturePage(undefined, { stayHidden: true })).toPNG(),
-          );
-          result.sheetChecks[`${theme}Closed`] =
-            await window.webContents.executeJavaScript(smokeCloseCreation);
-          window.setContentSize(size[0], size[1]);
-          await window.webContents.executeJavaScript(
-            `(async () => { document.querySelector('nav[aria-label="Chats"] a[href="/chat/scout"]')?.click(); await new Promise((resolve) => setTimeout(resolve, 350)); })()`,
-          );
-          await writeFile(
-            `${smokeFile}.${theme}.png`,
-            (await window!.webContents.capturePage(undefined, { stayHidden: true })).toPNG(),
-          );
-        }
-        await window!.webContents.executeJavaScript(
-          `(()=>{const source='${initialTheme}';if(source==='system')localStorage.removeItem('pitchcrew-theme');else localStorage.setItem('pitchcrew-theme',source);document.documentElement.dataset.theme=source==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):source;})()`,
-        );
-        await new Promise((resolve) => setTimeout(resolve, 800));
+        result.interactionChecks.externalMcpCopied = true;
+        delete result.interactionChecks.externalMcpConfiguration;
+      }
+      if (result.appUpdatesReady) {
         await writeFile(
-          `${smokeFile}.png`,
+          `${smokeFile}.updates.png`,
+          (await window.webContents.capturePage(undefined, { stayHidden: true })).toPNG(),
+        );
+        // The title-bar checks below expect the bounded chat layout, not a scrolling Settings page.
+        await window.webContents.executeJavaScript(
+          `(async () => { document.querySelector('nav[aria-label="Chats"] a[href="/chat/scout"]')?.click(); for (let i = 0; i < 80; i++) { if (document.querySelector('[role="textbox"][aria-label="Message Scout"]')) return; await new Promise((resolve) => setTimeout(resolve, 100)); } throw new Error('Could not restore chat after update checks.'); })()`,
+        );
+      }
+      const chrome = [];
+      const initialTheme = nativeTheme.themeSource;
+      for (const theme of ['light', 'dark'] as const) {
+        const layout = await window!.webContents.executeJavaScript(
+          `(async()=>{localStorage.setItem('pitchcrew-theme','${theme}');document.documentElement.dataset.theme='${theme}';await new Promise(r=>setTimeout(r,100));const bar=document.querySelector('.desktop-titlebar');const sidebar=document.querySelector('[data-slot="sidebar-container"]');return {platform:document.documentElement.dataset.desktop,height:bar.getBoundingClientRect().height,background:getComputedStyle(bar).backgroundColor,dragRegion:getComputedStyle(bar).getPropertyValue('-webkit-app-region'),sidebarTop:sidebar.getBoundingClientRect().top,overflow:document.documentElement.scrollHeight>innerHeight};})()`,
+        );
+        chrome.push({ theme, ...layout, nativeTheme: nativeTheme.themeSource });
+        // Exercise the compact desktop used by Windows CI on every platform.
+        const size = window.getContentSize();
+        window.setContentSize(1024, 768);
+        result.sheetChecks[theme] = await window.webContents.executeJavaScript(smokeOpenCreation);
+        await writeFile(
+          `${smokeFile}.sheet-${theme}.png`,
+          (await window.webContents.capturePage(undefined, { stayHidden: true })).toPNG(),
+        );
+        result.sheetChecks[`${theme}Closed`] =
+          await window.webContents.executeJavaScript(smokeCloseCreation);
+        window.setContentSize(size[0], size[1]);
+        await window.webContents.executeJavaScript(
+          `(async () => { document.querySelector('nav[aria-label="Chats"] a[href="/chat/scout"]')?.click(); await new Promise((resolve) => setTimeout(resolve, 350)); })()`,
+        );
+        await writeFile(
+          `${smokeFile}.${theme}.png`,
           (await window!.webContents.capturePage(undefined, { stayHidden: true })).toPNG(),
         );
-        await writeFile(
-          smokeFile,
-          JSON.stringify({
-            ...result,
-            windowStayedHidden: !windowShown && !windowFocused,
-            chrome,
-            themeSourceRestored: nativeTheme.themeSource === initialTheme,
-            iconLoaded: !appIcon.isEmpty(),
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: true,
-          }),
-        );
-        quit();
-      } catch (error) {
-        console.error(error);
-        app.exit(1);
       }
-    });
+      await window!.webContents.executeJavaScript(
+        `(()=>{const source='${initialTheme}';if(source==='system')localStorage.removeItem('pitchcrew-theme');else localStorage.setItem('pitchcrew-theme',source);document.documentElement.dataset.theme=source==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):source;})()`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await writeFile(
+        `${smokeFile}.png`,
+        (await window!.webContents.capturePage(undefined, { stayHidden: true })).toPNG(),
+      );
+      await writeFile(
+        smokeFile,
+        JSON.stringify({
+          ...result,
+          startupBridge,
+          startupPageTiming,
+          // From process launch: daemon first health answer and ready, then the workspace's
+          // main painted with its first snapshot and after one local interaction.
+          startupMilestones: {
+            daemonHealthMs: Math.round(daemonMarks.healthMs),
+            daemonReadyMs: Math.round(daemonMarks.readyMs),
+            mainPaintedMs: sinceLaunch(result.mainPaintedAt),
+            interactiveMs: sinceLaunch(result.interactiveAt),
+          },
+          windowStayedHidden: !windowShown && !windowFocused,
+          chrome,
+          themeSourceRestored: nativeTheme.themeSource === initialTheme,
+          iconLoaded: !appIcon.isEmpty(),
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+        }),
+      );
+      quit();
+    } catch (error) {
+      console.error(error);
+      app.exit(1);
+    }
+  });
+  return startupChecked;
 };

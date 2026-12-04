@@ -215,7 +215,7 @@ it('keeps update status and checks behind the local UI session', async () => {
     .fn<typeof fetch>()
     .mockResolvedValue(json({ ...release, tag_name: `build-${current.commit}` }));
   await app.register(cookie);
-  registerSessionSecurity(app, { port: 4417 }, 'http://127.0.0.1:4417', new Set(['fixture']));
+  registerSessionSecurity(app, { port: 4417 }, new Set(['fixture']));
   registerAppUpdateRoutes(app, { enabled: true, automatic: true, current, fetcher });
   const headers = {
     host: '127.0.0.1:4417',

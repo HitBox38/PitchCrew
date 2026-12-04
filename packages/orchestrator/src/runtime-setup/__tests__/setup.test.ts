@@ -74,7 +74,8 @@ const fixture = async () => {
       isUpdating: (id: RuntimeId) => active.has(id),
       clearAuthentication: vi.fn(),
       metadata: async (_id: RuntimeId, action: () => Promise<unknown>) => action(),
-      store: { state: { updates: [], identities: {} }, save: vi.fn() },
+      // Verified setup health is saved for the next start.
+      store: { state: { updates: [], identities: {}, lastHealth: {} }, save: vi.fn() },
     },
     drainTasks: vi.fn(),
   } as unknown as CrewContext;

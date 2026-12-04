@@ -12,7 +12,7 @@ import { httpFailureOperation, httpLogCorrelation } from './telemetry/http.ts';
 import type { BrowserDriver } from '@pitchcrew/mcp/computer';
 import cookie from '@fastify/cookie';
 import Fastify from 'fastify';
-import type { ServerResponse } from 'node:http';
+import type { RequestListener, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { registerJsonBody } from './http/body.ts';
 import { registerAnalyticsRoutes, type AnalyticsConfig } from './http/analytics.ts';
@@ -38,6 +38,8 @@ import { registerUi } from './http/ui.ts';
 import { registerBackgroundServiceRoutes } from './http/routes/background-service.ts';
 import { CrewService, ensureDirectory } from './service.ts';
 import { acquireDaemonLock, type LockChecks } from './background/lock.ts';
+import type { DaemonBoot } from './boot.ts';
+import metadata from '../../../package.json' with { type: 'json' };
 import type { BackgroundServiceStatus } from '@pitchcrew/core';
 import type { AppUpdateOptions } from './app-updates/index.ts';
 import { registerAppUpdateRoutes } from './http/routes/app-updates.ts';
@@ -74,9 +76,15 @@ export interface DaemonOptions {
   runtimeUpdateChecks?: boolean;
   /** Explicit opt-in to local CLI account metadata probes for direct construction. */
   runtimeAuthenticationChecks?: boolean;
+  /** The data folder lock the caller already holds; the daemon releases it when it closes. */
+  lock?: Awaited<ReturnType<typeof acquireDaemonLock>>;
+  /** The early listener the command-line daemon already bound; Fastify adopts it once ready. */
+  boot?: DaemonBoot;
 }
 
 export const createDaemon = async (options: DaemonOptions) => {
+  // The command-line daemon owns its lock from before it listens; it releases it on failure.
+  if (options.lock) return startDaemon(options, options.lock.release);
   await ensureDirectory(options.directory);
   // Claim the data folder before opening the board, so a second daemon cannot recover its runs.
   const lock = await acquireDaemonLock(
@@ -102,10 +110,17 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
         : null,
     !!options.analytics,
   );
+  const boot = options.boot;
+  boot?.phase('board');
+  // Loading the server module and opening the board both block; give health a turn between them.
+  if (boot) await new Promise((resolve) => setTimeout(() => setImmediate(resolve), 0));
+  if (boot?.cancelled()) throw new Error('Pitchcrew is stopping.');
   const service = new CrewService(
     options.directory,
     url,
-    fileURLToPath(new URL('../../mcp/src/cli.ts', import.meta.url)),
+    fileURLToPath(
+      new URL(process.env.PITCHCREW_BUNDLE ? './mcp.js' : '../../mcp/src/cli.ts', import.meta.url),
+    ),
     options.dev ?? false,
     options.browserLaunch,
     diagnostics,
@@ -114,20 +129,35 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   service.runtimeMaintenance.enabled = options.runtimeUpdateChecks ?? false;
   service.runtimeMaintenance.authenticationEnabled = options.runtimeAuthenticationChecks ?? false;
   const remoteMcp = new RemoteMcpAccess(options.directory, service.externalCall);
-  const app = Fastify({ bodyLimit: 1024 * 1024, forceCloseConnections: true });
+  let handler: RequestListener | undefined;
+  const app = Fastify({
+    bodyLimit: 1024 * 1024,
+    forceCloseConnections: true,
+    // Fastify attaches nothing to a factory server, so the boot listener keeps answering health
+    // until `serve` hands requests to Fastify.
+    ...(boot && {
+      serverFactory: (fastifyHandler: RequestListener) => {
+        handler = fastifyHandler;
+        return boot.server;
+      },
+    }),
+  });
   const http = app.server;
   const sessions = new Set<string>();
   const chatStreams = new Set<ServerResponse>();
   const seedSkills = options.seedSkills ?? true;
-  http.once('listening', () => {
+  const afterReady = () => {
     // The bundled defaults are ready. Missing public sources can take multiple network requests.
     if (seedSkills) void service.seedStarterSkills().catch(() => {});
-    // Account probes can take seconds and are not required to render the workspace.
-    // Every launch still joins the same authentication request through guard(); close()
-    // aborts and drains these probes with the other maintenance work.
-    void service.runtimeMaintenance.initializeAuthentication().catch(() => {});
-    service.startScheduler();
-  });
+    // Work starts after the first runtime check. Account probes can take seconds and are not
+    // required to render the workspace or start the scheduler; every launch still joins the
+    // same authentication request through guard(), and close() aborts and drains these probes.
+    void service.checkRuntimesAfterStartup().finally(() => {
+      service.startScheduler();
+      void service.runtimeMaintenance.initializeAuthentication().catch(() => {});
+    });
+  };
+  if (!boot) http.once('listening', afterReady);
   app.addHook('preClose', async () => {
     // Node listen() does not set Fastify's listening flag, so its forced cleanup is skipped.
     // Stop accepting first, then close HTTP connections; Vite closes upgraded HMR sockets.
@@ -166,22 +196,25 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       .send({ error: error instanceof Error ? error.message : 'Request failed.' });
   });
   try {
-    await service.initialize(seedSkills);
+    boot?.phase('recovery');
+    // A daemon with an early listener checks runtimes once it serves the app.
+    await service.initialize(seedSkills, !!boot);
+    boot?.phase('routes');
     await app.register(cookie);
-    registerSessionSecurity(
-      app,
-      { ...options, analyticsHost: options.analytics?.host },
-      url,
-      sessions,
-    );
+    registerSessionSecurity(app, { ...options, analyticsHost: options.analytics?.host }, sessions);
     registerJsonBody(app);
     app.register(async (routes) => registerExternalMcpRoutes(routes, service));
     app.register(async (routes) => registerRemoteMcpRoutes(routes, remoteMcp));
     app.get('/api/health', () => ({
       app: 'pitchcrew',
-      version: '0.1.0',
+      version: metadata.version,
       service: options.service ?? false,
+      // Tells a caller that started this daemon apart from another one on the same port.
+      pid: process.pid,
+      ready: true,
     }));
+    // Sessions live in this process, so a caller can confirm its session came from the daemon it started.
+    app.get('/api/session', () => ({ pid: process.pid }));
     registerSnapshot(app, service);
     registerAnalyticsRoutes(app, options.analytics);
     app.register(async (routes) => registerTelemetryRoutes(routes, diagnostics));
@@ -224,6 +257,12 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       });
     // Callers retain the Node server contract; every plugin is ready before listen().
     await app.ready();
+    if (boot) {
+      if (boot.cancelled()) throw new Error('Pitchcrew is stopping.');
+      boot.serve(handler!);
+      boot.phase('ready');
+      afterReady();
+    }
     recordOperationalLog(diagnostics, { code: 'daemon_ready', area: 'daemon' });
     const close = async () => {
       try {

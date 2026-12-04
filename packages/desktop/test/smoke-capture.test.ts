@@ -14,6 +14,7 @@ vi.mock('electron', () => ({
 }));
 vi.mock('node:fs', () => ({ writeFileSync: vi.fn() }));
 vi.mock('node:fs/promises', () => ({ writeFile: vi.fn() }));
+const startupPage = 'file:///fixture/app/dist/startup/index.html';
 afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
@@ -29,7 +30,7 @@ test('only acknowledges known streaming checkpoints in the isolated smoke folder
     isFocused: () => false,
     webContents,
   });
-  installSmokeCheck(window as unknown as BrowserWindow, {} as NativeImage);
+  installSmokeCheck(window as unknown as BrowserWindow, {} as NativeImage, startupPage);
   for (const message of ['Unrelated console message', `${smokeStreamPrefix}unknown checkpoint`])
     webContents.emit('console-message', { message });
   expect(writeFile).not.toHaveBeenCalled();
@@ -48,15 +49,18 @@ test.each(['none', 'show', 'focus'])(
     const configuration = '{\n  "mcpServers": {\n    "pitchcrew": {}\n  }\n}';
     vi.mocked(clipboard.readText).mockResolvedValue(configuration.replaceAll('\n', '\r\n'));
     const capturePage = vi.fn(async () => ({ toPNG: () => Buffer.from('fixture') }));
-    let loaded: (() => Promise<void>) | undefined;
+    // The app check ignores the startup page's load; this fixture shows the app document.
+    const loaded: Array<() => Promise<void> | void> = [];
     const window = Object.assign(new EventEmitter(), {
       isVisible: () => false,
       isFocused: () => false,
       getContentSize: vi.fn(() => [1440, 960]),
       setContentSize: vi.fn(),
       webContents: Object.assign(new EventEmitter(), {
-        once: (_event: string, listener: () => Promise<void>) => {
-          loaded = listener;
+        getURL: () => 'http://127.0.0.1:4417/',
+        on(event: string, listener: () => Promise<void>) {
+          if (event === 'did-finish-load') loaded.push(listener);
+          return this;
         },
         executeJavaScript: vi.fn(async () => ({
           appUpdatesReady: true,
@@ -66,9 +70,13 @@ test.each(['none', 'show', 'focus'])(
         capturePage,
       }),
     });
-    installSmokeCheck(window as unknown as BrowserWindow, { isEmpty: () => false } as NativeImage);
+    installSmokeCheck(
+      window as unknown as BrowserWindow,
+      { isEmpty: () => false } as NativeImage,
+      startupPage,
+    );
     if (event !== 'none') window.emit(event);
-    const complete = loaded!();
+    const complete = Promise.all(loaded.map((listener) => listener()));
     await vi.runAllTimersAsync();
     await complete;
     expect(app.exit).not.toHaveBeenCalled();

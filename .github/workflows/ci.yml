@@ -213,6 +213,9 @@ jobs:
         run: |
           sudo chown root:root dist/releases/linux-unpacked/chrome-sandbox
           sudo chmod 4755 dist/releases/linux-unpacked/chrome-sandbox
+          # The service-only browser keeps Chromium's sandbox, which needs the user namespaces
+          # that Ubuntu 24.04 restricts through AppArmor by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a bun run test:packaged
       - name: Verify packaged app (Windows and macOS)
         if: runner.os != 'Linux'

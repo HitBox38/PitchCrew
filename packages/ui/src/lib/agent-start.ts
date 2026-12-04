@@ -7,7 +7,7 @@ import type {
   WorkQueueView,
 } from '@pitchcrew/core';
 import { runtimeLabels } from './labels.ts';
-import { isolatesApplications } from './runtimes.ts';
+import { isolatesApplications, runtimeUsable } from './runtimes.ts';
 
 // Why an agent cannot start the work assigned to it, whatever the work slots say. The server makes
 // the same agent checks once a slot frees (`requestProblem`): it holds the job queue with the
@@ -69,7 +69,7 @@ export const startBlock = (
     return block('paused', `after you resume ${role.name} in Crew`);
   const runtime = configuration.runtime ?? role.runtime;
   const name = runtimeLabels[runtime] ?? runtime;
-  if (!data.runtimes.some((entry) => entry.id === runtime && entry.available))
+  if (!runtimeUsable(data.runtimes, runtime))
     return block('unavailable', `once you install ${name} in Settings`);
   if (application && !isolatesApplications(data.runtimes, runtime))
     return block(

@@ -54,7 +54,6 @@ describe('PostHog installation configuration', () => {
     registerSessionSecurity(
       app,
       { port: 4417, analyticsHost: config.host },
-      'http://127.0.0.1:4417',
       new Set(['fixture-session']),
     );
     registerAnalyticsRoutes(app, config);

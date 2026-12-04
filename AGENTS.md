@@ -21,7 +21,7 @@ See [docs/status.md](docs/status.md) for the current feature inventory and [docs
 
 ## Stack
 
-- Daemon, MCP and utility entry points use Bun and strict TypeScript and are included in the root typecheck. Vitest and build CLIs retain Node; bounded extraction/verification workers run in genuine Node helpers with the existing `tsx` loader and V8 heap limits, because Bun does not enforce `worker_threads.resourceLimits`. Never silently remove these limits. Electron compiles its main/preload and icon utility to JavaScript. The early UI theme initializer is TypeScript compiled by Vite to a blocking `/theme.js` asset in development and production. NSIS/PowerShell installer sources and the Next.js PostCSS configuration retain their required formats.
+- Daemon, MCP and utility entry points use Bun and strict TypeScript and are included in the root typecheck. Vitest and build CLIs retain Node; bounded extraction/verification workers run in genuine Node helpers with the existing `tsx` loader and V8 heap limits, because Bun does not enforce `worker_threads.resourceLimits`. Never silently remove these limits. In installers, the daemon, MCP server and launcher run as one flat Bun bundle and those workers as pre-bundled Node ESM without `tsx`; source launches and tests keep `tsx`, and the heap limits are the same. Electron compiles its main/preload and icon utility to JavaScript. The early UI theme initializer is TypeScript compiled by Vite to a blocking `/theme.js` asset in development and production. NSIS/PowerShell installer sources and the Next.js PostCSS configuration retain their required formats.
 - Strict TypeScript, Bun 1.4.4 workspaces and Node 22.18+ or 24.11+ (supported LTS; Node 24 for packaging). Follow `.bun-version`, `bun.lock`, root `workspaces`, explicit trusted dependency builds, root engines and `patchedDependencies` (`patches/`; the `@shadcn/react` patch lets `scrollToMessage` take `keepPreviousPeek` and pin anchored, as the scroller pins a new last message; edit it with `bun patch`). Use `bun run <script>` for package scripts so Bun built-ins such as `test` and `build` do not bypass them.
 - SQLite through better-sqlite3; versioned append-only events and projections.
 - Document rendering engines and Playwright load on first document/browser use. Full snapshots count pages from frozen PDFs. Workspace snapshots count them for pending and approved packets. Opening settled packet evidence loads its exact files and page counts.
@@ -59,7 +59,7 @@ packages/
   ui/             # browser/Electron React renderer and app-specific AI Elements compositions
   landing/        # standalone public Next.js website; Vercel deployment is separate
   desktop/        # sandboxed Electron main process
-scripts/          # desktop launcher, isolated desktop smoke test and legacy tracker converter
+scripts/          # desktop launcher, isolated desktop smoke test, legacy tracker converter, installer runtime bundle (bundle-runtime.ts, bundle-entries/)
 docs/             # design decisions
 ```
 

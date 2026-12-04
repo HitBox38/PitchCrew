@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFile, link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
@@ -52,6 +52,15 @@ const run = async (
   );
   return JSON.parse(stdout.trim());
 };
+
+it('records the heap limit of each helper launch when the packaged check asks for it', async () => {
+  const trace = join(directory, 'worker-trace.jsonl');
+  await run('Bun', 'message', { PITCHCREW_WORKER_TRACE: trace });
+  expect(JSON.parse(await readFile(trace, 'utf8'))).toEqual({
+    module: 'inline',
+    maxOldGenerationSizeMb: 16,
+  });
+});
 
 describe.each(['Node', 'Bun'] as const)('%s isolated workers', (runtime) => {
   it('preserves nested binary input and output through a genuine Node worker', async () => {

@@ -39,7 +39,10 @@ const verifyDocumentUncached = async (
       const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`), {
         execArgv: [],
         workerData: {
-          module: new URL('./extract.ts', import.meta.url).href,
+          module: new URL(
+            process.env.PITCHCREW_BUNDLE ? './node-extract.mjs' : './extract.ts',
+            import.meta.url,
+          ).href,
           headings,
           bytes,
           mimeType: artifact.mimeType,
@@ -193,8 +196,12 @@ if (workerData.mimeType === 'application/pdf') {
   await import(${JSON.stringify(import.meta.resolve('pdfjs-dist/legacy/build/pdf.mjs'))});
   await import(${JSON.stringify(import.meta.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs'))});
 }
-const { register } = await import(${JSON.stringify(import.meta.resolve('tsx/esm/api'))});
-register();
+${
+  process.env.PITCHCREW_BUNDLE
+    ? ''
+    : `const { register } = await import(${JSON.stringify(import.meta.resolve('tsx/esm/api'))});
+register();`
+}
 const { extractDocument } = await import(workerData.module);
 parentPort.postMessage(await extractDocument(workerData.bytes, workerData.mimeType, workerData.headings));`;
 

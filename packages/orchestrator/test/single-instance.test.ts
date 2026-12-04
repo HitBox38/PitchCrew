@@ -82,7 +82,12 @@ describe('single daemon per data folder', () => {
     const { port, listen } = await reservePort();
     const daemon = await createDaemon({ directory, port, seedSkills: false, service: true });
     await listen(daemon.http);
-    expect(await probeDaemon(port)).toEqual({ app: 'pitchcrew', service: true });
+    expect(await probeDaemon(port)).toEqual({
+      app: 'pitchcrew',
+      service: true,
+      version: expect.any(String),
+      ready: true,
+    });
     await daemon.close();
     expect(await probeDaemon(port)).toBeNull();
     await expect(readFile(join(directory, 'daemon.lock'))).rejects.toThrow();

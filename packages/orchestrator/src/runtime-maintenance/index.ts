@@ -23,6 +23,7 @@ import type { CrewContext } from '../crew/types.ts';
 import { RuntimeMaintenanceStore } from './store.ts';
 import { RuntimeHeldError, runtimeBusyReasons } from './availability.ts';
 import { executeRuntimeUpdate } from './update.ts';
+import { answeredInstalled, startRuntimeCheck } from '../crew/models.ts';
 
 type Configuration = Pick<RuntimeConfiguration, 'runtime' | 'model'>;
 const authenticationTtl = 5 * 60_000;
@@ -156,6 +157,8 @@ export class RuntimeMaintenance {
     now - Date.parse(cached.result.checkedAt) < authenticationTtl;
   held = (config: Configuration) => {
     if (this.limit(config.runtime)) return true;
+    if (this.context().runtimes.some((entry) => entry.id === config.runtime && entry.checking))
+      return true;
     if (this.isUpdating(config.runtime)) return true;
     const now = this.host.now();
     for (const [key, cached] of this.authentication) {
@@ -247,8 +250,22 @@ export class RuntimeMaintenance {
     force = false,
     current: () => Configuration = () => config,
   ): Promise<T> => {
-    if (this.context().closing || this.controller.signal.aborted)
+    const context = this.context();
+    if (context.closing || this.controller.signal.aborted)
       throw new RuntimeHeldError('The workspace is closing.');
+    // A launch never relies on saved health: until a check in this process finds the runtime
+    // installed, it waits for the startup check and launches only if a check found it.
+    const runtime = () => context.runtimes.find((entry) => entry.id === config.runtime);
+    if (!answeredInstalled(context, config.runtime)) {
+      if (runtime()?.checking) await context.runtimeCheck;
+      if (runtime()?.checking)
+        throw new RuntimeHeldError(
+          'This runtime is being checked. Your work can resume when the check finishes.',
+        );
+      // An update holds the runtime below; its verification answers the check.
+      if (!answeredInstalled(context, config.runtime) && !this.isUpdating(config.runtime))
+        throw new Error('This runtime is not installed. Check Crew settings.');
+    }
     const limit = this.limit(config.runtime);
     if (limit) throw new RuntimeLimitError(limit);
     if (this.isUpdating(config.runtime))
@@ -337,12 +354,15 @@ export class RuntimeMaintenance {
     this.store.save();
     const request = Promise.resolve()
       .then(async () => {
-        await this.scope(() => this.host.detect(this.context()));
+        // An automatic check joins the startup check instead of replacing its timeout policy.
+        const startup = this.context().runtimesPending && this.context().runtimeCheck;
+        await (automatic && startup ? startup : this.scope(() => this.host.detect(this.context())));
         return Promise.all(
           this.context()
             .runtimes.filter(
               (runtime) =>
                 runtime.id !== 'demo' &&
+                !runtime.checking &&
                 (runtime.available || !!runtime.version) &&
                 !this.isUpdating(runtime.id),
             )
@@ -515,10 +535,9 @@ export class RuntimeMaintenance {
       };
       update.canUpdate = false;
       this.clearAuthentication(update.id);
+      const check = startRuntimeCheck(this.context(), update.id);
       const health = await this.scope(() => adapters[update.id].detect());
-      this.context().runtimes = this.context().runtimes.map((runtime) =>
-        runtime.id === update.id ? { ...runtime, ...health } : runtime,
-      );
+      check.health(health);
       this.store.save();
     }
     // Installer ownership lookups are independent and may spawn bounded metadata commands.

@@ -17,7 +17,8 @@ export const runRuntimeInstaller = (
   if (options.signal?.aborted)
     return Promise.reject(new Error('Runtime maintenance was interrupted.'));
   return new Promise((resolve, reject) => {
-    const worker = fork(fileURLToPath(new URL('./installer-worker.ts', import.meta.url)), [], {
+    const entry = process.env.PITCHCREW_BUNDLE ? './installer-worker.js' : './installer-worker.ts';
+    const worker = fork(fileURLToPath(new URL(entry, import.meta.url)), [], {
       execArgv: sourceExecArguments(),
       windowsHide: true,
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

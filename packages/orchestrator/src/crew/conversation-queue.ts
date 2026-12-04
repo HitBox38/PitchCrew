@@ -204,7 +204,10 @@ const sendConversationPrepared = async (
     return (
       role.enabled &&
       !role.retiredAt &&
-      context.runtimes.some((runtime) => runtime.id === config.runtime && runtime.available)
+      // A runtime still being checked after startup accepts messages; the queue holds them.
+      context.runtimes.some(
+        (runtime) => runtime.id === config.runtime && (runtime.available || runtime.checking),
+      )
     );
   });
   if (!eligible.length)
@@ -285,7 +288,8 @@ const openConversation = (context: CrewContext, id: string): Conversation | unde
 };
 
 export const drainConversationQueue = async (context: CrewContext): Promise<void> => {
-  if (context.closing || context.initializing || context.profileWriting) return;
+  if (context.closing || context.initializing || context.runtimesPending || context.profileWriting)
+    return;
   if (draining.has(context)) {
     drainAgain.add(context);
     return;
@@ -626,7 +630,9 @@ export const sendDelegation = async (
   if (
     !lead.enabled ||
     lead.retiredAt ||
-    !context.runtimes.some((runtime) => runtime.id === leadConfig.runtime && runtime.available)
+    !context.runtimes.some(
+      (runtime) => runtime.id === leadConfig.runtime && (runtime.available || runtime.checking),
+    )
   )
     throw new Error(`${lead.name} must be enabled with an available runtime to collect results.`);
   await Promise.all(

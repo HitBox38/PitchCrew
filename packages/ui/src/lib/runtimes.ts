@@ -26,3 +26,10 @@ export const resolveRuntime = (runtimes: readonly RuntimeInfo[], id: RuntimeId):
     }
   );
 };
+
+/**
+ * Whether work can be sent to a runtime. One still being checked after the daemon started counts:
+ * the daemon queues the work and starts it once the check answers.
+ */
+export const runtimeUsable = (runtimes: readonly RuntimeInfo[], id: RuntimeId): boolean =>
+  runtimes.some((entry) => entry.id === id && (entry.available || entry.checking === true));

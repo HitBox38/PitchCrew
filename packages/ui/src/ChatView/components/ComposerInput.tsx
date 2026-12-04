@@ -5,6 +5,7 @@ import { ChatComposerEditor } from '@/ChatComposer/index.tsx';
 import { composerSuggestions } from '@/ChatComposer/helpers.ts';
 import type { ComposerSuggestion } from '@/ChatComposer/types.ts';
 import { composerSubmitMode } from '../composer-retry.ts';
+import { runtimeUsable } from '@/lib/runtimes.ts';
 
 export const ComposerInput = (
   props: ChatComposerProps & {
@@ -24,9 +25,7 @@ export const ComposerInput = (
           if (role.retiredAt) return 'Retired';
           if (!role.enabled) return 'Paused';
           const runtime = props.conversation?.configurations[role.id]?.runtime ?? role.runtime;
-          return props.data.runtimes.some((entry) => entry.id === runtime && entry.available)
-            ? undefined
-            : 'Runtime unavailable';
+          return runtimeUsable(props.data.runtimes, runtime) ? undefined : 'Runtime unavailable';
         },
       ),
     [

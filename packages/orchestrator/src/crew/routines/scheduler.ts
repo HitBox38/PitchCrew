@@ -95,9 +95,13 @@ export const schedulerCheck = async (context: CrewContext, now = new Date()): Pr
   }
 };
 
-/** Returns whether the pass ran; it does not while closing, initializing or already scheduling. */
+/**
+ * Returns whether the pass ran; it does not while closing, initializing, waiting for the first
+ * runtime check or already scheduling. Its end changes the revision, so the next check runs a pass.
+ */
 export const tickRoutines = async (context: CrewContext, now = new Date()): Promise<boolean> => {
-  if (context.closing || context.initializing || context.scheduling) return false;
+  if (context.closing || context.initializing || context.runtimesPending || context.scheduling)
+    return false;
   context.scheduling = true;
   try {
     context.runtimeMaintenance.pruneLimits();

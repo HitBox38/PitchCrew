@@ -176,7 +176,7 @@ export const taskPermissionsAllow = (context: CrewContext, task: AgentTask): boo
   );
 };
 export const drainTasks = async (context: CrewContext): Promise<void> => {
-  if (context.closing || context.initializing) return;
+  if (context.closing || context.initializing || context.runtimesPending) return;
   if (context.draining) {
     context.drainAgain = true;
     return;
