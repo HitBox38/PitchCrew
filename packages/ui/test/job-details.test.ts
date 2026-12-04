@@ -618,6 +618,43 @@ test('never lets a replaced dock action inherit the pending state of the one pre
   expect(await review.locator('svg.spin').count()).toBe(0);
 });
 
+test('a held Cancel on one run never disables the Cancel of the run that replaces it', async ({
+  onTestFinished,
+}) => {
+  const board = host.daemon.service.board;
+  const save = (run: Run) => board.record('run', run, run.roleId, run.message);
+  const first: Run = {
+    id: `cancel-first-${card.id}`,
+    cardId: card.id,
+    roleId: 'writer',
+    runtime: 'demo',
+    mode: 'workflow',
+    status: 'running',
+    message: 'Drafting the fictional packet',
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+  };
+  const next: Run = { ...first, id: `cancel-next-${card.id}` };
+  onTestFinished(() => {
+    for (const run of [first, next])
+      if (board.get<Run>('run', run.id).status === 'running')
+        save({ ...run, status: 'cancelled', finishedAt: new Date().toISOString() });
+  });
+  save(first);
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const cancel = sheet.getByRole('button', { name: 'Cancel run', exact: true });
+  await cancel.waitFor();
+  await hold(onTestFinished, `${host.daemon.url}/api/runs/${first.id}/cancel`);
+  await cancel.click();
+  await expect.poll(() => cancel.getAttribute('aria-busy')).toBe('true');
+  // One update finishes the first run and starts the next, with no idle dock in between.
+  save({ ...first, status: 'completed', finishedAt: new Date().toISOString() });
+  save(next);
+  await expect.poll(() => cancel.getAttribute('aria-busy')).toBeNull();
+  expect(await cancel.isEnabled()).toBe(true);
+  expect(await cancel.locator('svg.spin').count()).toBe(0);
+});
+
 test('reevaluates a submitted job with the whole packet and shows a separate packet rating', async () => {
   const { packet } = await import('../../board/test/fixtures/packet.ts');
   const board = host.daemon.service.board;

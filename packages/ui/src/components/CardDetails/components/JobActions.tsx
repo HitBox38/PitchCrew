@@ -42,7 +42,7 @@ export const JobActions = (model: JobActionsProps) => {
         />
       ) : (
         <PendingButton
-          key={next.label}
+          key={next.key ?? next.label}
           variant={next.quiet ? 'ghost' : next.secondary ? 'outline' : 'default'}
           disabled={model.working || next.disabled}
           perform={next.perform}

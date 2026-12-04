@@ -11,7 +11,8 @@ type PendingButtonProps = Omit<ComponentProps<typeof Button>, 'onClick'> & {
 
 /**
  * Only the pressed control shows a request in flight: disabled, busy and spinning beside its own
- * label. Render it with `key={label}` so a different action never inherits this pending state.
+ * label. Key it by operation and target (`key={action.key ?? label}`) so a different action, or the
+ * same action on a new target, never inherits this pending state.
  */
 export const PendingButton = ({
   perform,

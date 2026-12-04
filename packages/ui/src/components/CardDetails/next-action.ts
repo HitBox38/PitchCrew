@@ -24,6 +24,8 @@ export type JobNowKind =
 
 export type JobNextAction = {
   label: string;
+  /** Names the operation and target when the label repeats across targets (each run's Cancel). */
+  key?: string;
   hint?: string | null;
   /** Returns the request's promise when it sends one, so only the pressed control shows pending. */
   perform: () => unknown;
@@ -130,6 +132,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
     return {
       kind: 'running',
       label: 'Cancel run',
+      key: `cancel-${run.id}`,
       hint: run.message,
       perform: () => act(`/runs/${run.id}/cancel`),
       secondary: true,
