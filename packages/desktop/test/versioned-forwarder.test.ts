@@ -78,15 +78,17 @@ it('hashes what the installer freezes into the shell code, whatever the line end
   const bootstrap = join(desktop, 'dist', 'bootstrap.mjs');
   const installer = join(desktop, 'installer', 'installer.nsh');
   const bunfig = join(resources, 'bunfig.toml');
+  const builderConfig = join(resources, 'electron-builder.config.ts');
   const code = async (files: Record<string, string>, electronBuilder = '26.15.3') => {
     for (const [file, text] of Object.entries({
       [bootstrap]: 'boot\n',
       [installer]: 'a\nb\n',
       [bunfig]: 'x = 1\n',
+      [builderConfig]: 'nsis: { oneClick: false }\n',
       ...files,
     }))
       await writeFile(file, text);
-    return shellCode({ desktop, bunfig, electronBuilder });
+    return shellCode({ desktop, bunfig, builderConfig, electronBuilder });
   };
   const shell = await code({});
   expect(shell).toMatch(/^[0-9a-f]{64}$/);
@@ -95,6 +97,7 @@ it('hashes what the installer freezes into the shell code, whatever the line end
     { [bootstrap]: 'boot2\n' },
     { [installer]: 'a\nc\n' },
     { [bunfig]: 'x = 2\n' },
+    { [builderConfig]: 'nsis: { oneClick: true }\n' },
   ])
     expect(await code(changed)).not.toBe(shell);
   expect(await code({}, '26.16.0')).not.toBe(shell);

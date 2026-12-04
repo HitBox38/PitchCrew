@@ -64,10 +64,11 @@ else {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    // Checks report the failure rather than start an app process outside their harness.
     if (desktopCheckFile) console.error('Pitchcrew could not start:', error);
     // A trial that cannot even load: the relaunch rolls back to the previous version.
-    if (attempted) app.relaunch();
-    else if (!desktopCheckFile)
+    else if (attempted) app.relaunch();
+    else
       dialog.showErrorBox(
         'Pitchcrew could not start',
         `${message}\n\nReinstall Pitchcrew from https://github.com/HitBox38/PitchCrew/releases. Your data stays in its folder.`,

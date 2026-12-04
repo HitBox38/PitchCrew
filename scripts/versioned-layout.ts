@@ -46,18 +46,21 @@ export const shellIdentity = (electron: string, bun: string, code: string): Shel
 /**
  * The shell identity's `code`: a hash of what the installer freezes and a side-by-side update never
  * replaces. That is the bootstrap bundle (with the version rules it inlines), the forwarder, Bun's
- * config, and the installer scripts and electron-builder version behind the uninstaller the next
- * installer runs. Line endings are normalized, so a checkout's settings cannot split one shell.
+ * config, and the installer scripts, electron-builder configuration and version behind the exe and
+ * the uninstaller the next installer runs. Line endings are normalized, so a checkout's settings
+ * cannot split one shell.
  */
 export const shellCode = async (options: {
   desktop: string;
   bunfig: string;
+  builderConfig: string;
   electronBuilder: string;
 }) => {
   const installer = join(options.desktop, 'installer');
   const files = [
     join(options.desktop, 'dist', 'bootstrap.mjs'),
     options.bunfig,
+    options.builderConfig,
     ...(await readdir(installer)).sort().map((name) => join(installer, name)),
   ];
   const hash = createHash('sha256')

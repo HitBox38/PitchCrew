@@ -105,6 +105,7 @@ if (process.platform === 'win32') {
       await shellCode({
         desktop: 'packages/desktop',
         bunfig: join(runtime, 'bunfig.toml'),
+        builderConfig: 'electron-builder.config.ts',
         electronBuilder: metadata.devDependencies['electron-builder'],
       }),
     ),
