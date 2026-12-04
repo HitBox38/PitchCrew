@@ -1,4 +1,4 @@
-import type { ExtractedJob } from '@pitchcrew/core';
+import type { Card, ExtractedJob } from '@pitchcrew/core';
 import type { ContextResponse } from './types.ts';
 export const emptyBrief = (): ExtractedJob => ({
   brief: { companyContext: '', responsibilities: [], qualifications: [], constraints: [] },
@@ -15,6 +15,21 @@ export const briefFromContext = (loaded: ContextResponse): ExtractedJob =>
         form: loaded.form ?? loaded.context.form,
       }
     : { ...emptyBrief(), flagged: loaded.flagged, form: loaded.form ?? undefined };
+const briefKey = (context: Card['applicationContext'] | null | undefined) =>
+  context ? [context.revision, context.confirmedRevision, context.confirmedAt].join() : '';
+/**
+ * The saved job version a brief was read from. Posting, brief and form writes change `updatedAt`;
+ * the brief's own revision also tells apart two writes in the same millisecond that touch it.
+ * shortcut: two writes in one millisecond that leave the brief and form unchanged look alike, even
+ * a posting edit; the daemon still rejects a stale confirmation. Use a per-card event sequence if
+ * that ever shows up.
+ */
+export const cardVersion = (card: Card) =>
+  [card.updatedAt, card.formAssessments?.at(-1)?.id ?? '', briefKey(card.applicationContext)].join(
+    '|',
+  );
+export const readVersion = (read: ContextResponse) =>
+  [read.updatedAt, read.formAssessmentId ?? '', briefKey(read.context)].join('|');
 export const splitLines = (text: string) => text.split('\n');
 export const normalizedBrief = (draft: ExtractedJob): ExtractedJob => ({
   ...draft,

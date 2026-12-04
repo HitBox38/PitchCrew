@@ -36,6 +36,13 @@ export const useDialogToasts = () => {
   });
   useEffect(() => {
     const root = document.documentElement;
+    // The inset goes on the stack itself: a custom property on the root is inherited by every
+    // element, so each dialog opening or closing would restyle the whole page.
+    const setInset = (value: string | null) =>
+      document.querySelectorAll<HTMLElement>('.ui-toast-viewport').forEach((viewport) => {
+        if (value) viewport.style.setProperty('--toast-inset-bottom', value);
+        else viewport.style.removeProperty('--toast-inset-bottom');
+      });
     const seen = new WeakMap<Element, string>();
     let frame = 0;
     let observed: HTMLElement[] = [];
@@ -67,7 +74,7 @@ export const useDialogToasts = () => {
       if (!dialog) {
         observe([]);
         delete root.dataset.toastSide;
-        root.style.removeProperty('--toast-inset-bottom');
+        setInset(null);
         return;
       }
       const box = dialog.getBoundingClientRect();
@@ -79,7 +86,7 @@ export const useDialogToasts = () => {
       const footerTop = tops.length ? Math.min(...tops) : null;
       const placement = toastPlacement(box, footerTop, viewport, width);
       root.dataset.toastSide = placement.side;
-      root.style.setProperty('--toast-inset-bottom', `${placement.bottom}px`);
+      setInset(`${placement.bottom}px`);
     };
     const observer = new MutationObserver(schedule);
     observer.observe(document.body, {
@@ -95,7 +102,7 @@ export const useDialogToasts = () => {
       resize.disconnect();
       window.removeEventListener('resize', schedule);
       delete root.dataset.toastSide;
-      root.style.removeProperty('--toast-inset-bottom');
+      setInset(null);
     };
   }, []);
 };

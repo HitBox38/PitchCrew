@@ -17,22 +17,19 @@ export const registerBoardRoutes = (app: FastifyInstance, service: CrewService) 
   registerDeepReviewRoutes(app, service);
   registerCardChangeRoutes(app, service);
   registerPacketFolderRoutes(app, service);
-  app.get<IdRoute>('/api/cards/:id', (req) =>
-    service.board.get<Card>('card', z.uuid().parse(req.params.id)),
-  );
+  // Job details reads the posting text; captured markup stays with extraction and agent reads.
+  app.get<IdRoute>('/api/cards/:id', (req) => {
+    const { sourceHtml: _, ...card } = service.board.get<Card>(
+      'card',
+      z.uuid().parse(req.params.id),
+    );
+    return card;
+  });
   // Job details reads its own history, since workspace snapshots carry only recent events.
   app.get<IdRoute>('/api/cards/:id/history', (req) => {
     const id = z.uuid().parse(req.params.id);
     service.board.get<Card>('card', id);
-    return service.board
-      .history(id, undefined, 200)
-      .map(({ id: eventId, kind, actor, message, createdAt }) => ({
-        id: eventId,
-        kind,
-        actor,
-        message,
-        createdAt,
-      }));
+    return service.board.historyEntries(id, undefined, 200);
   });
   app.post('/api/cards', (req, res) => res.status(201).send(service.createCard(req.body)));
   app.put<IdRoute>('/api/cards/:id', (req) =>

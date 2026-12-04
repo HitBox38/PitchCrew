@@ -13,7 +13,7 @@ const model = (patch: Partial<CardDetailsModel> = {}): CardDetailsModel => {
       approvals: [],
     },
     brief: {
-      loaded: { context: {} },
+      current: { context: {} },
       confirmed: true,
       draft: { requirements: [] },
       roleId: 'writer',
@@ -37,7 +37,7 @@ it('requires a current confirmed brief and personal answers before the single dr
   expect(
     jobNextAction({
       ...base,
-      brief: { ...base.brief, loaded: { ...base.brief.loaded!, context: null } },
+      brief: { ...base.brief, current: { ...base.brief.current!, context: null } },
     }).label,
   ).toBe('Prepare brief');
   expect(jobNextAction({ ...base, brief: { ...base.brief, confirmed: false } }).label).toBe(
@@ -286,6 +286,24 @@ it('acknowledges startup and lets held work open Queue without hiding user quest
   );
 });
 
+it('keeps Retry brief beside a pending question when the brief read failed', () => {
+  const base = model();
+  const retry = vi.fn();
+  const waiting = { id: 'waiting', status: 'waiting', threadId: 'application' } as Run;
+  const next = jobNextAction({
+    ...base,
+    brief: { ...base.brief, current: null, failed: true, editing: true, retry },
+    agents: [{ run: waiting, name: 'Writer' }],
+    data: {
+      ...base.data,
+      userInputs: [{ runId: waiting.id, status: 'pending' } as UserInputRequest],
+    },
+  });
+  expect(next.label).toBe('Answer in job chat');
+  next.alternates?.find((action) => action.label === 'Retry brief')?.perform();
+  expect(retry).toHaveBeenCalledOnce();
+});
+
 it.each([
   { state: 'lead', url: '', step: 'evaluate-fit' },
   { state: 'shortlisted', url: 'https://example.com/apply', step: 'check-form' },
@@ -345,7 +363,7 @@ it('asks a lead for its brief before fit without hiding Shortlist', () => {
   const missing = jobNextAction({
     ...base,
     card: lead,
-    brief: { ...base.brief, loaded: { ...base.brief.loaded!, context: null } },
+    brief: { ...base.brief, current: { ...base.brief.current!, context: null } },
   });
   expect(missing.label).toBe('Prepare brief');
   expect(missing.alternates?.map((item) => item.label)).toEqual(['Shortlist']);
@@ -413,16 +431,16 @@ it('marks quiet alternates that start work or move the job, so they wait for a r
   expect(acting(jobNextAction({ ...base, data, card: { ...lead, fit: 60 } }))).toEqual([
     ['Evaluate again', true, true],
   ]);
-  // A scored lead without a brief: its quiet Extract brief follows the brief column's busy state.
+  // A scored lead without a brief: its quiet Extract brief waits while the job is busy.
   const scored = jobNextAction({
     ...base,
     data,
+    busy: true,
     card: { ...lead, fit: 60 },
     brief: {
       ...base.brief,
-      loaded: { ...base.brief.loaded!, context: null },
+      current: { ...base.brief.current!, context: null },
       available: [{ id: 'writer', name: 'Writer' }],
-      disabled: true,
       extract: vi.fn(),
     } as unknown as CardDetailsModel['brief'],
   });
@@ -468,7 +486,7 @@ it('extracts the brief from the dock when an application agent is available', ()
     card: { ...base.card, state: 'lead' },
     brief: {
       ...base.brief,
-      loaded: { ...base.brief.loaded!, context: null },
+      current: { ...base.brief.current!, context: null },
       available: [{ id: 'writer' }],
       extract,
       setEditing,
@@ -539,7 +557,7 @@ it('opens the brief ready to confirm and lets an older score lead a lead without
     card: { ...base.card, state: 'lead', fit: 82 },
     brief: {
       ...base.brief,
-      loaded: { context: null },
+      current: { context: null },
       available: [{ id: 'writer' }],
       extract,
     } as unknown as CardDetailsModel['brief'],
@@ -567,6 +585,69 @@ it('offers the full list of requested changes beside Revise application', () => 
   ]);
   next.alternates?.[0]?.perform();
   expect(base.openApplication).toHaveBeenLastCalledWith('reviews');
+});
+
+it('takes the step from the saved card until the brief loads, and waits to open the editor', () => {
+  const base = model();
+  const loading = { ...base.brief, current: null, error: '' };
+  const saved = (context: Partial<NonNullable<CardDetailsModel['card']['applicationContext']>>) =>
+    ({
+      ...base.card,
+      tags: [],
+      applicationContext: { revision: 'r1', requirements: [], ...context },
+    }) as unknown as CardDetailsModel['card'];
+  const at = (card: CardDetailsModel['card'], patch: Partial<CardDetailsModel> = {}) =>
+    jobNextAction({
+      ...base,
+      busy: false,
+      card,
+      brief: loading,
+      ...patch,
+    } as unknown as CardDetailsModel);
+  // A confirmed brief on the saved card drafts at once; launch actions don't read the brief.
+  const confirmed = saved({ confirmedAt: 'then', confirmedRevision: 'r1' });
+  expect(at(confirmed)).toMatchObject({ label: 'Draft application', disabled: false });
+  // Confirming opens the editor, which needs the current brief as its baseline.
+  const review = at(saved({}));
+  expect(review).toMatchObject({
+    label: 'Review brief',
+    disabled: true,
+    hint: 'Loading the brief…',
+  });
+  // A lead without a brief extracts at once; writing it yourself waits for the brief.
+  const lead = { ...base.card, state: 'lead', fit: null, tags: [] } as CardDetailsModel['card'];
+  const extract = at(lead, {
+    brief: { ...loading, available: [{ id: 'writer', name: 'Writer' }] },
+  } as Partial<CardDetailsModel>);
+  expect(extract).toMatchObject({ label: 'Extract brief', disabled: false });
+  expect(extract.alternates?.[0]).toMatchObject({ label: 'Write it myself', disabled: true });
+  const linked = {
+    ...saved({ confirmedAt: 'then', confirmedRevision: 'r1' }),
+    url: 'https://example.com/apply',
+  };
+  const inspect = at(linked, {
+    brief: { ...loading, formRoleId: 'submitter', formAgents: [{ id: 'submitter' }] },
+  } as Partial<CardDetailsModel>);
+  expect(inspect).toMatchObject({ label: 'Inspect application form', disabled: false });
+  expect(inspect.alternates?.[0]).toMatchObject({ label: 'I’ll check it myself', disabled: true });
+  expect(
+    at({ ...confirmed, state: 'in_review', packet: {} } as CardDetailsModel['card']),
+  ).toMatchObject({
+    label: 'Review packet',
+  });
+  // Only a failed brief read replaces the step, with its Retry.
+  const retry = vi.fn();
+  expect(
+    jobNextAction({
+      ...base,
+      card: confirmed,
+      brief: { ...loading, error: 'Offline', failed: true, retry },
+    }),
+  ).toMatchObject({ kind: 'brief-loading', label: 'Retry brief', hint: 'Offline', perform: retry });
+  // An action's error is not a failed read, so the step stays.
+  expect(
+    jobNextAction({ ...base, card: confirmed, brief: { ...loading, error: 'Action failed.' } }),
+  ).toMatchObject({ label: 'Draft application' });
 });
 
 it('leaves the dock unchanged while a request on this job is pending', () => {

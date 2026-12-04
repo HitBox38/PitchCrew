@@ -13,11 +13,17 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
     .filter((queue) => queue.cardId === card.id)
     .flatMap((queue) => queue.requests)
     .some((request) => request.boardAction === 'reevaluate');
+  // A job write rereads the brief, so a missing read is loading (or failed), not unprepared.
   const blocker = !card.packet
     ? 'Draft a packet to rate its match to this job.'
-    : !brief.loaded?.context || brief.loaded.context.sourceRevision !== brief.loaded.sourceRevision
-      ? 'Prepare the current job brief before reevaluating.'
-      : launchBlocker(data, role?.id);
+    : !brief.current
+      ? brief.failed
+        ? 'Retry the brief to reevaluate.'
+        : 'Loading the brief…'
+      : !brief.current.context ||
+          brief.current.context.sourceRevision !== brief.current.sourceRevision
+        ? 'Prepare the current job brief before reevaluating.'
+        : launchBlocker(data, role?.id);
   const rated = card.packetFit;
   return (
     <section className="detail-packet-fit" aria-label="Packet match to job">

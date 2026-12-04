@@ -4,6 +4,7 @@ import { OutcomeChoices } from './OutcomeChoices.tsx';
 import { jobNextAction } from '../next-action.ts';
 import { jobDock, pendingQuestion } from '../dock.ts';
 import { QuestionDock } from './QuestionDock.tsx';
+import { Fragment, useId } from 'react';
 import { PendingButton } from './PendingButton.tsx';
 import { useJobRequestPending } from '@/hooks/useJobRequestPending.ts';
 
@@ -12,22 +13,34 @@ export const JobActions = (model: JobActionsProps) => {
   const next = jobNextAction(model);
   const dock = jobDock(model, next);
   const { question } = next.kind === 'waiting' ? pendingQuestion(model) : {};
+  const hintId = useId();
   // Outcome choices are alternatives: one in flight holds the others.
   const moving = useJobRequestPending((path) => path === `/cards/${model.card.id}/move`);
-  const alternates = next.alternates?.map((alternate) => (
-    <PendingButton
-      key={alternate.label}
-      variant={alternate.quiet ? 'ghost' : 'outline'}
-      disabled={
-        alternate.quiet && !alternate.acts
-          ? alternate.disabled
-          : model.busy || model.working || alternate.disabled
-      }
-      perform={alternate.perform}
-    >
-      {alternate.label}
-    </PendingButton>
-  ));
+  const alternates = next.alternates?.map((alternate, index) => {
+    // A disabled alternate shows why beside it (such as the brief still loading), as menus do.
+    const why = alternate.disabled && alternate.hint ? `${hintId}-${index}` : undefined;
+    return (
+      <Fragment key={alternate.label}>
+        {why ? (
+          <span id={why} className="self-center text-xs text-muted-foreground">
+            {alternate.hint}
+          </span>
+        ) : null}
+        <PendingButton
+          aria-describedby={why}
+          variant={alternate.quiet ? 'ghost' : 'outline'}
+          disabled={
+            alternate.quiet && !alternate.acts
+              ? alternate.disabled
+              : model.busy || model.working || alternate.disabled
+          }
+          perform={alternate.perform}
+        >
+          {alternate.label}
+        </PendingButton>
+      </Fragment>
+    );
+  });
   if (question)
     return (
       <QuestionDock model={model} next={next} dock={dock} question={question}>

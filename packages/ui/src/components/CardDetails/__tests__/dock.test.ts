@@ -16,7 +16,7 @@ const model = (patch: Partial<CardDetailsModel> = {}): CardDetailsModel =>
       userInputs: [],
     },
     brief: {
-      loaded: { context: {} },
+      current: { context: {} },
       confirmed: true,
       draft: { requirements: [] },
       roleId: 'writer',

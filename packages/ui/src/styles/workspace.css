@@ -59,7 +59,7 @@
 /* Sibling selectors, never :has(): an "is this slot empty" test inside :has() makes Chrome recheck
  * it after every change anywhere on the page, which made each edit cost a full style pass. */
 .workspace-mobile-primary:not(:empty) ~ .workspace-mobile-bell,
-.workspace-mobile-primary:empty ~ * .workspace-overflow-dot {
+.workspace-mobile-primary:empty ~ :where(.workspace-mobile-overflow) .workspace-overflow-dot {
   display: none;
 }
 .workspace-mobile-bell,
@@ -80,7 +80,9 @@
 .workspace-mobile-title-slot:not(:empty) ~ :is(.workspace-mobile-title, .workspace-mobile-bell) {
   display: none;
 }
-.workspace-mobile-title-slot:not(:empty) ~ * .workspace-overflow-dot {
+.workspace-mobile-title-slot:not(:empty)
+  ~ :where(.workspace-mobile-overflow)
+  .workspace-overflow-dot {
   display: block;
 }
 .workspace-overflow-dot {
