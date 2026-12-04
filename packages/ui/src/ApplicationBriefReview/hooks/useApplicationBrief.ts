@@ -3,7 +3,7 @@ import { api } from '@/api.ts';
 import { briefRevisionConfirmed, snapshotBriefConfirmed } from '@/lib/job-step.ts';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import { isolatesApplications } from '@/lib/runtimes.ts';
-import type { ExtractedJob } from '@pitchcrew/core';
+import type { Card, ExtractedJob } from '@pitchcrew/core';
 import { useEffect, useRef, useState } from 'react';
 import {
   briefConfirmationBlocker,
@@ -12,6 +12,9 @@ import {
   normalizedBrief,
 } from '../helpers.ts';
 import type { ApplicationBriefProps, ContextResponse } from '../types.ts';
+
+const briefKey = (context: Card['applicationContext'] | null) =>
+  context ? [context.revision, context.confirmedRevision, context.confirmedAt].join() : '';
 
 export const useApplicationBrief = ({
   card,
@@ -25,6 +28,8 @@ export const useApplicationBrief = ({
   const [loaded, setLoaded] = useState<ContextResponse | null>(null);
   const [draft, setDraft] = useState<ExtractedJob>(emptyBrief);
   const [error, setError] = useState('');
+  // The last read's failure, kept apart from action errors: only a failed read offers Retry.
+  const [readError, setReadError] = useState('');
   const [attempt, retry] = useState(0);
   const [editing, setEditing] = useState(false);
   const editingRef = useRef(editing);
@@ -78,6 +83,7 @@ export const useApplicationBrief = ({
     void api<ContextResponse>(`/cards/${card.id}/application-context`)
       .then((result) => {
         if (cancelled) return;
+        setReadError('');
         if (savingRef.current) return;
         // A tag edit or status move refetches the same brief; that is no change to the open editor.
         if (JSON.stringify(result) === JSON.stringify(loadedRef.current)) return;
@@ -92,7 +98,7 @@ export const useApplicationBrief = ({
       })
       .catch((failure) => {
         if (!cancelled)
-          setError(failure instanceof Error ? failure.message : 'Could not load the brief.');
+          setReadError(failure instanceof Error ? failure.message : 'Could not load the brief.');
       });
     return () => {
       cancelled = true;
@@ -110,23 +116,25 @@ export const useApplicationBrief = ({
     savingRef.current = true;
     try {
       await action(`/cards/${card.id}/${path}`, 'POST', body, message);
-      const result = await api<ContextResponse>(`/cards/${card.id}/application-context`);
-      setLoaded(result);
-      setDraft(briefFromContext(result));
       editingRef.current = false;
       setEditing(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Action failed.');
     } finally {
       savingRef.current = false;
+      // Reads have one path, the effect, whose newest request replaces any older one.
+      retry((value) => value + 1);
     }
   };
-  const confirmationHint = briefConfirmationBlocker({
-    loaded,
-    draft,
-    busy,
-    linked: Boolean(card.url),
-  });
+  // A posting edit clears the saved brief, so a response that no longer matches the saved card,
+  // or whose refresh failed, decides no facts and opens no editor until a read succeeds.
+  const current =
+    loaded && !readError && briefKey(loaded.context) === briefKey(card.applicationContext)
+      ? loaded
+      : null;
+  const confirmationHint =
+    (!current && (readError || error)) ||
+    briefConfirmationBlocker({ loaded: current, draft, busy, linked: Boolean(card.url) });
   // Footer and inline buttons share this action; a second press during a save is ignored.
   const confirm = () =>
     loaded &&
@@ -175,21 +183,24 @@ export const useApplicationBrief = ({
       { cardId: card.id, roleId: reviewer.id, action: 'review' },
       'Packet review queued',
     );
-  // Until the brief loads, the saved card answers as it does on the board.
-  const confirmed = loaded
+  // Until a current brief loads, the saved card answers as it does on the board.
+  const confirmed = current
     ? Boolean(
-        loaded.formCurrent &&
-        loaded.context?.sourceRevision === loaded.sourceRevision &&
-        briefRevisionConfirmed(loaded.context),
+        current.formCurrent &&
+        current.context?.sourceRevision === current.sourceRevision &&
+        briefRevisionConfirmed(current.context),
       )
     : snapshotBriefConfirmed(card);
   return {
     draft,
     setDraft,
     loaded,
-    error,
+    current,
+    error: readError || error,
+    failed: Boolean(readError),
     retry: () => {
       setError('');
+      setReadError('');
       retry((value) => value + 1);
     },
     editing,
@@ -213,6 +224,6 @@ export const useApplicationBrief = ({
     reviewPacket,
     reviewer,
     confirmed,
-    disabled: busy || !loaded,
+    disabled: busy || !current,
   };
 };

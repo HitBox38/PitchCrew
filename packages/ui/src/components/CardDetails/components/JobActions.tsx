@@ -15,9 +15,13 @@ export const JobActions = (model: JobActionsProps) => {
   const { question } = next.kind === 'waiting' ? pendingQuestion(model) : {};
   const alternates = next.alternates?.map((alternate) => {
     const pending = alternate.acts ? model.work.pending : undefined;
+    // A disabled alternate says why (such as the brief still loading) on hover and when read aloud.
+    const why = alternate.disabled ? (alternate.hint ?? undefined) : undefined;
     return (
       <Button
         key={alternate.label}
+        title={why}
+        aria-description={why}
         variant={alternate.quiet ? 'ghost' : 'outline'}
         aria-busy={pending ? true : undefined}
         disabled={

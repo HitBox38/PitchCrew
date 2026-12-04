@@ -70,9 +70,9 @@ export const outcomeChoices = (model: CardDetailsModel): JobNextAction[] =>
         model.act(`/cards/${model.card.id}/move`, { state }, `Moved to ${stateLabels[state]}`),
     }));
 
-/** Opening the brief editor needs its loaded baseline; until it arrives the action waits. */
+/** Opening the brief editor needs its current baseline; until it arrives the action waits. */
 const awaitsBrief = (brief: CardDetailsModel['brief']): Partial<JobNextAction> =>
-  brief.loaded ? {} : { disabled: true, hint: 'Loading the brief…' };
+  brief.current ? {} : { disabled: true, hint: 'Loading the brief…' };
 
 const confirmsWhat = (form: CardDetailsModel['brief']['draft']['form']) =>
   form?.status === 'inspected'
@@ -111,14 +111,14 @@ const briefReviewAction = ({
 export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   const { card, brief, data, run, agents, openApplication, setTab, runRole, act } = model;
   const goBrief = () => openApplication('brief');
-  // The loaded context also compares the source revision, which the snapshot cannot. Until it
-  // arrives the saved card decides, as on the board: a source change clears its saved brief.
+  // The loaded context also compares the source revision, which the snapshot cannot. Until a
+  // current one arrives the saved card decides, as on the board: a source change clears its brief.
   const applicationStep = () =>
     jobStep(
       card,
-      brief.loaded
+      brief.current
         ? {
-            hasBrief: !!brief.loaded.context,
+            hasBrief: !!brief.current.context,
             briefConfirmed: brief.confirmed,
             formMissing: !!card.url && !brief.draft.form,
             missingAnswers: brief.draft.requirements.some(
@@ -173,7 +173,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   if (waiting?.threadId) {
     const canReviewBrief =
       asked &&
-      brief.loaded &&
+      brief.current &&
       !uncertain &&
       !postSubmissionStates.has(card.state) &&
       (brief.editing || applicationStep() === 'confirm-brief');
@@ -249,7 +249,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       ...(choices.length ? { choices } : { quiet: true }),
     };
   }
-  if (!brief.loaded && brief.error)
+  if (brief.failed)
     return { kind: 'brief-loading', label: 'Retry brief', hint: brief.error, perform: brief.retry };
   if (brief.editing) return briefReviewAction(model);
   const evaluate = (label: string) =>

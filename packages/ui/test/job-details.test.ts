@@ -293,6 +293,15 @@ test('shows a waiting review once across sheet entry points and keeps independen
     'reviewer',
     'Asked a review question',
   );
+  let releaseForm!: () => void;
+  const formHeld = new Promise<void>((resolve) => {
+    releaseForm = resolve;
+  });
+  const formScript = /\/assets\/QuestionAnswerForm-[^/]+\.js$/;
+  await page.route(formScript, async (route) => {
+    await formHeld;
+    await route.continue();
+  });
   const openBoardJob = async () => {
     await page.goto(`${host.daemon.url}/pipeline`);
     await page.locator(`#board-job-${card.id} .clay-job-card`).click();
@@ -311,8 +320,28 @@ test('shows a waiting review once across sheet entry points and keeps independen
       exact: true,
     })
     .waitFor();
-  await page.getByRole('button', { name: 'Answer here', exact: true }).click();
+  // Opened from the keyboard while the form's code is held, focus waits on Hide answer, since
+  // Answer here unmounts as the panel opens.
+  const focused = () =>
+    page.evaluate(
+      () =>
+        document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent,
+    );
+  await page.getByRole('button', { name: 'Answer here', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await dock.getByText('Loading answer form…', { exact: true }).waitFor();
+  expect(await focused()).toBe('Hide answer');
+  releaseForm();
   await dock.getByRole('button', { name: 'Answer and continue', exact: true }).waitFor();
+  expect(await focused()).toBe('Hide answer');
+  await page.unroute(formScript);
+  // Hiding and reopening keeps a typed answer, and focus returns to Answer here.
+  await dock.getByRole('textbox').fill('A fictional answer draft.');
+  await dock.getByRole('button', { name: 'Hide answer', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('Answer here');
+  await page.keyboard.press('Enter');
+  expect(await dock.getByRole('textbox').inputValue()).toBe('A fictional answer draft.');
   expect(await dock.locator('.user-question-title').innerText()).toBe(
     'Which evidence should I use?\nList **one** example.',
   );
@@ -506,6 +535,20 @@ test('takes the dock step from the saved job until its brief loads', async ({ on
     packetReview: { contextRevision: context.revision } as Card['packetReview'],
   });
   await dockAction('Request export approval');
+  // Checking an unchecked form by hand opens the brief editor, so it waits and says why.
+  record({
+    state: 'shortlisted',
+    packet: null,
+    packetReview: undefined,
+    applicationContext: { ...context, form: undefined },
+  });
+  await openJob(card.id);
+  const manual = sheet().getByRole('button', { name: 'I’ll check it myself', exact: true });
+  await manual.waitFor();
+  expect(await manual.isDisabled()).toBe(true);
+  expect(await manual.getAttribute('title')).toBe('Loading the brief…');
+  expect(await manual.getAttribute('aria-description')).toBe('Loading the brief…');
+  await closeSheet();
   // A brief that still needs confirmation opens the editor only once its baseline has loaded.
   record({
     state: 'shortlisted',
@@ -632,6 +675,121 @@ test('refreshes flagged posting text after a description-only edit on a job with
   });
   expect(edited.response.status).toBe(200);
   await expect.poll(() => flagged.count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+/** Saves a new posting description the way another client would, clearing the saved brief. */
+const editPosting = async (id: string, description: string) => {
+  const { company, title, location, salary, url, tags, updatedAt } =
+    host.daemon.service.board.get<Card>('card', id);
+  const edited = await host.request(`/cards/${id}`, 'PUT', {
+    ...{ company, title, location, salary, url, tags, description },
+    expectedUpdatedAt: updatedAt,
+  });
+  expect(edited.response.status).toBe(200);
+};
+
+test('stops using a confirmed brief once the posting changes, and Retry brief loads the current one', async ({
+  onTestFinished,
+}) => {
+  await closeSheet();
+  const briefUrl = `${host.daemon.url}/api/cards/${card.id}/application-context`;
+  const briefLoaded = page.waitForResponse((response) => response.url() === briefUrl);
+  await openJob(card.id);
+  await (await briefLoaded).finished();
+  const draft = sheet().getByRole('button', { name: 'Draft application', exact: true });
+  await draft.waitFor();
+  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  const ledger = sheet().getByRole('button', { name: 'Brief and requirements Confirmed' });
+  await ledger.waitFor();
+  // The refresh after the edit is held, then fails.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(briefUrl, async (route) => {
+    await gate;
+    await route
+      .fulfill({ status: 500, json: { error: 'Fictional brief failure' } })
+      .catch(() => {});
+  });
+  onTestFinished(async () => {
+    release();
+    await page.unroute(briefUrl);
+  });
+  await editPosting(card.id, 'A fictional revised posting.');
+  // The loaded brief describes the old posting, so the saved card decides: there is no brief.
+  await expect.poll(() => draft.count()).toBe(0);
+  await expect.poll(() => ledger.count()).toBe(0);
+  const retry = sheet().getByRole('button', { name: 'Retry brief', exact: true });
+  expect(await retry.count()).toBe(0);
+  release();
+  await retry.waitFor();
+  expect(await draft.count()).toBe(0);
+  await page.unroute(briefUrl);
+  await retry.click();
+  await expect.poll(() => retry.count()).toBe(0);
+  expect(await draft.count()).toBe(0);
+  expect(await ledger.count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('keeps brief edits when a brief refresh fails, and Retry brief returns to them', async ({
+  onTestFinished,
+}) => {
+  const { board } = host.daemon.service;
+  await openBrief();
+  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
+  const context = sheet().getByRole('textbox', { name: 'Company context', exact: true });
+  await context.fill('A fictional unsaved context.');
+  const briefUrl = `${host.daemon.url}/api/cards/${card.id}/application-context`;
+  await page.route(briefUrl, (route) =>
+    route.fulfill({ status: 500, json: { error: 'Fictional brief failure' } }),
+  );
+  onTestFinished(() => page.unroute(briefUrl));
+  board.record(
+    'card',
+    {
+      ...board.get<Card>('card', card.id),
+      tags: ['Fictional tag'],
+      updatedAt: new Date().toISOString(),
+    },
+    'user',
+    'Fictional tag edit',
+  );
+  const dock = page.locator('.detail-footer');
+  const retry = dock.getByRole('button', { name: 'Retry brief', exact: true });
+  await retry.waitFor();
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  await page.unroute(briefUrl);
+  await retry.click();
+  await dock.getByRole('button', { name: 'Confirm brief', exact: true }).waitFor();
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  expect(await briefChanged().count()).toBe(0);
+  await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('shows a failed posting refresh rather than the older posting, and Retry loads the new one', async ({
+  onTestFinished,
+}) => {
+  const older = sheet().getByText('Build accessible interfaces and reusable components.', {
+    exact: true,
+  });
+  await older.waitFor();
+  const posting = `${host.daemon.url}/api/cards/${card.id}`;
+  await page.route(posting, (route) =>
+    route.fulfill({ status: 500, json: { error: 'Fictional posting failure' } }),
+  );
+  onTestFinished(() => page.unroute(posting));
+  await editPosting(card.id, 'A fictional revised posting.');
+  const alert = sheet().getByRole('alert').filter({ hasText: 'Fictional posting failure' });
+  await alert.waitFor();
+  expect(await older.count()).toBe(0);
+  await page.unroute(posting);
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await sheet().getByText('A fictional revised posting.', { exact: true }).waitFor();
+  await expect.poll(() => alert.count()).toBe(0);
   expect(errors).toEqual([]);
 }, 30000);
 

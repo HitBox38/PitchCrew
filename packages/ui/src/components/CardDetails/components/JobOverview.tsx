@@ -18,14 +18,15 @@ export const JobOverview = (model: JobOverviewProps) => {
       <section>
         <h3>About the role</h3>
         {/* The saved posting text exactly as stored, set as readable prose. It alone loads after
-            the sheet opens; a failed load leaves the area empty under the sheet's Retry alert. */}
-        {model.sourceReady ? (
+            the sheet opens; a failed load or refresh leaves the area empty under the sheet's Retry
+            alert, so an older posting is never shown as current. */}
+        {model.sourceError ? null : model.sourceReady ? (
           <PostingText
             text={
               card.description || 'No description was added. Open the original posting for details.'
             }
           />
-        ) : model.sourceError ? null : (
+        ) : (
           <div aria-busy="true" className="grid gap-3">
             <output className="sr-only">Loading posting…</output>
             <Skeleton className="h-3 w-full motion-reduce:animate-none" />

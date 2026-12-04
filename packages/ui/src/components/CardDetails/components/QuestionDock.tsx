@@ -10,6 +10,7 @@ import {
 import { PanelLoadBoundary } from '@/LoadRecovery/index.tsx';
 import { retryableLazy } from '@/lib/retryable-lazy.ts';
 import { JobActionFooter } from './JobActionFooter.tsx';
+import { useDockFocus } from '../hooks/useDockFocus.ts';
 import type { JobDock } from '../dock.ts';
 import type { JobNextAction } from '../next-action.ts';
 import type { CardDetailsModel } from '../types.ts';
@@ -38,6 +39,7 @@ export const QuestionDock = ({
   children?: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
+  const { hide, answer } = useDockFocus(open);
   // A question is waiting, so fetch the form before Answer here is pressed.
   useEffect(() => {
     void QuestionAnswerForm.preload();
@@ -54,6 +56,7 @@ export const QuestionDock = ({
             <CollapsibleTrigger
               render={
                 <Button
+                  ref={hide}
                   variant="ghost"
                   size="icon-sm"
                   className="job-dock-panel-close"
@@ -85,7 +88,9 @@ export const QuestionDock = ({
             <Button variant="ghost" onClick={next.perform}>
               {next.label}
             </Button>
-            <CollapsibleTrigger render={<Button />}>Answer here</CollapsibleTrigger>
+            <CollapsibleTrigger ref={answer} render={<Button />}>
+              Answer here
+            </CollapsibleTrigger>
           </>
         )}
       </JobActionFooter>

@@ -20,10 +20,10 @@ export const OriginalPosting = ({
   >
     <h4>Original posting</h4>
     <p className="prewrap">
-      {ready
-        ? description || 'No description was saved for this job.'
-        : error
-          ? 'Could not load the posting.'
+      {error
+        ? 'Could not load the posting.'
+        : ready
+          ? description || 'No description was saved for this job.'
           : 'Loading posting…'}
     </p>
   </CollapsibleContent>

@@ -13,7 +13,7 @@ const model = (patch: Partial<CardDetailsModel> = {}): CardDetailsModel => {
       approvals: [],
     },
     brief: {
-      loaded: { context: {} },
+      current: { context: {} },
       confirmed: true,
       draft: { requirements: [] },
       roleId: 'writer',
@@ -37,7 +37,7 @@ it('requires a current confirmed brief and personal answers before the single dr
   expect(
     jobNextAction({
       ...base,
-      brief: { ...base.brief, loaded: { ...base.brief.loaded!, context: null } },
+      brief: { ...base.brief, current: { ...base.brief.current!, context: null } },
     }).label,
   ).toBe('Prepare brief');
   expect(jobNextAction({ ...base, brief: { ...base.brief, confirmed: false } }).label).toBe(
@@ -335,7 +335,7 @@ it('asks a lead for its brief before fit without hiding Shortlist', () => {
   const missing = jobNextAction({
     ...base,
     card: lead,
-    brief: { ...base.brief, loaded: { ...base.brief.loaded!, context: null } },
+    brief: { ...base.brief, current: { ...base.brief.current!, context: null } },
   });
   expect(missing.label).toBe('Prepare brief');
   expect(missing.alternates?.map((item) => item.label)).toEqual(['Shortlist']);
@@ -411,7 +411,7 @@ it('marks quiet alternates that start work or move the job, so they wait for a r
     card: { ...lead, fit: 60 },
     brief: {
       ...base.brief,
-      loaded: { ...base.brief.loaded!, context: null },
+      current: { ...base.brief.current!, context: null },
       available: [{ id: 'writer', name: 'Writer' }],
       extract: vi.fn(),
     } as unknown as CardDetailsModel['brief'],
@@ -458,7 +458,7 @@ it('extracts the brief from the dock when an application agent is available', ()
     card: { ...base.card, state: 'lead' },
     brief: {
       ...base.brief,
-      loaded: { ...base.brief.loaded!, context: null },
+      current: { ...base.brief.current!, context: null },
       available: [{ id: 'writer' }],
       extract,
       setEditing,
@@ -529,7 +529,7 @@ it('opens the brief ready to confirm and lets an older score lead a lead without
     card: { ...base.card, state: 'lead', fit: 82 },
     brief: {
       ...base.brief,
-      loaded: { context: null },
+      current: { context: null },
       available: [{ id: 'writer' }],
       extract,
     } as unknown as CardDetailsModel['brief'],
@@ -561,7 +561,7 @@ it('offers the full list of requested changes beside Revise application', () => 
 
 it('takes the step from the saved card until the brief loads, and waits to open the editor', () => {
   const base = model();
-  const loading = { ...base.brief, loaded: null, error: '' };
+  const loading = { ...base.brief, current: null, error: '' };
   const saved = (context: Partial<NonNullable<CardDetailsModel['card']['applicationContext']>>) =>
     ({
       ...base.card,
@@ -579,7 +579,7 @@ it('takes the step from the saved card until the brief loads, and waits to open 
   // A confirmed brief on the saved card drafts at once; launch actions don't read the brief.
   const confirmed = saved({ confirmedAt: 'then', confirmedRevision: 'r1' });
   expect(at(confirmed)).toMatchObject({ label: 'Draft application', disabled: false });
-  // Confirming opens the editor, which needs the loaded brief as its baseline.
+  // Confirming opens the editor, which needs the current brief as its baseline.
   const review = at(saved({}));
   expect(review).toMatchObject({
     label: 'Review brief',
@@ -610,6 +610,14 @@ it('takes the step from the saved card until the brief loads, and waits to open 
   // Only a failed brief read replaces the step, with its Retry.
   const retry = vi.fn();
   expect(
-    jobNextAction({ ...base, card: confirmed, brief: { ...loading, error: 'Offline', retry } }),
+    jobNextAction({
+      ...base,
+      card: confirmed,
+      brief: { ...loading, error: 'Offline', failed: true, retry },
+    }),
   ).toMatchObject({ kind: 'brief-loading', label: 'Retry brief', hint: 'Offline', perform: retry });
+  // An action's error is not a failed read, so the step stays.
+  expect(
+    jobNextAction({ ...base, card: confirmed, brief: { ...loading, error: 'Action failed.' } }),
+  ).toMatchObject({ label: 'Draft application' });
 });

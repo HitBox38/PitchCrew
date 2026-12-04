@@ -15,7 +15,8 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
     .some((request) => request.boardAction === 'reevaluate');
   const blocker = !card.packet
     ? 'Draft a packet to rate its match to this job.'
-    : !brief.loaded?.context || brief.loaded.context.sourceRevision !== brief.loaded.sourceRevision
+    : !brief.current?.context ||
+        brief.current.context.sourceRevision !== brief.current.sourceRevision
       ? 'Prepare the current job brief before reevaluating.'
       : launchBlocker(data, role?.id);
   const rated = card.packetFit;
