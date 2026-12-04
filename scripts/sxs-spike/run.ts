@@ -743,11 +743,11 @@ const taskRuns = async () => {
     lastResult: /Last Result:\s*(\S+)/.exec(stdout)?.[1],
   };
 };
-/** Whether the task started, or a daemon answered, within `ms`. */
-const restartsWithin = async (ms: number) => {
-  const before = await taskRuns();
+/** Whether the task started since `before`, or a daemon answered, within `ms`. */
+const restartsWithin = async (ms: number, before: Awaited<ReturnType<typeof taskRuns>>) => {
   const answers = await answersFor(ms);
   const after = await taskRuns();
+  expect(before.lastRun && after.lastRun, `no scheduler evidence: ${JSON.stringify(after)}`);
   return {
     before,
     after,
@@ -773,13 +773,14 @@ await record(
     // Control: what the policy does to a crash on its own. When it never restarts a crashed
     // daemon there is no pending restart to race, so the hazard below cannot occur; recorded.
     await crash();
-    const alone = await restartsWithin(75_000);
+    const alone = await restartsWithin(75_000, await taskRuns());
     // The hazard: a crash just before "Restart to update", whose pending restart would start the
-    // old daemon while the installer replaces its files.
+    // old daemon while the installer replaces its files. The baseline precedes the stop.
     await crash();
+    const crashed = await taskRuns();
     const stop = await exec(bun, [...flags, forwarder, 'service', 'stop']);
     expect(stop.code === 0, `service stop exited ${stop.code}: ${stop.stderr.slice(-300)}`);
-    const afterStop = await restartsWithin(75_000);
+    const afterStop = await restartsWithin(75_000, crashed);
     expect(!afterStop.restarted, `the task restarted: ${JSON.stringify(afterStop)}`);
     await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
     await waitForVersion('1.92.5');
@@ -973,7 +974,18 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
   // (b) The old uninstaller fails after the rename: the rename is restored.
   if (usableA.version === '1.90.0') {
     release = await hold(join(install, 'ffmpeg.dll'));
+    // The rename must be witnessed, so the restore below is the installer's, not a skipped move.
+    let moved = false;
+    let polling = true;
+    const poll = (async () => {
+      while (polling) {
+        if (existsSync(`${install}.update-old`)) moved = true;
+        await sleep(100);
+      }
+    })();
     const b = await exec(setupD, ['--updated', '/S']);
+    polling = false;
+    await poll;
     await release();
     // Before A starts: a started app removes the sibling itself.
     const updateOld = existsSync(`${install}.update-old`);
@@ -985,7 +997,7 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
       'app after (b)',
       400_000,
     );
-    outcomes.b = { exit: b.code, launched: usableB.version, updateOld, resourcesBack };
+    outcomes.b = { exit: b.code, launched: usableB.version, moved, updateOld, resourcesBack };
     await closeApps();
     await stopTask().catch(() => {});
   } else outcomes.b = skip('(a) already installed D.');
@@ -1027,11 +1039,16 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
     launched?: string;
     updateOld?: boolean;
     resourcesBack?: boolean;
+    moved?: boolean;
   };
   expect(a.code !== 0 && usableA.version === '1.90.0', `(a) ${JSON.stringify(outcomes.a)}`);
   // The installer itself put the resources back, before any app start could tidy up.
   expect(
-    b.exit !== 0 && b.launched === '1.90.0' && b.updateOld === false && b.resourcesBack === true,
+    b.moved === true &&
+      b.exit !== 0 &&
+      b.launched === '1.90.0' &&
+      b.updateOld === false &&
+      b.resourcesBack === true,
     `(b) ${JSON.stringify(outcomes.b)}`,
   );
   // The first install must actually fail on the full volume, by its exit code or a missing payload.

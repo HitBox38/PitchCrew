@@ -12,7 +12,11 @@ export interface UpdateHandoffDependencies {
   /** Whether a daemon answers and has opened its board. */
   ready(): Promise<boolean>;
   sleep(ms: number): Promise<void>;
+  now?(): number;
 }
+
+/** Recovery answers within the desktop's 65-second wait, its build check included. */
+const recoverWithin = 45_000;
 
 /** Leaves external daemons alone and keeps service restart policy under its service manager. */
 export const createUpdateHandoff = (deps: UpdateHandoffDependencies) => {
@@ -40,11 +44,13 @@ export const createUpdateHandoff = (deps: UpdateHandoffDependencies) => {
     },
     recover: async () => {
       if (!stopped) return;
+      const now = deps.now ?? Date.now;
+      // One deadline for starting the daemon and waiting for it.
+      const deadline = now() + recoverWithin;
       if (serviceOwned) await deps.startService();
       else await deps.startOwned();
       // An early listener answers before the board opens; only a ready daemon has recovered.
-      // About 50 seconds, inside the desktop's 65-second wait for this answer.
-      for (let i = 0; i < 200; i++) {
+      while (now() < deadline) {
         if (await deps.ready()) {
           stopped = false;
           return;

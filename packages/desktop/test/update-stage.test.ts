@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, test } from 'vitest';
 import {
   acceptsManifest,
   fetchManifest,
+  demoteStage,
   parseManifest,
   promoteStage,
   stageRuntime,
@@ -165,6 +166,11 @@ windowsTest('downloads, checks and unpacks a version beside the running one', as
   expect(
     existsSync(join(resources, 'versions', '1.1.0', 'runtime', 'desktop', 'dist', 'main.mjs')),
   ).toBe(true);
+  // The state could not name it: back to the same stage, so a retry promotes it again.
+  demoteStage(resources, '1.1.0');
+  expect(await readdir(join(resources, 'versions'))).toEqual([stage]);
+  promoteStage(resources, '1.1.0');
+  expect(await readdir(join(resources, 'versions'))).toEqual(['1.1.0']);
 });
 
 windowsTest('replaces a leftover folder of the same version when it promotes', async () => {

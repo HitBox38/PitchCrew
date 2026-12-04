@@ -19,6 +19,7 @@ import { trustedUpdateSender, updateChannels } from './ipc.ts';
 import {
   acceptsManifest,
   fetchManifest,
+  demoteStage,
   manifestName,
   promoteStage,
   stageRuntime,
@@ -152,10 +153,18 @@ const sideBySide = (info: BootstrapInfo): SideBySideUpdates => {
         // The verified payload is in place before the state names it, so no start ever picks a
         // trial whose files are missing or left over from an earlier attempt.
         promoteStage(info.resources, version);
-        writeState(info.resources, {
-          current: info.version,
-          trial: { version, commit: manifest.commit, attempt: 0 },
-        });
+        try {
+          writeState(info.resources, {
+            current: info.version,
+            trial: { version, commit: manifest.commit, attempt: 0 },
+          });
+        } catch (error) {
+          // Back to a stage, so Restart to update can retry; else cleanup removes it later.
+          try {
+            demoteStage(info.resources, version);
+          } catch {}
+          throw error;
+        }
       });
       recordUpdateEvent('switch', { from: info.version, to: version });
       app.relaunch();

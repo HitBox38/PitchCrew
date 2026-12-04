@@ -141,8 +141,10 @@ describe('single daemon per data folder', () => {
   it('tells the lock writer from a process that reused its ID', async () => {
     const now = Date.now();
     const written = { startedAt: new Date(now).toISOString() } as DaemonLock;
-    expect(wroteLock(written, now - 5_000)).toBe(true);
-    expect(wroteLock(written, now + 5_000)).toBe(false);
+    expect(wroteLock(written, now - 50)).toBe(true);
+    // A process that started at or after the write reused the writer's ID.
+    expect(wroteLock(written, now)).toBe(false);
+    expect(wroteLock(written, now + 1)).toBe(false);
     expect(wroteLock(written, null)).toBe(false);
     if (process.platform !== 'win32') return;
     const started = await windowsProcessStart(process.pid);

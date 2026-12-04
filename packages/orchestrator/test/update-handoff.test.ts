@@ -6,6 +6,7 @@ import {
 
 const fixture = (overrides: Partial<UpdateHandoffDependencies> = {}) => {
   let running = true;
+  let clock = 0;
   const deps: UpdateHandoffDependencies = {
     plan: { action: 'spawn' },
     matchesService: vi.fn(async () => true),
@@ -23,7 +24,11 @@ const fixture = (overrides: Partial<UpdateHandoffDependencies> = {}) => {
     }),
     answers: vi.fn(async () => running),
     ready: vi.fn(async () => running),
-    sleep: vi.fn(async () => {}),
+    // A clock that only sleeping advances.
+    sleep: vi.fn(async (ms: number) => {
+      clock += ms;
+    }),
+    now: () => clock,
     ...overrides,
   };
   return { deps, handoff: createUpdateHandoff(deps) };
@@ -82,10 +87,19 @@ it('recovers only once the restarted daemon is ready, not when it first answers'
   expect(ready).toHaveBeenCalledTimes(4);
   ready.mockResolvedValue(false);
   await handoff.prepare();
-  const slept = vi.mocked(deps.sleep).mock.calls.length;
+  const before = deps.now!();
   await expect(handoff.recover()).rejects.toThrow('could not restart');
-  // The failure must reach the desktop, which waits 65 seconds for this answer.
-  expect((vi.mocked(deps.sleep).mock.calls.length - slept) * 250).toBeLessThanOrEqual(50_000);
+  // The failure must reach the desktop, which waits 65 seconds for this answer, build check after.
+  expect(deps.now!() - before).toBeLessThanOrEqual(45_000);
+});
+
+it('counts a slow daemon start against the same recovery deadline', async () => {
+  const { handoff, deps } = fixture({ ready: vi.fn(async () => false) });
+  deps.startOwned = vi.fn(async () => deps.sleep(40_000));
+  await handoff.prepare();
+  const before = deps.now!();
+  await expect(handoff.recover()).rejects.toThrow('could not restart');
+  expect(deps.now!() - before).toBeLessThanOrEqual(45_000);
 });
 
 it('fails closed when a daemon still answers after the shutdown deadline', async () => {

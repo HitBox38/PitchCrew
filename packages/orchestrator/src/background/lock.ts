@@ -48,11 +48,11 @@ export const windowsProcessStart = async (pid: number) => {
 /**
  * Whether a live process with the lock's ID is still the one that wrote it. Windows reuses process
  * IDs, but only for a process that starts after the previous one ended, so after the lock was
- * written; the writer itself started before. One second covers the clocks' rounding.
+ * written; the writer started before it wrote, loading the daemon in between.
  */
 export const wroteLock = (lock: DaemonLock, started: number | null) => {
   const written = Date.parse(lock.startedAt);
-  return started !== null && Number.isFinite(written) && started <= written + 1000;
+  return started !== null && Number.isFinite(written) && started < written;
 };
 
 /**

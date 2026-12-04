@@ -7,6 +7,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   rmdir,
   symlink,
@@ -280,12 +281,15 @@ try {
   assert.notEqual(finished.code, 0);
   assert.equal((await run(installer, { PITCHCREW_TEST_SCENARIO: 'finish' })).result, 'finish-page');
 
-  // The old resources leave the installation folder in one rename, named from the long path.
+  // The old resources leave the installation folder in one rename, named from the long path,
+  // marked as the installer's own backup.
+  const marker = '.pitchcrew-update-backup';
   await writeFile(join(resources, 'marker.txt'), 'old');
   env.PITCHCREW_TEST_INSTALL_DIRECTORY = shortPath;
   await check(installer, updated);
   assert.equal(await exists(resources), false);
   assert.equal(await readFile(join(oldResources, 'marker.txt'), 'utf8'), 'old');
+  assert.equal(await exists(join(oldResources, marker)), true);
   // A second update leaves an existing sibling alone and removes in place, as before.
   await mkdir(resources);
   await check(installer, updated);
@@ -299,43 +303,61 @@ try {
   await check(installer, updated);
   await stop(holder);
   assert.equal(await exists(join(resources, 'busy.txt')), true);
+  assert.equal(await exists(join(resources, marker)), false);
   assert.equal(await exists(oldResources), false);
   // A failed old uninstaller after the rename puts the old app back before quitting.
   const restored = await run(installer, { PITCHCREW_TEST_SCENARIO: 'restore', ...updated });
   assert.equal(restored.code, 2);
   assert.equal(restored.result, '');
   assert.equal(await readFile(join(resources, 'busy.txt'), 'utf8'), 'busy');
+  assert.equal(await exists(join(resources, marker)), false);
   assert.equal(await exists(oldResources), false);
   // An earlier update stopped after its rename: the next one puts the app back first, so a failed
   // old uninstaller still leaves it launchable.
   await rm(resources, { recursive: true });
   await mkdir(oldResources);
   await writeFile(join(oldResources, 'app.asar'), 'old');
+  await writeFile(join(oldResources, marker), '');
   const interrupted = await run(installer, { PITCHCREW_TEST_SCENARIO: 'restore', ...updated });
   assert.equal(interrupted.code, 2);
   assert.equal(await readFile(join(resources, 'app.asar'), 'utf8'), 'old');
   assert.equal(await exists(oldResources), false);
-  // A sibling without the app archive is not the installer's: it is neither moved nor replaced.
+  // A sibling without the marker is not the installer's, even holding an app archive: it is never
+  // moved into the installation, replaced or removed.
+  await rm(resources, { recursive: true });
   await mkdir(join(oldResources, 'workspace'), { recursive: true });
+  await writeFile(join(oldResources, 'app.asar'), 'another app');
   await writeFile(join(oldResources, 'workspace', 'pitchcrew.db'), 'board');
   await check(installer, updated);
-  assert.equal(await exists(join(resources, 'app.asar')), true);
+  assert.equal(await exists(resources), false);
   assert.equal(await readFile(join(oldResources, 'workspace', 'pitchcrew.db'), 'utf8'), 'board');
+  // Nor is a reparse point, even to a marked folder.
+  await rename(oldResources, join(directory, 'foreign'));
+  const marked = join(directory, 'marked');
+  await mkdir(marked);
+  await writeFile(join(marked, marker), '');
+  await symlink(marked, oldResources, 'junction');
+  await check(installer, updated);
+  assert.equal(await exists(resources), false);
+  assert.equal(await exists(join(marked, marker)), true);
+  await rmdir(oldResources);
+  await rename(join(directory, 'foreign'), oldResources);
   env.PITCHCREW_TEST_INSTALL_DIRECTORY = `${root}\\`;
 
-  // A real uninstall removes the installer's leftover sibling, never another folder there; an
+  // A real uninstall removes the installer's leftover backup, never another folder there; an
   // update's uninstall and a reparse point keep it.
   await check(uninstaller);
   assert.equal(await readFile(join(oldResources, 'workspace', 'pitchcrew.db'), 'utf8'), 'board');
   await rm(oldResources, { recursive: true });
   await mkdir(oldResources);
-  await writeFile(join(oldResources, 'app.asar'), 'old');
+  await writeFile(join(oldResources, marker), '');
   await check(uninstaller, updated);
-  assert.equal(await exists(join(oldResources, 'app.asar')), true);
+  assert.equal(await exists(join(oldResources, marker)), true);
   await check(uninstaller);
   assert.equal(await exists(oldResources), false);
   const canary = join(directory, 'canary');
   await mkdir(canary);
+  await writeFile(join(canary, marker), '');
   await writeFile(join(canary, 'keep.txt'), 'keep');
   await symlink(canary, oldResources, 'junction');
   await check(uninstaller);

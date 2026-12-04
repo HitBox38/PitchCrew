@@ -95,6 +95,25 @@
   Pop ${VAR}
 !macroend
 
+# The installer writes this into resources just before it moves them aside, so only its own backup
+# is ever restored or removed; a folder someone else made there, such as a workspace, never is.
+!define pitchcrewBackupMarker ".pitchcrew-update-backup"
+
+# Sets $R6 to 1 when PATH is the installer's backup: a plain folder, never a reparse point, holding
+# the marker. Callers keep $R6.
+!macro pitchcrewOwnedBackup PATH
+  System::Call 'kernel32::GetFileAttributesW(w "${PATH}") i .R6'
+  ${if} $R6 <> -1
+    IntOp $R6 $R6 & 0x410
+  ${endif}
+  ${if} $R6 = 16
+  ${andIf} ${FileExists} "${PATH}\${pitchcrewBackupMarker}"
+    StrCpy $R6 "1"
+  ${else}
+    StrCpy $R6 "0"
+  ${endif}
+!macroend
+
 !ifndef BUILD_UNINSTALLER
   Var pitchcrewResourcesMoved
 
@@ -103,35 +122,53 @@
   !macro pitchcrewMoveResources
     StrCpy $pitchcrewResourcesMoved "0"
     !insertmacro pitchcrewOldResources $R9
+    Push $R6
     # An earlier update stopped between its rename and the old uninstaller: put the app back first.
-    # Only a folder holding the moved app archive is the installer's; anything else stays put.
-    ${if} ${FileExists} "$R9\app.asar"
+    # If that fails, the update goes on as the template's: the old app already lacks its files.
+    !insertmacro pitchcrewOwnedBackup "$R9"
+    ${if} $R6 == "1"
     ${andIfNot} ${FileExists} "$INSTDIR\resources\*.*"
       ClearErrors
       Rename "$R9" "$INSTDIR\resources"
+      ${if} ${Errors}
+        DetailPrint "Pitchcrew's previous files stay in $R9."
+      ${else}
+        Delete "$INSTDIR\resources\${pitchcrewBackupMarker}"
+      ${endif}
       ClearErrors
     ${endif}
     ${ifNot} ${FileExists} "$R9\*.*"
     ${andIf} ${FileExists} "$INSTDIR\resources\*.*"
       ClearErrors
-      Rename "$INSTDIR\resources" "$R9"
+      FileOpen $R6 "$INSTDIR\resources\${pitchcrewBackupMarker}" w
+      ${ifNot} ${Errors}
+        FileClose $R6
+        Rename "$INSTDIR\resources" "$R9"
+      ${endif}
       ${if} ${Errors}
+        ClearErrors
+        Delete "$INSTDIR\resources\${pitchcrewBackupMarker}"
         ClearErrors
         DetailPrint "Pitchcrew resources are in use; removing them in place."
       ${else}
         StrCpy $pitchcrewResourcesMoved "1"
       ${endif}
     ${endif}
+    Pop $R6
   !macroend
 
-  # The old uninstaller failed after the rename: put the old app back so it still launches.
+  # The old uninstaller failed after the rename: put the old app back so it still launches, or say
+  # where its files are when Windows refuses.
   !macro pitchcrewRestoreResources
     ${if} $pitchcrewResourcesMoved == "1"
       !insertmacro pitchcrewOldResources $R9
       ClearErrors
       Rename "$R9" "$INSTDIR\resources"
-      ${ifNot} ${Errors}
+      ${if} ${Errors}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Pitchcrew's previous files are in $R9. Run this installer again to finish the update." /SD IDOK
+      ${else}
         StrCpy $pitchcrewResourcesMoved "0"
+        Delete "$INSTDIR\resources\${pitchcrewBackupMarker}"
       ${endif}
       ClearErrors
     ${endif}
@@ -207,20 +244,16 @@
 !endif
 
 !ifdef BUILD_UNINSTALLER
-  # A real uninstall also removes resources a failed update left beside the installation folder:
-  # only a plain folder holding the moved app archive. A reparse point is never followed or removed.
+  # A real uninstall also removes the installer's backup a failed update left beside the
+  # installation folder, never another folder there. A reparse point is never followed or removed.
   !macro customUnInstall
     ${ifNot} ${isUpdated}
       Push $R9
       Push $R6
       !insertmacro pitchcrewOldResources $R9
-      System::Call 'kernel32::GetFileAttributesW(w "$R9") i .R6'
-      ${if} $R6 <> -1
-        IntOp $R6 $R6 & 0x410
-        ${if} $R6 = 16
-        ${andIf} ${FileExists} "$R9\app.asar"
-          RMDir /r "$R9"
-        ${endif}
+      !insertmacro pitchcrewOwnedBackup "$R9"
+      ${if} $R6 == "1"
+        RMDir /r "$R9"
       ${endif}
       Pop $R6
       Pop $R9

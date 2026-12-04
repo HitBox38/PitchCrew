@@ -16,6 +16,12 @@ export const markUpdateRestart = async (directory: string, version: unknown) => 
 export const verifyUpdateRestart = async (directory: string, build: AppBuild, url: string) => {
   const text = await readFile(join(directory, fileName), 'utf8').catch(() => null);
   if (text === null) return;
+  await verifyServingBuild(build, url);
+  await clearUpdateRestart(directory);
+};
+
+/** The daemon serving `url` is exactly this build, checked through a session it issued. */
+export const verifyServingBuild = async (build: AppBuild, url: string) => {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(2000) });
   const cookie = response.headers.get('set-cookie')?.split(';')[0];
   await response.body?.cancel();
@@ -35,7 +41,6 @@ export const verifyUpdateRestart = async (directory: string, build: AppBuild, ur
     throw new Error(
       'The previous daemon is still running. Stop it and reopen the updated Pitchcrew app.',
     );
-  await clearUpdateRestart(directory);
 };
 
 const fileName = 'update-restart.json';

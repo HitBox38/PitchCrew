@@ -135,19 +135,17 @@ const handBackUpdate = async (failure: string | null) => {
       return;
     } catch (error) {
       failure = `The workspace did not open again (${String(error)}). Reopen Pitchcrew.`;
-      // Without the startup page there is nowhere to show the error: use a dialog instead.
-      if (
-        !(await target.loadURL(startupPage).then(
-          () => true,
-          () => false,
-        ))
-      ) {
-        dialog.showErrorBox('Pitchcrew could not reopen', failure);
-        return;
-      }
     }
   }
-  boot.fail(failure);
+  // The error shows on the startup page; when that page cannot load either, in a dialog.
+  const shown =
+    target.webContents.getURL() === startupPage ||
+    (await target.loadURL(startupPage).then(
+      () => true,
+      () => false,
+    ));
+  if (shown) boot.fail(failure);
+  else dialog.showErrorBox('Pitchcrew could not reopen', failure);
 };
 
 /** A version whose app loaded becomes current; everything older is cleaned up in the background. */

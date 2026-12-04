@@ -26,7 +26,9 @@ import {
 import { resolveDaemonSettings } from '../packages/orchestrator/src/background/settings.ts';
 import { createUpdateHandoff } from '../packages/orchestrator/src/background/update-handoff.ts';
 import {
+  clearUpdateRestart,
   markUpdateRestart,
+  verifyServingBuild,
   verifyUpdateRestart,
 } from '../packages/orchestrator/src/background/update-restart.ts';
 import { readAppBuild } from '../packages/orchestrator/src/app-updates/build.ts';
@@ -72,12 +74,11 @@ process.on('message', async (message: unknown) => {
       await handoff.prepare();
     } else {
       await handoff.recover();
-      // Only this build's daemon may take the window back; another one keeps the startup error.
-      await verifyUpdateRestart(
-        settings.directory,
-        await readAppBuild(),
-        `http://127.0.0.1:${settings.port}`,
-      );
+      // Only this build's daemon may take the window back, whatever the marker says now; another
+      // one keeps the startup error. A source launch without a known commit has no exact identity.
+      const build = await readAppBuild();
+      if (build.commit) await verifyServingBuild(build, `http://127.0.0.1:${settings.port}`);
+      await clearUpdateRestart(settings.directory);
     }
     process.send?.({ request: message.request, ok: true });
   } catch (error) {
@@ -91,46 +92,37 @@ process.on('message', async (message: unknown) => {
 /**
  * After a rollback, the version whose trial failed can still run: the login task may have started
  * it before the rollback was written. It is found by the data-folder lock it holds before it
- * answers, or by its health version, and stopped (the service, else the lock's process) before
- * this version starts. If it opened the board meanwhile, the update moves forward instead: older
- * versions cannot read what it wrote.
+ * answers, or by its health version, and only the process that wrote that lock is stopped before
+ * this version starts; a login task whose daemon that was runs the current version when it next
+ * starts. Startup fails if the failed version still runs. If it opened the board meanwhile, the
+ * update moves forward instead: older versions cannot read what it wrote.
  */
-const stopFailedTrial = async (service: ReturnType<typeof createBackgroundService> | null) => {
+const stopFailedTrial = async () => {
   const failed = installResources && readState(installResources)?.failed?.version;
   if (!installResources || !failed || existsSync(boardOpenedFile(installResources, failed))) return;
-  // The failed version's lock, while the process that wrote it still holds the folder: Windows
-  // reuses process IDs, so a live ID alone can belong to an unrelated process now.
-  const writers = new Set<string>();
-  const holder = async () => {
+  // The failed version's lock while its process holds the folder; `writer` also requires that the
+  // process is the one that wrote it, since Windows reuses process IDs.
+  const holder = async (writer: boolean) => {
     const lock = parseDaemonLock(
       await readFile(join(settings.directory, lockFileName), 'utf8').catch(() => ''),
     );
     if (lock?.version !== failed || lock.pid === process.pid || !(await lockHeld(lock)))
       return null;
-    const key = `${lock.pid} ${lock.startedAt}`;
-    if (!writers.has(key)) {
-      if (!wroteLock(lock, await windowsProcessStart(lock.pid))) return null;
-      writers.add(key);
-    }
-    return lock;
+    return !writer || wroteLock(lock, await windowsProcessStart(lock.pid)) ? lock : null;
   };
   const health = await probeDaemon(settings.port);
-  const lock = await holder();
-  if (!lock && health?.version !== failed) return;
+  if (!(await holder(false)) && health?.version !== failed) return;
   phase('rollback');
-  // Only this installation's task: one that now runs another workspace is left alone.
-  if ((lock?.service || health?.service) && (await service?.matchesRuntime()))
-    await service?.stop();
-  // Read again: only a process that still holds the folder as the failed version is stopped.
-  const current = await holder();
-  if (current)
+  // Checked just before the kill, so a writer that exited meanwhile is never mistaken.
+  const writer = await holder(true);
+  if (writer)
     try {
-      process.kill(current.pid);
+      process.kill(writer.pid);
     } catch {
       // Already gone.
     }
   const running = async () =>
-    (await probeDaemon(settings.port, 200))?.version === failed || !!(await holder());
+    (await probeDaemon(settings.port, 200))?.version === failed || !!(await holder(false));
   for (let i = 0; i < 150 && (await running()); i++)
     await new Promise((resolve) => setTimeout(resolve, 200));
   const resources = installResources;
@@ -155,7 +147,7 @@ try {
   settings = resolveDaemonSettings(process.env);
   const spec = currentServiceSpec(settings);
   const service = spec && createBackgroundService(spec, nodeServiceHost);
-  await stopFailedTrial(service);
+  await stopFailedTrial();
   const spawnDaemon = () => {
     daemon = spawn(
       process.execPath,

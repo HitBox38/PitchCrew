@@ -250,7 +250,7 @@ export const stageRuntime = async (options: {
 
 /**
  * Makes this process's verified stage the payload of its version. Runs under the version state's
- * lock, after the trial was written: a trial whose payload is missing rolls back at the next start.
+ * lock, before the state names the version as a trial.
  */
 export const promoteStage = (resources: string, version: string) => {
   const target = join(versionsFolder(resources), version);
@@ -260,3 +260,7 @@ export const promoteStage = (resources: string, version: string) => {
     renameSync(target, join(versionsFolder(resources), `.delete-${version}-${Date.now()}`));
   renameSync(stagePaths(resources, version).folder, target);
 };
+
+/** Turns a promoted payload the state never named back into this process's stage, for a retry. */
+export const demoteStage = (resources: string, version: string) =>
+  renameSync(join(versionsFolder(resources), version), stagePaths(resources, version).folder);

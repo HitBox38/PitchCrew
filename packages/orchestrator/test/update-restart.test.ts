@@ -2,7 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { markUpdateRestart, verifyUpdateRestart } from '../src/background/update-restart.ts';
+import {
+  markUpdateRestart,
+  verifyServingBuild,
+  verifyUpdateRestart,
+} from '../src/background/update-restart.ts';
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-update-restart-'));
   directories.push(directory);
@@ -119,3 +123,16 @@ it.each(['{"version":"0.2', 'null', ''])(
     });
   },
 );
+
+it('checks the serving build whatever the marker says, for update recovery', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('', { headers: { 'set-cookie': 'pitchcrew_session=fixture' } }),
+      )
+      .mockResolvedValueOnce(Response.json({ current: { ...build, commit: 'c'.repeat(40) } })),
+  );
+  await expect(verifyServingBuild(build, 'http://127.0.0.1:4417')).rejects.toThrow('still running');
+});
