@@ -381,10 +381,34 @@ test('starts a Full access submission and verifies its captured outcome in chat'
       .response.status,
   ).toBe(400);
   await page.getByRole('button', { name: 'Verify submission outcome', exact: true }).click();
-  await page.getByRole('button', { name: 'I see the confirmation', exact: true }).click();
+  // A held resolve shows on the pressed control only, which refuses a second press.
+  const resolves: string[] = [];
+  const resolvePath = `${host.daemon.url}/api/submissions/${attempt.id}/resolve`;
+  page.on('request', (request) => {
+    if (request.url() === resolvePath) resolves.push(request.method());
+  });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(resolvePath, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const seen = page.getByRole('button', { name: 'I see the confirmation', exact: true });
+  await seen.click();
+  await expect.poll(() => seen.getAttribute('aria-busy')).toBe('true');
+  expect(await seen.isDisabled()).toBe(true);
+  await seen.dispatchEvent('click');
+  expect(
+    await page.getByRole('button', { name: 'It didn’t go through', exact: true }).isEnabled(),
+  ).toBe(true);
+  release();
   await expect
     .poll(() => host.daemon.service.board.get<Card>('card', card.id).state)
     .toBe('submitted');
+  await page.unroute(resolvePath);
+  expect(resolves).toEqual(['POST']);
   expect(errors).toEqual([]);
 }, 60000);
 

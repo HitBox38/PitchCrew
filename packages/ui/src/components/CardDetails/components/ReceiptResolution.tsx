@@ -1,4 +1,4 @@
-import { Button } from '@pitchcrew/design-system/button';
+import { PendingButton } from './PendingButton.tsx';
 import type { JobOverviewProps } from '../types.ts';
 
 /** Records the user's own verification of one attempt; it never retries the submission. */
@@ -8,11 +8,11 @@ export const ReceiptResolution = ({
   act,
   working,
 }: Pick<JobOverviewProps, 'act' | 'working'> & { id: string; confirmed: boolean }) => (
-  <Button
+  <PendingButton
     className="h-auto min-h-9.5 py-2 whitespace-normal"
     variant="outline"
     disabled={working}
-    onClick={() =>
+    perform={() =>
       act(
         `/submissions/${id}/resolve`,
         confirmed
@@ -26,5 +26,5 @@ export const ReceiptResolution = ({
     }
   >
     {confirmed ? 'I verified submission' : 'I verified it was not submitted'}
-  </Button>
+  </PendingButton>
 );
