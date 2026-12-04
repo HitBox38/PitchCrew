@@ -20,8 +20,9 @@ const briefKey = (context: Card['applicationContext'] | null | undefined) =>
 /**
  * The saved job version a brief was read from. Posting, brief and form writes change `updatedAt`;
  * the brief's own revision also tells apart two writes in the same millisecond that touch it.
- * shortcut: two writes in one millisecond to a job without a brief look alike; the daemon still
- * rejects a stale confirmation. Use a per-card event sequence if that ever shows up.
+ * shortcut: two writes in one millisecond that leave the brief and form unchanged look alike, even
+ * a posting edit; the daemon still rejects a stale confirmation. Use a per-card event sequence if
+ * that ever shows up.
  */
 export const cardVersion = (card: Card) =>
   [card.updatedAt, card.formAssessments?.at(-1)?.id ?? '', briefKey(card.applicationContext)].join(

@@ -531,6 +531,12 @@ test('takes the dock step from the saved job until its brief loads', async ({ on
   await dockAction('Draft application');
   record({ state: 'in_review', packet });
   await dockAction('Review packet');
+  // Packet match waits for the brief too, and says so rather than asking to prepare it.
+  await openJob(card.id);
+  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  const packetFit = sheet().getByRole('region', { name: 'Packet match to job', exact: true });
+  await packetFit.getByText('Loading the brief…', { exact: true }).waitFor();
+  await closeSheet();
   record({
     state: 'agreed',
     packetReview: { contextRevision: context.revision } as Card['packetReview'],
