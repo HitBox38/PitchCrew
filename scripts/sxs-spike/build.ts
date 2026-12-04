@@ -61,7 +61,9 @@ const buildInstaller = async (name: string, version: string, commit: string) => 
     stdio: 'inherit',
   });
   await rm(join(builds, name), { recursive: true, force: true });
-  await rename(join(root, 'dist/releases'), join(builds, name));
+  // The checkout and the spike folder can be on different drives, so copy rather than rename.
+  await cp(join(root, 'dist/releases'), join(builds, name), { recursive: true });
+  await rm(join(root, 'dist/releases'), { recursive: true, force: true });
 };
 
 const publishInstaller = async (name: string, version: string, commit: string) => {
