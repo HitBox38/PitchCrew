@@ -9,6 +9,8 @@ import {
   DaemonRunningError,
   lockHeld,
   probeDaemon,
+  windowsProcessStart,
+  wroteLock,
   type DaemonLock,
   type LockChecks,
 } from '../src/background/lock.ts';
@@ -134,6 +136,19 @@ describe('single daemon per data folder', () => {
         checks({ now: () => Date.now() }),
       ),
     ).rejects.toThrow('starting');
+  });
+
+  it('tells the lock writer from a process that reused its ID', async () => {
+    const now = Date.now();
+    const written = { startedAt: new Date(now).toISOString() } as DaemonLock;
+    expect(wroteLock(written, now - 5_000)).toBe(true);
+    expect(wroteLock(written, now + 5_000)).toBe(false);
+    expect(wroteLock(written, null)).toBe(false);
+    if (process.platform !== 'win32') return;
+    const started = await windowsProcessStart(process.pid);
+    expect(started).not.toBeNull();
+    expect(started!).toBeLessThanOrEqual(Date.now());
+    expect(await windowsProcessStart(0)).toBeNull();
   });
 
   it('allows only one contender to reclaim a stale lock', async () => {

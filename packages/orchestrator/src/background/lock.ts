@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { open, readFile, rm, stat } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { payloadVersion } from '../install-layout.ts';
 import { lockFileName } from './paths.ts';
 import { withLockMutation } from './lock-mutation.ts';
@@ -15,6 +17,42 @@ export const isProcessAlive = (pid: number) => {
     // EPERM means the process exists but belongs to someone else.
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
+};
+
+const run = promisify(execFile);
+
+/** When a Windows process started, in milliseconds, or null when it is gone or unreadable. */
+export const windowsProcessStart = async (pid: number) => {
+  if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return null;
+  const powershell = join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  const script = `$p = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'; if ($p) { [DateTimeOffset]::new($p.CreationDate).ToUnixTimeMilliseconds() }`;
+  try {
+    const { stdout } = await run(
+      powershell,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 20_000 },
+    );
+    const started = Number(stdout.trim());
+    return stdout.trim() && Number.isFinite(started) ? started : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether a live process with the lock's ID is still the one that wrote it. Windows reuses process
+ * IDs, but only for a process that starts after the previous one ended, so after the lock was
+ * written; the writer itself started before. One second covers the clocks' rounding.
+ */
+export const wroteLock = (lock: DaemonLock, started: number | null) => {
+  const written = Date.parse(lock.startedAt);
+  return started !== null && Number.isFinite(written) && started <= written + 1000;
 };
 
 /**

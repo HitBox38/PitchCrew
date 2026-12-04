@@ -17,9 +17,18 @@ it('removes the folder the installer moved beside the installation', async () =>
   const old = oldResourcesPath(executable);
   expect(old).toBe(join(directory, 'Pitchcrew.update-old'));
   await mkdir(join(old, 'runtime'), { recursive: true });
+  await writeFile(join(old, 'app.asar'), 'archive');
   await writeFile(join(old, 'runtime', 'file.txt'), 'old');
   expect(await removeOldResources(executable)).toBe(true);
   await expect(readFile(join(old, 'runtime', 'file.txt'))).rejects.toThrow();
+});
+
+it('keeps a folder the installer did not move there, such as an old workspace', async () => {
+  const old = oldResourcesPath(executable);
+  await mkdir(join(old, 'workspace'), { recursive: true });
+  await writeFile(join(old, 'workspace', 'pitchcrew.db'), 'board');
+  expect(await removeOldResources(executable)).toBe(false);
+  expect(await readFile(join(old, 'workspace', 'pitchcrew.db'), 'utf8')).toBe('board');
 });
 
 it('does nothing when there is no folder', async () => {

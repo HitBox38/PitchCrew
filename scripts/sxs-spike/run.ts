@@ -684,8 +684,10 @@ await record(
           const value = JSON.parse(readFileSync(join(data, 'daemon.lock'), 'utf8')) as {
             pid: number;
             version?: string;
+            startedAt: string;
           };
-          return value.version === '1.92.4' ? { ...value, at: Date.now() } : null;
+          // When the trial took the folder, by its own clock, not when this loop noticed.
+          return value.version === '1.92.4' ? { ...value, at: Date.parse(value.startedAt) } : null;
         } catch {
           return null;
         }
@@ -733,10 +735,26 @@ const answersFor = async (ms: number) => {
   }
   return answers;
 };
-const lastTaskResult = async () =>
-  /Last Result:\s*(\S+)/.exec(
-    (await exec(schtasks, ['/Query', '/TN', 'Pitchcrew', '/V', '/FO', 'LIST'])).stdout,
-  )?.[1];
+/** The task's last start and result: a changed start time witnesses any run, even a short one. */
+const taskRuns = async () => {
+  const { stdout } = await exec(schtasks, ['/Query', '/TN', 'Pitchcrew', '/V', '/FO', 'LIST']);
+  return {
+    lastRun: /Last Run Time:\s*(.+)/.exec(stdout)?.[1]?.trim(),
+    lastResult: /Last Result:\s*(\S+)/.exec(stdout)?.[1],
+  };
+};
+/** Whether the task started, or a daemon answered, within `ms`. */
+const restartsWithin = async (ms: number) => {
+  const before = await taskRuns();
+  const answers = await answersFor(ms);
+  const after = await taskRuns();
+  return {
+    before,
+    after,
+    answers,
+    restarted: !!answers.length || after.lastRun !== before.lastRun,
+  };
+};
 
 await record(
   'T9b',
@@ -752,19 +770,20 @@ await record(
       await waitForNoDaemon(60_000);
     };
     await closeApps();
-    // Control: what the policy does to a crash on its own (recorded, not required).
+    // Control: what the policy does to a crash on its own. When it never restarts a crashed
+    // daemon there is no pending restart to race, so the hazard below cannot occur; recorded.
     await crash();
-    const afterCrash = await lastTaskResult();
-    const restartedAlone = (await answersFor(75_000)).length > 0;
+    const alone = await restartsWithin(75_000);
     // The hazard: a crash just before "Restart to update", whose pending restart would start the
     // old daemon while the installer replaces its files.
     await crash();
-    await exec(bun, [...flags, forwarder, 'service', 'stop']);
-    const afterStop = await answersFor(75_000);
-    expect(!afterStop.length, `the old daemon restarted: ${afterStop.join(', ')}`);
+    const stop = await exec(bun, [...flags, forwarder, 'service', 'stop']);
+    expect(stop.code === 0, `service stop exited ${stop.code}: ${stop.stderr.slice(-300)}`);
+    const afterStop = await restartsWithin(75_000);
+    expect(!afterStop.restarted, `the task restarted: ${JSON.stringify(afterStop)}`);
     await exec(schtasks, ['/Run', '/TN', 'Pitchcrew']);
     await waitForVersion('1.92.5');
-    return { afterCrash, restartedAlone, afterStop, afterHandoff: await lastTaskResult() };
+    return { restartedAlone: alone.restarted, alone, afterStop };
   },
 );
 
@@ -877,6 +896,7 @@ await record(
     await writeFile(join(evidence, 'task-1.3.0.xml'), legacyTask);
     // The 1.3.x handoff stops the task, then electron-updater starts the installer this way.
     await stopTask(legacyCli, legacyBun);
+    expect(!existsSync(`${install}.update-old`), 'a resources sibling was left from before');
     let sawUpdateOld = false;
     let polling = true;
     const poll = (async () => {
@@ -955,6 +975,9 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
     release = await hold(join(install, 'ffmpeg.dll'));
     const b = await exec(setupD, ['--updated', '/S']);
     await release();
+    // Before A starts: a started app removes the sibling itself.
+    const updateOld = existsSync(`${install}.update-old`);
+    const resourcesBack = existsSync(join(resources, 'app.asar'));
     const afterB = launch();
     const usableB = await event(
       afterB,
@@ -962,11 +985,7 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
       'app after (b)',
       400_000,
     );
-    outcomes.b = {
-      exit: b.code,
-      launched: usableB.version,
-      updateOld: existsSync(`${install}.update-old`),
-    };
+    outcomes.b = { exit: b.code, launched: usableB.version, updateOld, resourcesBack };
     await closeApps();
     await stopTask().catch(() => {});
   } else outcomes.b = skip('(a) already installed D.');
@@ -1003,10 +1022,16 @@ await record('T12', 'Installer failure paths keep the old app launchable', async
     reinstallExit: reinstall.code,
     recovered,
   };
-  const b = outcomes.b as { exit?: number; launched?: string; updateOld?: boolean };
+  const b = outcomes.b as {
+    exit?: number;
+    launched?: string;
+    updateOld?: boolean;
+    resourcesBack?: boolean;
+  };
   expect(a.code !== 0 && usableA.version === '1.90.0', `(a) ${JSON.stringify(outcomes.a)}`);
+  // The installer itself put the resources back, before any app start could tidy up.
   expect(
-    b.exit !== 0 && b.launched === '1.90.0' && b.updateOld === false,
+    b.exit !== 0 && b.launched === '1.90.0' && b.updateOld === false && b.resourcesBack === true,
     `(b) ${JSON.stringify(outcomes.b)}`,
   );
   // The first install must actually fail on the full volume, by its exit code or a missing payload.

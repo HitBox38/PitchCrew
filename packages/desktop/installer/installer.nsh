@@ -103,6 +103,14 @@
   !macro pitchcrewMoveResources
     StrCpy $pitchcrewResourcesMoved "0"
     !insertmacro pitchcrewOldResources $R9
+    # An earlier update stopped between its rename and the old uninstaller: put the app back first.
+    # Only a folder holding the moved app archive is the installer's; anything else stays put.
+    ${if} ${FileExists} "$R9\app.asar"
+    ${andIfNot} ${FileExists} "$INSTDIR\resources\*.*"
+      ClearErrors
+      Rename "$R9" "$INSTDIR\resources"
+      ClearErrors
+    ${endif}
     ${ifNot} ${FileExists} "$R9\*.*"
     ${andIf} ${FileExists} "$INSTDIR\resources\*.*"
       ClearErrors
@@ -199,8 +207,8 @@
 !endif
 
 !ifdef BUILD_UNINSTALLER
-  # A real uninstall also removes resources a failed update left beside the installation folder.
-  # A reparse point there is never followed or removed.
+  # A real uninstall also removes resources a failed update left beside the installation folder:
+  # only a plain folder holding the moved app archive. A reparse point is never followed or removed.
   !macro customUnInstall
     ${ifNot} ${isUpdated}
       Push $R9
@@ -210,6 +218,7 @@
       ${if} $R6 <> -1
         IntOp $R6 $R6 & 0x410
         ${if} $R6 = 16
+        ${andIf} ${FileExists} "$R9\app.asar"
           RMDir /r "$R9"
         ${endif}
       ${endif}

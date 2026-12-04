@@ -12,16 +12,25 @@ import {
   withStateLock,
   writeState,
   type BootstrapInfo,
+  type VersionsState,
 } from '@pitchcrew/orchestrator/install-versions';
 
 /**
+ * Whether the state still names the version this start booted: the bootstrap leaves it as the
+ * current version or the trial. Anything else means another start (another user's desktop) moved
+ * the installation on since, and this one must not move it back.
+ */
+export const stillNamed = (state: VersionsState | null, version: string) =>
+  !state || (state.trial ? state.trial.version === version : state.current === version);
+
+/**
  * After this version's app document loaded, it becomes the version every entry point starts.
- * True once it is; false while the state names another trial or this user cannot write it.
+ * True once it is; false while the state names another version or this user cannot write it.
  */
 export const commitVersion = (info: BootstrapInfo) =>
   withStateLock(info.resources, (writable) => {
     const state = readState(info.resources);
-    if (!writable || (state?.trial && state.trial.version !== info.version)) return false;
+    if (!writable || !stillNamed(state, info.version)) return false;
     if (state?.current !== info.version || state.trial || state.failed)
       writeState(info.resources, { current: info.version });
     return true;

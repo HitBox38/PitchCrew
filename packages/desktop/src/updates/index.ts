@@ -145,18 +145,17 @@ const sideBySide = (info: BootstrapInfo): SideBySideUpdates => {
       const manifest = manifests.get(version)!;
       withStateLock(info.resources, (writable) => {
         if (!writable) throw new Error('This installation cannot be updated in place.');
-        const previous = readState(info.resources);
+        const state = readState(info.resources);
+        // Another start (another user's desktop) moved the installation on since this one booted.
+        if (state && (state.trial || state.current !== info.version))
+          throw new Error('Pitchcrew was updated from another window. Reopen Pitchcrew.');
+        // The verified payload is in place before the state names it, so no start ever picks a
+        // trial whose files are missing or left over from an earlier attempt.
+        promoteStage(info.resources, version);
         writeState(info.resources, {
           current: info.version,
           trial: { version, commit: manifest.commit, attempt: 0 },
         });
-        try {
-          promoteStage(info.resources, version);
-        } catch (error) {
-          // Nothing starts a trial whose payload never arrived; a crash here rolls back instead.
-          writeState(info.resources, previous ?? { current: info.version });
-          throw error;
-        }
       });
       recordUpdateEvent('switch', { from: info.version, to: version });
       app.relaunch();

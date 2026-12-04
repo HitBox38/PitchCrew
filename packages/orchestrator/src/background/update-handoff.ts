@@ -43,7 +43,8 @@ export const createUpdateHandoff = (deps: UpdateHandoffDependencies) => {
       if (serviceOwned) await deps.startService();
       else await deps.startOwned();
       // An early listener answers before the board opens; only a ready daemon has recovered.
-      for (let i = 0; i < 480; i++) {
+      // About 50 seconds, inside the desktop's 65-second wait for this answer.
+      for (let i = 0; i < 200; i++) {
         if (await deps.ready()) {
           stopped = false;
           return;

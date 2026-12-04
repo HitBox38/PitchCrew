@@ -20,12 +20,13 @@ import {
   lockHeld,
   parseDaemonLock,
   probeDaemon,
+  windowsProcessStart,
+  wroteLock,
 } from '../packages/orchestrator/src/background/lock.ts';
 import { resolveDaemonSettings } from '../packages/orchestrator/src/background/settings.ts';
 import { createUpdateHandoff } from '../packages/orchestrator/src/background/update-handoff.ts';
 import {
   markUpdateRestart,
-  clearUpdateRestart,
   verifyUpdateRestart,
 } from '../packages/orchestrator/src/background/update-restart.ts';
 import { readAppBuild } from '../packages/orchestrator/src/app-updates/build.ts';
@@ -71,7 +72,12 @@ process.on('message', async (message: unknown) => {
       await handoff.prepare();
     } else {
       await handoff.recover();
-      await clearUpdateRestart(settings.directory);
+      // Only this build's daemon may take the window back; another one keeps the startup error.
+      await verifyUpdateRestart(
+        settings.directory,
+        await readAppBuild(),
+        `http://127.0.0.1:${settings.port}`,
+      );
     }
     process.send?.({ request: message.request, ok: true });
   } catch (error) {
@@ -92,15 +98,21 @@ process.on('message', async (message: unknown) => {
 const stopFailedTrial = async (service: ReturnType<typeof createBackgroundService> | null) => {
   const failed = installResources && readState(installResources)?.failed?.version;
   if (!installResources || !failed || existsSync(boardOpenedFile(installResources, failed))) return;
-  // The failed version's lock, while its process still holds the folder in this boot: a process ID
-  // from before a restart can belong to an unrelated process now.
+  // The failed version's lock, while the process that wrote it still holds the folder: Windows
+  // reuses process IDs, so a live ID alone can belong to an unrelated process now.
+  const writers = new Set<string>();
   const holder = async () => {
     const lock = parseDaemonLock(
       await readFile(join(settings.directory, lockFileName), 'utf8').catch(() => ''),
     );
-    return lock?.version === failed && lock.pid !== process.pid && (await lockHeld(lock))
-      ? lock
-      : null;
+    if (lock?.version !== failed || lock.pid === process.pid || !(await lockHeld(lock)))
+      return null;
+    const key = `${lock.pid} ${lock.startedAt}`;
+    if (!writers.has(key)) {
+      if (!wroteLock(lock, await windowsProcessStart(lock.pid))) return null;
+      writers.add(key);
+    }
+    return lock;
   };
   const health = await probeDaemon(settings.port);
   const lock = await holder();

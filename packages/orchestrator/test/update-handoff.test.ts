@@ -76,13 +76,16 @@ it('rechecks service ownership at installation time', async () => {
 it('recovers only once the restarted daemon is ready, not when it first answers', async () => {
   let checks = 0;
   const ready = vi.fn(async () => ++checks > 3);
-  const { handoff } = fixture({ ready });
+  const { handoff, deps } = fixture({ ready });
   await handoff.prepare();
   await handoff.recover();
   expect(ready).toHaveBeenCalledTimes(4);
   ready.mockResolvedValue(false);
   await handoff.prepare();
+  const slept = vi.mocked(deps.sleep).mock.calls.length;
   await expect(handoff.recover()).rejects.toThrow('could not restart');
+  // The failure must reach the desktop, which waits 65 seconds for this answer.
+  expect((vi.mocked(deps.sleep).mock.calls.length - slept) * 250).toBeLessThanOrEqual(50_000);
 });
 
 it('fails closed when a daemon still answers after the shutdown deadline', async () => {

@@ -306,13 +306,32 @@ try {
   assert.equal(restored.result, '');
   assert.equal(await readFile(join(resources, 'busy.txt'), 'utf8'), 'busy');
   assert.equal(await exists(oldResources), false);
+  // An earlier update stopped after its rename: the next one puts the app back first, so a failed
+  // old uninstaller still leaves it launchable.
+  await rm(resources, { recursive: true });
+  await mkdir(oldResources);
+  await writeFile(join(oldResources, 'app.asar'), 'old');
+  const interrupted = await run(installer, { PITCHCREW_TEST_SCENARIO: 'restore', ...updated });
+  assert.equal(interrupted.code, 2);
+  assert.equal(await readFile(join(resources, 'app.asar'), 'utf8'), 'old');
+  assert.equal(await exists(oldResources), false);
+  // A sibling without the app archive is not the installer's: it is neither moved nor replaced.
+  await mkdir(join(oldResources, 'workspace'), { recursive: true });
+  await writeFile(join(oldResources, 'workspace', 'pitchcrew.db'), 'board');
+  await check(installer, updated);
+  assert.equal(await exists(join(resources, 'app.asar')), true);
+  assert.equal(await readFile(join(oldResources, 'workspace', 'pitchcrew.db'), 'utf8'), 'board');
   env.PITCHCREW_TEST_INSTALL_DIRECTORY = `${root}\\`;
 
-  // A real uninstall removes a leftover sibling; an update's uninstall and a reparse point keep it.
+  // A real uninstall removes the installer's leftover sibling, never another folder there; an
+  // update's uninstall and a reparse point keep it.
+  await check(uninstaller);
+  assert.equal(await readFile(join(oldResources, 'workspace', 'pitchcrew.db'), 'utf8'), 'board');
+  await rm(oldResources, { recursive: true });
   await mkdir(oldResources);
-  await writeFile(join(oldResources, 'marker.txt'), 'old');
+  await writeFile(join(oldResources, 'app.asar'), 'old');
   await check(uninstaller, updated);
-  assert.equal(await exists(join(oldResources, 'marker.txt')), true);
+  assert.equal(await exists(join(oldResources, 'app.asar')), true);
   await check(uninstaller);
   assert.equal(await exists(oldResources), false);
   const canary = join(directory, 'canary');

@@ -41,6 +41,10 @@ it('commits the running version once its app loaded', () => {
   writeState(resources, { current: '1.0.0', trial: { ...trial, version: '1.2.0' } });
   expect(commitVersion(info())).toBe(false);
   expect(readState(resources)?.trial?.version).toBe('1.2.0');
+  // Another user's desktop committed a newer version since this one booted: never move it back.
+  writeState(resources, { current: '1.2.0' });
+  expect(commitVersion(info())).toBe(false);
+  expect(readState(resources)).toEqual({ current: '1.2.0' });
 });
 
 it('rolls a trial back only before its daemon opened the board', async () => {
@@ -71,20 +75,29 @@ it('deletes other versions and leftover stages, and keeps the state', async () =
 });
 
 it('keeps the versions the state names and stages a live process is filling', async () => {
-  const own = `.stage-1.3.0-${process.pid}`;
-  for (const name of ['1.0.0', '1.1.0', '1.2.0', own, '.stage-1.3.0-999999'])
-    await mkdir(join(resources, 'versions', name, 'runtime'), { recursive: true });
-  // The state changed after this version committed: a new trial was switched to.
-  writeState(resources, { current: '1.1.0', trial: { ...trial, version: '1.2.0' } });
-  const result = await removeOtherVersions(info());
-  expect(result.removed.sort()).toEqual(['.stage-1.3.0-999999', '1.0.0']);
-  expect(await readdir(join(resources, 'versions'))).toEqual([
-    own,
-    '1.1.0',
-    '1.2.0',
-    'state-lock.sqlite',
-    'state.json',
-  ]);
+  // Another desktop's process, still filling its stage.
+  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  try {
+    const filling = `.stage-1.3.0-${other.pid}`;
+    const ended = `.stage-1.3.0-999999`;
+    for (const name of ['1.0.0', '1.1.0', '1.2.0', filling, ended])
+      await mkdir(join(resources, 'versions', name, 'runtime'), { recursive: true });
+    await writeFile(join(resources, 'versions', `${filling}.tar.gz`), '');
+    // The state changed after this version committed: a new trial was switched to.
+    writeState(resources, { current: '1.1.0', trial: { ...trial, version: '1.2.0' } });
+    const result = await removeOtherVersions(info());
+    expect(result.removed.sort()).toEqual([ended, '1.0.0']);
+    expect(await readdir(join(resources, 'versions'))).toEqual([
+      filling,
+      `${filling}.tar.gz`,
+      '1.1.0',
+      '1.2.0',
+      'state-lock.sqlite',
+      'state.json',
+    ]);
+  } finally {
+    other.kill();
+  }
 });
 
 test.skipIf(process.platform !== 'win32')(
