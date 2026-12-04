@@ -256,3 +256,25 @@ The scenarios ran again, alternating the build before these fixes with the build
 | Queue admission check for the newest lane           | 8.2 / 10.2 ms | 10.7 / 6.7 ms |
 
 Queue admission answered identically on every lane in three states, and workspace payloads matched with the same two exceptions. With the first walk, queue Stop exceeded its 100 ms goal at p95 in four of eight runs (110–135 ms). In one interleaved block it measured 82–95 ms, against 74–86 ms for a build with freezing removed. With the final walk, Stop measured 72–91 ms at p95 against 74–98 ms before the fixes, over 3 and 8 runs. Two runs disturbed by other load on the machine (blocked 14–21%, with 12 and 25 missed client sends) were left out. The delta read after one job write still misses its 60 ms goal. The two builds' run-to-run spread is larger than their difference. It is left to a later change to the jobs section. The same applies to blocks after board actions. One of 32 actions was followed by a block over 100 ms in the first comparison. In the rerun, the longest block after an action reached 105–173 ms in three windows of each build.
+
+## Fourth pass: job details from the saved card
+
+The job sheet waited for its code and the posting before showing anything, and its dock waited for the application brief. It now renders the saved workspace card at once and only the posting text loads behind a skeleton; until the brief arrives, the dock and ledger take their step from the saved card (see [job-details.md](job-details.md)). Activity reads event envelopes in SQLite instead of decoding each event's data, the job route no longer sends captured page markup, and a job write re-reads only the written jobs into the cached jobs section while the queue reads titles only for the lanes it shows (see [workspace-synchronization.md](workspace-synchronization.md)).
+
+Each run used its own copy of a working board (58 jobs, about 35,600 events, 814 MB) with a Bun 1.4.4 daemon, provider runtimes stubbed, child processes blocked and non-loopback requests refused, in previous, change, change, previous order. The built UI ran in headless Chromium at 1440×900. An open was timed from the pointer-down on a Pipeline card to the frame, stamped after a double `requestAnimationFrame`, that showed the header, the dock's step, Scout's read where the job had one, and tags. The posting, the brief or both were held for 2 seconds. Cold opens used a fresh browser with every script requested after the board painted also held; warm opens followed a first visit to each job. Busy runs wrote a job every second. Each cell had 20 opens over the five largest jobs on the board and the job with the most events.
+
+| Measure                                                 |                                   Before |                       After |
+| ------------------------------------------------------- | ---------------------------------------: | --------------------------: |
+| Open to saved data painted, warm, p95 by cell           |                           2,095–4,235 ms |                  106–163 ms |
+| Open to saved data painted, cold, p95 by cell           |                           2,270–4,368 ms |                  227–325 ms |
+| Open to saved data painted, cold, median by cell        |                           2,235–4,262 ms |                  198–215 ms |
+| Posting arrival with the brief held, warm / cold median |                 129–130 / 2,206–2,251 ms |        128–130 / 244–305 ms |
+| Brief arrival with the posting held, warm / cold median |             2,094–2,096 / 2,244–2,253 ms |        129–144 / 254–291 ms |
+| Longest task in an open, warm / cold median             |                        63–70 / 97–129 ms |          63–68 / 115–130 ms |
+| Activity history over HTTP, median                      |                                 36–63 ms |                    23–42 ms |
+| Activity history read, median, most events / largest    |                34–53 ms (decode and map) |            20–26 / 26–31 ms |
+| Job route over all 58 jobs                              | 2,884,536 bytes (136,070 of page markup) | 2,748,172 bytes (no markup) |
+| Delta read after one job write, warm median / p95       |                       81–89 / 100–203 ms |            48–53 / 55–61 ms |
+| App first-load JavaScript, raw / gzip                   |                           1,190 / 406 KB |              1,247 / 427 KB |
+
+History entries matched the decoded history in every run. The cold first open still misses its 200 ms goal at p95. In a trace of cold opens, about 135 ms of each went to style recalculation: the dialog's focus and a collapsible's first measurement each forced a recalculation of the whole document (about 6,000 and 7,400 elements), which warm opens repeat at about half the cost. The sheet's own first render stayed under the 150 ms threshold set for a render change. Reading the largest Activity history still loads each event's whole record, about 12 MB for 99 events; an index carrying the listed fields read it in 0.2 ms on a copy, at a one-time 2.1 s build and 4.2 MB, and is left for a decision on index changes.
