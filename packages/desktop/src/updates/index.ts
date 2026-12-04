@@ -1,6 +1,6 @@
 import { waitForRuntimeUpdates } from '../runtime-maintenance.ts';
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron';
-import type { AppUpdater } from 'electron-updater';
+import type { AppUpdater, LoginHandler } from 'electron-updater';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -67,15 +67,33 @@ const updateDriver = (info: BootstrapInfo | null): UpdateDriver => {
     const { ElectronAppAdapter } = require('electron-updater/out/ElectronAppAdapter') as {
       ElectronAppAdapter: new () => object;
     };
+    const { ElectronHttpExecutor } = require('electron-updater/out/electronHttpExecutor') as {
+      ElectronHttpExecutor: new (login: LoginHandler) => object;
+    };
     // The app archive keeps the version the installer wrote; updates compare with the payload's.
     const adapter = Object.create(new ElectronAppAdapter(), {
       version: { get: () => info.version },
     }) as object;
     autoUpdater = new updater.NsisUpdater(null, adapter);
+    // electron-updater leaves a custom adapter without HTTP (meant for tests); give it the default.
+    const owner = autoUpdater;
+    Object.assign(owner, {
+      httpExecutor: new ElectronHttpExecutor((auth, callback) =>
+        owner.emit('login', auth, callback),
+      ),
+    });
   }
+  autoUpdater.on('error', (error: unknown) =>
+    recordUpdateEvent('driver-error', { error: String(error).slice(0, 500) }),
+  );
   const check = autoUpdater.checkForUpdates.bind(autoUpdater);
   autoUpdater.checkForUpdates = async () => {
-    const { latest } = await checkGitHubRelease(null, fetcher, AbortSignal.timeout(10_000));
+    const { latest } = await checkGitHubRelease(null, fetcher, AbortSignal.timeout(10_000)).catch(
+      (error: unknown) => {
+        recordUpdateEvent('release-error', { error: String(error).slice(0, 500) });
+        throw error;
+      },
+    );
     pinned = latest.commit;
     autoUpdater.setFeedURL({
       provider: 'generic',

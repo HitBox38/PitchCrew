@@ -334,6 +334,8 @@ let releaseHold: (() => Promise<void>) | undefined;
 let usableB: UpdateEvent | undefined;
 let switchStarted = 0;
 await record('T4', 'Download and stage B while A keeps running', async () => {
+  // A failed T3b leaves its window open; a second instance would only focus it.
+  await closeApps();
   await serve({ latest: 'B' });
   await rm(go, { force: true });
   // T8: an old-version file stays in use (no delete sharing, like a mapped native module).
