@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@pitchcrew/core';
+import type { ChatMessage, Conversation } from '@pitchcrew/core';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -61,16 +61,6 @@ it('labels a cached section with the data_version of the read that served it', a
   }
 });
 
-const message = (threadId: string, from: string, content: string): ChatMessage => ({
-  id: randomUUID(),
-  threadId,
-  from,
-  to: from === 'user' ? 'scout' : 'user',
-  content,
-  cardId: null,
-  runId: null,
-  createdAt: new Date().toISOString(),
-});
 const save = (board: Board, item: ChatMessage) =>
   board.record('message', item, item.from, 'Fixture');
 /** The cached sections without the live revision, and the same from a full rebuild. */
@@ -82,58 +72,73 @@ const rebuilt = (board: Board) => {
   const { messages, notificationMessages, messageHistory } = workspaceMessages(board);
   return { messages, notificationMessages, threads: messageHistory!.threads };
 };
+type Context = Awaited<ReturnType<typeof crewContext>>;
+/** Sends a message the way chat and crew presses do, which also records conversation activity. */
+const post = (context: Context, threadId: string, from: string, content: string) =>
+  context.addMessage(threadId, from, from === 'user' ? 'writer' : 'user', content, null, null);
 const messagesSetup = async () => {
   const context = await crewContext('pitchcrew-message-patch-');
+  // A group led by Writer: Writer's replies notify, and a lead change can change that.
   const other = createConversation(context, {
     title: 'Fictional side thread',
-    participants: ['writer'],
+    participants: ['writer', 'scout'],
   });
-  save(context.board, message('scout', 'scout', 'Fictional scout reply'));
-  save(context.board, message(other.id, 'writer', 'Fictional writer reply'));
-  return { context, board: context.board, other };
+  post(context, 'scout', 'scout', 'Fictional scout reply');
+  const reply = post(context, other.id, 'writer', 'Fictional writer reply');
+  return { context, board: context.board, other, reply };
 };
 
 it('patches an appended user message into its own thread row and keeps every other row', async () => {
-  const { board, other } = await messagesSetup();
+  const { context, board, other } = await messagesSetup();
   const before = served(board);
-  save(board, message('scout', 'user', 'Fictional crew press'));
+  // The thread is a saved conversation, so the message also records conversation activity.
+  post(context, other.id, 'user', 'Fictional crew press');
   const after = served(board);
   expect(after).toEqual(rebuilt(board));
   const preview = (value: typeof before, thread: string) =>
     value.messages.find((item) => item.threadId === thread);
-  expect(preview(after, 'scout')?.content).toBe('Fictional crew press');
+  expect(preview(after, other.id)?.content).toBe('Fictional crew press');
   // Frozen rows the append did not touch are the same objects, notifications included.
-  expect(preview(after, other.id)).toBe(preview(before, other.id));
+  expect(preview(after, 'scout')).toBe(preview(before, 'scout'));
   expect(after.notificationMessages).toBe(before.notificationMessages);
-  expect(after.threads[other.id]).toBe(before.threads[other.id]);
+  expect(after.threads.scout).toBe(before.threads.scout);
 });
 
 it('patches a new thread and its first message into the rebuilt position, then an agent reply into notifications', async () => {
   const { context, board, other } = await messagesSetup();
   const before = served(board);
-  // A first press on a job: its conversation is created, then its first message is saved.
+  // A first press on a job: its conversation is created, then its first message is sent.
   const added = createConversation(context, {
     title: 'Another fictional thread',
     participants: ['writer'],
   });
-  save(board, message(added.id, 'user', 'Fictional first message'));
+  post(context, added.id, 'user', 'Fictional first message');
   const after = served(board);
   expect(after).toEqual(rebuilt(board));
   expect(after.messages.find((item) => item.threadId === other.id)).toBe(
     before.messages.find((item) => item.threadId === other.id),
   );
   expect(after.notificationMessages).toBe(before.notificationMessages);
-  const reply = message(added.id, 'writer', 'Fictional answer');
-  save(board, reply);
+  const reply = post(context, added.id, 'writer', 'Fictional answer');
   const replied = served(board);
   expect(replied).toEqual(rebuilt(board));
   expect(replied.notificationMessages!.some((item) => item.id === reply.id)).toBe(true);
 });
 
+it('rebuilds when a conversation change can change which messages notify', async () => {
+  const { board, other, reply } = await messagesSetup();
+  const before = served(board);
+  expect(before.notificationMessages!.some((item) => item.id === reply.id)).toBe(true);
+  const current = board.get<Conversation>('conversation', other.id);
+  board.record('conversation', { ...current, leadId: 'scout' }, 'user', 'Fixture lead change');
+  const after = served(board);
+  expect(after).toEqual(rebuilt(board));
+  expect(after.notificationMessages!.some((item) => item.id === reply.id)).toBe(false);
+});
+
 it('patches an edited message and rebuilds after a deleted conversation', async () => {
   const { context, board, other } = await messagesSetup();
-  const reply = message('scout', 'scout', 'Fictional draft reply');
-  save(board, reply);
+  const reply = post(context, 'scout', 'scout', 'Fictional draft reply');
   served(board);
   save(board, { ...reply, content: 'Fictional edited reply' });
   const edited = served(board);
@@ -149,8 +154,7 @@ it('patches an edited message and rebuilds after a deleted conversation', async 
 
 it('rebuilds when another connection writes, then patches later appends on top', async () => {
   const { context, board } = await messagesSetup();
-  const reply = message('scout', 'scout', 'Fictional saved reply');
-  save(board, reply);
+  const reply = post(context, 'scout', 'scout', 'Fictional saved reply');
   served(board);
   const connection = new Database(join(context.directory, 'pitchcrew.db'));
   try {
@@ -164,6 +168,6 @@ it('rebuilds when another connection writes, then patches later appends on top',
   }
   expect(JSON.stringify(served(board).messages)).toContain('Fictional outside edit');
   expect(served(board)).toEqual(rebuilt(board));
-  save(board, message('scout', 'user', 'Fictional later press'));
+  post(context, 'scout', 'user', 'Fictional later press');
   expect(served(board)).toEqual(rebuilt(board));
 });

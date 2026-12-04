@@ -88,44 +88,68 @@ type MessageSections = {
 const messageKinds = ['message', 'conversation', 'user_input', 'proposal', 'pipeline_review'];
 // More message events than this since the cached read rebuild instead of patching row by row.
 const patchLimit = 32;
+// The conversation fields the sections read: notification eligibility, and deletion.
+const conversationFields = (prefix: string) =>
+  `json_array(${['kind', 'leadId', 'notifyAll', 'deletedAt'].map((key) => `json_extract(json,'${prefix}${key}')`).join(',')})`;
 const messageChanges = fixedRead(`SELECT json_extract(json,'$.kind') AS kind,
   json_extract(json,'$.entityId') AS id, json_extract(json,'$.data.threadId') AS thread,
-  json_extract(json,'$.data.from') AS sender FROM events WHERE id > ? AND id <= ?
+  json_extract(json,'$.data.from') AS sender, ${conversationFields('$.data.')} AS fields
+  FROM events WHERE id > ? AND id <= ?
   AND json_extract(json,'$.kind') IN (${messageKinds.map(() => '?').join(',')}) LIMIT ${patchLimit + 1}`);
-type MessageChange = { kind: string; id: string; thread: string | null; sender: string | null };
+const savedConversationFields = fixedRead(
+  `SELECT id, ${conversationFields('$.')} AS fields FROM entities WHERE kind='conversation'`,
+);
+type MessageChange = {
+  kind: string;
+  id: string;
+  thread: string | null;
+  sender: string | null;
+  fields: string;
+};
+type MessageCache = SectionCache<MessageSections> & {
+  conversations: ReadonlyMap<string, string>;
+};
 
-const buildMessageSections = (board: Board): MessageSections => {
+const buildMessageSections = (board: Board): Omit<MessageCache, 'cursor' | 'version'> => {
   const { messages, notificationMessages, messageHistory } = workspaceMessages(board);
+  const rows = savedConversationFields(board.db).all() as { id: string; fields: string }[];
   return {
-    messages,
-    notificationMessages: notificationMessages!,
-    threads: messageHistory!.threads,
+    value: freeze({
+      messages,
+      notificationMessages: notificationMessages!,
+      threads: messageHistory!.threads,
+    }),
+    conversations: new Map(rows.map((row) => [row.id, row.fields])),
   };
 };
 
 /**
  * Applies message events to the cached sections: each changed thread's row is re-read and every
  * other frozen row kept. Notifications are re-read only when a message that can be one changed,
- * since user and system messages never qualify. A conversation event for a thread without
- * messages (a job's first press creates one) changes neither. Anything else rebuilds.
+ * since user and system messages never qualify. A conversation event matters only when it changes
+ * the fields the sections read, or creates a conversation for a thread that already has messages;
+ * the activity stamp each message adds does neither. Anything else rebuilds.
  */
 const patchMessageSections = (
   board: Board,
-  value: Frozen<MessageSections>,
+  { value, conversations }: MessageCache,
   changes: MessageChange[],
-): MessageSections | undefined => {
-  const relevant = changes.filter(
-    (change) => change.kind !== 'conversation' || Object.hasOwn(value.threads, change.id),
-  );
-  if (
-    changes.length > patchLimit ||
-    relevant.some((change) => change.kind !== 'message' || !change.thread)
-  )
-    return undefined;
-  const changed = new Set(relevant.map((change) => change.thread!));
+): Omit<MessageCache, 'cursor' | 'version'> | undefined => {
+  if (changes.length > patchLimit) return undefined;
+  const fields = new Map(conversations);
+  for (const change of changes) {
+    if (change.kind === 'message' && change.thread) continue;
+    if (change.kind !== 'conversation') return undefined;
+    const known = fields.get(change.id);
+    if (known === undefined ? Object.hasOwn(value.threads, change.id) : known !== change.fields)
+      return undefined;
+    fields.set(change.id, change.fields);
+  }
+  const messages = changes.filter((change) => change.kind === 'message');
+  const changed = new Set(messages.map((change) => change.thread!));
   const rows = new Map(messageThreads(board, [...changed]).map((row) => [row.thread, row]));
   const notified = new Set(value.notificationMessages.map((item) => item.id));
-  const notify = relevant.some(
+  const notify = messages.some(
     (change) => (change.sender !== 'user' && change.sender !== 'system') || notified.has(change.id),
   );
   // Previews keep thread order; a new thread goes where the rebuild's ORDER BY puts it.
@@ -141,18 +165,21 @@ const patchMessageSections = (
     threads[row.thread] = { count: row.count, incomingAt: row.incomingAt };
   }
   return {
-    messages: previews,
-    notificationMessages: notify
-      ? notificationMessages(board)
-      : (value.notificationMessages as ChatMessage[]),
-    threads,
+    value: freeze({
+      messages: previews,
+      notificationMessages: notify
+        ? notificationMessages(board)
+        : (value.notificationMessages as ChatMessage[]),
+      threads,
+    }),
+    conversations: fields,
   };
 };
 
-const messageCaches = new WeakMap<Board, SectionCache<MessageSections>>();
+const messageCaches = new WeakMap<Board, MessageCache>();
 /** Like `workspaceSection`, but patches the cached value when only messages were appended or edited. */
 const messageSections = (board: Board): Frozen<MessageSections> => {
-  if (board.db.inTransaction && !views.has(board)) return freeze(buildMessageSections(board));
+  if (board.db.inTransaction && !views.has(board)) return buildMessageSections(board).value;
   return readView(board, () => {
     const version = readDataVersion(board.db);
     const head = readEventHead(board.db);
@@ -162,15 +189,15 @@ const messageSections = (board: Board): Frozen<MessageSections> => {
       cached?.version === version
         ? (messageChanges(board.db).all(cached.cursor, head, ...messageKinds) as MessageChange[])
         : undefined;
-    const value =
-      cached && changes && !changes.length
-        ? cached.value
-        : freeze(
-            (cached && changes && patchMessageSections(board, cached.value, changes)) ??
-              buildMessageSections(board),
-          );
-    messageCaches.set(board, { cursor: head, version, value });
-    return value;
+    const next =
+      cached && changes
+        ? changes.length
+          ? patchMessageSections(board, cached, changes)
+          : cached
+        : undefined;
+    const entry = { ...(next ?? buildMessageSections(board)), cursor: head, version };
+    messageCaches.set(board, entry);
+    return entry.value;
   });
 };
 
