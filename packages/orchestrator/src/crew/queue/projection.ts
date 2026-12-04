@@ -6,6 +6,7 @@ import {
   type WorkQueue,
   type WorkspaceQueue,
 } from '@pitchcrew/core';
+import { fixedRead } from '@pitchcrew/board';
 import type { CrewContext } from '../types.ts';
 import { activeRuns, tasksWithStatus } from './queries.ts';
 import { taskAwaitsRecovery } from '../delegation-rounds.ts';
@@ -19,9 +20,18 @@ import {
   taskLane,
 } from './state.ts';
 
+// Queue rows need only a job's title; full cards carry large assessments and source text.
+const cardTitles = fixedRead(`SELECT id, json_extract(json,'$.company') AS company,
+  json_extract(json,'$.title') AS title FROM entities WHERE kind='card'`);
+
 export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
   const active = activeQueues(context);
-  const cards = context.board.list<Card>('card');
+  const cards = new Map(
+    (cardTitles(context.board.db).all() as Pick<Card, 'id' | 'company' | 'title'>[]).map((card) => [
+      card.id,
+      card,
+    ]),
+  );
   const conversations = context.board.list<Conversation>('conversation');
   const workQueues = context.board.list<WorkQueue>('work_queue');
   const runs = activeRuns(context);
@@ -29,13 +39,15 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
     ...taskLifecycle.groups.live,
     ...(workQueues.some((queue) => queue.paused) ? ['failed' as const] : []),
   ]);
+  const runLanes = new Map(runs.map((run) => [run, runLane(context, run)]));
+  const taskLanes = new Map(tasks.map((task) => [task, taskLane(context, task)]));
   let requestsByLane: Map<string, ChatRequest[]> | undefined;
   const queues = workQueues
     .flatMap((queue) => {
       if (queue.id.startsWith('routine:')) return [];
       if (
         queue.cardId
-          ? !cards.some((c) => c.id === queue.cardId)
+          ? !cards.has(queue.cardId)
           : !conversations.some((c) => c.id === queue.threadId)
       )
         return [];
@@ -43,14 +55,13 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
       const requests = requestsByLane.get(queue.id) ?? [];
       const relatedRuns = runs.filter(
         (r) =>
-          (r.status === 'running' || context.controllers.has(r.id)) &&
-          runLane(context, r) === queue.id,
+          (r.status === 'running' || context.controllers.has(r.id)) && runLanes.get(r) === queue.id,
       );
       const relatedTasks = tasks.filter(
         (t) =>
           (taskLifecycle.is('live', t.status) ||
             (queue.paused && taskAwaitsRecovery(context, t))) &&
-          taskLane(context, t) === queue.id,
+          taskLanes.get(t) === queue.id,
       );
       if (!requests.length && !relatedRuns.length && !relatedTasks.length) return [];
       const waiting = queueWaiting(context, queue.id);
@@ -86,7 +97,7 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
           }),
           reason,
           title: queue.cardId
-            ? `${cards.find((c) => c.id === queue.cardId)!.company}: ${cards.find((c) => c.id === queue.cardId)!.title}`
+            ? `${cards.get(queue.cardId)!.company}: ${cards.get(queue.cardId)!.title}`
             : conversations.find((c) => c.id === queue.threadId)!.title,
           state,
           requests,

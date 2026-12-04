@@ -12,8 +12,337 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createDaemon } from '../src/server.ts';
 import { nextOccurrence, parseRoutine } from '../src/crew/routines/schedule.ts';
 import { cleanup, finish, resources, setup, waitForSnapshot } from './helpers/daemon.ts';
+import Database from 'better-sqlite3';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCrewContext } from '../src/crew/context.ts';
+import { schedulerCheck, startScheduler, tickRoutines } from '../src/crew/routines/scheduler.ts';
 
 afterEach(cleanup);
+
+const gateContexts: { directory: string; context: ReturnType<typeof createCrewContext> }[] = [];
+afterEach(async () => {
+  for (const { directory, context } of gateContexts.splice(0)) {
+    context.closing = true;
+    context.board.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+const demoRuntime = (available: boolean) =>
+  [
+    {
+      id: 'demo',
+      available,
+      version: 'fixture',
+      detail: '',
+      models: [],
+      modelSource: 'none',
+      modelDetail: '',
+    },
+  ] as ReturnType<typeof createCrewContext>['runtimes'];
+/** A crew context whose scheduler passes are counted; nothing can launch or authenticate. */
+const gateFixture = async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-scheduler-gate-'));
+  await mkdir(join(directory, 'profile'));
+  const context = createCrewContext(directory, 'http://127.0.0.1:15040', '/fictional/mcp.ts', true);
+  gateContexts.push({ directory, context });
+  context.runtimes = demoRuntime(true);
+  const launches = vi.fn(async () => ({ id: 'fixture-run' }) as Run);
+  context.startChatRun = launches as unknown as typeof context.startChatRun;
+  context.runtimeMaintenance.authenticate = async () =>
+    ({ status: 'ready' }) as unknown as Awaited<
+      ReturnType<typeof context.runtimeMaintenance.authenticate>
+    >;
+  const passes = vi.spyOn(context.runtimeMaintenance, 'pruneLimits');
+  // A replaced `recover` must still report recovery done, or every check would run a pass.
+  const recovered = () => {
+    (context.runtimeMaintenance as unknown as { recovered: boolean }).recovered = true;
+  };
+  const start = Date.parse('2030-01-01T09:00:00Z');
+  const check = (seconds: number) => schedulerCheck(context, new Date(start + seconds * 1000));
+  return { context, directory, passes, launches, start, check, recovered };
+};
+const routineAt = (
+  context: ReturnType<typeof createCrewContext>,
+  nextRunAt: number,
+  patch: Partial<Routine> = {},
+) =>
+  context.board.record(
+    'routine',
+    {
+      ...input,
+      id: crypto.randomUUID(),
+      createdBy: 'user',
+      updatedBy: 'user',
+      createdAt: '2030-01-01T00:00:00.000Z',
+      updatedAt: '2030-01-01T00:00:00.000Z',
+      deletedAt: null,
+      runCount: 0,
+      nextRunAt: new Date(nextRunAt).toISOString(),
+      lastRunId: null,
+      lastScheduledAt: null,
+      error: '',
+      ...patch,
+    } satisfies Routine,
+    'user',
+    'Fictional routine',
+  ).data as Routine;
+const eventCount = (context: ReturnType<typeof createCrewContext>) =>
+  (context.board.db.prepare('SELECT count(*) AS n FROM events').get() as { n: number }).n;
+
+it('runs a pass on the first check, then only after a pass wrote something', async () => {
+  const { context, passes, check, start } = await gateFixture();
+  await check(0);
+  expect(passes).toHaveBeenCalledTimes(1);
+  const events = eventCount(context);
+  await check(1);
+  await check(2);
+  expect(passes).toHaveBeenCalledTimes(1);
+  expect(eventCount(context)).toBe(events);
+  // A due routine whose end has passed is closed by the next pass: that pass writes.
+  routineAt(context, start, { endsAt: new Date(start + 1000).toISOString() });
+  await check(3);
+  expect(passes).toHaveBeenCalledTimes(2);
+  const written = eventCount(context);
+  expect(written).toBeGreaterThan(events + 1);
+  await check(4);
+  expect(passes).toHaveBeenCalledTimes(3);
+  expect(eventCount(context)).toBe(written);
+  await check(5);
+  await check(6);
+  expect(passes).toHaveBeenCalledTimes(3);
+});
+
+it('runs a pass on arming that dispatches an overdue routine, then checks every second', async () => {
+  const { context, passes, launches } = await gateFixture();
+  routineAt(context, Date.now() - 60_000);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    startScheduler(context);
+    await vi.waitFor(() => expect(launches).toHaveBeenCalledTimes(1));
+    expect(passes).toHaveBeenCalledTimes(1);
+    // The dispatch wrote to the board, so the next interval check runs another pass.
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(passes).toHaveBeenCalledTimes(2));
+  } finally {
+    clearInterval(context.schedulerTimer);
+    context.schedulerTimer = undefined;
+    vi.useRealTimers();
+  }
+});
+
+it('dispatches an overdue routine on the first pass', async () => {
+  const { context, check, launches, start } = await gateFixture();
+  routineAt(context, start - 60_000);
+  await check(0);
+  expect(launches).toHaveBeenCalledTimes(1);
+});
+
+it('wakes for every input change that can admit queued work', async () => {
+  const { context, directory, passes, check } = await gateFixture();
+  let seconds = 0;
+  const expectPassAfter = async (name: string, change: () => unknown) => {
+    await check(++seconds);
+    const before = passes.mock.calls.length;
+    await check(++seconds);
+    expect(passes.mock.calls.length, `${name}: quiet`).toBe(before);
+    await change();
+    await check(++seconds);
+    expect(passes.mock.calls.length, name).toBe(before + 1);
+  };
+  await check(0);
+  await expectPassAfter('board write', () =>
+    context.board.record('queue_settings', { id: 'workspace', concurrency: 3 }, 'user', 'Fixture'),
+  );
+  await expectPassAfter('second connection', () => {
+    const other = new Database(join(directory, 'pitchcrew.db'));
+    other
+      .prepare(
+        "UPDATE entities SET json = json_set(json,'$.description','Fictional') WHERE kind = 'role'",
+      )
+      .run();
+    other.close();
+  });
+  context.controllers.set('fixture-run', new AbortController());
+  await expectPassAfter('controller removal', () => context.controllers.delete('fixture-run'));
+  await expectPassAfter('runtime off', () => {
+    context.runtimes = demoRuntime(false);
+  });
+  await expectPassAfter('runtime on', () => {
+    context.runtimes = demoRuntime(true);
+  });
+  await expectPassAfter('configuring', () => context.configuring.add('scout'));
+  await expectPassAfter('configured', () => context.configuring.delete('scout'));
+  context.profileWriting = true;
+  await expectPassAfter('profile saved', () => {
+    context.profileWriting = false;
+  });
+  await expectPassAfter('profile note', () =>
+    writeFile(join(directory, 'profile', 'note.md'), 'Fictional note'),
+  );
+  const resetAt = Date.now() + 150;
+  context.runtimeMaintenance.holdLimit({
+    runtime: 'demo',
+    detail: 'Fictional limit',
+    resetAt: new Date(resetAt).toISOString(),
+  } as Parameters<typeof context.runtimeMaintenance.holdLimit>[0]);
+  await expectPassAfter(
+    'usage limit expired',
+    () => new Promise((resolve) => setTimeout(resolve, resetAt - Date.now() + 20)),
+  );
+});
+
+const authenticationTtl = 5 * 60_000;
+/** Drives the maintenance clock and caches a missing sign-in for a role that ends at `endsAt`. */
+const holdUntil = (context: ReturnType<typeof createCrewContext>, role: Role, endsAt: number) => {
+  const maintenance = context.runtimeMaintenance as unknown as {
+    authentication: Map<string, { config: object; result: object }>;
+    key: (config: Role) => string;
+  };
+  maintenance.authentication.set(maintenance.key(role), {
+    config: { runtime: role.runtime, model: role.model },
+    result: { status: 'missing', checkedAt: new Date(endsAt - authenticationTtl).toISOString() },
+  });
+};
+
+it('wakes when an authentication hold expires, without any other change', async () => {
+  const { context, passes, check, start } = await gateFixture();
+  let clock = start;
+  context.runtimeMaintenance.host.now = () => clock;
+  holdUntil(context, context.board.get<Role>('role', 'scout'), start + 30_000);
+  await check(0);
+  expect(passes).toHaveBeenCalledTimes(1);
+  clock = start + 29_000;
+  await check(29);
+  expect(passes).toHaveBeenCalledTimes(1);
+  clock = start + 30_000;
+  await check(30);
+  expect(passes).toHaveBeenCalledTimes(2);
+});
+
+it('wakes after an authentication hold that expired during the pass that saw it', async () => {
+  const { context, check, launches, start } = await gateFixture();
+  let clock = start;
+  context.runtimeMaintenance.host.now = () => clock;
+  holdUntil(context, context.board.get<Role>('role', 'scout'), start + 500);
+  routineAt(context, start - 1000);
+  // The pass skips the held routine, then works on past the hold's end before it returns.
+  const held = context.runtimeMaintenance.held;
+  context.runtimeMaintenance.held = (config) => {
+    const result = held(config);
+    clock = start + 1000;
+    return result;
+  };
+  await check(0);
+  expect(launches).not.toHaveBeenCalled();
+  context.runtimeMaintenance.held = held;
+  await check(1);
+  expect(launches).toHaveBeenCalledTimes(1);
+});
+
+it('runs every second while an interrupted runtime update recovers, and when the revision fails', async () => {
+  const { context, passes, check } = await gateFixture();
+  let installerRunning = true;
+  const maintenance = context.runtimeMaintenance as unknown as { recovered: boolean };
+  context.runtimeMaintenance.recover = async () => {
+    maintenance.recovered = !installerRunning;
+  };
+  await check(0);
+  await check(1);
+  await check(2);
+  expect(passes).toHaveBeenCalledTimes(3);
+  installerRunning = false;
+  await check(3);
+  await check(4);
+  await check(5);
+  expect(passes).toHaveBeenCalledTimes(4);
+  vi.spyOn(context.connectors, 'status').mockImplementation(() => {
+    throw new Error('Fictional status failure');
+  });
+  await check(6);
+  await check(7);
+  expect(passes).toHaveBeenCalledTimes(6);
+});
+
+it('wakes for routine deadlines, including one crossed during a long pass and short end windows', async () => {
+  const { context, passes, check, launches, start, recovered } = await gateFixture();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  routineAt(context, start + 500);
+  routineAt(context, start + 10_000, { endsAt: new Date(start + 40_000).toISOString() });
+  context.runtimeMaintenance.recover = () => held.then(recovered);
+  const pass = check(0);
+  // The first routine comes due while the pass started at 0 s waits for recovery.
+  release();
+  await pass;
+  expect(launches).not.toHaveBeenCalled();
+  await check(1);
+  expect(launches).toHaveBeenCalledTimes(1);
+  await check(2);
+  const quiet = passes.mock.calls.length;
+  for (let second = 3; second < 10; second++) await check(second);
+  expect(passes.mock.calls.length).toBe(quiet);
+  expect(launches).toHaveBeenCalledTimes(1);
+  await check(10);
+  expect(launches).toHaveBeenCalledTimes(2);
+  expect(passes.mock.calls.length).toBe(quiet + 1);
+});
+
+it('retries a postponed due routine at the safety interval, not every second', async () => {
+  const { context, passes, check, launches, start } = await gateFixture();
+  routineAt(context, start - 1000);
+  context.runtimes = demoRuntime(false);
+  await check(0);
+  await check(1);
+  const settled = passes.mock.calls.length;
+  for (let second = 2; second < 60; second++) await check(second);
+  expect(passes.mock.calls.length).toBe(settled);
+  expect(launches).not.toHaveBeenCalled();
+  await check(61);
+  expect(passes.mock.calls.length).toBe(settled + 1);
+});
+
+it('closes a postponed due routine when its window ends, before the safety pass', async () => {
+  const { context, passes, check, start } = await gateFixture();
+  const routine = routineAt(context, start - 1000, {
+    endsAt: new Date(start + 5000).toISOString(),
+  });
+  context.runtimes = demoRuntime(false);
+  await check(0);
+  await check(1);
+  const settled = passes.mock.calls.length;
+  // A routine closes once its end is in the past (`endsAt < now`), so 5 s is still inside it.
+  for (let second = 2; second <= 5; second++) await check(second);
+  expect(passes.mock.calls.length).toBe(settled);
+  expect(context.board.get<Routine>('routine', routine.id).nextRunAt).not.toBeNull();
+  await check(6);
+  expect(passes.mock.calls.length).toBe(settled + 1);
+  expect(context.board.get<Routine>('routine', routine.id).nextRunAt).toBeNull();
+});
+
+it('records nothing when a timer fires during a direct pass, which always runs', async () => {
+  const { context, passes, check, start, recovered } = await gateFixture();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  }).then(recovered);
+  context.runtimeMaintenance.recover = () => held;
+  const direct = tickRoutines(context, new Date(start));
+  await check(0);
+  expect(passes).toHaveBeenCalledTimes(1);
+  release();
+  expect(await direct).toBe(true);
+  // The direct pass recorded nothing, so the timer still owes its first pass.
+  await check(1);
+  expect(passes).toHaveBeenCalledTimes(2);
+  await check(2);
+  expect(passes).toHaveBeenCalledTimes(2);
+  expect(await tickRoutines(context, new Date(start))).toBe(true);
+  expect(passes).toHaveBeenCalledTimes(3);
+});
 const input: RoutineInput = {
   name: 'Fictional check-in',
   roleId: 'scout',

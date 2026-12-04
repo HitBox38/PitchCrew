@@ -12,9 +12,15 @@ type WorkspaceRead = { body: WorkspaceBody | undefined; etag: string | null };
 type WorkspaceBaseline = { snapshot: Snapshot; etag: string | null };
 const isDelta = (body: WorkspaceBody): body is WorkspaceDelta => 'kind' in body;
 
-const readWorkspace = async (etag: string | null, signal?: AbortSignal): Promise<WorkspaceRead> => {
+// Without its stream, the client asks for streaming text and activity in the snapshot instead.
+const readWorkspace = async (
+  etag: string | null,
+  live: boolean,
+  signal?: AbortSignal,
+): Promise<WorkspaceRead> => {
   let receivedEtag: string | null = null;
-  const body = await api<WorkspaceBody>('/snapshot?view=workspace', 'GET', undefined, signal, {
+  const path = `/snapshot?view=workspace${live ? '&live=1' : ''}`;
+  const body = await api<WorkspaceBody>(path, 'GET', undefined, signal, {
     etag,
     workspaceDelta: true,
     updateEtag: (value) => {
@@ -44,8 +50,15 @@ export const createWorkspaceSync = (set: WorkspaceSet) => {
     let epoch = generation;
     const outdated = () => signal?.aborted || request < applied;
     try {
-      let { body, etag } = await readWorkspace(base?.etag ?? null, signal);
+      const live = chatState === null;
+      let { body, etag } = await readWorkspace(base?.etag ?? null, live, signal);
       if (outdated()) return;
+      // The stream dropped during a read without live fields; its streaming text may be older.
+      if (!live && chatState === null) {
+        epoch = generation;
+        ({ body, etag } = await readWorkspace(null, true, signal));
+        if (outdated()) return;
+      }
       let snapshot: Snapshot | undefined;
       if (body && isDelta(body)) {
         if (base && base.etag === body.base && epoch === generation) {
@@ -57,7 +70,7 @@ export const createWorkspaceSync = (set: WorkspaceSet) => {
         }
         if (!snapshot) {
           epoch = generation;
-          ({ body, etag } = await readWorkspace(null, signal));
+          ({ body, etag } = await readWorkspace(null, chatState === null, signal));
           if (outdated()) return;
           if (!body || isDelta(body)) throw new Error('Could not reload the workspace snapshot.');
           snapshot = body;

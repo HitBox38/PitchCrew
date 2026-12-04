@@ -3,10 +3,11 @@ import { Button } from '@pitchcrew/design-system/button';
 import { signedWeight, weightLabels } from '@/lib/labels.ts';
 import type { Card } from '@pitchcrew/core';
 import { cardWeight, weights } from '@pitchcrew/core/insights';
+import { useLearningSaving } from '../hooks/useLearningSaving.ts';
 
 export const WeightControl = ({ card }: { card: Card }) => {
   const act = useWorkspaceStore((state) => state.act);
-  const working = useWorkspaceStore((state) => state.working);
+  const working = useLearningSaving(card.id);
   const current = cardWeight(card);
   return (
     <fieldset className="weight-control my-3">

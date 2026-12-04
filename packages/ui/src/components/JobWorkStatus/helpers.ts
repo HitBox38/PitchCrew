@@ -29,6 +29,7 @@ export const jobWorkState = (
   return {
     pending,
     starting,
+    preparing,
     spinning,
     label,
     reason: starting ? queue?.reason : undefined,

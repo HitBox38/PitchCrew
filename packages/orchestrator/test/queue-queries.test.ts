@@ -20,7 +20,21 @@ import {
   queuedChatRequests,
   unsettledChatRequests,
 } from '../src/crew/queue/queries.ts';
-import { activeQueues, queueWaiting, taskLane } from '../src/crew/queue/state.ts';
+import {
+  activeQueues,
+  nextRequestOrder,
+  queueRequests,
+  queueRequestsByLane,
+  queueWaiting,
+  taskLane,
+} from '../src/crew/queue/state.ts';
+import { updateQueue } from '../src/crew/queue/commands.ts';
+import { stopConversationWork } from '../src/crew/queue/stop.ts';
+import { cancelRun } from '../src/crew/workflow.ts';
+import Database from 'better-sqlite3';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { workspaceQueue } from '../src/crew/queue/projection.ts';
 import { launchProblem } from '../src/crew/queue/admission.ts';
 import { queueMayStart } from '../src/crew/queue/dispatch.ts';
@@ -28,9 +42,9 @@ import { canReadConversation } from '../src/crew/conversations.ts';
 import { waitingOnUser } from '../src/crew/user-input/lifecycle.ts';
 
 const boards: Board[] = [];
+const directories: string[] = [];
 const time = '2026-11-07T00:00:00.000Z';
-const fixture = () => {
-  const board = new Board(':memory:');
+const fixture = (board = new Board(':memory:')) => {
   boards.push(board);
   const context = {
     board,
@@ -129,10 +143,30 @@ const writer: Role = {
   instructions: '',
 };
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   for (const board of boards.splice(0)) board.close();
+  for (const directory of directories.splice(0))
+    await rm(directory, { recursive: true, force: true });
 });
+const fileFixture = async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-queue-state-'));
+  directories.push(directory);
+  const path = join(directory, 'board.sqlite');
+  return { context: fixture(new Board(path)), path };
+};
+const pendingRequest = (id: string, order: number, threadId = 'origin'): ChatRequest => ({
+  id,
+  threadId,
+  messageId: `${id}-message`,
+  content: 'Synthetic queued message',
+  attachments: [],
+  createdAt: time,
+  order,
+  deliveries: [{ roleId: 'writer', status: 'queued', runId: null, error: '' }],
+});
+const laneIds = (context: CrewContext, lane: string) =>
+  queueRequests(context, lane).map((request) => request.id);
 
 it('keeps workflow skip notices separate for each job in the initiating action', () => {
   const context = fixture();
@@ -537,6 +571,182 @@ it('uses the status index and never parses unrelated settled run/task payloads i
   expect(plan.some((entry) => entry.detail.includes('entities_queue_status'))).toBe(true);
 });
 
+it('recomputes lanes and question holds after own, rolled-back and other-connection writes', async () => {
+  const { context, path } = await fileFixture();
+  const origin = thread(context, 'origin');
+  const lane = queue(context, origin).id;
+  save(context, 'chat_request', pendingRequest('first', 2));
+  expect(laneIds(context, lane)).toEqual(['first']);
+  save(context, 'chat_request', pendingRequest('second', 1));
+  expect(laneIds(context, lane)).toEqual(['second', 'first']);
+  // An outer transaction reads its own uncommitted rows, which must never outlive a rollback.
+  expect(() =>
+    context.board.db.transaction(() => {
+      save(context, 'chat_request', pendingRequest('rolled-back', 0));
+      expect(laneIds(context, lane)).toEqual(['rolled-back', 'second', 'first']);
+      throw new Error('Synthetic rollback');
+    })(),
+  ).toThrow('Synthetic rollback');
+  // The next commit reuses the rolled-back event ID, so nothing may have cached that state.
+  save(context, 'chat_request', pendingRequest('committed', 0));
+  expect(laneIds(context, lane)).toEqual(['committed', 'second', 'first']);
+  const other = new Database(path);
+  other
+    .prepare("UPDATE entities SET json = ? WHERE kind = 'chat_request' AND id = 'first'")
+    .run(JSON.stringify(pendingRequest('first', -1)));
+  other.close();
+  expect(laneIds(context, lane)).toEqual(['first', 'committed', 'second']);
+  expect(queueWaiting(context, lane)).toBe(false);
+  const otherBoard = new Board(path);
+  otherBoard.record(
+    'user_input',
+    {
+      id: 'question',
+      threadId: 'origin',
+      sourceThreadId: 'origin',
+      roleId: 'writer',
+      runId: 'missing-run',
+      messageId: 'question-message',
+      cardId: null,
+      question: 'Synthetic question',
+      reason: '',
+      continuationNotes: '',
+      options: [],
+      multiSelect: false,
+      createdAt: time,
+      status: 'pending',
+    } satisfies UserInputRequest,
+    'writer',
+    'Synthetic question',
+  );
+  otherBoard.close();
+  expect(queueWaiting(context, lane)).toBe(true);
+});
+
+it('returns copies, so an edit whose save fails never reaches later reads', () => {
+  const context = fixture();
+  const origin = thread(context, 'origin');
+  const lane = queue(context, origin).id;
+  save(context, 'chat_request', pendingRequest('first', 1));
+  const [request] = queueRequests(context, lane);
+  request.deliveries[0].status = 'paused';
+  queueRequestsByLane(context).get(lane)![0].deliveries[0].status = 'cancelled';
+  vi.spyOn(context.board, 'record').mockImplementationOnce(() => {
+    throw new Error('Synthetic save failure');
+  });
+  expect(() => save(context, 'chat_request', request)).toThrow('Synthetic save failure');
+  expect(queueRequests(context, lane)[0].deliveries[0].status).toBe('queued');
+  expect(queueRequestsByLane(context).get(lane)![0]).toEqual(
+    findEntity<ChatRequest>(context, 'chat_request', 'first'),
+  );
+});
+
+it('reads only running, owned or controller-held runs for Stop, Move and run cancel', () => {
+  const context = fixture();
+  Object.assign(context, {
+    streamingMessages: new Map(),
+    deepReviewExecutions: new Map(),
+    publishChat: () => {},
+    drainTasks: async () => {},
+    drainConversationQueue: async () => {},
+    cancelRun: (id: string) => cancelRun(context, id),
+  });
+  save(context, 'role', writer);
+  const origin = thread(context, 'origin');
+  const activeLane = queue(context, origin).id;
+  const idle = thread(context, 'idle');
+  const idleLane = queue(context, idle, { order: 2 }).id;
+  run(context, 'live', { status: 'running', threadId: 'origin', finishedAt: null });
+  const insert = context.board.db.prepare('INSERT INTO entities(kind,id,json) VALUES (?,?,?)');
+  const sentinel = 'UNRELATED_SETTLED_HISTORY_MUST_NOT_BE_PARSED';
+  context.board.db.transaction(() => {
+    for (let index = 0; index < 2_000; index++) {
+      const value = { id: `old-${index}`, threadId: 'elsewhere', cardId: null, message: sentinel };
+      insert.run('run', value.id, JSON.stringify({ ...value, status: 'completed' }));
+      insert.run('task', value.id, JSON.stringify({ ...value, status: 'completed' }));
+    }
+  })();
+  const original = JSON.parse;
+  vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+    if (text.includes(sentinel)) throw new Error('Unrelated settled history was deserialized.');
+    return original(text, reviver);
+  });
+  const list = vi.spyOn(context.board, 'list');
+  const statements: string[] = [];
+  const prepare = context.board.db.prepare.bind(context.board.db);
+  vi.spyOn(context.board.db, 'prepare').mockImplementation((sql: string) => {
+    statements.push(sql);
+    return prepare(sql);
+  });
+  const controller = new AbortController();
+  context.controllers.set('live', controller);
+  updateQueue(context, idleLane, { action: 'move', beforeId: activeLane });
+  expect(() => updateQueue(context, activeLane, { action: 'move', beforeId: null })).toThrow(
+    'Running queues cannot be reordered.',
+  );
+  updateQueue(context, activeLane, { action: 'stop' });
+  expect(controller.signal.aborted).toBe(true);
+  stopConversationWork(context, 'origin');
+  stopConversationWork(context, 'idle');
+  expect(list.mock.calls.every(([kind]) => kind !== 'run' && kind !== 'task')).toBe(true);
+  const runScans = statements.filter((sql) => /kind\s*=\s*'run'/.test(sql));
+  expect(runScans.length).toBeGreaterThan(0);
+  for (const sql of runScans)
+    expect(sql).toMatch(/\$\.status|\bid\s*(=|IN)|\$\.cardId|\$\.threadId/);
+});
+
+it('matches a cancelled run chain to its questions without parsing other runs in full', () => {
+  const context = fixture();
+  Object.assign(context, {
+    streamingMessages: new Map(),
+    deepReviewExecutions: new Map(),
+    publishChat: () => {},
+    drainTasks: async () => {},
+    drainConversationQueue: async () => {},
+  });
+  save(context, 'role', writer);
+  const origin = thread(context, 'origin');
+  queue(context, origin);
+  run(context, 'live', { status: 'running', finishedAt: null });
+  const sentinel = 'OTHER_RUN_CONFIGURATION_MUST_NOT_BE_PARSED';
+  const question = (id: string, runId: string, status: UserInputRequest['status']) =>
+    save(context, 'user_input', {
+      id,
+      threadId: origin.id,
+      sourceThreadId: origin.id,
+      roleId: 'writer',
+      runId,
+      messageId: `${id}-message`,
+      cardId: null,
+      question: 'Synthetic question',
+      reason: '',
+      continuationNotes: '',
+      options: [],
+      multiSelect: false,
+      createdAt: time,
+      status,
+    } satisfies UserInputRequest);
+  // Every saved question is matched against the chain; its run's configuration is never needed.
+  for (let index = 0; index < 50; index++) {
+    const configuration = { revision: sentinel } as unknown as Run['configuration'];
+    run(context, `old-${index}`, { configuration });
+    question(`old-question-${index}`, `old-${index}`, 'answered');
+  }
+  question('live-question', 'live', 'pending');
+  const original = JSON.parse;
+  vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+    if (text.includes(sentinel)) throw new Error('Another run was parsed in full.');
+    return original(text, reviver);
+  });
+  const controller = new AbortController();
+  context.controllers.set('live', controller);
+  cancelRun(context, 'live');
+  expect(controller.signal.aborted).toBe(true);
+  const status = (id: string) => context.board.get<UserInputRequest>('user_input', id).status;
+  expect(status('live-question')).toBe('cancelled');
+  expect(status('old-question-0')).toBe('answered');
+});
+
 it('reuses fixed scheduler reads on one connection while rebinding every lookup', () => {
   const context = fixture();
   const followup = task(context, 'followup', { cardId: 'job' });
@@ -598,4 +808,25 @@ it('looks up one entity and selects chat requests by delivery status without par
     'paused-request',
   ]);
   expect(list.mock.calls.some(([kind]) => kind === 'task' || kind === 'chat_request')).toBe(false);
+});
+
+it('reads a new request order through the order index, never before now on an empty board', () => {
+  const context = fixture();
+  const prepare = vi.spyOn(context.board.db, 'prepare');
+  const before = Date.now();
+  expect(nextRequestOrder(context, 'queue')).toBeGreaterThanOrEqual(before);
+  expect(nextRequestOrder(context, 'interrupt')).toBeLessThan(Date.now());
+  const queries = prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('$.order'));
+  // Each allocation reads the numeric bound and the (normally empty) legacy text orders.
+  expect(queries).toHaveLength(4);
+  const plans = queries.map((sql) =>
+    (context.board.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[])
+      .map((row) => row.detail)
+      .join(' '),
+  );
+  for (const plan of plans) {
+    expect(plan).toMatch(/entities_chat_request_(text_)?order/);
+    expect(plan).not.toContain('TEMP B-TREE');
+  }
+  expect(plans.filter((plan) => plan.includes('entities_chat_request_text_order'))).toHaveLength(2);
 });

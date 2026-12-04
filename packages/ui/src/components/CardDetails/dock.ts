@@ -49,7 +49,6 @@ const outcomeLines: Partial<Record<string, string>> = {
   ghosted: 'No reply yet',
 };
 const materials: Partial<Record<JobNowKind, DockMaterial>> = {
-  pending: 'rest',
   running: 'rest',
   starting: 'rest',
   owner: 'rest',
@@ -97,7 +96,6 @@ export const jobDock = (model: CardDetailsModel, next: JobNextAction): JobDock =
   const failure =
     model.failed && !model.run && material !== 'rest' ? model.failed.message : undefined;
   const base = { material, failure, detail: next.hint ?? roleLine(model, next.roleId) };
-  if (kind === 'pending') return { ...base, line: next.label, detail: next.hint };
   if (kind === 'running' && model.run) {
     const agent = agents.find((item) => item.run.id === model.run!.id);
     const preview = turnPreview(model.run);
@@ -135,6 +133,8 @@ export const jobDock = (model: CardDetailsModel, next: JobNextAction): JobDock =
     };
   }
   if (next.blocked) return { ...base, line: 'Finish setup to continue', detail: next.hint };
+  // A request in flight names itself; the controls stay the step's, and only the pressed one waits.
+  if (model.work.pending) return { ...base, line: model.work.pending.label };
   if (kind === 'starting')
     return { ...base, line: model.work.label || 'Agent queued', detail: next.hint };
   if (kind === 'preparing') return { ...base, tone: 'plum', line: lines.preparing! };

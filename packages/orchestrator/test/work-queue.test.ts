@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { adapters } from '@pitchcrew/adapters';
 import type {
@@ -14,6 +14,24 @@ import type {
 import type { CrewContext } from '../src/crew/types.ts';
 import { setup, cleanup, waitForSnapshot } from './helpers/daemon.ts';
 import { confirmFixtureJob } from '../../board/test/fixtures/application-context.ts';
+import { Board } from '@pitchcrew/board';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createConversation, migrateConversations } from '../src/crew/conversations.ts';
+import { addMessage } from '../src/crew/chat.ts';
+import { drainTasks } from '../src/crew/tasks.ts';
+import { drainConversationQueue, sendConversation } from '../src/crew/conversation-queue.ts';
+import { tickRoutines } from '../src/crew/routines/scheduler.ts';
+import { updateQueue } from '../src/crew/queue/commands.ts';
+import { ensureQueue } from '../src/crew/queue/state.ts';
+import { stopConversationWork } from '../src/crew/queue/stop.ts';
+import { cancelRun } from '../src/crew/workflow.ts';
+
+vi.mock('../src/crew/conversation-queue.ts', async (original) => {
+  const actual = await original<typeof import('../src/crew/conversation-queue.ts')>();
+  return { ...actual, drainConversationQueue: vi.fn(actual.drainConversationQueue) };
+});
 const held = () => {
   const turns: { context: ChatContext; complete: () => void; fail: () => void }[] = [];
   vi.spyOn(adapters.demo, 'chat').mockImplementation(
@@ -33,6 +51,188 @@ const held = () => {
 };
 
 afterEach(cleanup);
+/** Holds conversation drains for one test; the mock returns to the real drain afterwards. */
+const heldDrains = () => {
+  vi.mocked(drainConversationQueue).mockResolvedValue();
+  onTestFinished(() => {
+    vi.mocked(drainConversationQueue).mockReset();
+  });
+};
+
+const boards: { board: Board; directory: string; context: CrewContext }[] = [];
+afterEach(async () => {
+  for (const { board, directory, context } of boards.splice(0)) {
+    context.closing = true;
+    board.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+const time = '2026-11-11T00:00:00.000Z';
+/** A board and crew context without a daemon; nothing launches unless a test stubs it. */
+const queueFixture = async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-work-queue-'));
+  const board = new Board(join(directory, 'board.sqlite'));
+  const context = {
+    directory,
+    board,
+    closing: true,
+    initializing: false,
+    scheduling: false,
+    profileWriting: false,
+    draining: false,
+    drainAgain: false,
+    configuring: new Set(),
+    taskPermissionsAllow: () => true,
+    runtimes: [{ id: 'codex', available: true }],
+    runtimeMaintenance: {
+      refreshOnRetry: vi.fn(async () => {}),
+      held: () => false,
+      pruneLimits: () => {},
+      recover: async () => {},
+    },
+    skills: () => [],
+    publishChat: () => {},
+    queueReservations: new Map(),
+    queueChains: new Map(),
+    controllers: new Map(),
+    streamingMessages: new Map(),
+    deepReviewExecutions: new Map(),
+    startChatRun: vi.fn(),
+    startRun: vi.fn(),
+  } as unknown as CrewContext;
+  boards.push({ board, directory, context });
+  context.addMessage = (...args) => addMessage(context, ...args);
+  context.drainTasks = () => drainTasks(context);
+  context.drainConversationQueue = () => drainConversationQueue(context);
+  context.cancelRun = (id) => cancelRun(context, id);
+  board.seedRoles('codex', true);
+  migrateConversations(context);
+  return context;
+};
+const saveRun = (context: CrewContext, id: string, patch: Partial<Run>) =>
+  context.board.record(
+    'run',
+    {
+      id,
+      cardId: null,
+      roleId: 'scout',
+      runtime: 'codex',
+      status: 'completed',
+      message: 'Synthetic run',
+      startedAt: time,
+      finishedAt: time,
+      mode: 'chat',
+      threadId: 'scout',
+      ...patch,
+    } satisfies Run,
+    'orchestrator',
+    'Synthetic run',
+  );
+const controlled = (context: CrewContext, id: string) => {
+  const controller = new AbortController();
+  context.controllers.set(id, controller);
+  return controller.signal;
+};
+const streamed = (context: CrewContext, id: string) =>
+  context.streamingMessages.set(id, {
+    id: `${id}-stream`,
+    threadId: 'scout',
+    from: 'scout',
+    to: 'user',
+    content: 'Synthetic partial reply',
+    cardId: null,
+    runId: id,
+    createdAt: time,
+  });
+
+it('rejects moving a running lane and stops every controlled or streaming run in its chain', async () => {
+  const context = await queueFixture();
+  const lane = ensureQueue(context, 'scout').id;
+  saveRun(context, 'root', { status: 'running', finishedAt: null });
+  saveRun(context, 'terminal', { rootRunId: 'root', threadId: 'writer' });
+  saveRun(context, 'streaming', { rootRunId: 'root', threadId: 'reviewer' });
+  saveRun(context, 'unrelated', { status: 'running', finishedAt: null, threadId: 'writer' });
+  const root = controlled(context, 'root');
+  const terminal = controlled(context, 'terminal');
+  const unrelated = controlled(context, 'unrelated');
+  streamed(context, 'streaming');
+  streamed(context, 'unrelated');
+  expect(() => updateQueue(context, lane, { action: 'move', beforeId: null })).toThrow(
+    'Running queues cannot be reordered.',
+  );
+  updateQueue(context, lane, { action: 'stop' });
+  expect([root.aborted, terminal.aborted, unrelated.aborted]).toEqual([true, true, false]);
+  expect([...context.streamingMessages.keys()]).toEqual(['unrelated']);
+});
+
+it('stops chain runs in other threads from a job lane and from a conversation lane', async () => {
+  const context = await queueFixture();
+  const job = createConversation(context, { title: 'Job chat', participants: ['scout'] });
+  context.board.record('conversation', { ...job, cardId: 'job' }, 'user', 'Attach a job');
+  saveRun(context, 'job-root', { cardId: 'job', threadId: job.id });
+  saveRun(context, 'job-child', { rootRunId: 'job-root', threadId: 'writer', status: 'running' });
+  saveRun(context, 'chat-root', { threadId: 'scout' });
+  saveRun(context, 'chat-child', {
+    rootRunId: 'chat-root',
+    threadId: 'reviewer',
+    status: 'running',
+  });
+  const jobChild = controlled(context, 'job-child');
+  const chatChild = controlled(context, 'chat-child');
+  stopConversationWork(context, job.id);
+  expect([jobChild.aborted, chatChild.aborted]).toEqual([true, false]);
+  stopConversationWork(context, 'scout');
+  expect(chatChild.aborted).toBe(true);
+});
+
+it('runs one conversation drain per scheduler pass, and one itself when a task drain is busy', async () => {
+  const context = await queueFixture();
+  vi.mocked(context.startChatRun).mockResolvedValue({ id: 'launched' } as Run);
+  await sendConversation(context, 'scout', { content: 'Synthetic queued message' });
+  context.runtimes = [{ id: 'codex', available: false }] as CrewContext['runtimes'];
+  context.closing = false;
+  vi.mocked(drainConversationQueue).mockClear();
+  expect(await tickRoutines(context)).toBe(true);
+  await vi.waitFor(() => expect(context.draining).toBe(false));
+  expect(drainConversationQueue).toHaveBeenCalledTimes(1);
+  context.runtimes = [{ id: 'codex', available: true }] as CrewContext['runtimes'];
+  context.draining = true;
+  await tickRoutines(context);
+  expect(context.drainAgain).toBe(true);
+  expect(context.startChatRun).toHaveBeenCalledTimes(1);
+  context.closing = true;
+});
+
+it('creates missing lanes for persisted requests in request insertion order', async () => {
+  const context = await queueFixture();
+  context.runtimes = [{ id: 'codex', available: false }] as CrewContext['runtimes'];
+  const threads = ['First', 'Second'].map(
+    (title) => createConversation(context, { title, participants: ['scout'] }).id,
+  );
+  for (const threadId of threads)
+    context.board.record(
+      'chat_request',
+      {
+        id: randomUUID(),
+        threadId,
+        messageId: randomUUID(),
+        content: 'Synthetic recovered request',
+        attachments: [],
+        createdAt: time,
+        order: 1,
+        deliveries: [{ roleId: 'scout', status: 'queued', runId: null, error: '' }],
+      } satisfies ChatRequest,
+      'user',
+      'Synthetic request',
+    );
+  context.closing = false;
+  await drainConversationQueue(context);
+  context.closing = true;
+  const order = (threadId: string) =>
+    context.board.get<import('@pitchcrew/core').WorkQueue>('work_queue', `conversation:${threadId}`)
+      .order;
+  expect(order(threads[0]!)).toBeLessThan(order(threads[1]!));
+});
 it('runs five independent conversations through the same agent and honors manual global priority', async () => {
   const { request } = await setup();
   const turns = held();
@@ -363,6 +563,8 @@ it('keeps a follow-up completed when its turn finishes before the launch returns
 });
 it('replays saved ordering and capacity and pauses only requests interrupted at startup', async () => {
   const { daemon, request } = await setup();
+  // Saved order and recovery are under test; a drain finishing a lane's work would reorder it.
+  heldDrains();
   const a = daemon.service.createCard({ company: 'Recovery A', title: 'Engineer' }),
     b = daemon.service.createCard({ company: 'Recovery B', title: 'Engineer' });
   const first = daemon.service.queueBoardAction({ cardId: a.id, action: 'draft' });
@@ -504,4 +706,63 @@ it('shows job-linked routines in their job queue and keeps job-free routines out
   expect(turns[2].context.request).toBe('Background action');
   expect(daemon.service.queue()).toMatchObject({ active: 1, background: 1, queues: [] });
   turns[2].complete();
+});
+
+it('orders new board action, delegation and routine requests after every saved order, including a future one', async () => {
+  const { daemon, request } = await setup();
+  const { board } = daemon.service;
+  // Mixed history: empty and legacy orders, an interrupt placement, a lane moved into the future and
+  // a pending legacy decimal string beyond it, which the lane comparator reads as a number.
+  const future = Date.now() + 86_400_000;
+  const legacy = String(future + 10_000);
+  const insert = board.db.prepare('INSERT INTO entities(kind,id,json) VALUES (?,?,?)');
+  for (const order of [null, 'legacy-order', -50, future, legacy]) {
+    const id = randomUUID();
+    const pending = order === legacy;
+    insert.run(
+      'chat_request',
+      id,
+      JSON.stringify({
+        id,
+        threadId: 'scout',
+        messageId: randomUUID(),
+        content: 'Historical fixture',
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        order,
+        deliveries: pending ? [{ roleId: 'scout', status: 'queued', runId: null, error: '' }] : [],
+      }),
+    );
+  }
+  heldDrains();
+  const card = daemon.service.createCard({ company: 'Order', title: 'Engineer' });
+  const action = (
+    await request<ChatRequest>('/queue/actions', 'POST', { cardId: card.id, action: 'fit' })
+  ).result;
+  const delegation = (
+    await request<ChatRequest>('/conversations/scout/delegate', 'POST', {
+      content: 'Compare fictional notes.',
+      roleIds: ['writer'],
+    })
+  ).result;
+  const { result: routine } = await request<{ id: string }>('/routines', 'POST', {
+    name: 'Fictional job check',
+    roleId: 'scout',
+    content: 'Check the fictional job.',
+    cardId: card.id,
+    startAt: '2030-01-01T09:00:00Z',
+    timezone: 'UTC',
+    cron: null,
+    intervalMinutes: null,
+    maxRuns: null,
+    endsAt: null,
+    enabled: true,
+  });
+  await daemon.service.tickRoutines(new Date('2030-01-01T09:00:00Z'));
+  const scheduled = board
+    .list<ChatRequest>('chat_request')
+    .find((item) => item.routine?.routineId === routine.id);
+  const orders = [action.order, delegation.order, scheduled?.order];
+  expect(orders.every((order) => typeof order === 'number' && order > Number(legacy))).toBe(true);
+  expect(orders.every((order, index) => index === 0 || order! > orders[index - 1]!)).toBe(true);
 });

@@ -10,7 +10,8 @@ export type Action = (
   method?: string,
   body?: unknown,
   success?: string | ((result: unknown) => string),
-  options?: { errorToast?: boolean },
+  /** `control` names the control that sent a job action, for one that shows only its own press. */
+  options?: { errorToast?: boolean; control?: string },
 ) => Promise<unknown>;
 export interface WorkspaceState extends AppUpdateState, SkillUpdateActions, ProfileSourcesActions {
   data: Snapshot | null;

@@ -1,11 +1,12 @@
 import { AccordionSection } from '@pitchcrew/design-system/accordion';
 import { useCallback, useState } from 'react';
 import { useDirtyNotification } from '@/hooks/useDirtyNotification.ts';
-import { Button } from '@pitchcrew/design-system/button';
 import { Checkbox } from '@pitchcrew/design-system/checkbox';
 import { Input } from '@pitchcrew/design-system/input';
 import { Textarea } from '@pitchcrew/design-system/textarea';
 import type { JobOverviewProps } from '../types.ts';
+import { useJobRequestPending } from '@/hooks/useJobRequestPending.ts';
+import { PendingButton } from './PendingButton.tsx';
 
 export const ExternalConfirmation = ({
   id,
@@ -19,6 +20,7 @@ export const ExternalConfirmation = ({
   const [url, setUrl] = useState('');
   const [evidence, setEvidence] = useState('');
   const [verified, setVerified] = useState(false);
+  const resolving = useJobRequestPending((path) => path === `/submissions/${id}/resolve`);
   const notifyDirty = useCallback(
     (dirty: boolean) => onDirtyChange?.(id, dirty),
     [id, onDirtyChange],
@@ -50,10 +52,10 @@ export const ExternalConfirmation = ({
         <Checkbox checked={verified} onCheckedChange={setVerified} />
         I checked that this confirms this application was submitted.
       </label>
-      <Button
+      <PendingButton
         className="button primary"
-        disabled={working || !verified || !url.trim() || !evidence.trim()}
-        onClick={() =>
+        disabled={working || resolving || !verified || !url.trim() || !evidence.trim()}
+        perform={() =>
           act(
             `/submissions/${id}/resolve`,
             {
@@ -66,7 +68,7 @@ export const ExternalConfirmation = ({
         }
       >
         Save my verification
-      </Button>
+      </PendingButton>
     </AccordionSection>
   );
 };

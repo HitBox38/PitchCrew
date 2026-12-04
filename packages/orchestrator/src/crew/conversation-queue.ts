@@ -24,6 +24,7 @@ import {
   ensureQueue,
   patchQueue,
   nextOrder,
+  nextRequestOrder,
   laneId,
   queueRequests,
   saveRequest,
@@ -83,20 +84,6 @@ const publishAccepted = (context: CrewContext, effects: (() => void)[]) => {
   void drainConversationQueue(context);
 };
 
-const requestOrder = (context: CrewContext, intent: 'queue' | 'interrupt') => {
-  const direction = intent === 'interrupt' ? 'ASC' : 'DESC';
-  const bound = context.board.db
-    .prepare(
-      `SELECT json_extract(json,'$.order') AS position FROM entities
-       WHERE kind='chat_request' AND json_type(json,'$.order') IN ('integer','real')
-       ORDER BY json_extract(json,'$.order') ${direction} LIMIT 1`,
-    )
-    .get() as { position: number } | undefined;
-  const now = Date.now();
-  return intent === 'interrupt'
-    ? Math.min(now, bound?.position ?? now) - 1
-    : Math.max(now, (bound?.position ?? 0) + 1);
-};
 /**
  * What a send reads from its conversation. Activity fields (`updatedAt`, `archived`) change with
  * every saved message, so comparing the whole record rejected sends that nothing had invalidated.
@@ -161,7 +148,7 @@ const sendConversationPrepared = async (
       content: input.content,
       attachments: [],
       createdAt: new Date().toISOString(),
-      order: requestOrder(context, 'queue'),
+      order: nextRequestOrder(context, 'queue'),
       deliveries: [],
     };
     // The shared ID makes the user-session receipt verifiable without searching chat history.
@@ -236,7 +223,7 @@ const sendConversationPrepared = async (
           references,
           submission,
           (effect) => effects.push(effect),
-          requestOrder(context, intent),
+          nextRequestOrder(context, intent),
         );
       })();
       committed = true;
@@ -253,7 +240,7 @@ const sendConversationPrepared = async (
       references,
       attachments: files,
       createdAt: new Date().toISOString(),
-      order: requestOrder(context, intent),
+      order: nextRequestOrder(context, intent),
       deliveries: eligible.map((roleId) => ({ roleId, status: 'queued', runId: null, error: '' })),
     };
     const effects: (() => void)[] = [];
@@ -301,13 +288,18 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
       context.publishChat(true);
       queuedRequests = queuedChatRequests(context);
     }
-    for (const request of queuedRequests
-      .filter((request) => openConversation(context, request.threadId))
-      .sort(
-        (a, b) =>
-          ensureQueue(context, a.threadId, a.rootRunId).order -
-            ensureQueue(context, b.threadId, b.rootRunId).order || a.order - b.order,
-      )) {
+    // Resolve each lane once, in request insertion order, which also creates missing lanes in it.
+    const lanes = new Map(
+      queuedRequests
+        .filter((request) => openConversation(context, request.threadId))
+        .map((request) => [
+          request,
+          ensureQueue(context, request.threadId, request.rootRunId).order,
+        ]),
+    );
+    for (const request of [...lanes.keys()].sort(
+      (a, b) => lanes.get(a)! - lanes.get(b)! || a.order - b.order,
+    )) {
       if (context.closing) break;
       for (const queued of request.deliveries.filter((delivery) => delivery.status === 'queued')) {
         // Another turn may delete a later queued conversation while setup awaits.
@@ -645,10 +637,7 @@ export const sendDelegation = async (
     content: input.content,
     attachments: [],
     createdAt: new Date().toISOString(),
-    order: Math.max(
-      Date.now(),
-      ...context.board.list<ChatRequest>('chat_request').map((entry) => entry.order + 1),
-    ),
+    order: nextRequestOrder(context, 'queue'),
     deliveries: [],
   };
   context.board.db.transaction(() => {

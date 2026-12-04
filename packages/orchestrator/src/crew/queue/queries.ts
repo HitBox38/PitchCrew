@@ -1,5 +1,5 @@
 import { deliveryLifecycle, type AgentTask, type ChatRequest, type Run } from '@pitchcrew/core';
-import { findStoredEntity, fixedRead } from '@pitchcrew/board';
+import { findStoredEntity, fixedRead, runHeaders } from '@pitchcrew/board';
 import type { CrewContext } from '../types.ts';
 
 // Look up persisted running rows by status and live controllers by primary key. IN also
@@ -111,3 +111,22 @@ export const unsettledChatRequests = (context: CrewContext): ChatRequest[] =>
 /** Chat requests with at least one queued delivery, in insertion order. */
 export const queuedChatRequests = (context: CrewContext): ChatRequest[] =>
   requestsWithDelivery(context, "json_extract(d.value,'$.status')=?", 'queued');
+
+/**
+ * Aborts and clears streaming for every run in the given chains that this daemon still controls
+ * or streams, including terminal runs that still own a controller. Runs without either have
+ * nothing to stop, so only those IDs are read.
+ */
+export const abortRunChains = (
+  context: CrewContext,
+  roots: ReadonlySet<string>,
+  effect: (action: () => void) => void = (action) => action(),
+): void => {
+  const ids = [...context.controllers.keys(), ...context.streamingMessages.keys()];
+  for (const run of runHeaders(context.board, ids).values())
+    if (roots.has(run.rootRunId ?? run.id))
+      effect(() => {
+        context.controllers.get(run.id)?.abort();
+        context.streamingMessages.delete(run.id);
+      });
+};

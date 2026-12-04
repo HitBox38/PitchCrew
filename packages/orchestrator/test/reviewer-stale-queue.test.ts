@@ -534,3 +534,83 @@ it('skips a second Reviewer follow-up after changes are requested, and keeps the
   expect(daemon.service.board.get<Card>('card', card.id).state).toBe('in_review');
   expect(queueIsOpen(snapshot)).toBe(true);
 }, 20_000);
+
+it.each(['tags', 'source', 'delete'] as const)(
+  'keeps a user %s edit saved while a fresh review is being set up',
+  async (edit) => {
+    const { daemon, request, card } = await draftedCard();
+    const { board } = daemon.service;
+    board.crewMove(
+      { ...board.get<Card>('card', card.id), state: 'agreed' },
+      'reviewer',
+      'Fictional review passed',
+    );
+    let reached!: () => void;
+    const started = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const instructions = roles.writeRunInstructions;
+    vi.spyOn(roles, 'writeRunInstructions').mockImplementationOnce(async (...args) => {
+      reached();
+      await gate;
+      return instructions(...args);
+    });
+    // The review holds until the daemon closes, so the started run stays observable.
+    vi.spyOn(adapters.demo, 'run').mockImplementation(
+      (context: RunContext) =>
+        new Promise((_, reject) =>
+          context.signal.addEventListener('abort', () => reject(new Error('Cancelled.'))),
+        ),
+    );
+    const queued = await request('/queue/actions', 'POST', { cardId: card.id, action: 'review' });
+    expect(queued.response.status).toBe(202);
+    await started;
+    const current = board.get<Card>('card', card.id);
+    const saved =
+      edit === 'delete'
+        ? await request(`/cards/${card.id}`, 'DELETE')
+        : await request(`/cards/${card.id}`, 'PUT', {
+            company: current.company,
+            title: current.title,
+            location: current.location,
+            url: current.url,
+            salary: current.salary,
+            description: edit === 'source' ? 'An edited fictional posting.' : current.description,
+            tags: ['Priority'],
+            expectedUpdatedAt: current.updatedAt,
+          });
+    expect(saved.response.status).toBe(200);
+    release();
+    if (edit === 'tags') {
+      await expect.poll(() => board.get<Card>('card', card.id).state).toBe('in_review');
+      expect(board.get<Card>('card', card.id).tags).toEqual(['Priority']);
+      return;
+    }
+    // The startup refuses, so no run claims the job and the user's change stays.
+    await expect
+      .poll(
+        () =>
+          board.list<ChatRequest>('chat_request').find((item) => item.boardAction === 'review')
+            ?.deliveries[0]?.status,
+      )
+      .not.toMatch(/^(queued|running)$/);
+    expect(board.list<Run>('run').filter((run) => run.status === 'running')).toEqual([]);
+    if (edit === 'delete') {
+      // The startup stops at its re-read; the job stays deleted rather than being restored.
+      expect(() => board.get<Card>('card', card.id)).toThrow('card not found');
+      return;
+    }
+    const stored = board.get<Card>('card', card.id);
+    expect(stored.owner ?? null).toBeNull();
+    expect(stored.description).toBe('An edited fictional posting.');
+    expect(stored.state).toBe('agreed');
+    expect(
+      board.list<ChatRequest>('chat_request').find((item) => item.boardAction === 'review')
+        ?.deliveries[0]?.error,
+    ).toContain('This application changed');
+  },
+);

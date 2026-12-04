@@ -42,7 +42,7 @@ it('wraps a refresh HTTP failure only after the mutation returned an accepted pa
   expect(error).toMatchObject({ mutationAccepted: true, result, cause: refreshFailure });
   expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
     '/user-input/question/answer',
-    '/snapshot?view=workspace',
+    '/snapshot?view=workspace&live=1',
   ]);
   expect(store.getState().working).toBe(false);
   expect(store.getState().toast).toBe('Unrelated notice');
