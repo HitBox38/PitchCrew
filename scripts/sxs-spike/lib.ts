@@ -141,7 +141,7 @@ export const waitForEvent = (
   file: string,
   match: (event: UpdateEvent) => boolean,
   what: string,
-  timeout = 300_000,
+  timeout = 120_000,
 ) => waitFor(what, () => readEvents(file).find(match) ?? null, timeout, 250);
 
 /** Kills one process tree by PID; the spike never stops processes by image name. */

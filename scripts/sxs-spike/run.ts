@@ -83,6 +83,8 @@ const record = async (id: string, title: string, check: () => Promise<Record<str
       pass: false,
       ms: 0,
       error: error instanceof Error ? error.message : String(error),
+      // The job log keeps these even when the evidence upload does not run.
+      recentEvents: readEvents(events).slice(-20),
     };
   }
   result.ms = Date.now() - started;
@@ -117,7 +119,7 @@ const event = (
   after: number,
   match: (event: UpdateEvent) => boolean,
   what: string,
-  timeout = 300_000,
+  timeout = 120_000,
 ) => waitForEvent(events, (entry) => entry.at >= after && match(entry), what, timeout);
 const eventsSince = (after: number) => readEvents(events).filter((entry) => entry.at >= after);
 
@@ -812,4 +814,5 @@ log('spike finished', {
   failed: results.filter((result) => result.pass === false).map((result) => result.id),
   skipped: results.filter((result) => result.pass === null).map((result) => result.id),
 });
-process.exitCode = results.some((result) => result.pass === false) ? 1 : 0;
+// Exit explicitly: a leftover child or handle otherwise keeps the step alive until the job times out.
+process.exit(results.some((result) => result.pass === false) ? 1 : 0);

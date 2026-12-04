@@ -95,7 +95,10 @@ const sideBySide = (info: BootstrapInfo): SideBySideUpdates => {
   return {
     accepts: async (version) => {
       const commit = pinned;
-      if (!commit) return false;
+      if (!commit) {
+        recordUpdateEvent('manifest-unpinned', { version });
+        return false;
+      }
       const manifest = await fetchManifest(
         `${base(commit)}${manifestName(version, process.arch)}`,
         fetcher,
@@ -143,10 +146,12 @@ export const registerDesktopUpdates = async (
   if (!reason) {
     try {
       driver = updateDriver(info);
-    } catch {
+    } catch (error) {
+      recordUpdateEvent('updater-error', { error: String(error) });
       reason = 'The updater is unavailable. Download the release manually.';
     }
   }
+  recordUpdateEvent('updater', { reason, bootstrap: Boolean(info), driver: Boolean(driver) });
   const updates = createDesktopUpdater({
     version: info?.version ?? app.getVersion(),
     disabledReason: reason,

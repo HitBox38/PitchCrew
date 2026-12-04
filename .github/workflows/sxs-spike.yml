@@ -72,6 +72,8 @@ jobs:
           bun run build
           bun --no-env-file --no-install scripts/sxs-spike/build.ts
       - name: Run T0–T12
+        # Below the job limit, so the evidence upload still runs when a scenario hangs.
+        timeout-minutes: 100
         shell: pwsh
         run: |
           $server = Start-Process -FilePath bun -ArgumentList '--no-env-file','--no-install','scripts/sxs-spike/server.ts' `
@@ -84,7 +86,7 @@ jobs:
           }
           exit $code
       - name: Upload evidence
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: sxs-spike-evidence
