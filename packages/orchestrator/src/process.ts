@@ -1,4 +1,5 @@
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { shellRoot } from './install-layout.ts';
 
 /** Keep source launches equivalent across the production Bun runtime and Node test fixtures. */
 export const sourceArguments = (entry: string, ...args: string[]) => [
@@ -9,11 +10,7 @@ export const sourceArguments = (entry: string, ...args: string[]) => [
 
 export const sourceExecArguments = () =>
   process.versions.bun
-    ? [
-        '--no-env-file',
-        '--no-install',
-        `--config=${fileURLToPath(new URL(process.env.PITCHCREW_BUNDLE ? '../bunfig.toml' : '../../../bunfig.toml', import.meta.url))}`,
-      ]
+    ? ['--no-env-file', '--no-install', `--config=${join(shellRoot, 'bunfig.toml')}`]
     : process.env.PITCHCREW_BUNDLE
       ? []
       : ['--import', import.meta.resolve('tsx')];

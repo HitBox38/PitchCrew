@@ -1,0 +1,30 @@
+import { existsSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** The runtime this code runs from: the bundle's root, or the repository in a checkout. */
+export const payloadRoot = resolve(
+  fileURLToPath(new URL(process.env.PITCHCREW_BUNDLE ? '../' : '../../../', import.meta.url)),
+);
+
+/**
+ * A Windows versioned payload (`resources\versions\<v>\runtime`, marked by its shell.json) runs
+ * behind the stable shell runtime (`resources\runtime`). The shell's Bun, Bun config and forwarder
+ * keep the login task, pasted MCP configs and the launcher on the same paths across updates.
+ */
+export const versionedPayload =
+  !!process.env.PITCHCREW_BUNDLE && existsSync(join(payloadRoot, 'shell.json'));
+
+/** Where stable entry points live; the payload itself outside a versioned installation. */
+export const shellRoot = versionedPayload ? resolve(payloadRoot, '../../../runtime') : payloadRoot;
+
+/**
+ * Records, before the board first opens, that this version opened it. The desktop updater never
+ * rolls back to an older version once this exists, because older versions cannot read what a
+ * newer one writes.
+ */
+export const markBoardOpened = () => {
+  if (!versionedPayload) return;
+  const marker = join(dirname(payloadRoot), '.board-opened');
+  if (!existsSync(marker)) writeFileSync(marker, '');
+};
