@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installBootPage } from './boot-page.ts';
 import { installExternalNavigation } from './external-navigation.ts';
+import { removeOldResources } from './old-resources.ts';
 import { installDesktopPermissions } from './permissions.ts';
 import { installSmokeCheck } from './smoke.ts';
 import { startPackagedDaemon, stopPackagedDaemon, ownsPackagedDaemon } from './packaged.ts';
@@ -180,6 +181,8 @@ if (primaryInstance)
           if (!startup.window.isDestroyed()) await openApp(startup.window);
         },
       });
+      // The updated app is running: remove the resources its Windows installer moved aside.
+      if (app.isPackaged && process.platform === 'win32') void removeOldResources(process.execPath);
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
