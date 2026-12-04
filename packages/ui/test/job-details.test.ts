@@ -860,14 +860,7 @@ test('keeps brief edits when a brief refresh fails, and Retry brief returns to t
   expect(await context.inputValue()).toBe('A fictional unsaved context.');
   await page.unroute(briefUrl);
   // Retry's read is held: the old read stays unusable and the editor keeps the draft.
-  let releaseRead!: () => void;
-  const readHeld = new Promise<void>((resolve) => {
-    releaseRead = resolve;
-  });
-  await page.route(briefUrl, async (route) => {
-    await readHeld;
-    await route.continue();
-  });
+  const releaseRead = await hold(briefUrl, onTestFinished);
   await retry.click();
   const confirm = dock.getByRole('button', { name: 'Confirm brief', exact: true });
   await confirm.waitFor();
@@ -877,7 +870,6 @@ test('keeps brief edits when a brief refresh fails, and Retry brief returns to t
   expect(await cancel.isEnabled()).toBe(true);
   releaseRead();
   await expect.poll(() => confirm.isEnabled()).toBe(true);
-  await page.unroute(briefUrl);
   expect(await context.inputValue()).toBe('A fictional unsaved context.');
   expect(await briefChanged().count()).toBe(0);
   await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
