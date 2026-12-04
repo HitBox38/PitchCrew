@@ -272,7 +272,7 @@ Each run used its own copy of a working board (58 jobs, about 35,600 events, 814
 | Brief arrival with the posting held, warm / cold median |             2,094–2,096 / 2,244–2,253 ms |        129–144 / 254–291 ms |
 | Longest task in an open, warm / cold median             |                        63–70 / 97–129 ms |          63–68 / 115–130 ms |
 | Activity history over HTTP, median                      |                                 36–63 ms |                    23–42 ms |
-| Activity history read, median, most events / largest    |                34–53 ms (decode and map) |            20–26 / 26–31 ms |
+| Activity history read, median, most events / largest    |                35–53 ms (decode and map) |            20–26 / 26–31 ms |
 | Job route over all 58 jobs                              | 2,884,536 bytes (136,070 of page markup) | 2,748,172 bytes (no markup) |
 | Delta read after one job write, warm median / p95       |                       81–89 / 100–203 ms |            48–53 / 55–61 ms |
 | App first-load JavaScript, raw / gzip                   |                           1,190 / 406 KB |              1,247 / 427 KB |
