@@ -127,7 +127,25 @@ test('retains lesson and identifier drafts across sections and protects closing 
       response.ok() &&
       (await response.text()).includes('Keep this draft across tabs.'),
   );
-  await page.getByRole('button', { name: 'Add lesson', exact: true }).click();
+  // The save is a job action: the form still waits for it, so a second press cannot add it twice.
+  const lessons = `${host.daemon.url}/api/cards/${card.id}/lessons`;
+  let releaseLesson!: () => void;
+  const lessonHeld = new Promise<void>((resolve) => {
+    releaseLesson = resolve;
+  });
+  await page.route(lessons, async (route) => {
+    await lessonHeld;
+    await route.continue();
+  });
+  const addLesson = page.getByRole('button', { name: 'Add lesson', exact: true });
+  try {
+    await addLesson.click();
+    await expect.poll(() => lesson.isDisabled()).toBe(true);
+    expect(await addLesson.isDisabled()).toBe(true);
+  } finally {
+    releaseLesson();
+  }
+  await page.unroute(lessons);
   const updated = await refresh;
   expect(updated.request().headers()['x-pitchcrew-workspace-delta']).toBe('1');
   expect(await updated.json()).toMatchObject({ kind: 'workspace-delta' });
