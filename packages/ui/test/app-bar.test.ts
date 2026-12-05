@@ -40,6 +40,8 @@ beforeAll(async () => {
 }, 60000);
 
 afterAll(async () => {
+  // A route fetch can still be in flight when the test ends; drop it before closing the browser.
+  await page?.unrouteAll({ behavior: 'ignoreErrors' });
   await browser?.close();
   await cleanup();
 });
