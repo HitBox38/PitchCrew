@@ -14,6 +14,8 @@ export interface DaemonProcess {
   onStop(stop: (finishUpdates: boolean) => void): void;
   /** How long a stop waits for a cancelled initialization to settle; 10 s unless a test sets it. */
   stopWait?: number;
+  /** How long a failed start keeps answering health with its failure; 15 s unless a test sets it. */
+  failureWait?: number;
 }
 
 const nodeProcess: DaemonProcess = {
@@ -139,13 +141,21 @@ export const runDaemon = async (
   } catch (error) {
     // stop() joins a cancelled initialization and finishes the shutdown.
     if (closing) return;
-    console.error(
+    const message =
       (error as NodeJS.ErrnoException).code === 'EADDRINUSE'
         ? `Port ${port} is in use by another program. Set PITCHCREW_PORT to a free port.`
         : error instanceof Error
           ? error.message
-          : error,
-    );
+          : String(error);
+    console.error(message);
+    // A launcher waiting on health shows why this start failed, such as a board it must not open.
+    if (boot.server.listening) {
+      boot.phase('failed', { detail: message });
+      await Promise.race([
+        boot.failureSeen(),
+        new Promise((resolve) => setTimeout(resolve, host.failureWait ?? 15_000).unref()),
+      ]);
+    }
     await stop(1);
     return;
   }

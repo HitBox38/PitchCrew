@@ -234,4 +234,25 @@ describe('desktop launcher boot phases', () => {
     await expect(result).rejects.toThrow('The local daemon exited (1).');
     expect(child.kill).toHaveBeenCalledOnce();
   });
+
+  it('fails with the detail of a failed boot phase on the spawned and service paths', async () => {
+    const failed: DaemonHealth = {
+      ...booting('failed'),
+      phase: { id: 'failed', detail: 'Fixture board refusal. Files: fixture.db.' },
+    };
+    const kill = vi.fn();
+    const spawned = deps({ serviceStatus: async () => null, spawnDaemon: () => ({ kill }) }, [
+      null,
+      booting('migration', 0.5),
+      failed,
+    ]);
+    await expect(prepareDaemon(spawned)).rejects.toThrow(
+      'Fixture board refusal. Files: fixture.db.',
+    );
+    expect(kill).toHaveBeenCalledOnce();
+    const service = deps({}, [null, null, failed]);
+    await expect(prepareDaemon(service)).rejects.toThrow('Fixture board refusal.');
+    const reused = deps({}, [booting('board'), failed]);
+    await expect(prepareDaemon(reused)).rejects.toThrow('Fixture board refusal.');
+  });
 });

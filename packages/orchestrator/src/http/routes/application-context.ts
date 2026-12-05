@@ -26,6 +26,8 @@ export const registerApplicationContextRoutes = (app: FastifyInstance, service: 
       formCurrent: applicationFormIsCurrent(card),
       // The version this answer describes, so the job sheet can tell when it is out of date.
       updatedAt: card.updatedAt,
+      // The job source revision saved with the card; null for a card written before blobs.
+      storedRevision: card.sourceRevision ?? null,
       formAssessmentId: card.formAssessments?.at(-1)?.id ?? null,
     };
   });

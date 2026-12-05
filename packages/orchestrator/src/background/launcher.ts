@@ -55,6 +55,8 @@ export const prepareDaemon = async (deps: LauncherDeps) => {
       if (health) {
         if (health.ready !== false) return;
         const phase = health.phase ?? { id: 'starting' };
+        if (phase.id === 'failed')
+          throw new Error(phase.detail || 'The local daemon could not start.');
         if (!last || phase.id !== last.id || (phase.progress ?? 0) > (last.progress ?? 0))
           deadline = now() + budget;
         last = phase;

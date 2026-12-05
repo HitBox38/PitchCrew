@@ -75,14 +75,12 @@ it('keeps a backup whose events differ from the record even when size and time m
   db.close();
   const stats = statSync(backup);
   const record = readMigrationRecord(board.db)!;
-  board.db
-    .prepare('UPDATE board_migration SET json = ? WHERE id = 1')
-    .run(
-      JSON.stringify({
-        ...record,
-        source: { ...record.source, bytes: stats.size, mtimeMs: stats.mtimeMs },
-      }),
-    );
+  board.db.prepare('UPDATE board_migration SET json = ? WHERE id = 1').run(
+    JSON.stringify({
+      ...record,
+      source: { ...record.source, bytes: stats.size, mtimeMs: stats.mtimeMs },
+    }),
+  );
   expect(retainMigrationBackup(directory, board, adoptedAt + 15 * day)).toBe('kept');
   expect(existsSync(backup)).toBe(true);
 });

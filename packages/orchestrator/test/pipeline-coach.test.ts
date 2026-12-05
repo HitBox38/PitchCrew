@@ -270,7 +270,7 @@ it('records immutable actual run configs and packet digests while future skill e
   );
   confirmFixtureJob(daemon.service.board, card.id);
   const run = await daemon.service.startRun(card.id, 'writer');
-  expect((run.configuration?.skills as Skill[])[0].content).toBe('Original check');
+  expect((run.configuration!.skills as Skill[])[0]!.content).toBe('Original check');
   daemon.service.saveSkill(
     {
       name: skill.name,
@@ -286,7 +286,7 @@ it('records immutable actual run configs and packet digests while future skill e
   expect(adapter.mock.calls[0][0].skills![0].content).toBe('Original check');
   const saved = snapshot.runs.find((item) => item.id === run.id)!;
   // The full snapshot resolves each stored run's skills.
-  expect((saved.configuration?.skills as Skill[])[0].content).toBe('Original check');
+  expect((saved.configuration!.skills as Skill[])[0]!.content).toBe('Original check');
   expect(saved.configuration?.role.runtime).toBe('demo');
   expect(saved.inputPacketDigest).toBeNull();
   expect(saved.outputPacketDigest).toBe(digestPacket(card.id, packet));

@@ -1,4 +1,11 @@
-import { cardInput, type Card, type Role, type Run, type Skill } from '@pitchcrew/core';
+import {
+  cardInput,
+  type Card,
+  type Conversation,
+  type Role,
+  type Run,
+  type Skill,
+} from '@pitchcrew/core';
 import { copyFileSync, rmSync } from 'node:fs';
 import { Board, deleteJob } from '../../src/index.ts';
 import { reviewFixturePacket } from './application-context.ts';
@@ -113,7 +120,7 @@ export const writeLegacyBoard = (filename: string): LegacyBoard => {
       archived: false,
       pinned: false,
       configurations: {},
-    };
+    } as Conversation;
     board.record('conversation', conversation, 'user', 'Started');
     board.record(
       'conversation',

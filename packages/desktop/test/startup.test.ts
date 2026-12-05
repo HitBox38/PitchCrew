@@ -113,10 +113,16 @@ it('labels known steps and shows an unknown step by its own detail', () => {
   expect(phaseStatus({ id: 'board', detail: 'Fixture', elapsedMs: 0 })).toBe(
     'Opening your board: Fixture',
   );
-  expect(phaseLabel({ id: 'migration', detail: 'Fixture step', elapsedMs: 0 })).toBe(
+  expect(phaseLabel({ id: 'fixture-step', detail: 'Fixture step', elapsedMs: 0 })).toBe(
     'Fixture step',
   );
-  expect(phaseLabel({ id: 'migration', elapsedMs: 0 })).toBe('Preparing…');
+  expect(phaseLabel({ id: 'fixture-step', elapsedMs: 0 })).toBe('Preparing…');
+  expect(phaseStatus({ id: 'migration', detail: 'Copying events', elapsedMs: 0 })).toBe(
+    'Updating board storage: Copying events',
+  );
+  expect(phaseStatus({ id: 'failed', detail: 'Fixture refusal.', elapsedMs: 0 })).toBe(
+    'Pitchcrew could not start: Fixture refusal.',
+  );
   const phases = [
     { id: 'probe', elapsedMs: 0 },
     { id: 'spawn', elapsedMs: 0, error: 'Fixture.' },

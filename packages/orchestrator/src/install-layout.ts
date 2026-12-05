@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, openSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boardOpenedFile, mayOpenBoard, readState, withStateLock } from './install-versions.ts';
@@ -41,6 +41,22 @@ export const markBoardOpened = () => {
       throw new Error(
         `Pitchcrew ${version} is not the installed version this start may use, so it does not open the board.`,
       );
-    if (writable && !existsSync(marker)) writeFileSync(marker, '');
+    if (writable && !existsSync(marker)) {
+      // Synced before the board opens: a board migration may follow, and rollback must see it.
+      const descriptor = openSync(marker, 'w');
+      try {
+        fsyncSync(descriptor);
+      } finally {
+        closeSync(descriptor);
+      }
+      if (process.platform !== 'win32') {
+        const folder = openSync(dirname(marker), 'r');
+        try {
+          fsyncSync(folder);
+        } finally {
+          closeSync(folder);
+        }
+      }
+    }
   });
 };

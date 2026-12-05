@@ -36,6 +36,17 @@ import { registerOnboardingRoutes } from './http/routes/onboarding.ts';
 import { registerPacketRulesRoutes } from './http/routes/packet-rules.ts';
 import { registerUi } from './http/ui.ts';
 import { registerBackgroundServiceRoutes } from './http/routes/background-service.ts';
+import { registerStorageNoticeRoutes } from './http/routes/storage-notice.ts';
+import {
+  backupRetentionMs,
+  compactedDetail,
+  prepareBoard,
+  retainMigrationBackup,
+  type PrepareBoardOptions,
+  type PreparedBoard,
+} from '@pitchcrew/board';
+import { acquireBoardLease } from './background/board-lease.ts';
+import { readAppBuild } from './app-updates/build.ts';
 import { CrewService, ensureDirectory } from './service.ts';
 import { markBoardOpened } from './install-layout.ts';
 import { acquireDaemonLock, type LockChecks } from './background/lock.ts';
@@ -81,6 +92,8 @@ export interface DaemonOptions {
   lock?: Awaited<ReturnType<typeof acquireDaemonLock>>;
   /** The early listener the command-line daemon already bound; Fastify adopts it once ready. */
   boot?: DaemonBoot;
+  /** Test-only gates and file faults for the board migration. */
+  boardMigration?: Pick<PrepareBoardOptions, 'step' | 'files'>;
 }
 
 export const createDaemon = async (options: DaemonOptions) => {
@@ -101,6 +114,17 @@ export const createDaemon = async (options: DaemonOptions) => {
   }
 };
 
+/** The startup line for a migration's outcome; nothing for a board that needed none. */
+const preparedDetail = (prepared: PreparedBoard) => {
+  if (prepared.kind === 'migrated')
+    return compactedDetail({
+      ...prepared,
+      keptUntil: new Date(Date.now() + backupRetentionMs).toISOString(),
+    });
+  if (prepared.kind === 'skipped')
+    return `Storage update skipped: ${prepared.reason}. Pitchcrew will retry ${prepared.retry === 'next-launch' ? 'at the next launch' : 'after the next update'}.`;
+};
+
 const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<void>) => {
   const url = `http://127.0.0.1:${options.port}`;
   const diagnostics = createTelemetryBuffer(sanitizeBackendObservation, !!options.analytics);
@@ -116,18 +140,50 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   // Loading the server module and opening the board both block; give health a turn between them.
   if (boot) await new Promise((resolve) => setTimeout(() => setImmediate(resolve), 0));
   if (boot?.cancelled()) throw new Error('Pitchcrew is stopping.');
-  markBoardOpened();
-  const service = new CrewService(
-    options.directory,
-    url,
-    fileURLToPath(
-      new URL(process.env.PITCHCREW_BUNDLE ? './mcp.js' : '../../mcp/src/cli.ts', import.meta.url),
-    ),
-    options.dev ?? false,
-    options.browserLaunch,
-    diagnostics,
-    options.analytics ? funnelUsage : undefined,
-  );
+  // Held from before any board file is read until the board closes; a reclaimed JSON lock
+  // cannot pass it. The service waits for the other process, an interactive start refuses.
+  const lease = await acquireBoardLease(options.directory, {
+    wait: options.service ?? false,
+    waiting: () => boot?.phase('board', { detail: 'Waiting for another Pitchcrew process' }),
+    cancelled: () => boot?.cancelled() ?? false,
+  });
+  let service: CrewService;
+  try {
+    markBoardOpened();
+    const prepared = await prepareBoard(options.directory, {
+      build: async () => {
+        const build = await readAppBuild();
+        return build.commit ?? build.version;
+      },
+      report: (detail, progress) => boot?.phase('migration', { detail, progress }),
+      log: (line) => console.log(line),
+      cancelled: () => boot?.cancelled() ?? false,
+      ...options.boardMigration,
+    });
+    const detail = preparedDetail(prepared);
+    if (detail) {
+      console.log(detail);
+      boot?.phase('migration', { detail, progress: 1 });
+    }
+    if (boot?.cancelled()) throw new Error('Pitchcrew is stopping.');
+    service = new CrewService(
+      options.directory,
+      url,
+      fileURLToPath(
+        new URL(
+          process.env.PITCHCREW_BUNDLE ? './mcp.js' : '../../mcp/src/cli.ts',
+          import.meta.url,
+        ),
+      ),
+      options.dev ?? false,
+      options.browserLaunch,
+      diagnostics,
+      options.analytics ? funnelUsage : undefined,
+    );
+  } catch (error) {
+    lease.release();
+    throw error;
+  }
   service.runtimeMaintenance.enabled = options.runtimeUpdateChecks ?? false;
   service.runtimeMaintenance.authenticationEnabled = options.runtimeAuthenticationChecks ?? false;
   const remoteMcp = new RemoteMcpAccess(options.directory, service.externalCall);
@@ -149,6 +205,15 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   const chatStreams = new Set<ServerResponse>();
   const seedSkills = options.seedSkills ?? true;
   const afterReady = () => {
+    try {
+      retainMigrationBackup(options.directory, service.board, Date.now(), (line) =>
+        console.log(line),
+      );
+    } catch (error) {
+      console.log(
+        `Could not check the pre-migration board: ${error instanceof Error ? error.message : error}`,
+      );
+    }
     // The bundled defaults are ready. Missing public sources can take multiple network requests.
     if (seedSkills) void service.seedStarterSkills().catch(() => {});
     // Work starts after the first runtime check. Account probes can take seconds and are not
@@ -249,6 +314,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     ])
       app.register(async (routes) => registerRoutes(routes, service));
     app.register(async (routes) => registerBackgroundServiceRoutes(routes, options));
+    app.register(async (routes) => registerStorageNoticeRoutes(routes, service, options.directory));
     const ui = options.ui ?? (options.dev ? 'dev' : 'built');
     if (ui === false)
       app.setNotFoundHandler((_req, res) => res.status(404).send({ error: 'Route not found.' }));
@@ -270,13 +336,18 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       try {
         await app.close();
       } finally {
+        lease.release();
         await releaseLock();
       }
     };
     return { app, http, service, url, close };
   } catch (error) {
     recordOperationalLog(diagnostics, { code: 'daemon_start_failed', area: 'daemon' });
-    await app.close();
+    try {
+      await app.close();
+    } finally {
+      lease.release();
+    }
     throw error;
   }
 };

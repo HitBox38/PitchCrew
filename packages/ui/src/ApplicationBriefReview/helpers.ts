@@ -18,18 +18,23 @@ export const briefFromContext = (loaded: ContextResponse): ExtractedJob =>
 const briefKey = (context: Card['applicationContext'] | null | undefined) =>
   context ? [context.revision, context.confirmedRevision, context.confirmedAt].join() : '';
 /**
- * The saved job version a brief was read from. Posting, brief and form writes change `updatedAt`;
- * the brief's own revision also tells apart two writes in the same millisecond that touch it.
- * shortcut: two writes in one millisecond that leave the brief and form unchanged look alike, even
- * a posting edit; the daemon still rejects a stale confirmation. Use a per-card event sequence if
- * that ever shows up.
+ * The saved job version a brief was read from: the card's stored source revision, which only a
+ * posting edit changes, or `updatedAt` for a card saved before it existed (both sides fall back
+ * together). The latest form assessment and the brief's own revision complete it.
+ * shortcut: on a card without a stored revision, two writes in one millisecond that leave the
+ * brief and form unchanged look alike, even a posting edit; the daemon still rejects a stale
+ * confirmation.
  */
 export const cardVersion = (card: Card) =>
-  [card.updatedAt, card.formAssessments?.at(-1)?.id ?? '', briefKey(card.applicationContext)].join(
+  [
+    card.sourceRevision ?? card.updatedAt,
+    card.formAssessments?.at(-1)?.id ?? '',
+    briefKey(card.applicationContext),
+  ].join('|');
+export const readVersion = (read: ContextResponse) =>
+  [read.storedRevision ?? read.updatedAt, read.formAssessmentId ?? '', briefKey(read.context)].join(
     '|',
   );
-export const readVersion = (read: ContextResponse) =>
-  [read.updatedAt, read.formAssessmentId ?? '', briefKey(read.context)].join('|');
 export const splitLines = (text: string) => text.split('\n');
 export const normalizedBrief = (draft: ExtractedJob): ExtractedJob => ({
   ...draft,

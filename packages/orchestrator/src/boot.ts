@@ -12,12 +12,15 @@ export const createDaemonBoot = (port: number, service: boolean, log: (line: str
   const started = performance.now();
   let phase: DaemonBootPhase = { id: 'loading' };
   let cancelled = false;
+  let failureServed!: () => void;
+  const failureSeen = new Promise<void>((resolve) => (failureServed = resolve));
   const boot: RequestListener = (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const problem = loopbackRequestProblem(req.headers, port);
     if (problem) return send(res, 403, { error: problem });
     const path = (req.url ?? '/').split('?')[0]!;
-    if (req.method === 'GET' && path === '/api/health')
+    if (req.method === 'GET' && path === '/api/health') {
+      if (phase.id === 'failed') failureServed();
       return send(res, 200, {
         app: 'pitchcrew',
         version: metadata.version,
@@ -26,6 +29,7 @@ export const createDaemonBoot = (port: number, service: boolean, log: (line: str
         ready: false,
         phase,
       });
+    }
     if (path.startsWith('/api/')) {
       res.setHeader('Retry-After', '1');
       return send(res, 503, { error: 'Pitchcrew is starting.' });
@@ -56,6 +60,8 @@ export const createDaemonBoot = (port: number, service: boolean, log: (line: str
       cancelled = true;
     },
     cancelled: () => cancelled,
+    /** Resolves once health has answered with a `failed` phase. */
+    failureSeen: () => failureSeen,
     serve: (handler: RequestListener) => {
       server.off('request', boot);
       server.on('request', handler);

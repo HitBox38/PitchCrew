@@ -1,4 +1,11 @@
-import { Board, BoardStorageError, digestPacket, isBlobRef, runSkills } from '@pitchcrew/board';
+import {
+  Board,
+  BoardStorageError,
+  digestPacket,
+  isBlobRef,
+  prepareBoard,
+  runSkills,
+} from '@pitchcrew/board';
 import {
   cardInput,
   type AgentTask,
@@ -281,6 +288,47 @@ describe.each([
     },
   );
 });
+
+it.each(['task', 'chat_request'] as const)(
+  'compares a %s queued on an inline board with its packet after the board migrates',
+  async (kind) => {
+    const directory = mkdtempSync(join(tmpdir(), 'pitchcrew-stored-blobs-'));
+    directories.push(directory);
+    const filename = join(directory, 'pitchcrew.db');
+    writeInlineBoard(filename);
+    let board = new Board(filename);
+    const queue = (id: string) =>
+      kind === 'task'
+        ? board.record('task', { id, status: 'queued' } as AgentTask, 'writer', 'Queued')
+        : board.record('chat_request', { id, threadId: 'writer' } as ChatRequest, 'user', 'Sent');
+    queue('before-the-job');
+    const card = board.createCard(cardInput.parse({ company: 'Queue Fixture', title: 'Engineer' }));
+    const empty = board.createCard(
+      cardInput.parse({ company: 'Empty Fixture', title: 'Engineer' }),
+    );
+    board.updateCard(card.id, { packet }, 'writer', 'Drafted');
+    queue('unchanged');
+    board.move(card.id, 'shortlisted', 'user');
+    board.move(empty.id, 'shortlisted', 'user');
+    queue('no-packet-yet');
+    board.close();
+    expect(await prepareBoard(directory, { build: () => 'fixture-build' })).toMatchObject({
+      kind: 'migrated',
+    });
+    board = new Board(filename);
+    boards.push(board);
+    expect(board.format).toBe(1);
+    const context = { board } as unknown as CrewContext;
+    const check = (id: string, cardId = card.id) =>
+      newerPacketSaved(context, board.get<Card>('card', cardId), kind, id);
+    expect(check('unchanged')).toBe(false);
+    expect(check('before-the-job')).toBe(false);
+    board.updateCard(empty.id, { packet }, 'writer', 'Drafted');
+    expect(check('no-packet-yet', empty.id)).toBe(true);
+    board.updateCard(card.id, { packet: { ...packet, note: 'Rewritten' } }, 'writer', 'Rewrote');
+    expect(check('unchanged')).toBe(true);
+  },
+);
 
 it('raises a missing queued packet as a storage fault, never as a newer packet', () => {
   const board = open();

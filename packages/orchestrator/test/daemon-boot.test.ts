@@ -12,6 +12,10 @@ import { acquireDaemonLock } from '../src/background/lock.ts';
 import { runDaemon, type DaemonProcess } from '../src/daemon.ts';
 import * as server from '../src/server.ts';
 import { isolateRuntimes, reservePort, restoreRuntimes } from './helpers/daemon.ts';
+import { acquireBoardLease, BoardLeaseBusyError } from '../src/background/board-lease.ts';
+import { writeLegacyBoard } from '../../board/test/fixtures/legacy-board.ts';
+import Database from 'better-sqlite3';
+import { existsSync, linkSync, renameSync } from 'node:fs';
 
 type Daemon = Awaited<ReturnType<typeof server.createDaemon>>;
 const daemons: Daemon[] = [];
@@ -225,6 +229,15 @@ describe('command-line daemon boot', () => {
           await expect.poll(() => health(port).catch(() => null)).toMatchObject({ ready: false });
           process.stop();
         }
+        // A start that fails before the board opens keeps answering health with why, until a
+        // caller has read it. Fastify owns the listener once it exists and closes it on failure.
+        if (failure === 'import')
+          await expect
+            .poll(() => health(port).catch(() => null))
+            .toMatchObject({
+              ready: false,
+              phase: { id: 'failed', detail: 'Fixture import failure.' },
+            });
         expect(await process.exited).toBe(failure === 'signal' ? 0 : 1);
         gate.resolve();
         await started;
@@ -329,5 +342,194 @@ describe('command-line daemon boot', () => {
     await once(next, 'listening');
     next.close();
     socket.destroy();
+  });
+});
+
+describe('board preparation at startup', () => {
+  const session = async (port: number) => {
+    const cookie = String((await get(port, '/')).headers['set-cookie']).split(';')[0]!;
+    return { cookie, 'x-pitchcrew-client': 'ui' };
+  };
+  const post = (port: number, path: string, headers: Record<string, string>) =>
+    fetch(`http://127.0.0.1:${port}${path}`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+    }).then((response) => response.json());
+  const format = (file: string) => {
+    const db = new Database(file, { readonly: true, fileMustExist: true });
+    try {
+      return db.pragma('user_version', { simple: true });
+    } finally {
+      db.close();
+    }
+  };
+
+  it('reports migration progress, logs the result and shows the storage notice once', async () => {
+    const { directory, port, argv } = await workspace();
+    writeLegacyBoard(join(directory, 'pitchcrew.db'));
+    const gate = deferred();
+    let held = false;
+    const started = runDaemon(argv, fakeProcess().host, async () => ({
+      createDaemon: (options) =>
+        server.createDaemon({
+          ...options,
+          boardMigration: {
+            step: async (name) => {
+              if (name !== 'entities' || held) return;
+              held = true;
+              await gate.promise;
+            },
+          },
+        }),
+    }));
+    await expect
+      .poll(() => health(port).catch(() => null))
+      .toMatchObject({ ready: false, phase: { id: 'migration', detail: 'Copying records' } });
+    const { progress } = (await health(port)).phase;
+    expect(progress).toBeGreaterThan(0.4);
+    gate.resolve();
+    const daemon = (await started)!;
+    daemons.push(daemon);
+    expect(daemon.service.board.format).toBe(1);
+    expect(
+      vi
+        .mocked(console.log)
+        .mock.calls.some(([line]) => String(line).startsWith('Board compacted:')),
+    ).toBe(true);
+    const headers = await session(port);
+    const notice = JSON.parse((await get(port, '/api/storage-notice', headers)).body);
+    expect(notice.notice).toMatchObject({
+      backupPath: join(directory, 'pitchcrew.pre-migration.db'),
+      message: expect.stringMatching(
+        /^Board compacted: \d+ MB → \d+ MB\. The previous file is kept at /,
+      ),
+    });
+    expect(await post(port, '/api/storage-notice/ack', headers)).toEqual({ acknowledged: true });
+    expect(JSON.parse((await get(port, '/api/storage-notice', headers)).body)).toEqual({
+      notice: null,
+    });
+  });
+
+  it('a stop during the migration cancels it and leaves the original board alone', async () => {
+    const { directory, port, argv } = await workspace();
+    const board = join(directory, 'pitchcrew.db');
+    writeLegacyBoard(board);
+    const process = fakeProcess();
+    const gate = deferred();
+    const entered = deferred();
+    const started = runDaemon(argv, process.host, async () => ({
+      createDaemon: (options) =>
+        server.createDaemon({
+          ...options,
+          boardMigration: {
+            step: async (name) => {
+              if (name !== 'events') return;
+              entered.resolve();
+              await gate.promise;
+            },
+          },
+        }),
+    }));
+    await entered.promise;
+    process.stop();
+    gate.resolve();
+    expect(await process.exited).toBe(0);
+    expect(await started).toBeUndefined();
+    expect(format(board)).toBe(44);
+    expect(existsSync(`${board}.migrating`)).toBe(false);
+    expect(existsSync(join(directory, 'pitchcrew.pre-migration.db'))).toBe(false);
+    expect(await refused(port)).toBe(true);
+  });
+
+  it('serves the original board, never a new one, when the switch fails', async () => {
+    const { directory, port } = await workspace();
+    const board = join(directory, 'pitchcrew.db');
+    const facts = writeLegacyBoard(board);
+    const daemon = await server.createDaemon({
+      directory,
+      port,
+      seedSkills: false,
+      ui: false,
+      boardMigration: {
+        files: {
+          rename: (from, to) => {
+            if (to === board) throw Object.assign(new Error('Fixture lock.'), { code: 'EPERM' });
+            renameSync(from, to);
+          },
+        },
+      },
+    });
+    daemons.push(daemon);
+    expect(daemon.service.board.format).toBe(0);
+    expect(daemon.service.board.get('card', facts.pending.cardId)).toMatchObject({
+      state: 'awaiting_approval',
+    });
+    expect(existsSync(`${board}.migrating`)).toBe(false);
+    expect(
+      vi
+        .mocked(console.log)
+        .mock.calls.some(([line]) =>
+          String(line).startsWith('Storage update skipped: the board file was in use.'),
+        ),
+    ).toBe(true);
+  }, 15_000);
+
+  it.each([
+    ['a missing board beside its backup', 'recovery'],
+    ['a board from a newer Pitchcrew', 'format'],
+  ] as const)('refuses %s with a failed phase and exits', async (_label, kind) => {
+    const { directory, port, argv } = await workspace();
+    const board = join(directory, 'pitchcrew.db');
+    if (kind === 'recovery') {
+      writeLegacyBoard(join(directory, 'original.db'));
+      linkSync(join(directory, 'original.db'), join(directory, 'pitchcrew.pre-migration.db'));
+    } else {
+      const db = new Database(board);
+      db.pragma('user_version = 999');
+      db.close();
+    }
+    const process = fakeProcess();
+    void runDaemon(argv, process.host);
+    await expect
+      .poll(() => health(port).catch(() => null))
+      .toMatchObject({
+        phase: {
+          id: 'failed',
+          detail:
+            kind === 'recovery'
+              ? expect.stringContaining('pitchcrew.pre-migration.db')
+              : expect.stringContaining('newer version of Pitchcrew'),
+        },
+      });
+    expect(await process.exited).toBe(1);
+    expect(existsSync(board)).toBe(kind === 'format');
+    expect(await lockReleased(directory)).toBe(true);
+  });
+
+  it('an interactive start refuses a held board lease and the service waits for it', async () => {
+    const { directory, port } = await workspace();
+    const lease = await acquireBoardLease(directory, { wait: false });
+    await expect(
+      server.createDaemon({ directory, port, seedSkills: false, ui: false }),
+    ).rejects.toBeInstanceOf(BoardLeaseBusyError);
+    expect(existsSync(join(directory, 'pitchcrew.db'))).toBe(false);
+    expect(await lockReleased(directory)).toBe(true);
+    let ready = false;
+    const waiting = server
+      .createDaemon({ directory, port, seedSkills: false, ui: false, service: true })
+      .then((daemon) => {
+        ready = true;
+        daemons.push(daemon);
+        return daemon;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(ready).toBe(false);
+    expect(existsSync(join(directory, 'pitchcrew.db'))).toBe(false);
+    lease.release();
+    const daemon = await waiting;
+    await daemon.close();
+    daemons.splice(daemons.indexOf(daemon), 1);
+    // Closing the board released the lease.
+    (await acquireBoardLease(directory, { wait: false })).release();
   });
 });
