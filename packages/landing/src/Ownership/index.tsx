@@ -65,10 +65,9 @@ const facts = [
 const runtimes = [
   'Codex',
   'Claude Code',
-  'Gemini CLI',
+  'Antigravity CLI',
   'OpenCode',
   'GitHub Copilot CLI',
-  'Cursor Agent',
   'Goose',
   'Kiro CLI',
   'Grok Build',

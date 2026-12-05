@@ -127,10 +127,10 @@ export const reviewAgentAction = async (
   const role = alternative
     ? { ...live.reviewer, ...alternative, reasoning: alternative.reasoning ?? null }
     : live.reviewer;
-  const support = adapters[role.runtime].reviewSubagents;
+  const support = adapters[role.runtime]?.reviewSubagents;
   if (
     !support ||
-    !adapters[role.runtime].applicationIsolation ||
+    !adapters[role.runtime]?.applicationIsolation ||
     !context.runtimes.some((r) => r.id === role.runtime && r.available)
   ) {
     const now = new Date().toISOString();

@@ -5,10 +5,9 @@ import { join, resolve } from 'node:path';
 import { vi } from 'vitest';
 export const contextFor = async (
   runtime:
-    | 'gemini-cli'
+    | 'antigravity-cli'
     | 'opencode'
     | 'copilot-cli'
-    | 'cursor-agent'
     | 'goose'
     | 'kiro-cli'
     | 'grok'

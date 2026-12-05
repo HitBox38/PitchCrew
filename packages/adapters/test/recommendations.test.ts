@@ -110,8 +110,7 @@ describe('role runtime recommendations', () => {
     ['claude-code', 'opus'],
     ['opencode', 'openai/gpt-6-astra'],
     ['copilot-cli', 'claude-opus-5.5'],
-    ['cursor-agent', 'claude-opus-5-5-high'],
-    ['gemini-cli', 'pro'],
+    ['antigravity-cli', 'gemini-4-neon'],
     ['kiro-cli', 'claude-opus-4.6'],
     ['pi', 'anthropic/claude-opus-5-5'],
     ['oh-my-pi', 'openai/gpt-6-astra'],
@@ -122,16 +121,5 @@ describe('role runtime recommendations', () => {
     expect(
       recommendRuntime('reviewer', [runtime(id, [{ value, label: 'Fixture' }])]),
     ).toMatchObject({ runtime: id, model: value, reasoning: null, available: true });
-  });
-
-  it('preserves the matching Cursor reasoning preset and qualified selectors exactly', () => {
-    expect(
-      recommendRuntime('writer', [
-        runtime('cursor-agent', [
-          { value: 'claude-sonnet-5-5-medium', label: 'Medium' },
-          { value: 'claude-sonnet-5-5-high', label: 'High' },
-        ]),
-      ]),
-    ).toMatchObject({ model: 'claude-sonnet-5-5-high', reasoning: null });
   });
 });

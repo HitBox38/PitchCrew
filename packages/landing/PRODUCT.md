@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Tech professionals (engineers, designers, product managers and similar roles) who are actively looking for a job. They already use, or are comfortable installing and signing in to, an AI coding CLI such as Codex, Claude Code or Gemini CLI. They are evaluating whether to trust an AI tool with their applications and personal history.
+Tech professionals (engineers, designers, product managers and similar roles) who are actively looking for a job. They already use, or are comfortable installing and signing in to, an AI coding CLI such as Codex, Claude Code or Antigravity CLI. They are evaluating whether to trust an AI tool with their applications and personal history.
 
 ## Product Purpose
 
@@ -26,7 +26,7 @@ Supporting proof:
 ## Operating Context
 
 - Setup: download the installer (bundles Node, local server and Chromium), install and sign in to a supported AI CLI separately, add factual profile notes, add a job.
-- Supported runtimes: Codex, Claude Code, Gemini CLI, OpenCode, GitHub Copilot CLI, Cursor Agent, Goose, Kiro CLI, Grok Build, Pi, oh-my-pi and Hermes Agent.
+- Supported runtimes: Codex, Claude Code, Antigravity CLI, OpenCode, GitHub Copilot CLI, Goose, Kiro CLI, Grok Build, Pi, oh-my-pi and Hermes Agent.
 - Job sources: public Greenhouse, Ashby, Lever, Comeet and Workable boards, single posting links, manual entry, and import of past applications (JSON/CSV/legacy SQLite trackers).
 - Exports: Markdown, PDF and DOCX packets after approval. Browser assistance starts in Supervised. Users choose the mode for each agent in Crew or override it per conversation. Autonomous preparation fills recognized forms on sites the user approves. Accept edits browses and fills forms on its own. Auto also handles routine clicks and keys. Full access approves valid browser interactions automatically, including submitting, sending and posting. Scheduled routines and requests from other apps stay supervised. Sign-in and CAPTCHAs stay manual.
 - Installers are currently unsigned on Windows and macOS, and macOS builds are not notarized.

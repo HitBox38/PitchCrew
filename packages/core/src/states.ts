@@ -111,10 +111,9 @@ export const runtimeIds = [
   'demo',
   'claude-code',
   'codex',
-  'gemini-cli',
+  'antigravity-cli',
   'opencode',
   'copilot-cli',
-  'cursor-agent',
   'goose',
   'kiro-cli',
   'grok',
@@ -123,6 +122,8 @@ export const runtimeIds = [
   'hermes',
 ] as const;
 export type RuntimeId = (typeof runtimeIds)[number];
+/** Retired runtime IDs ignored when loading existing workspace preference/maintenance files. */
+export const retiredRuntimeIds = ['gemini-cli', 'cursor-agent'] as const;
 export const roleIds = ['scout', 'writer', 'reviewer'] as const;
 export const defaultRoleIds = [
   ...roleIds,

@@ -4,11 +4,26 @@ import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
   defaultRuntimeModelPreferences,
+  retiredRuntimeIds,
   runtimeIds,
   runtimeModelPreferencesSchema,
   type RuntimeId,
   type RuntimeModelPreferences,
 } from '@pitchcrew/core';
+
+const retired = new Set<string>(retiredRuntimeIds);
+const stripRetired = (raw: unknown): unknown => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const record = raw as Record<string, unknown>;
+  if (!record.runtimes || typeof record.runtimes !== 'object' || Array.isArray(record.runtimes))
+    return raw;
+  return {
+    ...record,
+    runtimes: Object.fromEntries(
+      Object.entries(record.runtimes).filter(([key]) => !retired.has(key)),
+    ),
+  };
+};
 
 const fileSchema = z
   .object({
@@ -39,7 +54,7 @@ export class RuntimeModelPreferencesStore {
     try {
       if (statSync(this.path).size > 1024 * 1024)
         throw new Error('Model preferences exceed the 1 MB limit.');
-      return fileSchema.parse(JSON.parse(readFileSync(this.path, 'utf8')));
+      return fileSchema.parse(stripRetired(JSON.parse(readFileSync(this.path, 'utf8'))));
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
         return { version: 1, runtimes: {} };

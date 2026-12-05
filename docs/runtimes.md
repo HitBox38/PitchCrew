@@ -2,9 +2,9 @@
 
 Pitchcrew starts an installed agent CLI for each chat or workflow run. **Settings > Runtimes** guides installation, native account sign-in and model choices, with compatibility, authentication and update status reported separately. Open **Set up** or **Manage** for a runtime, then select its default model and reasoning in Crew settings. See [runtime setup and model choices](runtime-setup.md) for the complete flow and its limits.
 
-After installing a runtime while Pitchcrew is open, select **Recheck installation** in its setup dialog. Automatic detection searches `~/.local/bin`, `~/.grok/bin` and `~/.opencode/bin` after the inherited `PATH`, so native installations in those folders work without restarting the app. For another location, save an absolute executable path under **Executable location**; the same workspace selection applies to checks, model discovery, native sign-in, maintenance and future agent runs. Otherwise installations in newly added `PATH` folders require restarting the daemon or background service with the updated environment.
+After installing a runtime while Pitchcrew is open, select **Recheck installation** in its setup dialog. Automatic detection searches `~/.local/bin`, `%LOCALAPPDATA%\agy\bin` on Windows, `~/.grok/bin` and `~/.opencode/bin` after the inherited `PATH`, so native installations in those folders work without restarting the app. For another location, save an absolute executable path under **Executable location**; the same workspace selection applies to checks, model discovery, native sign-in, maintenance and future agent runs. Otherwise installations in newly added `PATH` folders require restarting the daemon or background service with the updated environment.
 
-For missing runtimes, Pitchcrew can install the official npm distribution of Claude Code, Codex, Gemini CLI, OpenCode, GitHub Copilot CLI, Grok Build, Pi and oh-my-pi into a dedicated workspace data prefix. Cursor Agent, Goose, Kiro CLI and Hermes Agent retain manual first-install guidance. Installation is explicit, cancellable and verified before adoption; it does not replace an existing global installation or change system `PATH`. Executable changes invalidate saved native conversation sessions and cached readiness before committing the new selection, and are blocked while the runtime is in use.
+For missing runtimes, Pitchcrew can install the official npm distribution of Claude Code, Codex, OpenCode, GitHub Copilot CLI, Grok Build, Pi and oh-my-pi into a dedicated workspace data prefix. Antigravity CLI, Goose, Kiro CLI and Hermes Agent retain manual first-install guidance. Installation is explicit, cancellable and verified before adoption; it does not replace an existing global installation or change system `PATH`. Executable changes invalidate saved native conversation sessions and cached readiness before committing the new selection, and are blocked while the runtime is in use.
 
 Pitchcrew can save allowlisted per-runtime authentication variables in a private workspace credentials file, with secret values write-only to the UI. Other native credentials remain with their CLI; Grok additionally has a workspace-managed native auth home and bounded private credential transport. Saved overrides and daemon inheritance apply consistently to sign-in, checks, discovery and agent work. Isolated configuration can exclude ambient login files, so an external interactive login is not always sufficient. See [runtime authentication](runtime-authentication.md) for the exact support matrix, storage and recovery boundaries.
 
@@ -18,20 +18,19 @@ Assigned skills use one shared delivery plan in runtime prompts and generated in
 
 ## Executables and models
 
-| Runtime            | Executable     | Model setting                                    |
-| ------------------ | -------------- | ------------------------------------------------ |
-| Claude Code        | `claude`       | CLI model name, or empty for its default         |
-| Codex              | `codex`        | CLI model name, or empty for its default         |
-| Gemini CLI         | `gemini`       | CLI model name, or empty for its default         |
-| OpenCode           | `opencode`     | `provider/model`, or empty for its default       |
-| GitHub Copilot CLI | `copilot`      | CLI model name, or empty for its default         |
-| Cursor Agent       | `cursor-agent` | CLI model name, or empty for its default         |
-| Goose              | `goose`        | `provider/model`, or native environment defaults |
-| Kiro CLI           | `kiro-cli`     | CLI model name, or empty for its default         |
-| Grok Build         | `grok`         | CLI model name, or empty for its default         |
-| Pi                 | `pi`           | `provider/model`, or empty for its default       |
-| oh-my-pi           | `omp`          | `provider/model`, or empty for its default       |
-| Hermes Agent       | `hermes`       | `provider:model`, or native environment defaults |
+| Runtime            | Executable | Model setting                                    |
+| ------------------ | ---------- | ------------------------------------------------ |
+| Claude Code        | `claude`   | CLI model name, or empty for its default         |
+| Codex              | `codex`    | CLI model name, or empty for its default         |
+| Antigravity CLI    | `agy`      | CLI model name, or empty for its default         |
+| OpenCode           | `opencode` | `provider/model`, or empty for its default       |
+| GitHub Copilot CLI | `copilot`  | CLI model name, or empty for its default         |
+| Goose              | `goose`    | `provider/model`, or native environment defaults |
+| Kiro CLI           | `kiro-cli` | CLI model name, or empty for its default         |
+| Grok Build         | `grok`     | CLI model name, or empty for its default         |
+| Pi                 | `pi`       | `provider/model`, or empty for its default       |
+| oh-my-pi           | `omp`      | `provider/model`, or empty for its default       |
+| Hermes Agent       | `hermes`   | `provider:model`, or native environment defaults |
 
 Crew settings provide a searchable model picker. Native catalogs are loaded where supported and cached for five minutes; **Refresh models** forces a new check. Curated suggestions are labeled separately. The setup dialog's **Models** step manages workspace favorites, picker visibility, order and explicit unverified custom definitions, including supported reasoning metadata. These preferences do not rewrite saved agent or conversation selections; a selected hidden or unlisted model remains visible to its editor. Changing runtimes resets the model to the CLI default. See [model discovery](model-discovery.md#workspace-model-choices).
 
@@ -41,9 +40,9 @@ Installation checks read the CLI version. Authentication probes use native statu
 
 ## Authentication checks and runtime updates
 
-Authentication results are shared by runtime/model and effective authentication configuration for five minutes. Startup, **Recheck sign-in**, post-update verification and stale preflight checks refresh them. Retrying after fixing sign-in forces a fresh check. Codex, Claude Code and Cursor support native browser sign-in; Claude accepts a code only when requested. OpenCode and Copilot use dedicated auth-only PTYs. Grok offers device-login PTY and ACP browser methods advertised by its installed CLI, using workspace-managed native credentials. The remaining runtimes retain credential settings and external native guidance, without claiming universal in-app OAuth. Native readiness checks do not create an inference turn. Provider credential files and secret values never enter maintenance state.
+Authentication results are shared by runtime/model and effective authentication configuration for five minutes. Startup, **Recheck sign-in**, post-update verification and stale preflight checks refresh them. Retrying after fixing sign-in forces a fresh check. Codex and Claude Code support native browser sign-in; Claude accepts a code only when requested. OpenCode and Copilot use dedicated auth-only PTYs. Grok Build offers device-login PTY and ACP browser methods advertised by its installed CLI, using workspace-managed native credentials. The remaining runtimes retain credential settings and external native guidance, without claiming universal in-app OAuth. Native readiness checks do not create an inference turn. Provider credential files and secret values never enter maintenance state.
 
-**Credentials and provider settings** is available for all twelve production runtimes. Its allowlist excludes shell, tool and startup overrides. Secret fields report saved, inherited, disabled or unset without returning saved or inherited secret values. Saved settings use an opaque optimistic revision, live outside board events and run folders, and can be recovered only through a confirmed private-backup reset affecting all runtime overrides. The same asynchronous runtime scope applies them to metadata and work; installers remain separate.
+**Credentials and provider settings** is available for all eleven production runtimes. Its allowlist excludes shell, tool and startup overrides. Secret fields report saved, inherited, disabled or unset without returning saved or inherited secret values. Saved settings use an opaque optimistic revision, live outside board events and run folders, and can be recovered only through a confirmed private-backup reset affecting all runtime overrides. The same asynchronous runtime scope applies them to metadata and work; installers remain separate.
 
 Codex exec uses `CODEX_API_KEY`. A configured or inherited key remains **Unverified** without a model request; native ChatGPT account metadata is not proof that the key works. Kiro requires its supported key. Grok accepts an xAI key or workspace native OAuth, with native OAuth taking precedence. Pi, OMP and Hermes check missing keys for explicitly selected supported providers. Unsupported or inconclusive probes report unknown rather than claiming success.
 
@@ -51,12 +50,12 @@ Native sign-in, optional confirmed sign-out and credential edits reserve an idle
 
 Installed runtimes check stable-release availability when the app opens and daily while open. **Check runtime updates automatically** is a separate default-on workspace preference; **Check for updates** refreshes immediately. When release checks are disabled, **Recheck installations** checks local runtimes instead. **Update** is always a user action. The daemon shares checks and update progress across browser tabs and Electron. Notifications quietly link to the exact runtime, including while an update runs and after its outcome.
 
-Updates preserve the installation method and use the latest stable version from that distribution. Verified npm installations use their original prefix; verified Homebrew formulae/casks use Homebrew and its own stable release metadata. Deliberate pins and ambiguous installations stay manual. Known native Claude, Codex, OpenCode, Grok and Cursor layouts can use their native updaters. Other installer layouts show manual instructions. No elevation or interactive password collection is offered. A failed or unsupported check never claims a runtime is current.
+Updates preserve the installation method and use the latest stable version from that distribution. Verified npm installations use their original prefix; verified Homebrew formulae/casks use Homebrew and its own stable release metadata. Deliberate pins and ambiguous installations stay manual. Known native Claude, Codex, Antigravity CLI, OpenCode and Grok Build layouts can use their native updaters. Other installer layouts show manual instructions. No elevation or interactive password collection is offered. A failed or unsupported check never claims a runtime is current.
 
 The current release-source/installer coverage is:
 
-- Claude, Codex, Gemini, OpenCode, Copilot, Grok, Pi and OMP: their exact official npm package, or the verified owning Homebrew distribution where configured. Proven native layouts use the same version train.
-- Cursor Agent: its official installer’s published CLI version, with a native updater only for its recognized per-user layout. The installer script is read as bounded metadata and never executed by Pitchcrew.
+- Claude, Codex, OpenCode, Copilot, Grok Build, Pi and OMP: their exact official npm package, or the verified owning Homebrew distribution where configured. Proven native layouts use the same version train.
+- Antigravity CLI: its native updater (`agy update`) for recognized per-user layouts (`~/.local/bin/agy`, `%LOCALAPPDATA%\agy\bin\`), with manual release guidance when a stable update source cannot be verified.
 - Goose and Hermes: their public stable GitHub release; Goose can update through a verified Homebrew install. Hermes source/native installs remain manual because its native updater follows a branch and can prompt for configuration.
 - Kiro: verified Homebrew metadata/installations; other layouts retain setup/manual guidance when a stable update source cannot be verified.
 
@@ -82,25 +81,17 @@ The scoped run token never appears on a runtime's command line, where other loca
 
 Source extraction exposes no callable MCP tools. Its scoped server answers `tools/list` with an empty list so required-server discovery succeeds without granting access to profile, crew, browser or workflow actions.
 
-### Gemini CLI and OpenCode
+### Antigravity CLI and OpenCode
 
-The adapters target Gemini CLI 0.62 and OpenCode 1.18 or 2.x; older versions may need an upgrade.
+Antigravity CLI (`agy`) runs in headless stream-JSON mode (`agy -p --output-format stream-json --input-format text --disable-slash-commands --mode default`) with a per-launch, owner-only (0600) `.agents/mcp_config.json` in the run folder that is removed when the CLI exits, and forwards `--model` and `--effort` when configured. Authenticate interactively with `agy` (or `agy acp --login`), or configure `GEMINI_API_KEY` or Application Default Credentials.
 
-Gemini CLI receives per-run system settings that disable built-in tools, extensions, skills and hooks, allowing only Pitchcrew MCP.
-
-OpenCode receives an isolated configuration directory and a fresh session. OpenCode 1.x also gets `--pure` to disable external plugins; OpenCode 2.x, which removed `--pure`, `--verbose` and `--variant`, runs with `--standalone` so a private server applies the isolated configuration instead of the shared background service, and takes reasoning as `provider/model#variant`. Only a readable 0.x or 1.x version keeps the `--pure` flags: a CLI whose version can't be read (a failed or slow `--version`) is treated as 2.x, so the choice fails closed. Before each 2.x run, Pitchcrew reads that private server's effective agents (`debug agents`) with the run's own environment and refuses to start unless the scoped `pitchcrew` agent exists and its last wildcard rule denies everything but Pitchcrew tools; a CLI that can't answer the check is refused the same way. Permissions deny tools except `pitchcrew_*`, and automatic session sharing is disabled. User configuration, including custom provider definitions, is not loaded. Built-in providers use the CLI's existing sign-in or environment configuration.
+OpenCode targets OpenCode 1.18 or 2.x; older versions may need an upgrade. OpenCode receives an isolated configuration directory and a fresh session. OpenCode 1.x also gets `--pure` to disable external plugins; OpenCode 2.x, which removed `--pure`, `--verbose` and `--variant`, runs with `--standalone` so a private server applies the isolated configuration instead of the shared background service, and takes reasoning as `provider/model#variant`. Only a readable 0.x or 1.x version keeps the `--pure` flags: a CLI whose version can't be read (a failed or slow `--version`) is treated as 2.x, so the choice fails closed. Before each 2.x run, Pitchcrew reads that private server's effective agents (`debug agents`) with the run's own environment and refuses to start unless the scoped `pitchcrew` agent exists and its last wildcard rule denies everything but Pitchcrew tools; a CLI that can't answer the check is refused the same way. Permissions deny tools except `pitchcrew_*`, and automatic session sharing is disabled. User configuration, including custom provider definitions, is not loaded. Built-in providers use the CLI's existing sign-in or environment configuration.
 
 ### GitHub Copilot CLI
 
 The adapter targets Copilot CLI 1.0.91. It uses an isolated `COPILOT_HOME`, exposes only `pitchcrew/*` tools, and disables built-in MCP, hooks and session export. Its MCP server configuration is passed as `--additional-mcp-config @<path>`, a per-launch owner-only (0600) file in the run folder that is removed when the CLI exits, so the scoped run token never appears on the command line.
 
 Use the setup dialog's dedicated native sign-in terminal, native keychain authentication or supported token settings. Fallback tokens stored in the user's Copilot configuration file are not imported into isolated agent runs.
-
-### Cursor Agent
-
-Cursor Agent **2026.09.26 or newer** is required. Older builds appear unavailable because they cannot isolate global MCP discovery.
-
-The adapter uses isolated CLI settings and project MCP configuration, allows `Mcp(pitchcrew:*)`, and denies shell, file reads/writes and web fetching. It runs without `--force` or automatic tool review. Native credential and data locations remain unchanged. Runtime-managed enterprise policies and account extensions remain subject to the runtime's behavior.
 
 ### Goose
 
@@ -116,7 +107,7 @@ Kiro runs a fresh ACP session with the V2 engine and isolated `KIRO_HOME`. The g
 
 ### Grok Build
 
-The official xAI Grok Build CLI **1.0.45 or newer** is required. Use workspace native device/ACP sign-in or save/inherit `XAI_API_KEY`. Ambient user login files are not imported. The workspace native OAuth account takes precedence over the key; use confirmed Sign out to switch to API-key authentication.
+The unified Grok Build CLI (`grok`) **1.0.45 or newer** is required (merging Cursor CLI and Grok CLI under Grok Build). Use workspace native device/ACP sign-in (supporting `accounts.spacexsi.com` and xAI hosts) or save/inherit `XAI_API_KEY`. Ambient user login files are not imported. The workspace native OAuth account takes precedence over the key; use confirmed Sign out to switch to API-key authentication. Reasoning effort is forwarded via `--reasoning-effort` when configured.
 
 Grok receives an isolated `GROK_HOME` and a fresh headless session. OAuth-backed work copies only managed workspace credentials into private temporary homes outside job run folders, serializes refresh-token use and conditionally writes refreshes back before cleanup. API-key work retains independent homes and can run in parallel. Only Pitchcrew MCP and its native MCP search/call helpers are available. Native file reads, shell, editing, web and subagent tools are excluded; memory, compatibility discovery and automatic updates are disabled. The authentication-only ACP client grants none of those host/tool capabilities and sends no user prompt. See [Grok workspace OAuth](runtime-authentication.md#grok-workspace-oauth).
 
@@ -146,9 +137,8 @@ In chat turns (source extraction included) and deep-review stages, each runtime'
 - **Claude Code:** calls start from complete assistant messages; permission denials in the result event fail the open call as not allowed; `Exit code N` results show the code and last output line; input Claude Code could not parse as JSON fails as invalid input showing only Claude's first sentence, and its quote of the raw input is dropped.
 - **Codex:** `item.started` and `item.completed`; an item still in progress when the turn ends is interrupted, a declined item fails as not allowed, and plan updates re-send one completed step with `N/M done`; a subagent (`collab_tool_call`) step names only its collab tool, never its prompt. Any MCP-level error on a Pitchcrew call counts as before the gateway.
 - **OpenCode:** only finished calls are reported; a non-zero `bash` exit fails the call; calls rerouted to its `invalid` tool keep only the failure type, since that text quotes the arguments.
-- **Gemini CLI:** a command's non-zero exit arrives as success and stays completed; Gemini's own refusals (policy violation, unregistered tool, invalid parameters) count as before the gateway; `mcp_tool_error` text embeds arguments and results, so it is never shown, and only a client or SDK error in its embedded response counts as before the gateway.
+- **Antigravity CLI:** `step_update` tool steps match both eager (`mcp_pitchcrew_<tool>`) and lazy (`call_mcp_tool` targeting `pitchcrew`) Pitchcrew calls, emit start and finish even when a step arrives directly as `DONE`, and classify permission/not-found/invalid-argument refusals as before the gateway.
 - **GitHub Copilot CLI:** sub-agent events (envelope `agentId` or `parentToolCallId`) are skipped, for commentary too; a call refused before `tool.execution_start` is described from the assistant's tool request; a non-zero shell exit fails the call even when Copilot reports success.
-- **Cursor Agent:** refusals (`rejected`, `permissionDenied`) count as before the gateway; a call whose completion never arrives stays running until the turn settles and is then interrupted; an unrecognized result is an `unclassified` failure.
 - **Goose:** errors are rmcp `<code>: <message>` text (`-32002` not found, `-32602` invalid input); a response with an error status means Goose could not run the call, so it counts as before the gateway; a request whose arguments Goose could not parse (not a JSON object, malformed or cut off) fails at once as invalid input and shows only the fixed sentence, because Goose's text quotes the raw arguments, and Goose's later answer for that call is dropped.
 - **Kiro CLI:** only standard ACP session-update tool calls (`tool_call`, `tool_call_update`) are read; Pitchcrew calls are recognized by Kiro's identity metadata (CLI v3's `_meta.kiro.mcpTool.identity`, or the V2 engine's `_meta.kiro.mcpServerName` and `toolName`), else by an `@pitchcrew/<tool>` title (`Running: @pitchcrew/<tool>` on the V2 engine) or a bare Pitchcrew tool name; a call starts once it is named and its latest status, kept across updates that omit it, is in progress, or when it arrives settled; `think` calls never show, and a denied call fails as not allowed before the gateway.
 - **Grok Build:** its streamed ACP-style updates use the same parser; tool discovery (`search_tool`) shows only when it fails.

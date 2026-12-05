@@ -6,9 +6,9 @@ if (mode.endsWith('-stderr'))
   await new Promise<void>((resolve) =>
     process.stderr.write('x'.repeat(2_000_001), () => resolve()),
   );
-if (mode === 'cursor') {
+if (mode === 'grok') {
   console.log(
-    '\u001b[1mAvailable models\u001b[0m\nauto - Auto (default)\nfixture-high - Fixture High\n',
+    '\u001b[1mAvailable models:\u001b[0m\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n',
   );
 } else if (mode === 'oversized') {
   process.stdout.write('x'.repeat(3_000_000));

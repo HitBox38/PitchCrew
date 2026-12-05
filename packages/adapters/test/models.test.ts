@@ -6,7 +6,6 @@ import { readCopilotModels } from '../src/copilot-cli/models.ts';
 import {
   discoverModels,
   modelListCommand,
-  parseCursorModels,
   parseGrokModels,
   parseKiroModels,
   parseOmpModels,
@@ -30,10 +29,10 @@ afterEach(() => vi.unstubAllEnvs());
 
 it('reads native model lists with ANSI removal and without connector OAuth configuration', async () => {
   vi.stubEnv('PITCHCREW_GOOGLE_CLIENT_SECRET', 'fixture-secret');
-  const text = await modelListCommand(process.execPath, [fixture, 'cursor']);
-  expect(parseCursorModels(text)).toEqual([
-    { value: 'auto', label: 'Auto' },
-    { value: 'fixture-high', label: 'Fixture High' },
+  const text = await modelListCommand(process.execPath, [fixture, 'grok']);
+  expect(parseGrokModels(text)).toEqual([
+    { value: 'grok-4.7', label: 'grok-4.7' },
+    { value: 'grok-4.7-build-fast', label: 'grok-4.7-build-fast' },
   ]);
 });
 

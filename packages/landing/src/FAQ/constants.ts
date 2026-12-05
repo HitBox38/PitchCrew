@@ -12,7 +12,7 @@ export const questions = [
   {
     question: 'Which AI tools can I use?',
     answer:
-      'Codex, Claude Code, Gemini CLI, OpenCode, GitHub Copilot CLI, Cursor Agent, Goose, Kiro CLI, Grok Build, Pi, oh-my-pi and Hermes Agent. Different agents can use different tools and models. Each tool needs its own installation and sign-in.',
+      'Codex, Claude Code, Antigravity CLI, OpenCode, GitHub Copilot CLI, Goose, Kiro CLI, Grok Build, Pi, oh-my-pi and Hermes Agent. Different agents can use different tools and models. Each tool needs its own installation and sign-in.',
   },
   {
     question: 'How does Pitchcrew keep the crew from making things up?',

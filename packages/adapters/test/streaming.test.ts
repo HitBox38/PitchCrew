@@ -59,12 +59,22 @@ const cases: [RuntimeId, Record<string, unknown>[], Record<string, unknown>][] =
     { type: 'item.completed', item: { type: 'reasoning', text: 'private' } },
   ],
   [
-    'gemini-cli',
+    'antigravity-cli',
     [
-      { type: 'message', role: 'assistant', delta: true, content: '{"reply":"Hello' },
-      { type: 'message', role: 'assistant', delta: true, content: ' world"}' },
+      {
+        event: 'step_update',
+        step_update: {
+          step_type: 'agent_response',
+          state: 'ACTIVE',
+          text_delta: '{"reply":"Hello',
+        },
+      },
+      {
+        event: 'step_update',
+        step_update: { step_type: 'agent_response', state: 'DONE', text_delta: ' world"}' },
+      },
     ],
-    { type: 'message', role: 'user', content: 'private' },
+    { event: 'step_update', step_update: { step_type: 'user_input', state: 'DONE' } },
   ],
   [
     'copilot-cli',
@@ -73,27 +83,6 @@ const cases: [RuntimeId, Record<string, unknown>[], Record<string, unknown>][] =
       { type: 'assistant.message_delta', data: { deltaContent: ' world"}' } },
     ],
     { type: 'assistant.reasoning_delta', data: { deltaContent: 'private' } },
-  ],
-  [
-    'cursor-agent',
-    [
-      {
-        type: 'assistant',
-        timestamp_ms: 1,
-        message: { content: [{ type: 'text', text: '{"reply":"Hello' }] },
-      },
-      {
-        type: 'assistant',
-        timestamp_ms: 2,
-        message: { content: [{ type: 'text', text: ' world"}' }] },
-      },
-    ],
-    {
-      type: 'assistant',
-      timestamp_ms: 3,
-      model_call_id: 'flush',
-      message: { content: [{ type: 'text', text: '{"reply":"Hello world"}' }] },
-    },
   ],
   [
     'goose',

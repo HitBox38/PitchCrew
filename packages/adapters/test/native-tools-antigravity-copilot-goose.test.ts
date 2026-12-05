@@ -8,9 +8,8 @@ import type {
   NativeToolParser,
   NativeToolStart,
 } from '../src/activity/native-tools.ts';
+import { antigravityCliTools } from '../src/antigravity-cli/tools.ts';
 import { copilotCliTools } from '../src/copilot-cli/tools.ts';
-import { cursorAgentTools } from '../src/cursor-agent/tools.ts';
-import { geminiCliTools } from '../src/gemini-cli/tools.ts';
 import { gooseTools } from '../src/goose/tools.ts';
 import { chatEventStream } from '../src/streaming.ts';
 
@@ -27,7 +26,6 @@ interface Case {
 const cwd = join(tmpdir(), 'fictional-run');
 const relativePlanPath = join('notes', 'plan.md');
 const planPath = join(cwd, relativePlanPath);
-const missingPath = join(cwd, 'missing.md');
 
 const parse = (parser: NativeToolParser, events: Event[]) => {
   const read = parser({ cwd });
@@ -75,62 +73,48 @@ const rejectedCard = {
   failure: { reason: 'invalid_input' as const, tool: 'pitchcrew_get_card' },
 };
 
-const geminiUse = (id: string, name: string, parameters: Event = {}) => ({
-  type: 'tool_use',
-  timestamp: '2026-11-17T10:00:00.000Z',
-  tool_name: name,
-  tool_id: id,
-  parameters,
-});
-const geminiResult = (id: string, result: Event) => ({
-  type: 'tool_result',
-  timestamp: '2026-11-17T10:00:01.000Z',
-  tool_id: id,
-  ...result,
-});
-const geminiError = (type: string, message: string) => ({
-  status: 'error',
-  output: message,
-  error: { type, message },
-});
-/** Gemini's `mcp_tool_error`: its message embeds the call's arguments and the raw MCP result. */
-const mcpToolError = (name: string, tool: string, args: Event, response: Event) => ({
-  status: 'error',
-  output: `Error: MCP tool '${tool}' reported an error.`,
-  error: {
-    type: 'mcp_tool_error',
-    message: `MCP tool '${tool}' reported tool error for function call: ${JSON.stringify({
-      name,
-      args,
-    })} with response: ${JSON.stringify([{ functionResponse: { name, response } }])}`,
+const agyStep = (
+  index: number,
+  state: 'ACTIVE' | 'DONE',
+  name: string,
+  parameters: Event = {},
+  more: Event = {},
+) => ({
+  event: 'step_update',
+  step_update: {
+    conversation_id: 'fictional-conversation',
+    step_index: index,
+    state,
+    step_type: 'tool',
+    tool_name: name,
+    tool_info: { name, parameters, ...more },
   },
 });
-const mcpText = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
-const notRegistered = 'Tool "run_shell_command" not found.';
+const notRegistered = 'Tool "run_command" not found.';
 const missingCardId = "params must have required property 'cardId'";
 const deniedByPolicy = 'Tool execution denied by policy.';
 const jobPage = 'https://jobs.example.com/roles/42';
 
-const geminiCases: Case[] = [
+const antigravityCases: Case[] = [
   {
-    name: 'a built-in tool Gemini did not register fails with its readable reason',
+    name: 'a built-in command failure shows its readable reason',
     events: [
-      geminiUse('shell-1', 'run_shell_command', {
-        command: 'git status --short\ngit diff',
-        description: 'Check the tree',
-      }),
-      geminiResult(
-        'shell-1',
-        geminiError('tool_not_registered', `${notRegistered} Did you mean one of: "mcp_x"?`),
+      agyStep(1, 'ACTIVE', 'run_command', { CommandLine: 'git status --short\ngit diff' }),
+      agyStep(
+        1,
+        'DONE',
+        'run_command',
+        { CommandLine: 'git status --short\ngit diff' },
+        { error: { type: 'tool_not_found', message: notRegistered } },
       ),
     ],
     parsed: [
-      start('shell-1', 'command', { detail: 'git status --short' }),
-      finish('shell-1', true, { reason: notRegistered, failure: 'not_found', preGateway: true }),
+      start('1', 'command', { detail: 'git status --short' }),
+      finish('1', true, { reason: notRegistered, failure: 'not_found', preGateway: true }),
     ],
     rows: [
-      row('shell-1', 'command', 'Running command', 'running', { detail: 'git status --short' }),
-      row('shell-1', 'command', 'Command failed', 'failed', {
+      row('1', 'command', 'Running command', 'running', { detail: 'git status --short' }),
+      row('1', 'command', 'Command failed', 'failed', {
         detail: 'git status --short',
         error: notRegistered,
         failure: { reason: 'not_found' },
@@ -138,59 +122,55 @@ const geminiCases: Case[] = [
     ],
   },
   {
-    name: 'a non-zero exit reported as success stays done; paths show from the run folder',
+    name: 'a single DONE step emits both start and finish with workspace-relative paths',
     events: [
-      geminiUse('shell-2', 'run_shell_command', { command: 'npm test' }),
-      geminiResult('shell-2', { status: 'success', output: 'Command exited with code: 1' }),
-      geminiUse('read-3', 'read_file', { file_path: planPath }),
-      geminiResult('read-3', { status: 'success', output: 'PRIVATE_ARG' }),
+      agyStep(2, 'DONE', 'read_file', { Path: planPath }, { output: 'PRIVATE_ARG' }),
+      agyStep(
+        3,
+        'DONE',
+        'update_steps',
+        {
+          steps: [
+            { title: 'PRIVATE_ARG', status: 'done' },
+            { title: 'PRIVATE_ARG', status: 'in_progress' },
+            { title: 'PRIVATE_ARG', status: 'pending' },
+          ],
+        },
+        { output: 'OK' },
+      ),
     ],
     parsed: [
-      start('shell-2', 'command', { detail: 'npm test' }),
-      finish('shell-2', false),
-      start('read-3', 'read', { detail: relativePlanPath }),
-      finish('read-3', false),
+      start('2', 'read', { detail: relativePlanPath }),
+      finish('2', false),
+      start('3', 'todo', { detail: '1/3 done' }),
+      finish('3', false),
     ],
     rows: [
-      row('shell-2', 'command', 'Running command', 'running', { detail: 'npm test' }),
-      row('shell-2', 'command', 'Ran command', 'completed', { detail: 'npm test' }),
-      row('read-3', 'read', 'Reading file', 'running', { detail: relativePlanPath }),
-      row('read-3', 'read', 'Read file', 'completed', { detail: relativePlanPath }),
-    ],
-  },
-  {
-    name: 'a plan update shows its progress, never its items',
-    events: [
-      geminiUse('todos-4', 'write_todos', {
-        todos: [
-          { description: 'PRIVATE_ARG', status: 'completed' },
-          { description: 'PRIVATE_ARG', status: 'in_progress' },
-          { description: 'PRIVATE_ARG', status: 'pending' },
-        ],
-      }),
-      geminiResult('todos-4', { status: 'success', output: 'PRIVATE_ARG' }),
-    ],
-    parsed: [start('todos-4', 'todo', { detail: '1/3 done' }), finish('todos-4', false)],
-    rows: [
-      row('todos-4', 'todo', 'Updating plan', 'running', { detail: '1/3 done' }),
-      row('todos-4', 'todo', 'Updated plan', 'completed', { detail: '1/3 done' }),
+      row('2', 'read', 'Reading file', 'running', { detail: relativePlanPath }),
+      row('2', 'read', 'Read file', 'completed', { detail: relativePlanPath }),
+      row('3', 'todo', 'Updating plan', 'running', { detail: '1/3 done' }),
+      row('3', 'todo', 'Updated plan', 'completed', { detail: '1/3 done' }),
     ],
   },
   {
     name: "a policy denial shows the page's address without its query",
     events: [
-      geminiUse('fetch-5', 'web_fetch', {
-        prompt: `Summarize ${jobPage}?ref=PRIVATE_ARG for me.`,
-      }),
-      geminiResult('fetch-5', geminiError('policy_violation', deniedByPolicy)),
+      agyStep(4, 'ACTIVE', 'read_url_content', { Url: `${jobPage}?ref=PRIVATE_ARG` }),
+      agyStep(
+        4,
+        'DONE',
+        'read_url_content',
+        { Url: `${jobPage}?ref=PRIVATE_ARG` },
+        { error: { type: 'permission_denied', message: deniedByPolicy } },
+      ),
     ],
     parsed: [
-      start('fetch-5', 'fetch', { detail: jobPage }),
-      finish('fetch-5', true, { reason: deniedByPolicy, failure: 'not_allowed', preGateway: true }),
+      start('4', 'fetch', { detail: jobPage }),
+      finish('4', true, { reason: deniedByPolicy, failure: 'not_allowed', preGateway: true }),
     ],
     rows: [
-      row('fetch-5', 'fetch', 'Fetching page', 'running', { detail: jobPage }),
-      row('fetch-5', 'fetch', "Couldn't fetch page", 'failed', {
+      row('4', 'fetch', 'Fetching page', 'running', { detail: jobPage }),
+      row('4', 'fetch', "Couldn't fetch page", 'failed', {
         detail: jobPage,
         error: deniedByPolicy,
         failure: { reason: 'not_allowed' },
@@ -198,120 +178,113 @@ const geminiCases: Case[] = [
     ],
   },
   {
-    name: 'Pitchcrew and connector calls the daemon answered are left to the gateway',
+    name: 'eager and lazy Pitchcrew MCP calls answered by the daemon are left to the gateway',
     events: [
-      geminiUse('card-6', 'mcp_pitchcrew_pitchcrew_get_card', { cardId: 'PRIVATE_ARG' }),
-      geminiResult(
-        'card-6',
-        mcpToolError(
-          'mcp_pitchcrew_pitchcrew_get_card',
-          'pitchcrew_get_card',
-          { cardId: 'PRIVATE_ARG' },
-          mcpText('Card PRIVATE_ARG was not found.'),
-        ),
+      agyStep(5, 'ACTIVE', 'mcp_pitchcrew_pitchcrew_get_card', { cardId: 'PRIVATE_ARG' }),
+      agyStep(
+        5,
+        'DONE',
+        'mcp_pitchcrew_pitchcrew_get_card',
+        { cardId: 'PRIVATE_ARG' },
+        { error: { type: 'mcp_error', message: 'Card PRIVATE_ARG was not found.' } },
       ),
-      geminiUse('github-7', 'mcp_pitchcrew_github_read_file', { path: 'PRIVATE_ARG' }),
-      geminiResult('github-7', { status: 'success', output: 'PRIVATE_ARG' }),
+      agyStep(6, 'ACTIVE', 'call_mcp_tool', {
+        ServerName: 'pitchcrew',
+        ToolName: 'github_read_file',
+        Arguments: { path: 'PRIVATE_ARG' },
+      }),
+      agyStep(
+        6,
+        'DONE',
+        'call_mcp_tool',
+        { ServerName: 'pitchcrew', ToolName: 'github_read_file' },
+        { output: 'PRIVATE_ARG' },
+      ),
     ],
     parsed: [
-      start('card-6', 'mcp', { pitchcrew: 'pitchcrew_get_card' }),
-      finish('card-6', true, { failure: 'tool_error', preGateway: false }),
-      start('github-7', 'mcp', { pitchcrew: 'github_read_file' }),
-      finish('github-7', false),
+      start('5', 'mcp', { pitchcrew: 'pitchcrew_get_card' }),
+      finish('5', true, { failure: 'tool_error', preGateway: false }),
+      start('6', 'mcp', { pitchcrew: 'github_read_file' }),
+      finish('6', false),
     ],
     rows: [],
   },
   {
-    name: 'a Pitchcrew call Gemini refused before sending it shows once',
+    name: 'a Pitchcrew call Antigravity refused before sending it shows once',
     events: [
-      geminiUse('card-8', 'mcp_pitchcrew_pitchcrew_get_card'),
-      geminiResult('card-8', geminiError('invalid_tool_params', missingCardId)),
+      agyStep(7, 'ACTIVE', 'mcp_pitchcrew_pitchcrew_get_card'),
+      agyStep(
+        7,
+        'DONE',
+        'mcp_pitchcrew_pitchcrew_get_card',
+        {},
+        { error: { type: 'invalid_arguments', message: missingCardId } },
+      ),
     ],
     parsed: [
-      start('card-8', 'mcp', { pitchcrew: 'pitchcrew_get_card' }),
-      finish('card-8', true, { reason: missingCardId, failure: 'invalid_input', preGateway: true }),
+      start('7', 'mcp', { pitchcrew: 'pitchcrew_get_card' }),
+      finish('7', true, { reason: missingCardId, failure: 'invalid_input', preGateway: true }),
     ],
     rows: [
-      row('card-8', 'read', "Couldn't read job details", 'failed', {
+      row('7', 'read', "Couldn't read job details", 'failed', {
         error: missingCardId,
         failure: { reason: 'invalid_input', tool: 'pitchcrew_get_card' },
       }),
     ],
   },
   {
-    name: "an MCP SDK refusal shows a fixed sentence, never the message's embedded arguments",
+    name: 'a lazy Pitchcrew call that timed out before the daemon shows once',
     events: [
-      geminiUse('card-9', 'mcp_pitchcrew_pitchcrew_get_card', { cardId: 'PRIVATE_ARG' }),
-      geminiResult(
-        'card-9',
-        mcpToolError(
-          'mcp_pitchcrew_pitchcrew_get_card',
-          'pitchcrew_get_card',
-          { cardId: 'PRIVATE_ARG' },
-          mcpText(`${validationError}, received PRIVATE_ARG`),
-        ),
-      ),
-    ],
-    parsed: [
-      start('card-9', 'mcp', { pitchcrew: 'pitchcrew_get_card' }),
-      finish('card-9', true, { failure: 'invalid_input', preGateway: true }),
-    ],
-    rows: [
-      row('card-9', 'read', "Couldn't read job details", 'failed', {
-        error: 'The tool rejected the arguments it was given.',
-        failure: { reason: 'invalid_input', tool: 'pitchcrew_get_card' },
+      agyStep(8, 'ACTIVE', 'call_mcp_tool', {
+        ServerName: 'pitchcrew',
+        ToolName: 'gmail_search_messages',
+        Arguments: { query: 'PRIVATE_ARG' },
       }),
-    ],
-  },
-  {
-    name: "a connector call Gemini's MCP client gave up on shows once",
-    events: [
-      geminiUse('gmail-10', 'mcp_pitchcrew_gmail_search_messages', { query: 'PRIVATE_ARG' }),
-      geminiResult(
-        'gmail-10',
-        mcpToolError(
-          'mcp_pitchcrew_gmail_search_messages',
-          'gmail_search_messages',
-          { query: 'PRIVATE_ARG' },
-          { error: { message: 'MCP error -32001: Request timed out', isError: true } },
-        ),
+      agyStep(
+        8,
+        'DONE',
+        'call_mcp_tool',
+        { ServerName: 'pitchcrew', ToolName: 'gmail_search_messages' },
+        { error: { type: 'mcp_error', message: 'MCP error -32001: Request timed out' } },
       ),
     ],
     parsed: [
-      start('gmail-10', 'mcp', { pitchcrew: 'gmail_search_messages' }),
-      finish('gmail-10', true, { failure: 'timeout', preGateway: true }),
+      start('8', 'mcp', { pitchcrew: 'gmail_search_messages' }),
+      finish('8', true, { failure: 'timeout', preGateway: true }),
     ],
     rows: [
-      row('gmail-10', 'mcp', "Couldn't read connected sources", 'failed', {
+      row('8', 'mcp', "Couldn't read connected sources", 'failed', {
         error: 'The tool did not finish in time.',
         failure: { reason: 'timeout', tool: 'gmail_search_messages' },
       }),
     ],
   },
   {
-    name: "another server's MCP failure shows the tool's name and a fixed sentence",
+    name: "another server's MCP call shows only its server and tool names",
     events: [
-      geminiUse('notes-11', 'mcp_notes_lookup', { query: 'PRIVATE_ARG' }),
-      geminiResult(
-        'notes-11',
-        mcpToolError(
-          'mcp_notes_lookup',
-          'lookup',
-          { query: 'PRIVATE_ARG' },
-          mcpText('PRIVATE_ARG is missing.'),
-        ),
+      agyStep(9, 'ACTIVE', 'call_mcp_tool', {
+        ServerName: 'notes',
+        ToolName: 'lookup',
+        Arguments: { query: 'PRIVATE_ARG' },
+      }),
+      agyStep(
+        9,
+        'DONE',
+        'call_mcp_tool',
+        { ServerName: 'notes', ToolName: 'lookup' },
+        { error: { type: 'mcp_error', message: 'Notes service unavailable' } },
       ),
     ],
     parsed: [
-      start('notes-11', 'mcp', { detail: 'notes_lookup' }),
-      finish('notes-11', true, { failure: 'tool_error', preGateway: false }),
+      start('9', 'mcp', { detail: 'notes_lookup' }),
+      finish('9', true, { reason: 'Notes service unavailable' }),
     ],
     rows: [
-      row('notes-11', 'mcp', 'Calling tool', 'running', { detail: 'notes_lookup' }),
-      row('notes-11', 'mcp', 'Tool call failed', 'failed', {
+      row('9', 'mcp', 'Calling tool', 'running', { detail: 'notes_lookup' }),
+      row('9', 'mcp', 'Tool call failed', 'failed', {
         detail: 'notes_lookup',
-        error: 'The tool ran and reported a failure.',
-        failure: { reason: 'tool_error' },
+        error: 'Notes service unavailable',
+        failure: { reason: 'unavailable' },
       }),
     ],
   },
@@ -507,219 +480,6 @@ const copilotCases: Case[] = [
   },
 ];
 
-const cursorCall = (subtype: 'started' | 'completed', callId: string, call: Event) => ({
-  type: 'tool_call',
-  subtype,
-  call_id: callId,
-  // Sibling keys come first, as in captured streams.
-  tool_call: { toolCallId: callId, startedAtMs: '1763373600', hookAdditionalContexts: [], ...call },
-  session_id: 'fictional-session',
-});
-const cursorShell = (command: string, result?: Event) => ({
-  shellToolCall: { args: { command }, ...(result && { result }) },
-});
-const cursorMcp = (server: string, tool: string, result?: Event) => ({
-  mcpToolCall: {
-    args: {
-      name: `${server}-${tool}`,
-      args: { query: 'PRIVATE_ARG' },
-      providerIdentifier: server,
-      toolName: tool,
-    },
-    ...(result && { result }),
-  },
-});
-
-const cursorCases: Case[] = [
-  {
-    name: "a shell call the run's permissions rejected shows why",
-    events: [
-      cursorCall('started', 'tool_1a2b', cursorShell('git status --short')),
-      cursorCall(
-        'completed',
-        'tool_1a2b',
-        cursorShell('git status --short', {
-          rejected: { command: 'git status --short', reason: '' },
-        }),
-      ),
-    ],
-    parsed: [
-      start('tool_1a2b', 'command', { detail: 'git status --short' }),
-      finish('tool_1a2b', true, { failure: 'not_allowed', preGateway: true }),
-    ],
-    rows: [
-      row('tool_1a2b', 'command', 'Running command', 'running', { detail: 'git status --short' }),
-      row('tool_1a2b', 'command', 'Command failed', 'failed', {
-        detail: 'git status --short',
-        error: 'This run is not allowed to use that tool or action.',
-        failure: { reason: 'not_allowed' },
-      }),
-    ],
-  },
-  {
-    name: 'a failed command shows its exit code and why',
-    events: [
-      cursorCall('started', 'tool_3c4d', cursorShell('npm test')),
-      cursorCall(
-        'completed',
-        'tool_3c4d',
-        cursorShell('npm test', {
-          failure: { exitCode: 1, signal: '', stdout: 'PRIVATE_ARG', stderr: `${missingScript}\n` },
-        }),
-      ),
-    ],
-    parsed: [
-      start('tool_3c4d', 'command', { detail: 'npm test' }),
-      finish('tool_3c4d', true, { reason: `Exit code 1: ${missingScript}`, failure: 'tool_error' }),
-    ],
-    rows: [
-      row('tool_3c4d', 'command', 'Running command', 'running', { detail: 'npm test' }),
-      row('tool_3c4d', 'command', 'Command failed', 'failed', {
-        detail: 'npm test',
-        error: `Exit code 1: ${missingScript}`,
-        failure: { reason: 'tool_error' },
-      }),
-    ],
-  },
-  {
-    name: 'a read completes, and an id with a newline stays one step',
-    events: [
-      cursorCall('started', 'call_x\nfc_y', {
-        readToolCall: { args: { path: planPath } },
-      }),
-      cursorCall('completed', 'call_x\nfc_y', {
-        readToolCall: { result: { success: { content: 'PRIVATE_ARG', totalLines: 1 } } },
-      }),
-    ],
-    parsed: [
-      start('call_x\nfc_y', 'read', { detail: relativePlanPath }),
-      finish('call_x\nfc_y', false),
-    ],
-    rows: [
-      row('call_x_fc_y', 'read', 'Reading file', 'running', { detail: relativePlanPath }),
-      row('call_x_fc_y', 'read', 'Read file', 'completed', { detail: relativePlanPath }),
-    ],
-  },
-  {
-    name: 'Pitchcrew and connector calls the daemon answered are left to the gateway',
-    events: [
-      cursorCall('started', 'toolu_05', cursorMcp('pitchcrew', 'pitchcrew_get_card')),
-      cursorCall(
-        'completed',
-        'toolu_05',
-        cursorMcp('pitchcrew', 'pitchcrew_get_card', {
-          success: {
-            content: [{ text: { text: 'Card PRIVATE_ARG was not found.' } }],
-            isError: true,
-          },
-        }),
-      ),
-      cursorCall('started', 'toolu_06', cursorMcp('pitchcrew', 'gmail_search_messages')),
-      cursorCall(
-        'completed',
-        'toolu_06',
-        cursorMcp('pitchcrew', 'gmail_search_messages', {
-          success: { content: [{ text: { text: 'PRIVATE_ARG' } }], isError: false },
-        }),
-      ),
-    ],
-    parsed: [
-      start('toolu_05', 'mcp', { pitchcrew: 'pitchcrew_get_card' }),
-      finish('toolu_05', true, { reason: 'Card PRIVATE_ARG was not found.' }),
-      start('toolu_06', 'mcp', { pitchcrew: 'gmail_search_messages' }),
-      finish('toolu_06', false),
-    ],
-    rows: [],
-  },
-  {
-    name: 'a Pitchcrew call the MCP server rejected shows once',
-    events: [
-      cursorCall('started', 'toolu_07', cursorMcp('pitchcrew', 'pitchcrew_get_card')),
-      cursorCall(
-        'completed',
-        'toolu_07',
-        cursorMcp('pitchcrew', 'pitchcrew_get_card', { success: mcpText(validationError) }),
-      ),
-    ],
-    parsed: [
-      start('toolu_07', 'mcp', { pitchcrew: 'pitchcrew_get_card' }),
-      finish('toolu_07', true, { reason: validationError }),
-    ],
-    rows: [row('toolu_07', 'read', "Couldn't read job details", 'failed', rejectedCard)],
-  },
-  {
-    name: "another server's MCP error names the tool and its server",
-    events: [
-      cursorCall('started', 'toolu_08', cursorMcp('notes', 'lookup')),
-      cursorCall(
-        'completed',
-        'toolu_08',
-        cursorMcp('notes', 'lookup', { error: { errorMessage: 'Notes service unavailable' } }),
-      ),
-    ],
-    parsed: [
-      start('toolu_08', 'mcp', { detail: 'lookup (notes)' }),
-      finish('toolu_08', true, { reason: 'Notes service unavailable' }),
-    ],
-    rows: [
-      row('toolu_08', 'mcp', 'Calling tool', 'running', { detail: 'lookup (notes)' }),
-      row('toolu_08', 'mcp', 'Tool call failed', 'failed', {
-        detail: 'lookup (notes)',
-        error: 'Notes service unavailable',
-        failure: { reason: 'unavailable' },
-      }),
-    ],
-  },
-  {
-    name: 'a call that never completes stays running, and an aborted one is interrupted',
-    events: [
-      cursorCall('started', 'tool_9', cursorShell('sleep 60')),
-      cursorCall('started', 'tool_10', cursorShell('npm run watch')),
-      cursorCall(
-        'completed',
-        'tool_10',
-        cursorShell('npm run watch', { failure: { exitCode: 130, aborted: true, stderr: '' } }),
-      ),
-    ],
-    parsed: [
-      start('tool_9', 'command', { detail: 'sleep 60' }),
-      start('tool_10', 'command', { detail: 'npm run watch' }),
-      finish('tool_10', false, { interrupted: true }),
-    ],
-    rows: [
-      row('tool_9', 'command', 'Running command', 'running', { detail: 'sleep 60' }),
-      row('tool_10', 'command', 'Running command', 'running', { detail: 'npm run watch' }),
-      row('tool_10', 'command', 'Running command', 'interrupted', { detail: 'npm run watch' }),
-    ],
-  },
-  {
-    name: 'untyped tools and unknown result arms still show',
-    events: [
-      cursorCall('started', 'tool_11', {
-        function: { name: 'custom_tool', arguments: '{"query":"PRIVATE_ARG"}' },
-      }),
-      cursorCall('started', 'tool_12', { readToolCall: { args: { path: missingPath } } }),
-      cursorCall('completed', 'tool_12', {
-        readToolCall: { result: { fileNotFound: { path: missingPath } } },
-      }),
-    ],
-    parsed: [
-      start('tool_11', 'other'),
-      start('tool_12', 'read', { detail: 'missing.md' }),
-      finish('tool_12', true, { failure: 'unclassified' }),
-    ],
-    rows: [
-      row('tool_11', 'other', 'Using tool', 'running'),
-      row('tool_12', 'read', 'Reading file', 'running', { detail: 'missing.md' }),
-      row('tool_12', 'read', "Couldn't read file", 'failed', {
-        detail: 'missing.md',
-        error: 'The tool failed for an unrecognized reason.',
-        failure: { reason: 'unclassified' },
-      }),
-    ],
-  },
-];
-
 const gooseMessage = (role: 'assistant' | 'user', content: Event[]) => ({
   type: 'message',
   message: { id: `message-${role}`, role, created: 1763373600, content },
@@ -883,9 +643,8 @@ const gooseCases: Case[] = [
 ];
 
 const runtimes: [RuntimeId, NativeToolParser, Case[]][] = [
-  ['gemini-cli', geminiCliTools, geminiCases],
+  ['antigravity-cli', antigravityCliTools, antigravityCases],
   ['copilot-cli', copilotCliTools, copilotCases],
-  ['cursor-agent', cursorAgentTools, cursorCases],
   ['goose', gooseTools, gooseCases],
 ];
 

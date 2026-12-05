@@ -93,12 +93,16 @@ describe('The waiting line', () => {
     const data = snapshot({ ...slots(1, 1, queues), runtimes: [] });
     expect(readyLine(data, attentionItems(data))).toEqual([]);
     // So does a runtime that cannot isolate the application work a board action runs.
-    const onGemini = roles.map((role) =>
-      role.id === 'scout' ? { ...role, runtime: 'gemini-cli' as const } : role,
+    const onAntigravity = roles.map((role) =>
+      role.id === 'scout' ? { ...role, runtime: 'antigravity-cli' as const } : role,
     );
-    const gemini = { ...runtime('gemini-cli'), applicationIsolation: false };
+    const antigravity = { ...runtime('antigravity-cli'), applicationIsolation: false };
     expect(
-      line({ roles: onGemini, runtimes: [runtime('demo'), gemini], ...slots(1, 1, queues) }),
+      line({
+        roles: onAntigravity,
+        runtimes: [runtime('demo'), antigravity],
+        ...slots(1, 1, queues),
+      }),
     ).toEqual([
       ['job:kestrel', 1],
       ['job:pine', 2],

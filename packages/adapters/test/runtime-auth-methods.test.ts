@@ -10,14 +10,14 @@ import {
   startNativeRuntimeSignOut,
   type NativeSignInAction,
 } from '../src/runtime-auth/index.ts';
+import { nativeSignInUrl } from '../src/runtime-auth/url.ts';
 import { withRuntimeConnection } from '../src/process/runtime-connection.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/runtime-auth-native.mjs', import.meta.url));
 it('declares native auth-only methods and leaves unsupported login commands external', () => {
-  expect(nativeRuntimeAuthMethods('cursor-agent')).toMatchObject([
-    { id: 'cursor', kind: 'browser' },
-  ]);
+  expect(nativeRuntimeAuthMethods('codex')).toMatchObject([{ id: 'chatgpt', kind: 'browser' }]);
   expect(nativeRuntimeAuthMethods('opencode')).toMatchObject([{ id: 'native', kind: 'terminal' }]);
+  expect(nativeRuntimeAuthMethods('antigravity-cli')).toEqual([]);
   expect(nativeRuntimeAuthMethods('pi')).toEqual([]);
   expect(nativeRuntimeAuthMethods('hermes')).toEqual([]);
   expect(() =>
@@ -30,25 +30,16 @@ it('declares native auth-only methods and leaves unsupported login commands exte
   ).toThrow('not supported');
 });
 
-it('reads Cursor browser links only after a complete URL and rejects unknown authorization hosts', async () => {
-  const actions: NativeSignInAction[] = [];
-  await startNativeRuntimeSignIn('cursor-agent', {
-    command: process.execPath,
-    prefix: [fixture, 'cursor'],
-    signal: new AbortController().signal,
-    onAction: (action) => actions.push(action),
-    timeout: 3000,
-  }).completion;
-  expect(actions).toEqual([{ url: 'https://cursor.com/cli/auth?state=fixture-state' }]);
-  await expect(
-    startNativeRuntimeSignIn('cursor-agent', {
-      command: process.execPath,
-      prefix: [fixture, 'cursor-bad'],
-      signal: new AbortController().signal,
-      onAction: () => {},
-      timeout: 3000,
-    }).completion,
-  ).rejects.toThrow('unsupported sign-in response');
+it('accepts SpaceXSI and xAI sign-in hosts for Grok Build and rejects unknown hosts', () => {
+  expect(nativeSignInUrl('grok', 'https://accounts.spacexsi.com/login?state=fixture')).toBe(
+    'https://accounts.spacexsi.com/login?state=fixture',
+  );
+  expect(nativeSignInUrl('grok', 'https://accounts.x.ai/device')).toBe(
+    'https://accounts.x.ai/device',
+  );
+  expect(() => nativeSignInUrl('grok', 'https://evil.example.com/login')).toThrow(
+    'unsupported sign-in link',
+  );
 });
 
 it.each(['opencode', 'copilot-cli', 'grok'] as const)(

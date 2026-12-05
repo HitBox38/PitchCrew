@@ -69,10 +69,14 @@ const writeConfiguration = async (home: string, directory: string, mcp?: RunCont
 
 export const grok = withChat({
   id: 'grok',
+  customReasoning: true,
   // https://docs.x.ai/build/settings
   models: [
-    { value: 'grok-build', label: 'Grok Build' },
     { value: 'grok-4.7', label: 'Grok 4.7' },
+    { value: 'grok-4.7-build-fast', label: 'Grok 4.7 Build Fast' },
+    { value: 'grok-4.6', label: 'Grok 4.6' },
+    { value: 'grok-4.5', label: 'Grok 4.5' },
+    { value: 'grok-build', label: 'Grok Build' },
   ],
   detect: async () => requireCliVersion(await detectCli('grok', 'grok'), [1, 0, 45], 'grok'),
   listModels: async (signal) => {
@@ -136,6 +140,7 @@ export const grok = withChat({
             '--disable-web-search',
           ];
           if (context.role.model) args.push('--model', context.role.model);
+          if (context.role.reasoning) args.push('--reasoning-effort', context.role.reasoning);
           let assistant = '',
             failed = false;
           return runCliText(

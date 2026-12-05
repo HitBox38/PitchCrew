@@ -3,9 +3,8 @@ import type { RuntimeId } from '@pitchcrew/core';
 const hosts: Partial<Record<RuntimeId, readonly string[]>> = {
   codex: ['auth.openai.com', 'chatgpt.com'],
   'claude-code': ['claude.ai', 'console.anthropic.com', 'platform.claude.com'],
-  'cursor-agent': ['cursor.com', 'www.cursor.com', 'auth.cursor.com', 'auth.cursor.sh'],
   'copilot-cli': ['github.com', 'login.microsoftonline.com', 'microsoft.com'],
-  grok: ['accounts.x.ai', 'auth.x.ai', 'x.ai', 'grok.com', 'www.grok.com'],
+  grok: ['accounts.spacexsi.com', 'accounts.x.ai', 'auth.x.ai', 'x.ai', 'grok.com', 'www.grok.com'],
   opencode: [
     'opencode.ai',
     'auth.openai.com',

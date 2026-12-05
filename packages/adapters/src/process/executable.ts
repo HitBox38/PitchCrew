@@ -9,10 +9,9 @@ const executables = new AsyncLocalStorage<RuntimeExecutables>();
 const commands: Record<string, RuntimeId> = {
   claude: 'claude-code',
   codex: 'codex',
-  gemini: 'gemini-cli',
+  agy: 'antigravity-cli',
   opencode: 'opencode',
   copilot: 'copilot-cli',
-  'cursor-agent': 'cursor-agent',
   goose: 'goose',
   'kiro-cli': 'kiro-cli',
   grok: 'grok',

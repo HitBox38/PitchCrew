@@ -23,6 +23,12 @@ test('extracts bounded native sign-in links and conservative device codes withou
     expect(terminalSignInActions('copilot-cli', url).links).toEqual([]);
   expect(terminalSignInActions('grok', 'https://github.com/login/device').links).toEqual([]);
   expect(
+    terminalSignInActions('grok', 'Device code: 123456\nhttps://accounts.spacexsi.com/device'),
+  ).toMatchObject({
+    links: ['https://accounts.spacexsi.com/device'],
+    codes: ['123456'],
+  });
+  expect(
     terminalSignInActions('grok', 'Device code: 123456\nhttps://accounts.x.ai/device').codes,
   ).toEqual(['123456']);
 });

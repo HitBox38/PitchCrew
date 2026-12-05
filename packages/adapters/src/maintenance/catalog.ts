@@ -17,7 +17,6 @@ export const compareRuntimeVersions = (a: string, b: string): number | null => {
 /** Match the adapters' enforced minimums; newer untested releases remain eligible. */
 export const runtimeUpdateCompatible = (id: RuntimeId, version: string): boolean => {
   const minimum: Partial<Record<RuntimeId, string>> = {
-    'cursor-agent': '2026.09.26',
     grok: '1.0.45',
     pi: '1.0.0',
     'oh-my-pi': '18.4.9',
@@ -55,13 +54,12 @@ export const maintenanceDefinitions: Record<Exclude<RuntimeId, 'demo'>, Maintena
       'Configure native Codex authentication or your configured provider, then recheck.',
     login: 'codex login',
   },
-  'gemini-cli': {
-    command: 'gemini',
-    package: '@google/gemini-cli',
-    brew: 'gemini-cli',
+  'antigravity-cli': {
+    command: 'agy',
+    native: { args: ['update'], paths: ['/.local/bin/agy', '/AppData/Local/agy/bin/'] },
     instructions:
-      'Configure Gemini native sign-in or its supported authentication environment, then recheck.',
-    login: 'gemini',
+      'Run agy (or agy acp --login) to sign in with Google, or configure GEMINI_API_KEY or Application Default Credentials, then recheck.',
+    login: 'agy acp --login',
   },
   opencode: {
     command: 'opencode',
@@ -79,12 +77,6 @@ export const maintenanceDefinitions: Record<Exclude<RuntimeId, 'demo'>, Maintena
     instructions:
       'Configure native keychain or environment authentication. Pitchcrew does not import Copilot configuration-file tokens.',
     login: 'copilot login',
-  },
-  'cursor-agent': {
-    command: 'cursor-agent',
-    native: { args: ['update'], paths: ['/.local/share/cursor-agent/'] },
-    instructions: 'Configure native Cursor authentication, then recheck.',
-    login: 'cursor-agent login',
   },
   goose: {
     command: 'goose',

@@ -13,6 +13,9 @@ it('adds native installation folders to explicit PATH overrides without exposing
     [
       override,
       join(homedir(), '.local', 'bin'),
+      ...(process.platform === 'win32'
+        ? [join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'agy', 'bin')]
+        : []),
       join(homedir(), '.grok', 'bin'),
       join(homedir(), '.opencode', 'bin'),
     ].join(delimiter),
