@@ -24,10 +24,14 @@ export const runNativeBrowserCommand = async (
       case 'move-tab':
         group.move(command.tabId, command.index);
         break;
-      case 'close-tab':
+      case 'close-tab': {
+        // A replacement has to exist before the last guest is destroyed. Closing it first drops
+        // the automation socket, and the in-flight close response never gets back to the caller.
+        if (group.pages.size === 1 && group.pages.has(command.tabId)) await group.create();
         await group.close(command.tabId);
         if (!group.pages.size) await group.create();
         break;
+      }
       case 'new-tab':
         await group.create();
         break;
