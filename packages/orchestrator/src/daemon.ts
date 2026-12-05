@@ -4,7 +4,7 @@ import { acquireDaemonLock, DaemonRunningError, probeDaemon } from './background
 import { capLogFile, captureServiceOutput, createRotatingLog } from './background/log.ts';
 import { serviceFolderName } from './background/paths.ts';
 import { resolveDaemonSettings } from './background/settings.ts';
-import { createDaemonBoot } from './boot.ts';
+import { boardLeftOpen, createDaemonBoot } from './boot.ts';
 import { analyticsConfig } from './http/analytics.ts';
 
 /** Process hooks of the command-line daemon; tests replace them so nothing exits the runner. */
@@ -114,7 +114,8 @@ export const runDaemon = async (
         await started.close();
       } else {
         boot.close();
-        await lock.release();
+        // A start that could not close its board keeps the lock until this process exits.
+        if (!(await starting?.then(() => false, boardLeftOpen))) await lock.release();
       }
     } finally {
       host.exit(code);

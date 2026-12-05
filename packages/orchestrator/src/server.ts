@@ -50,7 +50,7 @@ import { readAppBuild } from './app-updates/build.ts';
 import { CrewService, ensureDirectory } from './service.ts';
 import { markBoardOpened } from './install-layout.ts';
 import { acquireDaemonLock, type LockChecks } from './background/lock.ts';
-import type { DaemonBoot } from './boot.ts';
+import { boardLeftOpen, markBoardOpen, type DaemonBoot } from './boot.ts';
 import metadata from '../../../package.json' with { type: 'json' };
 import type { BackgroundServiceStatus } from '@pitchcrew/core';
 import type { AppUpdateOptions } from './app-updates/index.ts';
@@ -109,7 +109,7 @@ export const createDaemon = async (options: DaemonOptions) => {
   try {
     return await startDaemon(options, lock.release);
   } catch (error) {
-    await lock.release();
+    if (!boardLeftOpen(error)) await lock.release();
     throw error;
   }
 };
@@ -189,23 +189,28 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     throw error;
   }
   let served = false;
+  let boardClosed = false;
   let closeApp = async () => {};
   let stopRemoteMcp = async () => {};
   /**
-   * The lease goes only once the crew closed the board. A crew that cannot close may still own
-   * it and its runs, so the lease stays held until this process exits. A finished shutdown is
-   * shared by later calls; a failed one can be retried.
+   * The lease goes once the crew closed the board, even when HTTP or remote cleanup failed; that
+   * error is still reported, and a retry repeats only the cleanup. A crew that cannot close may
+   * still own the board and its runs, so the lease stays held until this process exits. A
+   * finished shutdown is shared by later calls.
    */
   let closing: Promise<void> | undefined;
   const shutdown = () =>
     (closing ??= (async () => {
-      await closeApp();
       try {
+        await closeApp();
         await stopRemoteMcp();
       } finally {
-        await service.close();
+        if (!boardClosed) {
+          await service.close();
+          boardClosed = true;
+          lease.release();
+        }
       }
-      lease.release();
     })().catch((error: unknown) => {
       closing = undefined;
       throw error;
@@ -365,8 +370,11 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     recordOperationalLog(diagnostics, { code: 'daemon_ready', area: 'daemon' });
     // A board that could not close keeps the data folder lock as well as the lease.
     const close = async () => {
-      await shutdown();
-      await releaseLock();
+      try {
+        await shutdown();
+      } finally {
+        if (boardClosed) await releaseLock();
+      }
     };
     return { app, http, service, url, close };
   } catch (error) {
@@ -376,6 +384,8 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
         `Could not close the board after a failed start: ${closeError instanceof Error ? closeError.message : closeError}`,
       ),
     );
-    throw error;
+    if (boardClosed) throw error;
+    // The caller keeps the data folder lock until this process exits.
+    throw markBoardOpen(error instanceof Error ? error : new Error(String(error)));
   }
 };

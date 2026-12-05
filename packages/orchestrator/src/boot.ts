@@ -77,6 +77,15 @@ export const createDaemonBoot = (port: number, service: boolean, log: (line: str
 
 export type DaemonBoot = ReturnType<typeof createDaemonBoot>;
 
+/** Failed starts whose board could not be closed: the caller keeps its data folder lock until exit. */
+const boardsLeftOpen = new WeakSet<Error>();
+export const markBoardOpen = (error: Error) => {
+  boardsLeftOpen.add(error);
+  return error;
+};
+export const boardLeftOpen = (error: unknown) =>
+  error instanceof Error && boardsLeftOpen.has(error);
+
 const send = (res: ServerResponse, status: number, body: object) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(body));

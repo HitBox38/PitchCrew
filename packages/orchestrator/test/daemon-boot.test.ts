@@ -29,6 +29,8 @@ import type { DaemonBootPhase } from '@pitchcrew/core/desktop-startup';
 import { prepareDaemon } from '../src/background/launcher.ts';
 import * as remoteMcp from '../src/remote-mcp/index.ts';
 import * as writing from '../src/quality/writing.ts';
+import * as lifecycle from '../src/crew/lifecycle.ts';
+import * as boardLease from '../src/background/board-lease.ts';
 import { writeInlineBoard } from '../../board/test/fixtures/inline-board.ts';
 
 type Daemon = Awaited<ReturnType<typeof server.createDaemon>>;
@@ -639,6 +641,73 @@ describe('board ownership', () => {
       expect(await lockReleased(daemon.directory)).toBe(true);
     },
   );
+
+  it('a remote cleanup failure after the board closed frees both locks, and a retry repeats only the cleanup', async () => {
+    const daemon = await options();
+    const Real = remoteMcp.RemoteMcpAccess;
+    let stops = 0;
+    vi.spyOn(remoteMcp, 'RemoteMcpAccess').mockImplementation(
+      class extends Real {
+        override stop = async () => {
+          if (++stops === 1) throw new Error('Fixture revocation failure.');
+          return this.info();
+        };
+      },
+    );
+    const started = await server.createDaemon(daemon);
+    const crewClose = vi.spyOn(started.service, 'close');
+    await expect(started.close()).rejects.toThrow('Fixture revocation failure.');
+    expect(await leaseFree(daemon.directory)).toBe(true);
+    expect(boardClosed(daemon.directory)).toBe(true);
+    expect(await lockReleased(daemon.directory)).toBe(true);
+    await started.close();
+    await started.close();
+    expect(stops).toBe(2);
+    expect(crewClose).toHaveBeenCalledOnce();
+  });
+
+  /** Startup fails after construction and the crew cannot close: its board stays open. */
+  const failWithBoardOpen = () => {
+    vi.spyOn(remoteMcp, 'RemoteMcpAccess').mockImplementation(fixtureFailure);
+    const held: { crew?: CrewContext; lease?: boardLease.BoardLease } = {};
+    const close = lifecycle.close;
+    vi.spyOn(lifecycle, 'close').mockImplementation(async (crew) => {
+      held.crew = crew;
+      throw new Error('Some runs did not stop in time.');
+    });
+    const acquire = boardLease.acquireBoardLease;
+    vi.spyOn(boardLease, 'acquireBoardLease').mockImplementation(async (...args) => {
+      const lease = await acquire(...args);
+      held.lease ??= lease;
+      return lease;
+    });
+    // The test process lets go of what a real process would keep until it exits.
+    return async () => {
+      await close(held.crew!);
+      held.lease!.release();
+    };
+  };
+
+  it('a failed start whose board cannot close keeps the lease and its own lock', async () => {
+    const daemon = await options();
+    const exit = failWithBoardOpen();
+    await expect(server.createDaemon(daemon)).rejects.toThrow('Fixture startup failure.');
+    expect(await leaseFree(daemon.directory)).toBe(false);
+    expect(boardClosed(daemon.directory)).toBe(false);
+    expect(await lockReleased(daemon.directory)).toBe(false);
+    await exit();
+  });
+
+  it('the command line keeps its lock when a failed start cannot close the board', async () => {
+    const { directory, argv } = await workspace();
+    const exit = failWithBoardOpen();
+    const process = fakeProcess();
+    await runDaemon(argv, process.host);
+    expect(await process.exited).toBe(1);
+    expect(await lockReleased(directory)).toBe(false);
+    expect(boardClosed(directory)).toBe(false);
+    await exit();
+  });
 });
 
 describe('a board lost after preparation', () => {
