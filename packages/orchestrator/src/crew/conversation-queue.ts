@@ -351,11 +351,17 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
         )
           continue;
         const rewriteCardId = isExternalRewritePart(current, delivery.roleId) ? item.cardId : null;
-        if (
-          rewriteCardId &&
-          skipSupersededRewritePart(context, current, rewriteCardId, delivery.roleId)
-        )
-          continue;
+        // A storage fault in the packet history fails this delivery alone; other lanes continue.
+        const supersededRewrite = () => {
+          if (!rewriteCardId) return false;
+          try {
+            return skipSupersededRewritePart(context, current, rewriteCardId, delivery.roleId);
+          } catch (error) {
+            failDelivery(context, current.id, delivery.roleId, queue.id, error, 'queued');
+            return true;
+          }
+        };
+        if (supersededRewrite()) continue;
         const deepRequest =
           current.deepReviewRequest ??
           (current.boardAction === 'deep-review' ? { cardId: item.cardId! } : undefined);
@@ -422,11 +428,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           drainAgain.add(context);
           continue;
         }
-        if (
-          rewriteCardId &&
-          skipSupersededRewritePart(context, current, rewriteCardId, delivery.roleId)
-        )
-          continue;
+        if (supersededRewrite()) continue;
         patchQueue(context, queue.id, { reason: '' });
         // Reserve delivery before setup awaits; another drain cannot duplicate it.
         delivery.status = 'running';
@@ -534,18 +536,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
               current.deepReviewRequest.resumeId,
               error instanceof Error ? error.message : 'Continuation failed.',
             );
-          const latest = context.board.get<ChatRequest>('chat_request', current.id);
-          const entry = latest.deliveries.find((entry) => entry.roleId === role.id)!;
-          if (entry.status === 'running') {
-            entry.status = 'failed';
-            entry.error = error instanceof Error ? error.message : 'Could not start the turn.';
-            patchQueue(context, queue.id, {
-              paused: true,
-              pauseKind: 'failed',
-              reason: entry.error,
-            });
-            saveRequest(context, latest);
-          }
+          failDelivery(context, current.id, role.id, queue.id, error, 'running');
         }
       }
     }
@@ -559,6 +550,27 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
     }
   }
 };
+/**
+ * Stops one delivery that could not start, keeping why, and pauses its lane with that reason. A
+ * queued delivery never ran, so its lifecycle stops it as paused rather than failed.
+ */
+const failDelivery = (
+  context: CrewContext,
+  requestId: string,
+  roleId: string,
+  queueId: string,
+  error: unknown,
+  from: 'queued' | 'running',
+): void => {
+  const latest = context.board.get<ChatRequest>('chat_request', requestId);
+  const entry = latest.deliveries.find((entry) => entry.roleId === roleId);
+  if (entry?.status !== from) return;
+  entry.status = from === 'running' ? 'failed' : 'paused';
+  entry.error = error instanceof Error ? error.message : 'Could not start the turn.';
+  patchQueue(context, queueId, { paused: true, pauseKind: 'failed', reason: entry.error });
+  saveRequest(context, latest);
+};
+
 const skipSupersededRewritePart = (
   context: CrewContext,
   request: ChatRequest,

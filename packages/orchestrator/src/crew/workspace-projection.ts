@@ -9,6 +9,7 @@ import {
 } from '@pitchcrew/core';
 import {
   BoardStorageError,
+  blobRefSql,
   decodeStoredEvent,
   fixedRead,
   type BlobCache,
@@ -135,7 +136,8 @@ const blankPacketBodies = (event: BoardEvent): BoardEvent => {
 /**
  * Recent activity keeps the event envelope and milestones; large source and turn bodies live in
  * detail views. Run and card sub-documents may be stored as blobs: the SQL never reads inside a
- * card's packet or assessments, and a run's model comes from its stored role.
+ * card's packet or assessments, and a run's model comes from its stored role: only a run whose
+ * role is exactly a marker (`isBlobRef`, shared as `blobRefSql`) joins its stored data.
  */
 export const workspaceEvents = (board: Board, deferDetails = false): BoardEvent[] => {
   // Deferred: whole assessments and brief stay out; packet bodies are blanked after decoding.
@@ -165,10 +167,13 @@ export const workspaceEvents = (board: Board, deferDetails = false): BoardEvent[
            THEN json_remove(e.json,'$.data.page','$.data.uploadContent','$.data.uploadPreview')
          ${deferDetails ? compactBodies : ''}
          ELSE e.json END AS json,
-         json_type(e.json,'$.data.configuration.role.blob') = 'text' AND role.digest IS NULL AS missingRole
-       FROM events e
-       LEFT JOIN blobs role ON role.digest = json_extract(e.json,'$.data.configuration.role.blob')
-       ORDER BY e.id DESC LIMIT 100`,
+         e.roleDigest IS NOT NULL AND role.digest IS NULL AS missingRole
+       FROM (SELECT id, json, CASE WHEN json_extract(json,'$.kind')='run'
+           AND ${blobRefSql('events.json', '$.data.configuration.role')}
+           THEN json_extract(json,'$.data.configuration.role.blob') END AS roleDigest
+         FROM events ORDER BY id DESC LIMIT 100) e
+       LEFT JOIN blobs role ON role.digest = e.roleDigest
+       ORDER BY e.id DESC`,
     )
     .all() as { id: number; json: string; missingRole: number | null }[];
   const cache: BlobCache = new Map();

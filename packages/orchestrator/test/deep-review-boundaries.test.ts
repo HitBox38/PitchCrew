@@ -178,12 +178,18 @@ it('deduplicates a native chat tool retry and ties its cancellation root to the 
   vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) =>
     context.role.workflow === 'writer' ? original(context) : passing(),
   );
-  let ids: string[] = [];
+  daemon.service.saveSkill({
+    name: 'Fictional review habit',
+    content: 'Name the evidence behind each claim.',
+    scope: 'all',
+    roleIds: [],
+  });
+  let runs: Run[] = [];
   vi.spyOn(adapters.demo, 'chat').mockImplementation(async (context) => {
     const token = context.mcp.env.PITCHCREW_RUN_TOKEN!;
     const first = await daemon.service.agentCall(token, 'start_deep_review', {});
     const second = await daemon.service.agentCall(token, 'start_deep_review', {});
-    ids = [(first.run as Run).id, (second.run as Run).id];
+    runs = [first.run as Run, second.run as Run];
     return { reply: 'Started the requested managed review.' };
   });
   const conversation = daemon.service.createConversation({
@@ -198,8 +204,13 @@ it('deduplicates a native chat tool retry and ties its cancellation root to the 
     request,
     () => daemon.service.board.list<DeepReview>('deep_review')[0]?.status === 'completed',
   );
-  expect(ids).toHaveLength(2);
-  expect(ids[0]).toBe(ids[1]);
+  expect(runs).toHaveLength(2);
+  expect(runs[0]!.id).toBe(runs[1]!.id);
+  // The repeat reads the stored run, whose launch skills are a marker; both return the snapshot.
+  expect(runs[0]!.configuration?.skills).toEqual(
+    expect.arrayContaining([expect.objectContaining({ name: 'Fictional review habit' })]),
+  );
+  expect(runs[1]!.configuration?.skills).toEqual(runs[0]!.configuration?.skills);
   expect(daemon.service.board.list<DeepReview>('deep_review')).toHaveLength(1);
 });
 it('schedules all user-requested perspectives, including more than concurrent capacity, before parent synthesis', async () => {

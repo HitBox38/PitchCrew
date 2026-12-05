@@ -614,3 +614,55 @@ it.each(['tags', 'source', 'delete'] as const)(
     ).toContain('This application changed');
   },
 );
+
+it('stops a queued rewrite whose packet history lost its stored data and runs another job', async () => {
+  const { daemon, request, card } = await draftedCard();
+  const { board } = daemon.service;
+  const turns = heldChat();
+  // The job's history now refers to stored packet data the board does not hold.
+  board.db.prepare('INSERT INTO events(json) VALUES (?)').run(
+    JSON.stringify({
+      id: 0,
+      version: 45,
+      kind: 'card',
+      entityId: card.id,
+      data: { ...board.get<Card>('card', card.id), packet: { blob: 'c'.repeat(64) } },
+      actor: 'writer',
+      message: 'Fixture',
+      createdAt: new Date().toISOString(),
+    }),
+  );
+  const thread = daemon.service.createConversation({
+    title: 'Application work',
+    participants: ['writer'],
+    cardId: card.id,
+  });
+  const rewrite = (
+    await daemon.service.externalCall('send_message', {
+      conversationId: thread.id,
+      content: '@writer This is part 1 of 2 of the full rewrite.\n\nFirst part.',
+    })
+  ).request as ChatRequest;
+  const other = daemon.service.createCard({ company: 'Badger Works', title: 'Engineer' });
+  const otherThread = daemon.service.createConversation({
+    title: 'Other job',
+    participants: ['writer'],
+    cardId: other.id,
+  });
+  await request(`/conversations/${otherThread.id}/messages`, 'POST', {
+    content: 'Summarize this job.',
+  });
+  await expect
+    .poll(() => board.get<ChatRequest>('chat_request', rewrite.id).deliveries[0])
+    .toMatchObject({ status: 'paused', error: expect.stringContaining('missing the stored data') });
+  expect(
+    board.list<WorkQueue>('work_queue').find((queue) => queue.cardId === card.id),
+  ).toMatchObject({
+    paused: true,
+    pauseKind: 'failed',
+    reason: expect.stringContaining('stored data'),
+  });
+  await vi.waitFor(() => expect(turns).toHaveLength(1));
+  expect(turns[0]!.context.request).toContain('Summarize this job.');
+  turns[0]!.complete();
+});

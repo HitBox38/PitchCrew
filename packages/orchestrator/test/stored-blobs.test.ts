@@ -223,21 +223,36 @@ describe.each([
   });
 });
 
-it('reports a missing stored role instead of falling back to the run model', () => {
+it('reports a missing stored role only for an exact marker on a run', () => {
   const board = open();
-  const marker = { blob: 'd'.repeat(64) };
-  board.db.prepare('INSERT INTO events(json) VALUES (?)').run(
-    JSON.stringify({
-      id: 0,
-      version: 45,
-      kind: 'run',
-      entityId: 'run-x',
-      data: { ...run({ id: 'run-x', model: 'run-model' }), configuration: { role: marker } },
-      actor: 'writer',
-      message: 'Fixture',
-      createdAt: '',
-    }),
-  );
+  const insert = (kind: string, id: string, data: object) =>
+    board.db.prepare('INSERT INTO events(json) VALUES (?)').run(
+      JSON.stringify({
+        id: 0,
+        version: 45,
+        kind,
+        entityId: id,
+        data: { id, ...data },
+        actor: 'writer',
+        message: 'Fixture',
+        createdAt: '',
+      }),
+    );
+  const unknown = 'd'.repeat(64);
+  // An inline role with extra metadata that happens to hold a text `blob`, and another kind.
+  insert('run', 'run-inline', {
+    ...run({ id: 'run-inline', model: 'run-model' }),
+    configuration: { role: { ...role({ model: 'inline-model' }), blob: unknown } },
+  });
+  insert('task', 'task-x', { status: 'queued', configuration: { role: { blob: unknown } } });
+  for (const deferred of [false, true])
+    expect(
+      workspaceEvents(board, deferred).find((event) => event.entityId === 'run-inline')?.data,
+    ).toMatchObject({ model: 'inline-model' });
+  insert('run', 'run-x', {
+    ...run({ id: 'run-x', model: 'run-model' }),
+    configuration: { role: { blob: unknown } },
+  });
   expect(() => workspaceEvents(board, true)).toThrow(BoardStorageError);
   expect(() => workspaceEvents(board, false)).toThrow('data.configuration.role');
 });
