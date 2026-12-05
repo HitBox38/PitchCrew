@@ -3,6 +3,7 @@ import { ConnectedAccounts } from '@/ConnectorSettings/components/ConnectedAccou
 import { EffectiveAccess } from '@/ConnectorSettings/components/EffectiveAccess.tsx';
 import { useConnectorSettings } from '@/ConnectorSettings/hooks/useConnectorSettings.ts';
 import type { ConnectorSettingsProps } from '@/ConnectorSettings/types.ts';
+import { Button } from '@pitchcrew/design-system/button';
 import { ExternalLink } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import { SettingsSection } from '@/SettingsPage/components/SettingsSection.tsx';
@@ -26,9 +27,21 @@ export const ConnectorSettings = (props: ConnectorSettingsProps) => {
         {authorizationUrl && google?.pending ? (
           <output className="settings-callout">
             <span>Finish Google sign-in in your browser. This link expires after ten minutes.</span>
-            <a className="button small" href={authorizationUrl} target="_blank" rel="noreferrer">
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={
+                <a
+                  href={authorizationUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Continue with Google"
+                />
+              }
+            >
               <ExternalLink size={14} aria-hidden="true" /> Continue with Google
-            </a>
+            </Button>
           </output>
         ) : null}
       </SettingsSection>

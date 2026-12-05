@@ -32,7 +32,12 @@ export const UpdateSettings = () => {
           disabled={loading || info?.status === 'disabled'}
           onClick={() => void check()}
         >
-          <RefreshCw size={15} aria-hidden="true" /> {loading ? 'Checking…' : 'Check for updates'}
+          <RefreshCw
+            size={14}
+            aria-hidden="true"
+            className={loading ? 'animate-spin motion-reduce:animate-none' : ''}
+          />{' '}
+          {loading ? 'Checking…' : 'Check for updates'}
         </Button>
       }
     >

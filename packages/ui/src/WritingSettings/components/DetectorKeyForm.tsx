@@ -28,7 +28,7 @@ export const DetectorKeyForm = ({
     void save(key.trim(), email.trim()).catch(() => {});
   };
   return (
-    <form className="settings-form detector-key-form" onSubmit={submit}>
+    <form className="form settings-form detector-key-form" onSubmit={submit}>
       {entry.secondary ? (
         <label>
           {entry.secondary}

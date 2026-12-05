@@ -12,7 +12,7 @@ export const IntroductionSetting = () => {
       </span>
       <Button
         id="show-introduction"
-        variant="ghost"
+        variant="outline"
         size="sm"
         disabled={working}
         onClick={() => void save('welcome', 0)}

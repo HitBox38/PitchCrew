@@ -27,6 +27,7 @@ export const RuntimeDetails = ({
         <Button
           variant="outline"
           size="sm"
+          className="justify-self-start"
           disabled={working || running}
           onClick={() =>
             act(`/runtimes/${runtime.id}/limit/clear`, 'POST', {}, 'Runtime limit cleared')
@@ -75,7 +76,7 @@ export const RuntimeDetails = ({
         </Button>
       ) : null}
       {update?.manualCommand && !failed ? (
-        <SourceBlock value={update.manualCommand} label="Manual update command" />
+        <SourceBlock value={update.manualCommand} label="Manual update command" className="my-0" />
       ) : null}
     </div>
   );

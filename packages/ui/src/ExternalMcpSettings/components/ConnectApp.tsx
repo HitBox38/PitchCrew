@@ -32,6 +32,7 @@ export const ConnectApp = ({ info }: { info: ExternalMcpInfo }) => {
       <SourceBlock
         label="Pitchcrew MCP configuration"
         value={externalConfiguration(info.configuration, format)}
+        className="my-0"
         contentClassName="max-h-40"
         copyLabel="Copy configuration"
       />

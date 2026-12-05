@@ -15,19 +15,25 @@ export const VerifyConnection = ({
   refresh: () => void;
 }) =>
   info.enabled ? (
-    <>
+    <div className="external-mcp-step-body">
       <p className="quiet">
         Send this in your other app. It reads your workspace without starting crew work.
       </p>
       <SourceBlock
         label="Connection check prompt"
         copyLabel="Copy prompt"
+        className="my-0"
         value="Use Pitchcrew to read my workspace status with pitchcrew_status. Do not make any changes or send crew messages."
       />
       <div className="settings-callout external-mcp-verification">
         <ConnectionEvidence info={info} />
         <Button variant="outline" size="sm" disabled={busy} onClick={refresh}>
-          <RefreshCw size={14} aria-hidden="true" /> Check for requests
+          <RefreshCw
+            size={14}
+            aria-hidden="true"
+            className={busy ? 'animate-spin motion-reduce:animate-none' : ''}
+          />{' '}
+          Check for requests
         </Button>
       </div>
       <p className="quiet">
@@ -41,7 +47,7 @@ export const VerifyConnection = ({
           or reinstalled Pitchcrew, copy a fresh configuration.
         </p>
       </AccordionSection>
-    </>
+    </div>
   ) : (
     <p className="quiet">
       After connecting, test a read-only request here before asking your crew to work.

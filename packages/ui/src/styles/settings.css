@@ -258,6 +258,12 @@
   font-size: var(--text-label);
   font-weight: 600;
 }
+.settings-list-row h4,
+.settings-runtime-details h4 {
+  margin: 0;
+  color: var(--ink);
+  font: 600 14px/20px var(--font-sans);
+}
 .settings-section > .info-note,
 .settings-section > output.info-note {
   margin: 0;
@@ -414,7 +420,7 @@
 .settings-preview-board i:nth-child(2) {
   height: 28px;
 }
-.settings-theme-system .settings-preview-board i:last-child {
+.settings-theme-system .settings-preview-board i:nth-child(n + 2) {
   background: #303136;
 }
 .settings-theme-check {
@@ -505,6 +511,13 @@
   min-height: 72px;
   padding: 14px 16px;
   scroll-margin-block: 20px;
+}
+.settings-list-row.settings-disclosure {
+  min-height: 48px;
+  padding-block: 6px;
+}
+.settings-list-row.settings-disclosure > [data-open] {
+  padding-bottom: 8px;
 }
 :is(.settings-list-row, .settings-runtime) + :is(.settings-list-row, .settings-runtime) {
   border-top: 1px solid var(--border);
@@ -645,10 +658,12 @@
   background: var(--rose-soft);
   color: var(--error-ink);
 }
+.settings-runtime-operation[data-failed] .quiet {
+  color: var(--error-ink);
+}
 .settings-runtime-details {
   display: grid;
   gap: 14px;
-  margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
   font-size: var(--text-label);
@@ -705,8 +720,7 @@
 }
 .settings-config {
   display: grid;
-  gap: 4px;
-  padding-top: 8px;
+  gap: 10px;
 }
 .external-mcp-steps {
   display: grid;
@@ -723,11 +737,15 @@
   color: var(--muted);
   font-size: var(--text-label);
 }
-.external-mcp-steps h4 {
-  margin-bottom: 8px;
+.external-mcp-steps > li > h4 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font: 600 14px/20px var(--font-sans);
 }
-.external-mcp-steps .settings-preferences {
-  padding-inline: 0;
+.external-mcp-step-body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
 }
 .external-mcp-verification > output {
   flex: 1 1 220px;
@@ -791,6 +809,19 @@
 .settings-form :is(input:not([type='checkbox']), textarea) {
   background: var(--surface);
 }
+.settings-form [data-slot='checkbox']:not([data-checked]) {
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    var(--clay-sunken);
+}
+.settings-list-row > .settings-form {
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
 .settings-form .settings-callout {
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border);
@@ -831,6 +862,9 @@
   justify-items: start;
   gap: 8px;
 }
+.settings-proposal .settings-row-actions {
+  margin-left: 0;
+}
 .settings-evidence {
   display: grid;
   gap: 8px;
@@ -844,7 +878,7 @@
 }
 .packet-rules-intro {
   display: grid;
-  gap: 8px;
+  gap: 12px;
 }
 .packet-rules-form {
   display: flex;
@@ -876,6 +910,9 @@
 }
 .packet-rules-list > .quiet {
   padding: 6px 8px;
+}
+.packet-rules-list > .field {
+  padding: 6px 6px 0;
 }
 .packet-rule-row {
   display: grid;
@@ -969,6 +1006,16 @@
   z-index: 1;
   margin-top: 20px;
   border-radius: 12px 12px 0 0;
+  box-shadow:
+    0 -4px 16px var(--shade-soft),
+    0 0 0 1px var(--border);
+}
+.packet-rules-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 .packet-rules-actions > .ui-footer-note[data-problem] {
   color: var(--error-ink);
@@ -1044,6 +1091,11 @@
   :is(.settings-list-row, .settings-runtime) {
     padding: 12px;
   }
+  .settings-list
+    > :is(.settings-list-row, .settings-runtime)
+    + :is(.settings-list-row, .settings-runtime)::after {
+    inset-inline: 12px;
+  }
   .settings-row-actions {
     margin-left: 0;
   }
@@ -1065,9 +1117,6 @@
   }
   .settings-content .checkbox-label {
     min-height: 44px;
-  }
-  .packet-rules-actions > button[type='submit'] {
-    margin-left: auto;
   }
   .settings-content button[data-size^='icon'] {
     min-width: 44px;
@@ -1128,8 +1177,9 @@
   content: '';
 }
 .settings-preferences .settings-link-row {
-  margin-inline: 0;
-  padding-inline: 0;
+  margin-inline: -10px;
+  padding-inline: 10px;
+  border-radius: 8px;
 }
 .settings-preferences .settings-link-row + .settings-link-row {
   border-top-color: var(--border);

@@ -26,7 +26,12 @@ export const RemoteConnection = ({
       <output className="settings-callout">Creating your temporary address…</output>
     ) : null}
     {info.state === 'ready' && info.url ? (
-      <SourceBlock label="Remote MCP address" value={info.url} copyLabel="Copy address" />
+      <SourceBlock
+        label="Remote MCP address"
+        value={info.url}
+        copyLabel="Copy address"
+        className="my-0"
+      />
     ) : null}
     {!info.tunnelAvailable && info.state !== 'ready' ? (
       <p className="quiet">
