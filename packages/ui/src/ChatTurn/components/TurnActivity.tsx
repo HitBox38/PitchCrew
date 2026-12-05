@@ -6,9 +6,11 @@ import { activityPreview, activitySummary, blockedSteps } from '../activity-summ
 import { TurnActivityTrigger } from './TurnActivityTrigger.tsx';
 import { useRunWait } from '../hooks/useRunWait.ts';
 
-/** One disclosure per turn; completed operational chatter yields to the answer. */
-export const TurnActivity = ({ run }: { run: Run }) => {
-  const [open, setOpen] = useState(false);
+/** One disclosure per turn; live turns stream open and settle collapsed behind their summary. */
+export const TurnActivity = ({ run, replying = false }: { run: Run; replying?: boolean }) => {
+  const active = run.status === 'running';
+  const [preference, setPreference] = useState<{ active: boolean; open: boolean } | null>(null);
+  const open = preference?.active === active ? preference.open : active;
   const { approval, waiting, blocked } = useRunWait(run);
   const entries = run.activity ?? [];
   const summary = activitySummary(entries);
@@ -16,9 +18,13 @@ export const TurnActivity = ({ run }: { run: Run }) => {
   const waitingSteps = blockedSteps(entries, blocked);
   const preview = activityPreview(run, waiting, approval ? waitingSteps : undefined);
   return (
-    <div className="chat-turn-body ml-7.5" data-active={run.status === 'running' || undefined}>
-      <Collapsible open={open} onOpenChange={setOpen} className="chat-turn-activity">
-        <TurnActivityTrigger run={run} open={open} />
+    <div className="chat-turn-body ml-7.5" data-active={active || undefined}>
+      <Collapsible
+        open={open}
+        onOpenChange={(next) => setPreference({ active, open: next })}
+        className="chat-turn-activity"
+      >
+        <TurnActivityTrigger run={run} open={open} replying={replying} />
         <CollapsibleContent className="chat-turn-log">
           <ActivityEntries entries={entries} waiting={waitingSteps} />
           {run.activityTruncated ? (

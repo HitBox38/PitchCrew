@@ -192,4 +192,27 @@ it('keeps what the reader has seen on the latest page', () => {
   expect(ids(['a', 'b'], ['x', 'y'], true)).toEqual(['x', 'y']);
   const same = shown.map((entry) => entry);
   expect(keepShownItems(shown, same, true)).toBe(same);
+  // A withdrawn streaming preview from a still-running turn leaves immediately instead of
+  // lingering as a finalized reply, while a settled turn's reply stays until refetch.
+  const activePreview = {
+    kind: 'message' as const,
+    id: 'preview',
+    createdAt: '2026-10-17T00:00:01.000Z',
+    message: { ...message('preview'), runId: 'live-run' },
+  };
+  const settledReply = {
+    kind: 'message' as const,
+    id: 'settled',
+    createdAt: '2026-10-17T00:00:02.000Z',
+    message: { ...message('settled'), runId: 'done-run' },
+  };
+  const anchor = item('user');
+  expect(
+    keepShownItems(
+      [anchor, activePreview, settledReply],
+      [anchor],
+      true,
+      new Set(['live-run']),
+    ).map((entry) => entry.id),
+  ).toEqual(['user', 'settled']);
 });

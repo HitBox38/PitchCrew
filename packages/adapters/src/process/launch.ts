@@ -186,5 +186,6 @@ export const runCliText = async (
     if (timedOut) return;
     child.stdin.end(prompt);
     context.onMessage('Agent started. Preparing a reply…');
+    context.onPhase?.('Starting runtime…');
   });
 };

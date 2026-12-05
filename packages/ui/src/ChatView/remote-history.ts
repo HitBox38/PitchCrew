@@ -56,12 +56,15 @@ export const liveHistoryItems = (
  * until the reader navigates, so the window dropping its oldest entry (or a refetched page drawing
  * the cut differently) never shifts the transcript. Until the next saved page arrives
  * (`untilRefetch`), entries that leave the live data stay too: a finished reply leaves the stream,
- * and a finished turn the live runs, before the refetched page brings their saved copies.
+ * and a finished turn the live runs, before the refetched page brings their saved copies. A partial
+ * preview withdrawn by a still-running turn (e.g. before a tool call) leaves immediately instead of
+ * lingering as if finalized.
  */
 export const keepShownItems = (
   shown: TranscriptItem[],
   items: TranscriptItem[],
   untilRefetch: boolean,
+  activeRunIds?: ReadonlySet<string>,
 ) => {
   const ids = new Set(items.map((item) => item.id));
   if (!shown.some((item) => ids.has(item.id))) return items;
@@ -70,7 +73,9 @@ export const keepShownItems = (
   let next = 0;
   for (const item of shown) {
     if (!ids.has(item.id)) {
-      if (untilRefetch || !placed.size) result.push(item);
+      const withdrawnPreview =
+        item.kind === 'message' && !!item.message.runId && !!activeRunIds?.has(item.message.runId);
+      if (!withdrawnPreview && (untilRefetch || !placed.size)) result.push(item);
       continue;
     }
     while (next < items.length && !placed.has(item.id)) {

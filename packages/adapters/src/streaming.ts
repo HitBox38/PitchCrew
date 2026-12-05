@@ -1,7 +1,12 @@
 import { activityStream, showsActivity } from './activity/index.ts';
 import { nativeToolParsers } from './activity/parsers.ts';
-import { runtimeDirectory } from './activity/native-tools.ts';
-import type { ChatContext, RunContext } from '@pitchcrew/core';
+import { asRecord, asString, runtimeDirectory } from './activity/native-tools.ts';
+import {
+  crewActionForTool,
+  crewToolLabelsFor,
+  type ChatContext,
+  type RunContext,
+} from '@pitchcrew/core';
 
 // Decode only the reply string in the structured chat answer. Never display JSON,
 // reasoning, tool arguments/results or incomplete escape sequences in the chat.
@@ -56,6 +61,21 @@ const textParts = (content: unknown): string => {
     .join('');
 };
 
+const crewToolPhase = (tool: string) =>
+  `${crewToolLabelsFor(crewActionForTool(tool) ?? '').running}…`;
+
+const antigravityPitchcrewTool = (step: Record<string, unknown>) => {
+  const info = asRecord(step.tool_info);
+  const name = asString(step.tool_name) ?? asString(info?.name);
+  if (!name) return undefined;
+  if (name.startsWith('mcp_pitchcrew_')) return name.slice('mcp_pitchcrew_'.length);
+  if (name === 'call_mcp_tool') {
+    const args = asRecord(info?.parameters);
+    if (asString(args?.ServerName) === 'pitchcrew') return asString(args?.ToolName);
+  }
+  return undefined;
+};
+
 // Native protocol handling belongs to adapters. Final result extraction remains
 // separate so a preview can never turn an incomplete/failed run into success.
 export const chatEventStream = (
@@ -65,6 +85,9 @@ export const chatEventStream = (
 ) => {
   const preview = replyPreview(context);
   const activity = activityStream(context, secrets);
+  const phase = (text: string) => {
+    if ('messages' in context && !context.signal.aborted) context.onPhase?.(text);
+  };
   // Chat turns and deep-review stages show the runtime's own tool calls as steps; other runs read
   // them only when they report failed calls for diagnostics.
   const tools =
@@ -105,20 +128,42 @@ export const chatEventStream = (
         (context.role.runtime === 'copilot-cli' && event.agentId)
       )
         return forwardTools();
-      const item = event.item as { type?: string } | undefined;
+      const item = event.item as { type?: string; server?: string; tool?: string } | undefined;
       const nested = event.event as
         | { delta?: { type?: string }; content_block?: { type?: string }; type?: string }
         | undefined;
+      const part = asRecord(event.part);
+      const stepUpdate = event.event === 'step_update' ? asRecord(event.step_update) : undefined;
+      const assistantEvent = asRecord(event.assistantMessageEvent);
+      const stepType = asString(stepUpdate?.step_type);
+      const antigravityThinking =
+        stepType === 'thinking' || stepType === 'thought' || stepType === 'planner_thought';
+      const piRuntime = context.role.runtime === 'pi' || context.role.runtime === 'oh-my-pi';
+      const piThinking =
+        assistantEvent?.type === 'thinking_start' || assistantEvent?.type === 'thinking_delta';
       if (
         item?.type === 'reasoning' ||
         nested?.delta?.type === 'thinking_delta' ||
         nested?.content_block?.type === 'thinking' ||
         event.type === 'assistant.reasoning_delta' ||
         event.type === 'thought' ||
-        (Array.isArray(message?.content) &&
-          message.content.some((part) => part?.type === 'thinking'))
-      )
+        event.type === 'thinking' ||
+        event.type === 'reasoning' ||
+        part?.type === 'reasoning' ||
+        antigravityThinking ||
+        piThinking ||
+        (!piRuntime &&
+          Array.isArray(message?.content) &&
+          message.content.some((block) => block?.type === 'thinking'))
+      ) {
         activity.thinking();
+        if (
+          (item?.type === 'reasoning' && event.type === 'item.completed') ||
+          (antigravityThinking && asString(stepUpdate?.state) === 'DONE')
+        )
+          activity.endThinking();
+      }
+      if (assistantEvent?.type === 'thinking_end') activity.endThinking();
       forwardTools();
       if (
         ['tool_use', 'tool_call', 'tool.execution_start', 'tool_execution_start'].includes(
@@ -131,17 +176,37 @@ export const chatEventStream = (
       switch (context.role.runtime) {
         case 'claude-code': {
           if (event.parent_tool_use_id) return;
+          if (event.type === 'system' && event.subtype === 'init')
+            phase('Connected. Waiting for response…');
+          if (
+            event.type === 'user' &&
+            Array.isArray(message?.content) &&
+            message.content.some((block) => block?.type === 'tool_result')
+          )
+            phase('Waiting for response…');
           const stream = event.event as
             | {
                 type?: string;
                 delta?: { type?: string; text?: string };
-                content_block?: { type?: string };
+                content_block?: { type?: string; name?: string };
               }
             | undefined;
           if (event.type === 'stream_event') {
-            if (stream?.type === 'message_start') replace('');
-            if (stream?.type === 'content_block_start' && stream.content_block?.type === 'tool_use')
+            if (stream?.type === 'message_start') {
               replace('');
+              phase('Waiting for response…');
+            }
+            if (
+              stream?.type === 'content_block_start' &&
+              stream.content_block?.type === 'tool_use'
+            ) {
+              replace('');
+              const name = asString(stream.content_block.name);
+              const pitchcrew = name?.startsWith('mcp__pitchcrew__')
+                ? name.slice('mcp__pitchcrew__'.length)
+                : undefined;
+              phase(pitchcrew ? crewToolPhase(pitchcrew) : 'Preparing tool call…');
+            }
             if (
               stream?.type === 'content_block_delta' &&
               stream.delta?.type === 'text_delta' &&
@@ -152,32 +217,60 @@ export const chatEventStream = (
           break;
         }
         case 'codex': {
-          const item = event.item as { id?: string; type?: string; text?: string } | undefined;
+          if (event.type === 'thread.started') phase('Connected. Starting turn…');
+          if (event.type === 'turn.started') phase('Thinking…');
+          const codexItem = event.item as
+            | { id?: string; type?: string; text?: string; server?: string; tool?: string }
+            | undefined;
+          if (
+            event.type === 'item.started' &&
+            codexItem?.type === 'mcp_tool_call' &&
+            codexItem.server === 'pitchcrew' &&
+            typeof codexItem.tool === 'string'
+          )
+            phase(crewToolPhase(codexItem.tool));
+          if (
+            event.type === 'item.completed' &&
+            codexItem?.type === 'mcp_tool_call' &&
+            codexItem.server === 'pitchcrew'
+          )
+            phase('Waiting for response…');
           if (
             ['item.started', 'item.updated', 'item.completed'].includes(String(event.type)) &&
-            item?.type === 'agent_message' &&
-            typeof item.text === 'string'
+            codexItem?.type === 'agent_message' &&
+            typeof codexItem.text === 'string'
           ) {
-            if (item.id !== itemId) {
-              itemId = item.id;
+            if (codexItem.id !== itemId) {
+              itemId = codexItem.id;
               replace('');
             }
-            replace(item.text);
+            replace(codexItem.text);
           }
           break;
         }
         case 'antigravity-cli': {
-          if (event.event !== 'step_update') break;
-          const step = event.step_update as { step_type?: string; text_delta?: string } | undefined;
-          if (step?.step_type === 'tool') {
+          if (event.event === 'init') {
+            phase('Connected. Waiting for response…');
+            break;
+          }
+          if (!stepUpdate) break;
+          if (stepType === 'user_input') phase('Thinking…');
+          if (stepType === 'tool') {
             activity.boundary();
             replace('');
+            if (asString(stepUpdate.state) === 'DONE') phase('Waiting for response…');
+            else {
+              const pitchcrew = antigravityPitchcrewTool(stepUpdate);
+              if (pitchcrew) phase(crewToolPhase(pitchcrew));
+            }
           }
-          if (step?.step_type === 'agent_response' && typeof step.text_delta === 'string')
-            append(step.text_delta);
+          if (stepType === 'agent_response' && typeof stepUpdate.text_delta === 'string')
+            append(stepUpdate.text_delta);
           break;
         }
         case 'copilot-cli':
+          if (event.type === 'assistant.turn_start') phase('Thinking…');
+          if (event.type === 'tool.execution_complete') phase('Waiting for response…');
           if (event.type === 'tool.execution_start') replace('');
           if (
             event.type === 'assistant.message_delta' &&
@@ -201,25 +294,38 @@ export const chatEventStream = (
             replace(data.content);
           break;
         case 'goose':
+          if (
+            event.type === 'message' &&
+            message?.role === 'user' &&
+            Array.isArray(message.content) &&
+            message.content.some((block) => block?.type === 'toolResponse')
+          )
+            phase('Waiting for response…');
           if (event.type === 'message' && message?.role === 'assistant') {
             if (
               Array.isArray(message.content) &&
-              message.content.some((part) => part?.type === 'toolRequest')
+              message.content.some((block) => block?.type === 'toolRequest')
             )
               replace('');
             else append(textParts(message.content));
           }
           break;
         case 'hermes':
+          if (event.type === 'turn_start' || event.type === 'start') phase('Thinking…');
+          if (event.type === 'tool_result') phase('Waiting for response…');
           if (event.type === 'tool_use') replace('');
           if (event.type === 'text' && typeof event.text === 'string') append(event.text);
           break;
         case 'grok':
+          if (event.type === 'start' || event.type === 'turn_start') phase('Thinking…');
+          if (event.type === 'tool_result') phase('Waiting for response…');
           if (event.type === 'tool_call') replace('');
           if (event.type === 'text' && typeof event.data === 'string') append(event.data);
           break;
         case 'pi':
         case 'oh-my-pi':
+          if (event.type === 'turn_start' || event.type === 'agent_start') phase('Thinking…');
+          if (event.type === 'tool_execution_end') phase('Waiting for response…');
           if (event.type === 'message_start' || event.type === 'tool_execution_start') replace('');
           if (
             (event.type === 'message_update' || event.type === 'message_end') &&
@@ -228,10 +334,18 @@ export const chatEventStream = (
             replace(textParts(message.content));
           break;
         case 'opencode': {
-          const part = event.part as { type?: string; text?: string } | undefined;
-          if (event.type === 'tool_use') replace('');
-          if (event.type === 'text' && part?.type === 'text' && typeof part.text === 'string')
-            replace(part.text);
+          if (event.type === 'step_start') phase('Thinking…');
+          const textPart = event.part as { type?: string; text?: string } | undefined;
+          if (event.type === 'tool_use') {
+            replace('');
+            phase('Waiting for response…');
+          }
+          if (
+            event.type === 'text' &&
+            textPart?.type === 'text' &&
+            typeof textPart.text === 'string'
+          )
+            replace(textPart.text);
           break;
         }
       }

@@ -98,11 +98,14 @@ export const useConversationHistory = (props: MessageTranscriptProps) => {
     const previous = shown?.thread === thread ? shown : null;
     // A page fetched before the latest change cannot speak for what left the live data since.
     const untilRefetch = previous?.fetch === loaded?.fetch || loaded?.revision !== revision;
+    const activeRunIds = new Set(
+      data.runs.filter((run) => run.status === 'running').map((run) => run.id),
+    );
     current = {
       thread,
       fetch: loaded?.fetch,
       live,
-      items: keepShownItems(previous?.items ?? [], live, untilRefetch),
+      items: keepShownItems(previous?.items ?? [], live, untilRefetch, activeRunIds),
     };
     setShown(current);
   } else if (!live && shown) setShown(null);

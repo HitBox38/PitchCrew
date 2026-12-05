@@ -51,6 +51,7 @@ export const activityStream = (
         emit(thinking);
       }
     },
+    endThinking,
     boundary,
     /**
      * A normalized native tool call. A call that appears ends the current commentary or thinking:

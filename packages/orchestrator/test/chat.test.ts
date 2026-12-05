@@ -101,6 +101,12 @@ describe('agent conversations and crew actions', () => {
         content: 'Help me.',
       });
       await vi.waitFor(() => expect(turns).toHaveLength(1));
+      turns[0].context.onPhase!('Thinking…');
+      await vi.waitFor(() =>
+        expect(states.at(-1)?.activityRuns?.find((item) => item.id === root.id)?.message).toBe(
+          'Thinking…',
+        ),
+      );
       turns[0].context.onReply!('A partial reply');
       await vi.waitFor(() =>
         expect(states.at(-1)?.streamingMessages[0]?.content).toBe('A partial reply'),
