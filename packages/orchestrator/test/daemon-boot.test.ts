@@ -667,6 +667,37 @@ describe('board ownership', () => {
     expect(crewClose).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['succeeds', false],
+    ['fails too', true],
+  ])(
+    'an HTTP close failure still stops remote access, whose cleanup %s, before ownership goes',
+    async (_label, remoteFails) => {
+      const daemon = await options();
+      const Real = remoteMcp.RemoteMcpAccess;
+      let stops = 0;
+      vi.spyOn(remoteMcp, 'RemoteMcpAccess').mockImplementation(
+        class extends Real {
+          override stop = async () => {
+            stops++;
+            if (remoteFails) throw new Error('Fixture revocation failure.');
+            return this.info();
+          };
+        },
+      );
+      const started = await server.createDaemon(daemon);
+      vi.spyOn(started.app, 'close').mockRejectedValueOnce(
+        new Error('Fixture HTTP close failure.'),
+      );
+      await expect(started.close()).rejects.toThrow('Fixture HTTP close failure.');
+      expect(stops).toBe(1);
+      expect(await leaseFree(daemon.directory)).toBe(true);
+      expect(boardClosed(daemon.directory)).toBe(true);
+      expect(await lockReleased(daemon.directory)).toBe(true);
+      await started.close().catch(() => {});
+    },
+  );
+
   /** Startup fails after construction and the crew cannot close: its board stays open. */
   const failWithBoardOpen = () => {
     vi.spyOn(remoteMcp, 'RemoteMcpAccess').mockImplementation(fixtureFailure);

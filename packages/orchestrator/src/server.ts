@@ -199,18 +199,19 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
    * finished shutdown is shared by later calls.
    */
   let closing: Promise<void> | undefined;
+  const closeBoard = async () => {
+    if (boardClosed) return;
+    await service.close();
+    boardClosed = true;
+    lease.release();
+  };
+  // Each step runs even when an earlier one failed; the first failure is reported.
   const shutdown = () =>
     (closing ??= (async () => {
-      try {
-        await closeApp();
-        await stopRemoteMcp();
-      } finally {
-        if (!boardClosed) {
-          await service.close();
-          boardClosed = true;
-          lease.release();
-        }
-      }
+      const errors: unknown[] = [];
+      for (const step of [closeApp, stopRemoteMcp, closeBoard])
+        await step().catch((error: unknown) => errors.push(error));
+      if (errors.length) throw errors[0];
     })().catch((error: unknown) => {
       closing = undefined;
       throw error;
