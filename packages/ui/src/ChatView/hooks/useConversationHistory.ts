@@ -97,15 +97,26 @@ export const useConversationHistory = (props: MessageTranscriptProps) => {
   if (saved && live && (shown?.live !== live || shown.fetch !== loaded?.fetch)) {
     const previous = shown?.thread === thread ? shown : null;
     // A page fetched before the latest change cannot speak for what left the live data since.
-    const untilRefetch = previous?.fetch === loaded?.fetch || loaded?.revision !== revision;
-    const activeRunIds = new Set(
-      data.runs.filter((run) => run.status === 'running').map((run) => run.id),
-    );
+    const refetchPending = loaded?.revision !== revision;
+    const untilRefetch = previous?.fetch === loaded?.fetch || refetchPending;
+    // Only withdraw a partial preview cleared while no new saved revision is pending and the
+    // message is not already saved: at turn finish, `addMessage` saves the reply and bumps
+    // `revision` before the run flips to `completed`, so the reply stays until refetch lands.
+    const activeRunIds = refetchPending
+      ? undefined
+      : new Set(data.runs.filter((run) => run.status === 'running').map((run) => run.id));
+    const savedMessageIds = new Set(data.messages.map((message) => message.id));
     current = {
       thread,
       fetch: loaded?.fetch,
       live,
-      items: keepShownItems(previous?.items ?? [], live, untilRefetch, activeRunIds),
+      items: keepShownItems(
+        previous?.items ?? [],
+        live,
+        untilRefetch,
+        activeRunIds,
+        savedMessageIds,
+      ),
     };
     setShown(current);
   } else if (!live && shown) setShown(null);

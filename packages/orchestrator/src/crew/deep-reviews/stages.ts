@@ -168,10 +168,12 @@ const executeReviewStagePrepared = async (
             const current = context.board.get<Run>('run', run.id);
             if (current.status === 'running') {
               context.board.record('run', { ...current, message }, role.id, message);
-              if (message !== 'Agent started. Preparing a reply…')
+              if (message !== 'Agent started. Preparing a reply…') {
                 recordRunPhase(context, run.id, message);
-              else context.publishChat();
+                return;
+              }
             }
+            context.publishChat();
           },
           onPhase: (phase) => recordRunPhase(context, run.id, phase),
           onActivity: (activity) => recordRuntimeActivity(context, run.id, token, activity),

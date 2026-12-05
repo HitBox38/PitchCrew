@@ -193,12 +193,19 @@ it('keeps what the reader has seen on the latest page', () => {
   const same = shown.map((entry) => entry);
   expect(keepShownItems(shown, same, true)).toBe(same);
   // A withdrawn streaming preview from a still-running turn leaves immediately instead of
-  // lingering as a finalized reply, while a settled turn's reply stays until refetch.
+  // lingering as a finalized reply, while a saved reply (even before its run flips to completed)
+  // and a settled turn's reply stay until refetch.
   const activePreview = {
     kind: 'message' as const,
     id: 'preview',
     createdAt: '2026-10-17T00:00:01.000Z',
     message: { ...message('preview'), runId: 'live-run' },
+  };
+  const savedWhileFinishing = {
+    kind: 'message' as const,
+    id: 'finishing-reply',
+    createdAt: '2026-10-17T00:00:01.500Z',
+    message: { ...message('finishing-reply'), runId: 'finishing-run' },
   };
   const settledReply = {
     kind: 'message' as const,
@@ -209,10 +216,11 @@ it('keeps what the reader has seen on the latest page', () => {
   const anchor = item('user');
   expect(
     keepShownItems(
-      [anchor, activePreview, settledReply],
+      [anchor, activePreview, savedWhileFinishing, settledReply],
       [anchor],
       true,
-      new Set(['live-run']),
+      new Set(['live-run', 'finishing-run']),
+      new Set(['finishing-reply']),
     ).map((entry) => entry.id),
-  ).toEqual(['user', 'settled']);
+  ).toEqual(['user', 'finishing-reply', 'settled']);
 });

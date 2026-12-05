@@ -58,13 +58,14 @@ export const liveHistoryItems = (
  * (`untilRefetch`), entries that leave the live data stay too: a finished reply leaves the stream,
  * and a finished turn the live runs, before the refetched page brings their saved copies. A partial
  * preview withdrawn by a still-running turn (e.g. before a tool call) leaves immediately instead of
- * lingering as if finalized.
+ * lingering as if finalized, provided it has not already been saved as a final reply.
  */
 export const keepShownItems = (
   shown: TranscriptItem[],
   items: TranscriptItem[],
   untilRefetch: boolean,
   activeRunIds?: ReadonlySet<string>,
+  savedMessageIds?: ReadonlySet<string>,
 ) => {
   const ids = new Set(items.map((item) => item.id));
   if (!shown.some((item) => ids.has(item.id))) return items;
@@ -74,7 +75,10 @@ export const keepShownItems = (
   for (const item of shown) {
     if (!ids.has(item.id)) {
       const withdrawnPreview =
-        item.kind === 'message' && !!item.message.runId && !!activeRunIds?.has(item.message.runId);
+        item.kind === 'message' &&
+        !!item.message.runId &&
+        !!activeRunIds?.has(item.message.runId) &&
+        !savedMessageIds?.has(item.id);
       if (!withdrawnPreview && (untilRefetch || !placed.size)) result.push(item);
       continue;
     }
