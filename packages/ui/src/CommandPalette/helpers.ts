@@ -46,6 +46,7 @@ const textHit = (body: string | undefined, search: string) => {
   if (!body || needle.length < 2) return '';
   if (body.includes(needle)) return needle;
   const words = needle.split(' ');
+  // react-doctor-disable-next-line react-doctor/js-set-map-lookups -- String.prototype.includes checks substring presence in the note body.
   if (words.length < 2 || !words.every((word) => body.includes(word))) return '';
   return words.reduce((longest, word) => (word.length > longest.length ? word : longest));
 };

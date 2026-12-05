@@ -42,7 +42,7 @@ export const NativeBrowserTabMenu = ({
 }) => {
   const tabs = model.state?.tabs ?? [];
   const close = async (ids: string[]) => {
-    // One at a time: each close settles its native capture before the next selection.
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- Each close settles its native capture before the next selection.
     for (const id of ids) await model.command({ kind: 'close-tab', tabId: id });
   };
   const others = tabs.filter((item) => item.id !== tab.id).map((item) => item.id);

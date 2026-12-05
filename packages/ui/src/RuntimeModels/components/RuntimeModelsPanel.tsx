@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { RuntimeInfo, RuntimeModelCatalog } from '@pitchcrew/core';
 import { preferredRuntimeModels } from '@pitchcrew/core/runtime-model-preferences';
 import { Input } from '@pitchcrew/design-system/input';
@@ -21,11 +21,7 @@ export const RuntimeModelsPanel = ({
   onDirtyChange?: (value: boolean) => void;
   onCatalogChange?: (catalog: RuntimeModelCatalog) => void;
 }) => {
-  const model = useRuntimeModels(runtime.id);
-  const catalog = model.state?.catalog;
-  useEffect(() => {
-    if (catalog) onCatalogChange?.(catalog);
-  }, [catalog, onCatalogChange]);
+  const model = useRuntimeModels(runtime.id, onCatalogChange);
   const [query, setQuery] = useState('');
   const { editor, setEditor } = useModelEditor(runtime.id);
   const state = model.state;

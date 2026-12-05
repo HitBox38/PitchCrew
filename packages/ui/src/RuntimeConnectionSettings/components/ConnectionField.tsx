@@ -2,7 +2,12 @@ import type { RuntimeConnectionFieldState } from '@pitchcrew/core';
 import { useId } from 'react';
 import { Button } from '@pitchcrew/design-system/button';
 import { ConnectionValue } from './ConnectionValue.tsx';
-import { connectionFieldDescription } from '../helpers.ts';
+import {
+  connectionDraftNotice,
+  connectionFieldActions,
+  connectionFieldDescription,
+  connectionInputValue,
+} from '../helpers.ts';
 
 export const ConnectionField = ({
   field,
@@ -24,6 +29,9 @@ export const ConnectionField = ({
   undo: () => void;
 }) => {
   const descriptionId = useId();
+  const value = connectionInputValue(field, draft, changed);
+  const notice = connectionDraftNotice(draft, changed, incomplete);
+  const { canUseDaemon, canDisable } = connectionFieldActions(field, changed);
   return (
     <fieldset
       className="settings-stack runtime-connection-field"
@@ -41,30 +49,18 @@ export const ConnectionField = ({
         key={field.name}
         field={field}
         working={working}
-        value={
-          changed ? (draft ?? '') : field.secret || field.invalidValue ? '' : (field.value ?? '')
-        }
+        value={value}
         change={typeValue}
         describedBy={descriptionId}
       />
-      {changed ? (
-        <p className="quiet">
-          {incomplete
-            ? 'Enter a value, undo this change, or choose Disable for this runtime.'
-            : draft === null
-              ? 'After saving, this runtime will use the daemon value, if one exists.'
-              : draft === ''
-                ? 'After saving, this variable will be disabled, including an inherited value.'
-                : 'This replacement will apply after you save.'}
-        </p>
-      ) : null}
+      {notice ? <p className="quiet">{notice}</p> : null}
       <div className="settings-row-actions">
-        {field.source === 'saved' || field.source === 'disabled' ? (
+        {canUseDaemon ? (
           <Button variant="outline" size="sm" disabled={working} onClick={() => change(null)}>
             Use daemon value
           </Button>
         ) : null}
-        {field.source !== 'disabled' && (field.source !== 'unset' || changed) ? (
+        {canDisable ? (
           <Button variant="ghost" size="sm" disabled={working} onClick={() => change('')}>
             Disable for this runtime
           </Button>

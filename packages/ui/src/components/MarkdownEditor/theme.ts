@@ -1,4 +1,5 @@
 import { HighlightStyle } from '@codemirror/language';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 

@@ -78,3 +78,40 @@ export const sameEntry = (a: TranscriptEntryProps, b: TranscriptEntryProps) => {
     read.every((key) => a.data[key] === b.data[key])
   );
 };
+
+export const transcriptMessagePresentation = ({
+  message,
+  data,
+  streamingIds,
+  reduced,
+  thread,
+  continued,
+  entering,
+  pendingFlight,
+}: {
+  message: ChatMessage;
+  data: Snapshot;
+  streamingIds: Set<string>;
+  reduced: boolean;
+  thread: string;
+  continued?: boolean;
+  entering?: boolean;
+  pendingFlight: boolean;
+}) => {
+  const job = data.cards.find((card) => card.id === message.cardId);
+  const sameJob = data.conversations?.some((item) => item.id === thread && item.cardId === job?.id);
+  const streaming = streamingIds.has(message.id);
+  const fromAgent = message.from !== 'user' && message.from !== 'system';
+  return {
+    job,
+    sameJob: sameJob ? '' : undefined,
+    streaming,
+    initial: entering && !pendingFlight ? { opacity: 0, y: reduced ? 0 : 8 } : (false as const),
+    from: message.from === 'user' ? ('user' as const) : ('assistant' as const),
+    isSystem: message.from === 'system',
+    dataContinued: continued ? '' : undefined,
+    fromAgent,
+    unsent: cancelledUnsent(data, message),
+    showReplyActions: fromAgent && !message.userInput && !streaming,
+  };
+};

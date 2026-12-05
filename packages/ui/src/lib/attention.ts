@@ -666,15 +666,26 @@ export const attentionItems = (
   ].sort(attentionOrder);
 };
 
-const count = (items: readonly AttentionItem[], kinds: readonly AttentionKind[]) =>
-  items.filter((entry) => kinds.includes(entry.kind)).length;
+const count = (items: readonly AttentionItem[], kinds: ReadonlySet<AttentionKind>) =>
+  items.filter((entry) => kinds.has(entry.kind)).length;
+
+const crewAttentionKinds: ReadonlySet<AttentionKind> = new Set([
+  'role-proposal',
+  'skill-proposal',
+  'instruction-update',
+]);
+const profileAttentionKinds: ReadonlySet<AttentionKind> = new Set([
+  'profile-proposal',
+  'profile-recovery',
+]);
+const skillAttentionKinds: ReadonlySet<AttentionKind> = new Set(['skill-update']);
 
 /** Every Needs you count from the one list: Home's badge, fact and heading, and the others. */
 export const attentionCounts = (items: readonly AttentionItem[]) => ({
   home: items.length,
-  crew: count(items, ['role-proposal', 'skill-proposal', 'instruction-update']),
-  profile: count(items, ['profile-proposal', 'profile-recovery']),
-  skills: count(items, ['skill-update']),
+  crew: count(items, crewAttentionKinds),
+  profile: count(items, profileAttentionKinds),
+  skills: count(items, skillAttentionKinds),
   failed: items.filter((entry) => entry.tone === 'rose').length,
 });
 

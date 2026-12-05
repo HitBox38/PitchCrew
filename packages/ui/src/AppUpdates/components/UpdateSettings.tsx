@@ -1,4 +1,4 @@
-import { currentVersionLabel, updateStatusMessage } from '../helpers.ts';
+import { updateSettingsView } from '../helpers.ts';
 import { settingsTime } from '@/lib/settings-time.ts';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import { useDevicePreferences } from '@/lib/device-preferences.ts';
@@ -18,26 +18,22 @@ export const UpdateSettings = () => {
   const check = useWorkspaceStore((state) => state.checkAppUpdate);
   const automatic = useDevicePreferences((state) => state.automaticUpdates);
   const setAutomatic = useDevicePreferences((state) => state.setAutomaticUpdates);
-  const automaticAvailable = !!info?.automatic && info.status !== 'disabled';
+  const view = updateSettingsView({ info, native, loading, error, automatic });
   return (
     <SettingsSection
       id="updates-heading"
       title="Pitchcrew updates"
       scope="This device"
-      description={currentVersionLabel(info, native)}
+      description={view.versionLabel}
       actions={
         <Button
           variant="outline"
           size="sm"
-          disabled={loading || info?.status === 'disabled'}
+          disabled={view.checkDisabled}
           onClick={() => void check()}
         >
-          <RefreshCw
-            size={14}
-            aria-hidden="true"
-            className={loading ? 'animate-spin motion-reduce:animate-none' : ''}
-          />{' '}
-          {loading ? 'Checking…' : 'Check for updates'}
+          <RefreshCw size={14} aria-hidden="true" className={view.checkIconClass} />{' '}
+          {view.checkLabel}
         </Button>
       }
     >
@@ -45,39 +41,29 @@ export const UpdateSettings = () => {
         <SettingRow
           id="automatic-updates"
           title="Check automatically"
-          description={
-            automaticAvailable
-              ? 'Check GitHub when you open Pitchcrew and once an hour. Downloads and installation are your choice.'
-              : !info
-                ? 'Checking whether automatic updates are available…'
-                : `${info.status === 'disabled' ? info.message : 'Automatic checks are inactive in development; you can check manually.'} Your saved preference is ${automatic ? 'on' : 'off'}.`
-          }
+          description={view.automaticDescription}
         >
           <Switch
             id="automatic-updates"
             aria-labelledby="automatic-updates-label"
             aria-describedby="automatic-updates-description"
-            checked={automaticAvailable && automatic}
+            checked={view.automaticChecked}
             onCheckedChange={setAutomatic}
-            disabled={!automaticAvailable}
+            disabled={!view.automaticAvailable}
           />
         </SettingRow>
       </div>
-      {info?.status !== 'disabled' || error || loading || native?.enabled ? (
+      {view.showStatus ? (
         <output className="info-note block" aria-live="polite">
-          {updateStatusMessage(info, native, loading, error)}
+          {view.statusMessage}
         </output>
       ) : null}
-      {info?.checkedAt ? (
-        <p className="quiet">Last checked {settingsTime(info.checkedAt)}.</p>
+      {view.checkedAt ? (
+        <p className="quiet">Last checked {settingsTime(view.checkedAt)}.</p>
       ) : null}
-      {info?.latest && (info.status === 'available' || info.status === 'unknown') ? (
-        <ReleaseLink url={info.latest.url} />
-      ) : null}
+      {view.releaseUrl ? <ReleaseLink url={view.releaseUrl} /> : null}
       <DesktopUpdateActions />
-      {native?.status === 'disabled' && info?.current.packaged ? (
-        <p className="quiet">{native.message}</p>
-      ) : null}
+      {view.nativeDisabledNote !== null ? <p className="quiet">{view.nativeDisabledNote}</p> : null}
     </SettingsSection>
   );
 };

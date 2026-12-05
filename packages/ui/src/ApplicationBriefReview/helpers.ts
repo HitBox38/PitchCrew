@@ -146,6 +146,32 @@ export const briefIntro = (state: { editing: boolean; confirmed: boolean; extrac
     : '';
 };
 
+export const briefReviewSections = ({
+  loaded,
+  editing,
+  confirmed,
+  hasAvailableRole,
+  hasCompare,
+}: {
+  loaded: ContextResponse | null;
+  editing: boolean;
+  confirmed: boolean;
+  hasAvailableRole: boolean;
+  hasCompare: boolean;
+}) => {
+  const hasContext = Boolean(loaded?.context);
+  const intro = briefIntro({ editing, confirmed, extracted: hasContext });
+  return {
+    intro,
+    // Comparing needs a brief (or one being written) to set beside the posting.
+    canCompare: hasCompare && (hasContext || editing),
+    showSummary: hasContext && !editing,
+    // Without a brief, the agent path leads; manual preparation stays one click away.
+    extractFirst: Boolean(loaded && !hasContext && !editing),
+    showFallbackActions: hasContext && !hasAvailableRole,
+  };
+};
+
 /**
  * Compare opens from the brief's tools row, often below the fold; the sticky posting can't rise
  * above its own section, so the section scrolls to its top and both columns start together.

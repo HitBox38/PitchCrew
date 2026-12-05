@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Button } from '@pitchcrew/design-system/button';
+import { keyedItems } from '@/lib/list-keys.ts';
 import { PdfThumbnail } from './PdfThumbnail.tsx';
 /** Thumbnails beside the pages: sticky and as tall as the reading area, scrolling on its own. */
 export const PdfSidebar = ({
@@ -34,6 +35,7 @@ export const PdfSidebar = ({
     const index = typeof first === 'number' ? first : await document.getPageIndex(first);
     jump(index + 1);
   };
+  const pageNumbers = Array.from({ length: document.numPages }, (_, offset) => offset + 1);
   return (
     <nav
       className="file-page-sidebar"
@@ -44,25 +46,27 @@ export const PdfSidebar = ({
       {outline.length ? (
         <div className="pdf-outline">
           <h3>Document outline</h3>
-          {outline.map((item, index) => (
-            <Button
-              key={`${index}:${item.title}`}
-              size="sm"
-              variant="ghost"
-              onClick={() => void follow(item.dest).catch(() => {})}
-            >
-              {item.title}
-            </Button>
-          ))}
+          {keyedItems(outline, (item) => `${item.title}:${JSON.stringify(item.dest ?? null)}`).map(
+            ({ item, key }) => (
+              <Button
+                key={key}
+                size="sm"
+                variant="ghost"
+                onClick={() => void follow(item.dest).catch(() => {})}
+              >
+                {item.title}
+              </Button>
+            ),
+          )}
         </div>
       ) : null}
-      {Array.from({ length: document.numPages }, (_, index) => (
+      {pageNumbers.map((pageNumber) => (
         <PdfThumbnail
-          key={index + 1}
+          key={pageNumber}
           document={document}
-          pageNumber={index + 1}
-          current={index + 1 === current}
-          select={() => jump(index + 1)}
+          pageNumber={pageNumber}
+          current={pageNumber === current}
+          select={() => jump(pageNumber)}
         />
       ))}
     </nav>

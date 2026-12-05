@@ -31,6 +31,7 @@ export const sendFits = async (
     const queue = current()?.queue?.queues.find((entry) => entry.id === `job:${cardId}`);
     const before = new Set(queue?.requests.map((request) => request.id));
     try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- Sends fit actions sequentially in selection order with per-item progress.
       const request = await queueFit(cardId);
       sent.set(cardId, {
         kind: before.has(request.id) ? 'existing' : 'queued',

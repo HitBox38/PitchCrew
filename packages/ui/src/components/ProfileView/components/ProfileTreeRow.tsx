@@ -5,7 +5,8 @@ import {
 } from '@pitchcrew/design-system/context-menu';
 import { ProfileTreeRowMenu, type ProfileTreeRowActions } from './ProfileTreeRowMenu.tsx';
 import { ProfileTreeMenuItems } from './ProfileTreeMenuItems.tsx';
-import { ProfileTreeItem, treeItemId, type ProfileTreeItemProps } from './ProfileTreeItem.tsx';
+import { ProfileTreeItem, type ProfileTreeItemProps } from './ProfileTreeItem.tsx';
+import { treeItemId } from '../helpers.ts';
 import { Highlight } from './Highlight.tsx';
 
 /** One explorer row: the tree item, its ⋯ and right-click menus, and any passage or hint. */

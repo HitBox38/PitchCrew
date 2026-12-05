@@ -1,4 +1,4 @@
-import { createContext, use, type ComponentProps } from 'react';
+import { createContext, use, useMemo, type ComponentProps } from 'react';
 import { MarkdownContent } from '@/components/MarkdownContent/index.tsx';
 import { useTaskBoxes } from '../hooks/useTaskBoxes.ts';
 import { toggleTaskAt } from '../tasks.ts';
@@ -20,8 +20,12 @@ const MarkdownPreview = ({
   onChange?: (content: string) => void;
 }) => {
   const host = useTaskBoxes(content, source, !!onChange);
+  const taskContext = useMemo(
+    () => (onChange ? { source, change: onChange } : undefined),
+    [source, onChange],
+  );
   return content.trim() ? (
-    <ToggleTask value={onChange && { source, change: onChange }}>
+    <ToggleTask value={taskContext}>
       <div ref={host} className="md-preview-host">
         <p className="md-tasks-locked" role="note" hidden>
           Tasks in this note can't be ticked here, because one isn't a plain “- [ ]” box. Tick them
@@ -48,6 +52,7 @@ const TaskBox = ({ checked }: { checked: boolean }) => {
   return (
     <input
       type="checkbox"
+      aria-label="Toggle task"
       className="md-task-box"
       checked={checked}
       onChange={(event) => {

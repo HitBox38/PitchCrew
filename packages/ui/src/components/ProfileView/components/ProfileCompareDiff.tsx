@@ -1,3 +1,4 @@
+import { keyedItems } from '@/lib/list-keys.ts';
 import type { CompareRow } from '../compare.ts';
 
 const markers = { added: '+', removed: '−', same: '' } as const;
@@ -16,15 +17,19 @@ export const ProfileCompareDiff = ({ rows }: { rows: CompareRow[] }) => (
       </tr>
     </thead>
     <tbody>
-      {rows.map((row, index) =>
+      {keyedItems(rows, (row) =>
+        row.kind === 'skip'
+          ? `skip:${row.count}`
+          : `${row.kind}:${row.before ?? ''}:${row.after ?? ''}:${row.text}`,
+      ).map(({ item: row, key }) =>
         row.kind === 'skip' ? (
-          <tr key={index} className="profile-diff-skip">
+          <tr key={key} className="profile-diff-skip">
             <td colSpan={4}>
               {row.count} unchanged {row.count === 1 ? 'line' : 'lines'}
             </td>
           </tr>
         ) : (
-          <tr key={index} data-kind={row.kind}>
+          <tr key={key} data-kind={row.kind}>
             <td className="profile-diff-number">{row.before ?? ''}</td>
             <td className="profile-diff-number">{row.after ?? ''}</td>
             <td className="profile-diff-marker" aria-hidden="true">

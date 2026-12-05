@@ -9,12 +9,14 @@ import { movedTabOrder } from '../tab-drag.ts';
 export const useBrowserTabOrder = (model: NativeBrowserModel) => {
   const tabs = model.state?.tabs ?? [];
   const [pending, setPending] = useState<string[] | null>(null);
-  const ordered = pending
-    ? [
-        ...pending.flatMap((id) => tabs.filter((tab) => tab.id === id)),
-        ...tabs.filter((tab) => !pending.includes(tab.id)),
-      ]
-    : tabs;
+  const pendingSet = pending ? new Set(pending) : null;
+  const ordered =
+    pending && pendingSet
+      ? [
+          ...pending.flatMap((id) => tabs.filter((tab) => tab.id === id)),
+          ...tabs.filter((tab) => !pendingSet.has(tab.id)),
+        ]
+      : tabs;
   const move = (id: string, index: number) => {
     const ids = ordered.map((tab) => tab.id);
     const next = movedTabOrder(ids, id, index);

@@ -2,8 +2,9 @@ import type { ReviewPerspective } from '@pitchcrew/core/deep-review-labels';
 import { originalReviewPerspectives, reviewPerspectives } from '@pitchcrew/core/deep-review-labels';
 import { Checkbox } from '@pitchcrew/design-system/checkbox';
 
+const originalSet = new Set<string>(originalReviewPerspectives);
 const specialists = (Object.keys(reviewPerspectives) as ReviewPerspective[]).filter(
-  (id) => !(originalReviewPerspectives as readonly string[]).includes(id),
+  (id) => !originalSet.has(id),
 );
 const groups = [
   { label: 'The seven perspectives', ids: [...originalReviewPerspectives] as ReviewPerspective[] },

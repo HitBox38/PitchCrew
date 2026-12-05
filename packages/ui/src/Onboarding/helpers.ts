@@ -38,3 +38,33 @@ export const scriptedSeats = (data: Snapshot) => {
   const real = readySeats(data, false);
   return seats.filter((seat) => ready.has(seat) && !real.has(seat)).map((seat) => seatNames[seat]);
 };
+
+const crewDescription = (missing: string[], scripted: string[]) => {
+  if (missing.length) return `Needs an enabled, installed ${missing.join(', ')}.`;
+  if (scripted.length)
+    return `${scripted.join(', ')} ${scripted.length > 1 ? 'use' : 'uses'} scripted Demo replies, with no AI calls. Choose real runtimes in Crew.`;
+  return 'Scout, Writer and Reviewer are ready.';
+};
+
+export const setupChecklistView = (data: Snapshot) => {
+  const progress = setupProgress(data);
+  const count = Object.values(progress).filter(Boolean).length;
+  const current = !progress.profile ? 'profile' : !progress.crew ? 'crew' : 'job';
+  const missing = missingSeats(data);
+  const scripted = progress.crew ? scriptedSeats(data) : [];
+  return {
+    progress,
+    count,
+    current,
+    complete: count === 3,
+    crewDescription: crewDescription(missing, scripted),
+    crewStatus: scripted.length ? 'Ready as scripted examples' : undefined,
+    jobCurrent: current === 'job' && !progress.job,
+  };
+};
+
+export const checklistFooter = (complete: boolean, working: boolean) => ({
+  variant: (complete ? 'outline' : 'ghost') as 'outline' | 'ghost',
+  action: (complete ? 'completed' : 'dismissed') as 'completed' | 'dismissed',
+  label: working ? 'Saving…' : complete ? 'Finish setup' : 'Set up later',
+});

@@ -3,7 +3,7 @@ import { Outlet } from '@tanstack/react-router';
 import { Onboarding } from '@/Onboarding/index.tsx';
 import { WorkspaceHeading } from './WorkspaceHeading.tsx';
 import { WorkspaceMobileBar } from './WorkspaceMobileBar.tsx';
-import { HeaderSlots } from './WorkspaceHeaderSlots.tsx';
+import { HeaderSlots } from '../header-slots.ts';
 import type { WorkspaceModel } from '../types.ts';
 import { StartupReady } from '@/Analytics/components/StartupReady.tsx';
 

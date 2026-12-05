@@ -14,7 +14,6 @@ export const useBrowserRecording = (id: string, tabId: string, leaseId: string |
   const starting = useRef(false);
   const mounted = useRef(true);
   const lease = useRef(leaseId);
-  const clipUrl = useRef<string | null>(null);
   useLayoutEffect(() => {
     current.current = owner;
     lease.current = leaseId;
@@ -22,11 +21,16 @@ export const useBrowserRecording = (id: string, tabId: string, leaseId: string |
   const clip = result?.owner === owner ? result.blob : null;
   const source = result?.owner === owner ? result.source : '';
   useEffect(() => {
+    const url = result?.source;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [result?.source]);
+  useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       recorder.current?.stop();
-      if (clipUrl.current) URL.revokeObjectURL(clipUrl.current);
     };
   }, []);
   useEffect(() => () => recorder.current?.stop(), [id, tabId, leaseId]);
@@ -38,8 +42,6 @@ export const useBrowserRecording = (id: string, tabId: string, leaseId: string |
     setBusy(true);
     setError('');
     setReviewing(false);
-    if (clipUrl.current) URL.revokeObjectURL(clipUrl.current);
-    clipUrl.current = null;
     setResult(null);
     setSaved(null);
     try {
@@ -55,9 +57,9 @@ export const useBrowserRecording = (id: string, tabId: string, leaseId: string |
       void session.done
         .then((blob) => {
           if (mounted.current && current.current === requested) {
-            const source = URL.createObjectURL(blob);
-            clipUrl.current = source;
-            setResult({ owner: requested, blob, source });
+            // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke -- Revoked by the result.source cleanup effect whenever replaced, discarded, or unmounted.
+            const url = URL.createObjectURL(blob);
+            setResult({ owner: requested, blob, source: url });
             setReviewing(true);
           }
         })
@@ -105,8 +107,6 @@ export const useBrowserRecording = (id: string, tabId: string, leaseId: string |
     review: () => setReviewing(true),
     closeReview: () => setReviewing(false),
     discard: () => {
-      if (clipUrl.current) URL.revokeObjectURL(clipUrl.current);
-      clipUrl.current = null;
       setResult(null);
       setSaved(null);
       setReviewing(false);

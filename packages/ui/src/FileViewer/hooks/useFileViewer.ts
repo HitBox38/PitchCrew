@@ -108,17 +108,18 @@ export const useFileViewer = (
     zoomAt(direction, over ? { x: event.clientX, y: event.clientY } : undefined);
   };
   const onWheel = useCallback((event: WheelEvent) => pinch.current.step(event), []);
+  const [bodyElement, setBodyElement] = useState<HTMLElement | null>(null);
   // Stable, so the dialog's wheel listener is added once per document region, not every render.
-  const attachBody = useCallback(
-    (element: HTMLElement | null) => {
-      const dialog = (node: HTMLElement | null) =>
-        node?.closest<HTMLElement>('[data-slot="dialog-content"]');
-      dialog(body.current)?.removeEventListener('wheel', onWheel);
-      body.current = element;
-      dialog(element)?.addEventListener('wheel', onWheel, { passive: false });
-    },
-    [onWheel],
-  );
+  const attachBody = useCallback((element: HTMLElement | null) => {
+    body.current = element;
+    setBodyElement(element);
+  }, []);
+  useEffect(() => {
+    const dialog = bodyElement?.closest<HTMLElement>('[data-slot="dialog-content"]');
+    if (!dialog) return;
+    dialog.addEventListener('wheel', onWheel, { passive: false });
+    return () => dialog.removeEventListener('wheel', onWheel);
+  }, [bodyElement, onWheel]);
   // After a zoom, fit or rotation re-lays out the document, put the reader's place back; once
   // more a frame later and after the Word frame or late page sizes settle.
   useEffect(() => {

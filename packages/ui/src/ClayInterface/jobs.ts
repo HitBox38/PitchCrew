@@ -6,7 +6,7 @@ import { runActivityLabel } from '../lib/work-queue.ts';
 import { workflowSeat } from '@pitchcrew/core/states';
 import { jobStep, snapshotStepFacts, type JobStep } from '../lib/job-step.ts';
 import { jobBeadTone, trackIndex } from './helpers.ts';
-import { packetTitle } from './packet-guidance.ts';
+import { cardPacketStage, packetTitle } from './packet-guidance.ts';
 import { jobSignals, signalAsks, type Decision, type JobSignal } from './signals.ts';
 
 export type SidebarJob = { card: Card; signal: JobSignal; status: string };
@@ -157,3 +157,44 @@ export const columnBeads = (cards: Card[], signals: Map<string, JobSignal>) =>
     });
     return { id: card.id, tone, live: working };
   });
+
+export interface ClayJobWorkSummary {
+  label: string | null;
+  reason?: string;
+  pending?: unknown;
+  spinning: boolean;
+}
+
+export const clayJobCardPresentation = (
+  card: Card,
+  signal: JobSignal,
+  data: Snapshot,
+  work: ClayJobWorkSummary,
+) => {
+  const index = trackIndex(card.state);
+  const asks = signalAsks(signal);
+  const working = !!signal.run && !asks;
+  // A request in flight shows even on a job that asks: its menu has closed, so this is its feedback.
+  const waiting = !signal.run && work.label && (!asks || work.pending) ? work : null;
+  const agent = signal.decision?.roleId ?? signal.run?.roleId;
+  const line = cardLine(card, signal, data);
+  const progress = index !== null && index >= 2 && index <= 4;
+  const spinning = working || !!waiting?.spinning;
+  const unscored = card.fit === null;
+  return {
+    asks,
+    working,
+    waiting,
+    agent: spinning ? undefined : agent,
+    line,
+    progress,
+    spinning,
+    unscored,
+    dataAsks: asks ? '' : undefined,
+    dataWorking: spinning ? '' : undefined,
+    dataUnscored: unscored ? '' : undefined,
+    fitTitle: unscored ? 'Scout has not scored the fit yet' : 'Fit',
+    stageTone: asks ? ('ochre' as const) : undefined,
+    stage: progress ? cardPacketStage(card, data.approvals) : undefined,
+  };
+};

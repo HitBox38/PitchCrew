@@ -6,11 +6,13 @@ import { QueueRunningCard } from './QueueRunningCard.tsx';
 import { QueueCardRequests } from './QueueCardRequests.tsx';
 import type { QueueMoves } from '../types.ts';
 
+const emptyMoves: QueueMoves = {};
+
 export const QueueCard = ({
   queue,
   data,
   handle,
-  moves = {},
+  moves = emptyMoves,
 }: {
   queue: WorkQueueView;
   data: Snapshot;

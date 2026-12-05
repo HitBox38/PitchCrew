@@ -94,8 +94,9 @@ export const syncDocuments = (
 ): ProfileDocumentsState => {
   let changed = false;
   const documents: ProfileDocument[] = [];
+  const notesByName = new Map(notes.map((note) => [note.name, note]));
   for (const document of state.documents) {
-    const disk = notes.find((note) => note.name === document.saved.name);
+    const disk = notesByName.get(document.saved.name);
     const current = disk?.content ?? null;
     const before = document.persisted ? document.saved.content : null;
     // While a save is in flight, only its own echo (or the copy it is replacing) is expected;

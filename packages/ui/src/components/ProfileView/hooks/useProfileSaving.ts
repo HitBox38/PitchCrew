@@ -8,6 +8,7 @@ import type { ProfileDocument } from '../types.ts';
 import type { useProfileDocuments } from './useProfileDocuments.ts';
 
 const autosaveDelay = 800;
+const settledQueue: Promise<unknown> = Promise.resolve();
 
 /**
  * Updates one note in the shared snapshot. Other notes keep whatever the snapshot last observed,
@@ -33,7 +34,7 @@ export const useProfileSaving = (
   blocker: string,
   autosave: boolean,
 ) => {
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const queue = useRef<Promise<unknown>>(settledQueue);
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
     const run = queue.current.then(task, task);
     queue.current = run.catch(() => undefined);

@@ -30,6 +30,7 @@ export const useImageFit = (settings: ViewerSettings, onScale: (scale: number) =
       ? 1
       : Math.min((available.width - inset.x) / width, (available.height - inset.y) / height);
   const base = Math.max(0.01, fit);
+  // react-doctor-disable-next-line react-doctor/no-pass-data-to-parent, react-doctor/no-pass-live-state-to-parent -- Publishes DOM-measured image fit scale for the viewer zoom controls.
   useEffect(() => onScale(base), [base, onScale]);
   const scale = (base * settings.zoom) / 100;
   return { viewport, size, setSize, width, height, inset, scale };

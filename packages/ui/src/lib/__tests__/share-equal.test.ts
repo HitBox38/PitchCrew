@@ -9,7 +9,7 @@ it('keeps the identity of everything that did not change', () => {
     ],
     roles: [{ id: 'scout', name: 'Scout' }],
   };
-  const next = JSON.parse(JSON.stringify(prev));
+  const next = structuredClone(prev);
   next.runs[1].status = 'completed';
   next.runs.unshift({ id: 'c', status: 'running', activity: [] });
   const shared = shareEqual(prev, next);
@@ -20,7 +20,7 @@ it('keeps the identity of everything that did not change', () => {
   expect(shared.runs[2]).not.toBe(prev.runs[1]);
   expect(shared.runs[2].activity).toBe(prev.runs[1].activity);
   expect(shared.roles).toBe(prev.roles);
-  expect(shareEqual(prev, JSON.parse(JSON.stringify(prev)))).toBe(prev);
+  expect(shareEqual(prev, structuredClone(prev))).toBe(prev);
 });
 
 it('drops removed keys and items', () => {

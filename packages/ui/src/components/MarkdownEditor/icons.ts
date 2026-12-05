@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+// react-doctor-disable-next-line react-doctor/no-flush-sync -- Synchronously renders each Lucide icon once into a detached DOM node for CodeMirror menus.
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Heading1, Heading2, Heading3 } from 'lucide-react';

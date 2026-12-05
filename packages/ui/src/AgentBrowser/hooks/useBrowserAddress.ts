@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+
+type AddressEdit = {
+  leaseId: string | undefined;
+  contextId: string | undefined;
+  draft: string;
+  focused: boolean;
+  edited: boolean;
+};
 
 /** Navigation updates the location bar without overwriting a human's focused draft. */
 export const useBrowserAddress = (
@@ -7,43 +15,37 @@ export const useBrowserAddress = (
   contextId?: string,
 ) => {
   const input = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState(address);
-  const [focused, setFocused] = useState(false);
-  const edited = useRef(false);
-  const previousContext = useRef(contextId);
-  const previousLease = useRef(leaseId);
-  useEffect(() => {
-    const firstContext = previousContext.current === undefined && contextId !== undefined;
-    // Initial native metadata may arrive after typing, including while Go blurs the field.
-    if (
-      previousLease.current !== leaseId ||
-      (previousContext.current !== contextId && !(firstContext && edited.current))
-    ) {
-      setDraft(address);
-      edited.current = false;
-    }
-    if (previousLease.current !== leaseId) setFocused(false);
-    previousContext.current = contextId;
-    previousLease.current = leaseId;
-  }, [address, leaseId, contextId]);
+  const [edit, setEdit] = useState<AddressEdit | null>(null);
+  const sameLease = edit !== null && edit.leaseId === leaseId;
+  // Initial native metadata may arrive after typing, including while Go blurs the field.
+  const sameContext =
+    sameLease &&
+    (edit.contextId === contextId ||
+      (edit.contextId === undefined && contextId !== undefined && edit.edited));
+  const draft = sameContext ? edit.draft : address;
+  const focused = sameLease ? edit.focused : false;
   return {
     input,
     draft,
     value: focused ? draft : address,
-    setDraft: (value: string) => {
-      edited.current = true;
-      setDraft(value);
-    },
+    setDraft: (value: string) =>
+      setEdit((current) => ({
+        leaseId,
+        contextId,
+        draft: value,
+        focused: current && current.leaseId === leaseId ? current.focused : false,
+        edited: true,
+      })),
     focus: () => {
-      edited.current = false;
-      setDraft(address);
-      setFocused(true);
+      setEdit({ leaseId, contextId, draft: address, focused: true, edited: false });
       queueMicrotask(() => input.current?.select());
     },
-    blur: () => setFocused(false),
+    blur: () =>
+      setEdit((current) =>
+        current && current.leaseId === leaseId ? { ...current, focused: false } : null,
+      ),
     reset: () => {
-      edited.current = false;
-      setDraft(address);
+      setEdit(null);
       input.current?.blur();
     },
   };

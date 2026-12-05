@@ -1,4 +1,6 @@
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { StateEffect, StateField, type EditorState } from '@codemirror/state';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 
 /** Marks a found passage (a search hit, a cited quote) without selecting it. */

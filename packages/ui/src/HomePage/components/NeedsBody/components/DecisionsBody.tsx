@@ -39,6 +39,7 @@ export const DecisionsBody = ({ item, data }: BodyProps) => {
     return !!job && snapshotStepFacts(job, fresh.approvals).briefConfirmed;
   };
   const open: typeof openCard = (id, section) => {
+    // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- Records a brief in the desk store until job details closes via deskRecords.release().
     if (item.kind === 'brief') deskRecords.watch({ item, data }, confirmed);
     openCard(id, section);
   };

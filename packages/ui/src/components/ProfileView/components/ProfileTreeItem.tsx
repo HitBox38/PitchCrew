@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { ChevronRight, FileText } from 'lucide-react';
 import { Button } from '@pitchcrew/design-system/button';
+import { treeItemId } from '../helpers.ts';
 import type { ProfileTreeNode } from '../types.ts';
 
 export interface ProfileTreeItemProps {
@@ -16,9 +17,6 @@ export interface ProfileTreeItemProps {
   focus: () => void;
   keyDown: (event: KeyboardEvent) => void;
 }
-
-/** The id of a row's tree item, so its search passage can label it (and open it on a click). */
-export const treeItemId = (key: string) => `profile-tree-${key.replace(/[^\w-]/g, '_')}`;
 
 /** The row's tree item: a rotating chevron for folders or a file icon, the name, a dirty dot. */
 export const ProfileTreeItem = (props: ProfileTreeItemProps) => {

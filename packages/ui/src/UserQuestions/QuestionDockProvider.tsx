@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { activeQuestion } from './helpers.ts';
 import { useQuestionToastVisibility } from './hooks/useQuestionToastVisibility.ts';
 import { useQuestionResolutionFocus } from './hooks/useQuestionResolutionFocus.ts';
@@ -28,17 +28,15 @@ export const QuestionDockProvider = ({
   const activeId = activeQuestion(questions, activeQuestionId);
   useQuestionResolutionFocus(questions, onQuestionResolved);
   useQuestionToastVisibility(questions.find((question) => question.id === activeId));
-  return (
-    <QuestionDockContext
-      value={{
-        ids: new Set(questions.map((question) => question.id)),
-        activeId,
-        writeMessage: onWriteMessage,
-      }}
-    >
-      {children}
-    </QuestionDockContext>
+  const value = useMemo(
+    () => ({
+      ids: new Set(questions.map((question) => question.id)),
+      activeId,
+      writeMessage: onWriteMessage,
+    }),
+    [questions, activeId, onWriteMessage],
   );
+  return <QuestionDockContext value={value}>{children}</QuestionDockContext>;
 };
 
 /** Reveal the same preserved composer from question and historical failure controls. */

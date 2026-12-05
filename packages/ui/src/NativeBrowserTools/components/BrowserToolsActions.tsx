@@ -2,6 +2,9 @@ import { Camera, PictureInPicture2, Smartphone, Square, Video } from 'lucide-rea
 import { Button } from '@pitchcrew/design-system/button';
 import type { useBrowserDevice } from '@/BrowserDeviceToolbar/useBrowserDevice.ts';
 import type { useNativeBrowserTools } from '../hooks/useNativeBrowserTools.ts';
+import { browserToolsActionState } from '../presentation.ts';
+
+const recordingIcons = { stop: Square, record: Video };
 
 export const BrowserToolsActions = ({
   model,
@@ -11,8 +14,15 @@ export const BrowserToolsActions = ({
   device: ReturnType<typeof useBrowserDevice>;
 }) => {
   const { disabled, recordable, recording, tab, screenshot, floating } = model;
+  const view = browserToolsActionState({
+    disabled,
+    recordable,
+    recording,
+    floating: Boolean(tab?.floating),
+  });
+  const RecordIcon = recordingIcons[view.record.icon];
   return (
-    <div className="browser-tools-actions" data-recording={recording.recording || undefined}>
+    <div className="browser-tools-actions" data-recording={view.recordingAttr}>
       <Button
         variant="ghost"
         size="sm"
@@ -30,7 +40,7 @@ export const BrowserToolsActions = ({
         size="sm"
         aria-label="Capture browser screenshot"
         title="Screenshot"
-        disabled={disabled || recording.recording || !window.pitchcrewBrowser?.capture}
+        disabled={view.screenshotDisabled}
         onClick={() => void screenshot()}
       >
         <Camera size={14} />
@@ -39,41 +49,21 @@ export const BrowserToolsActions = ({
       <Button
         variant="ghost"
         size="sm"
-        aria-label={
-          recording.recording
-            ? 'Stop browser recording'
-            : recording.clip
-              ? 'Review browser recording'
-              : 'Record browser page'
-        }
-        title={recording.recording ? 'Stop recording' : 'Record'}
-        disabled={
-          !recording.recording &&
-          (disabled ||
-            !recordable ||
-            typeof MediaRecorder === 'undefined' ||
-            !window.pitchcrewBrowser?.capture)
-        }
-        onClick={() => {
-          if (recording.recording) recording.stop();
-          else if (recording.clip) recording.review();
-          else void recording.start();
-        }}
+        aria-label={view.record.ariaLabel}
+        title={view.record.title}
+        disabled={view.record.disabled}
+        onClick={view.record.trigger}
       >
-        {recording.recording ? <Square size={14} /> : <Video size={14} />}
-        <span className="browser-tool-label">
-          {recording.recording ? 'Stop recording' : recording.clip ? 'Recording' : 'Record'}
-        </span>
+        <RecordIcon size={14} />
+        <span className="browser-tool-label">{view.record.label}</span>
       </Button>
       <Button
         variant="ghost"
         size="sm"
-        aria-label={
-          tab?.floating ? 'Close separate browser window' : 'Open separate browser window'
-        }
-        aria-pressed={!!tab?.floating}
+        aria-label={view.floatAriaLabel}
+        aria-pressed={view.floatPressed}
         title="Float in a separate window"
-        disabled={disabled || !window.pitchcrewBrowser?.floating}
+        disabled={view.floatDisabled}
         onClick={() => void floating()}
       >
         <PictureInPicture2 size={14} />

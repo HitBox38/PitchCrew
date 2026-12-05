@@ -82,3 +82,114 @@ export const keepShownItems = (
   result.push(...items.slice(next));
   return result.length === items.length ? items : result;
 };
+
+export interface LoadedHistoryPage {
+  thread: string;
+  anchor: string | null;
+  revision: string | undefined;
+  /** Counts fetches: a refetched page equal to the last keeps its identity, not its fetch. */
+  fetch: number;
+  page: ConversationHistoryPage;
+}
+
+export interface ShownHistory {
+  thread: string;
+  fetch: number | undefined;
+  live: TranscriptItem[];
+  items: TranscriptItem[];
+}
+
+export const historyErrorMessage = (failure: unknown) =>
+  failure instanceof Error ? failure.message : 'Could not load conversation history.';
+
+export const savedHistoryPage = (loaded: LoadedHistoryPage | null, thread: string) =>
+  loaded?.thread === thread ? loaded.page : null;
+
+export const displayedHistoryAnchor = (
+  loaded: LoadedHistoryPage | null,
+  saved: ConversationHistoryPage | null,
+  anchor: string | null,
+) => (saved && loaded ? loaded.anchor : anchor);
+
+export const isFollowingHistory = (
+  displayedAnchor: string | null,
+  focusRunId: string | undefined,
+  saved: ConversationHistoryPage | null,
+) =>
+  displayedAnchor === null || (displayedAnchor === `turn-${focusRunId}` && saved?.newer === null);
+
+export const resolveShownHistory = ({
+  shown,
+  saved,
+  live,
+  thread,
+  loaded,
+  revision,
+}: {
+  shown: ShownHistory | null;
+  saved: ConversationHistoryPage | null;
+  live: TranscriptItem[] | null;
+  thread: string;
+  loaded: LoadedHistoryPage | null;
+  revision: string | undefined;
+}): { current: ShownHistory | null; changed: boolean } => {
+  if (saved && live && (shown?.live !== live || shown.fetch !== loaded?.fetch)) {
+    const previous = shown?.thread === thread ? shown : null;
+    // A page fetched before the latest change cannot speak for what left the live data since.
+    const untilRefetch = previous?.fetch === loaded?.fetch || loaded?.revision !== revision;
+    return {
+      current: {
+        thread,
+        fetch: loaded?.fetch,
+        live,
+        items: keepShownItems(previous?.items ?? [], live, untilRefetch),
+      },
+      changed: true,
+    };
+  }
+  if (!live && shown) return { current: null, changed: true };
+  return { current: live ? shown : null, changed: false };
+};
+
+export const remoteHistoryResult = ({
+  saved,
+  current,
+  live,
+  anchor,
+  displayedAnchor,
+  following,
+  error,
+  navigate,
+  retry,
+}: {
+  saved: ConversationHistoryPage | null;
+  current: ShownHistory | null;
+  live: TranscriptItem[] | null;
+  anchor: string | null;
+  displayedAnchor: string | null;
+  following: boolean;
+  error: string;
+  navigate: (next: string | null) => void;
+  retry: () => void;
+}) => {
+  const items = live && current ? current.items : (saved?.items ?? []);
+  const kept = live ? items.length - live.length : 0;
+  // Entries kept on the page; most sit above the newest window, so the page starts before it.
+  const start = saved ? saved.start - kept : 0;
+  const total = saved ? Math.max(saved.total, saved.start + items.length - kept) : 0;
+  return {
+    page: {
+      ...(saved ?? { start: 0, end: 0, older: null, newer: null }),
+      start,
+      items,
+      anchor: displayedAnchor,
+      navigate,
+      pending: displayedAnchor !== anchor && !error,
+      latest: following,
+    },
+    total,
+    loading: saved === null,
+    error,
+    retry,
+  };
+};

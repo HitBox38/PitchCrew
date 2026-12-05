@@ -1,10 +1,13 @@
 import { codeTargetKinds, stepIcons, turnPresentation } from './constants.ts';
 import { runtimeLabel } from '../lib/labels.ts';
 import { reasoningLabels } from '../lib/reasoning.ts';
+import { browserActionPublic } from '@pitchcrew/core/browser-action-labels';
 import { isRuntimeStep } from '@pitchcrew/core/tool-activity';
 import { transcriptOrder } from '@pitchcrew/core/transcript-order';
+import { activitySummary } from './activity-summary.ts';
 import { visibleTranscriptMessages } from './transcript-messages.ts';
-import type { AgentTask, ChatRequest } from '@pitchcrew/core';
+import type { BeadStatus } from '@/ClayInterface/helpers.ts';
+import type { AgentTask, ChatRequest, ComputerApproval } from '@pitchcrew/core';
 import type { ChatMessage, Run, RunActivity, RuntimeModel, TranscriptItem } from '@pitchcrew/core';
 export type { TranscriptItem } from '@pitchcrew/core';
 
@@ -147,4 +150,39 @@ export const runModel = (run: Run, models?: readonly RuntimeModel[]) => {
   return [label || runtimeLabel(run.runtime), reasoning && reasoningLabels[reasoning]]
     .filter(Boolean)
     .join(' · ');
+};
+
+const turnTriggerOutcomes: Record<Run['status'], string> = {
+  completed: 'Worked',
+  running: 'Working',
+  waiting: 'Waiting for you',
+  failed: 'Run failed',
+  cancelled: 'Stopped',
+};
+
+export const turnTriggerPresentation = (
+  run: Run,
+  wait: {
+    answered: boolean;
+    approval?: Pick<ComputerApproval, 'action' | 'page'>;
+    held: boolean;
+    waiting: boolean;
+  },
+) => {
+  const handedOff = run.status === 'waiting' && wait.answered;
+  const status: BeadStatus = handedOff ? 'queued' : wait.waiting ? 'waiting' : run.status;
+  const entries = run.activity ?? [];
+  const failed = entries.some((entry) => entry.status === 'failed');
+  let label = turnTriggerOutcomes[run.status];
+  if (handedOff) label = 'Answer saved';
+  else if (wait.approval) label = 'Waiting for your OK';
+  else if (wait.held) label = 'Paused · you have control';
+  return {
+    status,
+    label,
+    waitText: wait.approval ? browserActionPublic(wait.approval.action, wait.approval.page) : null,
+    showDuration: !wait.approval && !wait.held,
+    summary: activitySummary(entries),
+    failed: failed || undefined,
+  };
 };

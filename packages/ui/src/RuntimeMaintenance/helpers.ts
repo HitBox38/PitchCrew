@@ -5,6 +5,7 @@ import type {
   RuntimeMaintenanceState,
   Run,
 } from '@pitchcrew/core';
+import { settingsTime } from '@/lib/settings-time.ts';
 
 /** Presentation only: keep complete provider metadata intact for compatibility and diagnostics. */
 export const runtimeVersionLabel = (version: string): string =>
@@ -127,4 +128,38 @@ export const authenticationNotice = (
   )
     return null;
   return auth;
+};
+
+export const runtimeUpdateCheckLine = (update?: RuntimeUpdateInfo): string | null => {
+  if (!update?.checkedAt) return null;
+  const verified =
+    update.lastSuccessAt && update.lastSuccessAt !== update.checkedAt
+      ? `. Last verified ${settingsTime(update.lastSuccessAt)}`
+      : '';
+  return `Last checked ${settingsTime(update.checkedAt)}${verified}.`;
+};
+
+export const runtimeDetailsState = (
+  runtime: RuntimeInfo,
+  update: RuntimeUpdateInfo | undefined,
+  authentication: RuntimeMaintenanceState['authentication'],
+) => {
+  const running = !!update?.operation && !update.operation.finishedAt;
+  const failed =
+    update?.operation?.stage === 'failed' || update?.operation?.stage === 'interrupted';
+  const missingAuth = authentication.filter((entry) => entry.result.status === 'missing');
+  const otherAuth = authentication.filter((entry) => entry.result.status !== 'missing');
+  const canRecheck = runtime.id !== 'demo';
+  const uncheckedSignIn = !authentication.length && runtime.available && canRecheck;
+  const manualCommand = update?.manualCommand && !failed ? update.manualCommand : null;
+  const checkLine = runtimeUpdateCheckLine(update);
+  return {
+    running,
+    missingAuth,
+    otherAuth,
+    canRecheck,
+    uncheckedSignIn,
+    manualCommand,
+    checkLine,
+  };
 };

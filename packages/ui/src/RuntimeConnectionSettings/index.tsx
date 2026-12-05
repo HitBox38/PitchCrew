@@ -16,23 +16,26 @@ export const RuntimeConnectionSettings = (props: {
   onSaved: () => void;
   recovery?: boolean;
 }) => {
-  const [visited, setVisited] = useState(!!props.recovery);
-  const [open, setOpen] = useState(!!props.recovery);
-  const [recovery, setRecovery] = useState(!!props.recovery);
-  if (!!props.recovery !== recovery) {
-    setRecovery(!!props.recovery);
-    if (props.recovery) {
-      setVisited(true);
-      setOpen(true);
+  const recovery = !!props.recovery;
+  const [userVisited, setUserVisited] = useState(false);
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const [recoverySeen, setRecoverySeen] = useState(false);
+  if (recovery !== recoverySeen) {
+    setRecoverySeen(recovery);
+    if (recovery) {
+      setUserVisited(true);
+      setUserOpen(true);
     }
   }
+  const open = userOpen ?? recovery;
+  const visited = userVisited || open;
   return (
     <Accordion
       value={open ? ['credentials'] : []}
       onValueChange={(value) => {
-        const open = value.includes('credentials');
-        setOpen(open);
-        if (open) setVisited(true);
+        const next = value.includes('credentials');
+        setUserOpen(next);
+        setUserVisited(true);
       }}
     >
       <AccordionItem value="credentials">

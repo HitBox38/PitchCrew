@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 import { Globe, Hand } from 'lucide-react';
 import { Button } from '@pitchcrew/design-system/button';
+import { clayBrowserPlaceholderState } from '../presentation.ts';
+
+const placeholderIcons = { globe: Globe, hand: Hand };
 
 /** The empty and opening page: one orb, a sentence and the existing action. */
 export const ClayBrowserPlaceholder = ({
@@ -20,36 +23,20 @@ export const ClayBrowserPlaceholder = ({
   act: () => void;
   children?: ReactNode;
 }) => {
-  const Icon = !opened ? Globe : Hand;
-  const agent = name ?? 'your agent';
+  const view = clayBrowserPlaceholderState({ loading, opened, manual, name });
+  const ActionIcon = view.action ? placeholderIcons[view.action.icon] : null;
   return (
     <div className="browser-placeholder clay-browser-state" aria-busy={loading}>
-      <div className="clay-browser-orb" data-raised={loading || undefined} aria-hidden="true">
+      <div className="clay-browser-orb" data-raised={view.raisedAttr} aria-hidden="true">
         {loading ? <span className="clay-job-spinner" /> : <Globe />}
       </div>
-      <h3 role={loading ? 'status' : undefined}>
-        {loading
-          ? opened
-            ? 'Connecting to the browser…'
-            : 'Opening the browser…'
-          : opened
-            ? 'New tab'
-            : 'Browser not open'}
-      </h3>
-      <p>
-        {loading
-          ? `${name ? `${name}’s` : 'This agent’s'} browser keeps its own sign-ins, separate from yours and from the other agents.`
-          : manual
-            ? 'Type an address or a search above.'
-            : opened
-              ? `Ask ${agent} to open a page, or take control and browse yourself. Sign-ins in this browser are kept.`
-              : `Ask ${agent} to browse, or open the browser and browse yourself. Sign-ins in this browser are kept.`}
-      </p>
+      <h3 role={view.headingRole}>{view.heading}</h3>
+      <p>{view.body}</p>
       {/* A usable blank tab needs no button: the address field above is the action. */}
-      {!loading && !(opened && manual) ? (
-        <Button size="sm" variant={opened ? 'outline' : 'default'} disabled={working} onClick={act}>
-          <Icon size={15} />
-          {opened ? 'Take control' : 'Open browser'}
+      {view.action && ActionIcon ? (
+        <Button size="sm" variant={view.action.variant} disabled={working} onClick={act}>
+          <ActionIcon size={15} />
+          {view.action.label}
         </Button>
       ) : null}
       {!loading ? children : null}

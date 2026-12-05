@@ -106,6 +106,7 @@ export const useSkillEditor = ({
   useEffect(() => () => importRequest.current?.abort(), []);
   // Library switches (Add skill, Import, a starter) ask before replacing this draft.
   useEffect(() => {
+    // react-doctor-disable-next-line react-doctor/no-pass-live-state-to-parent -- This registers a navigation guard; no editable value is forwarded.
     registerLeave(guard.requestLeave);
     return () => registerLeave(null);
   });

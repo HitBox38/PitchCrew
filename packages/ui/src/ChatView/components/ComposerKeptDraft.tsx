@@ -1,6 +1,7 @@
 import type { KeptComposerDraft } from '../composer-state.ts';
 import { Button } from '@pitchcrew/design-system/button';
 import { QueueDiagnostics } from './QueueDiagnostics.tsx';
+import { keyedItems } from '@/lib/list-keys.ts';
 import { attachmentSize } from '../attachment-helpers.ts';
 
 /** A recovery preview is read-only; using it swaps complete payloads without concatenation. */
@@ -25,11 +26,13 @@ export const ComposerKeptDraft = ({
     ) : null}
     {draft.payload.files.length ? (
       <ul>
-        {draft.payload.files.map((file, index) => (
-          <li key={index}>
-            {file.name} · {attachmentSize(file.size)}
-          </li>
-        ))}
+        {keyedItems(draft.payload.files, (file) => `${file.name}:${file.size}`).map(
+          ({ item: file, key }) => (
+            <li key={key}>
+              {file.name} · {attachmentSize(file.size)}
+            </li>
+          ),
+        )}
       </ul>
     ) : null}
     {draft.details ? (

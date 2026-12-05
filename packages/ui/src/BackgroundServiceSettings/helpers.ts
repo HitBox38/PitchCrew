@@ -65,3 +65,21 @@ export const serviceCommands = ({ status, matches, commands }: BackgroundService
 /** The state bead: moss while this workspace's service runs, otherwise an empty socket. */
 export const serviceRunning = ({ status, matches }: BackgroundServiceInfo): boolean =>
   !!status.platform && status.installed && matches && status.running;
+
+export const serviceCanInstall = ({ status, matches }: BackgroundServiceInfo): boolean =>
+  !!status.platform && (!status.installed || !matches);
+
+export const serviceMoveWarning = ({ status, matches }: BackgroundServiceInfo): string | null => {
+  if (!status.installed || matches) return null;
+  return status.running
+    ? 'Using it here stops the running service for the other workspace now and interrupts its work. Open that workspace again to resume its routines; it will no longer start at login.'
+    : 'Using it here moves the service from the other workspace. That workspace will no longer start at login; open it to run its routines.';
+};
+
+export const serviceInstallLabel = (
+  { status }: BackgroundServiceInfo,
+  installing: boolean,
+): string => {
+  if (installing) return 'Installing…';
+  return status.installed ? 'Use for this workspace' : 'Install background service';
+};

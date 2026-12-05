@@ -44,6 +44,7 @@ export const FileCitation = ({ url, label }: { url: string; label: string }) => 
         setError(reason instanceof Error ? reason.message : 'Could not open file.');
     } finally {
       pending.current = null;
+      // react-doctor-disable-next-line react-doctor/no-loading-flag-reset-outside-finally -- This reset is inside finally and belongs only to the active request.
       if (!controller.signal.aborted) setLoading(false);
     }
   };

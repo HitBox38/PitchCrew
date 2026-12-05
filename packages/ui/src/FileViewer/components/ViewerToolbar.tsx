@@ -4,7 +4,7 @@ import type { FileViewerModel } from '../hooks/useFileViewer.ts';
 import { AttachmentPager } from './AttachmentPager.tsx';
 import { ViewerTitle } from './ViewerTitle.tsx';
 import { ViewControls } from './ViewControls.tsx';
-import { downloadNoticeId } from './ViewerNotice.tsx';
+import { downloadNoticeId } from '../types.ts';
 
 /**
  * The viewer's single toolbar: attachment pager, filename, view controls, then file actions.

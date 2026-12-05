@@ -45,3 +45,31 @@ export const connectionValidationMessage = (message: string | undefined) =>
     : message && validationMessages.has(message)
       ? `${message} Your draft is kept.`
       : undefined;
+
+export const connectionInputValue = (
+  field: RuntimeConnectionFieldState,
+  draft: string | null | undefined,
+  changed: boolean,
+) => {
+  if (changed) return draft ?? '';
+  if (field.secret || field.invalidValue) return '';
+  return field.value ?? '';
+};
+
+export const connectionDraftNotice = (
+  draft: string | null | undefined,
+  changed: boolean,
+  incomplete: boolean,
+) => {
+  if (!changed) return null;
+  if (incomplete) return 'Enter a value, undo this change, or choose Disable for this runtime.';
+  if (draft === null) return 'After saving, this runtime will use the daemon value, if one exists.';
+  if (draft === '')
+    return 'After saving, this variable will be disabled, including an inherited value.';
+  return 'This replacement will apply after you save.';
+};
+
+export const connectionFieldActions = (field: RuntimeConnectionFieldState, changed: boolean) => ({
+  canUseDaemon: field.source === 'saved' || field.source === 'disabled',
+  canDisable: field.source !== 'disabled' && (field.source !== 'unset' || changed),
+});

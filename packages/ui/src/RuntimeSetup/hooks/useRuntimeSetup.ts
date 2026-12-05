@@ -51,6 +51,7 @@ export const useRuntimeSetup = (id: RuntimeId) => {
     return () => abort.abort();
   }, [id, retry, requestWorking]);
   const active = authInProgress(data?.auth) || installInProgress(data?.setup);
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- Cleanup aborts polling, clears the timer, and prevents rescheduling after disposal.
   useEffect(() => {
     if (requestWorking || (!active && !data?.setup.busyReasons.length)) return;
     const abort = new AbortController();
@@ -127,6 +128,7 @@ export const useRuntimeSetup = (id: RuntimeId) => {
       return false;
     } finally {
       pending.current = false;
+      // react-doctor-disable-next-line react-doctor/no-loading-flag-reset-outside-finally -- This reset is inside finally and skips unmounted updates.
       if (!signal?.aborted) setWorking(false);
     }
   };

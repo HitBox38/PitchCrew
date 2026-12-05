@@ -5,7 +5,7 @@ import { Button } from '@pitchcrew/design-system/button';
 import { RuntimeAuthentication } from './RuntimeAuthentication.tsx';
 import { RefreshCw } from 'lucide-react';
 import { runtimeLabels } from '@/lib/labels.ts';
-import { settingsTime } from '@/lib/settings-time.ts';
+import { runtimeDetailsState } from '../helpers.ts';
 
 export const RuntimeDetails = ({
   runtime,
@@ -18,9 +18,8 @@ export const RuntimeDetails = ({
 }) => {
   const act = useWorkspaceStore((store) => store.act);
   const working = useWorkspaceStore((store) => store.working);
-  const running = !!update?.operation && !update.operation.finishedAt;
-  const failed =
-    update?.operation?.stage === 'failed' || update?.operation?.stage === 'interrupted';
+  const details = runtimeDetailsState(runtime, update, authentication);
+  const busy = working || details.running;
   return (
     <div className="settings-runtime-details wrap-anywhere">
       {runtime.usageLimit ? (
@@ -28,7 +27,7 @@ export const RuntimeDetails = ({
           variant="outline"
           size="sm"
           className="justify-self-start"
-          disabled={working || running}
+          disabled={busy}
           onClick={() =>
             act(`/runtimes/${runtime.id}/limit/clear`, 'POST', {}, 'Runtime limit cleared')
           }
@@ -36,47 +35,35 @@ export const RuntimeDetails = ({
           Retry now
         </Button>
       ) : null}
-      {authentication
-        .filter((entry) => entry.result.status === 'missing')
-        .map((entry) => (
-          <RuntimeAuthentication key={entry.model} model={entry.model} result={entry.result} />
-        ))}
+      {details.missingAuth.map((entry) => (
+        <RuntimeAuthentication key={entry.model} model={entry.model} result={entry.result} />
+      ))}
       <div>
         <h4>Installation</h4>
         <p className="quiet">{runtime.detail}</p>
         {update ? <p className="quiet mt-1">{update.detail}</p> : null}
-        {update?.checkedAt ? (
-          <p className="quiet mt-1">
-            Last checked {settingsTime(update.checkedAt)}
-            {update.lastSuccessAt && update.lastSuccessAt !== update.checkedAt
-              ? `. Last verified ${settingsTime(update.lastSuccessAt)}`
-              : ''}
-            .
-          </p>
-        ) : null}
+        {details.checkLine ? <p className="quiet mt-1">{details.checkLine}</p> : null}
       </div>
-      {authentication
-        .filter((entry) => entry.result.status !== 'missing')
-        .map((entry) => (
-          <RuntimeAuthentication key={entry.model} model={entry.model} result={entry.result} />
-        ))}
-      {!authentication.length && runtime.available && runtime.id !== 'demo' ? (
+      {details.otherAuth.map((entry) => (
+        <RuntimeAuthentication key={entry.model} model={entry.model} result={entry.result} />
+      ))}
+      {details.uncheckedSignIn ? (
         <p className="quiet">Sign-in has not been checked. Recheck after signing in to your CLI.</p>
       ) : null}
-      {runtime.id !== 'demo' ? (
+      {details.canRecheck ? (
         <Button
           variant="outline"
           size="sm"
           className="justify-self-start"
-          disabled={working || running}
+          disabled={busy}
           aria-label={`Recheck ${runtimeLabels[runtime.id]}`}
           onClick={() => act(`/runtimes/${runtime.id}/recheck`, 'POST', {}, 'Runtime checked')}
         >
           <RefreshCw size={14} aria-hidden="true" /> Recheck installation and sign-in
         </Button>
       ) : null}
-      {update?.manualCommand && !failed ? (
-        <SourceBlock value={update.manualCommand} label="Manual update command" className="my-0" />
+      {details.manualCommand ? (
+        <SourceBlock value={details.manualCommand} label="Manual update command" className="my-0" />
       ) : null}
     </div>
   );
