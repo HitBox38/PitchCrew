@@ -14,10 +14,9 @@ const word = fc.string({
 const grantOf = (grant: 'on' | 'off' | 'omit') =>
   grant === 'on' ? true : grant === 'off' ? false : undefined;
 
-const expectedGrant = (
-  steps: { actor: 'system' | 'user'; grant: 'on' | 'off' | 'omit' }[],
-  retired: boolean,
-) => {
+type GrantStep = { actor: 'system' | 'user'; grant: 'on' | 'off' | 'omit' };
+
+const expectedGrant = (steps: GrantStep[], retired: boolean) => {
   const stored = grantOf(steps[steps.length - 1]!.grant);
   if (retired || stored === true) return stored;
   if (steps[0]!.actor !== 'system') return stored;
@@ -30,10 +29,66 @@ const expectedGrant = (
   return true;
 };
 
+const template = defaultRoles('demo', true).find((role) => role.id === 'documenter')!;
+const baseCapabilities = { ...template.capabilities! };
+delete baseCapabilities.editProfile;
+
+const savedGrant = (steps: GrantStep[], retired = false) => {
+  const board = new Board(':memory:');
+  try {
+    const insert = board.db.prepare('INSERT INTO events(json) VALUES (?)');
+    steps.forEach((step, index) => {
+      const role: Role = {
+        ...template,
+        capabilities:
+          step.grant === 'omit'
+            ? baseCapabilities
+            : { ...baseCapabilities, editProfile: step.grant === 'on' },
+        ...(retired && index === steps.length - 1 ? { retiredAt: '2026-10-04T00:00:00.000Z' } : {}),
+      };
+      insert.run(
+        JSON.stringify({
+          id: index + 1,
+          version: 36,
+          kind: 'role',
+          entityId: 'documenter',
+          data: role,
+          actor: step.actor,
+          message: 'Existing role',
+          createdAt: '2026-11-01T00:00:00Z',
+        }),
+      );
+    });
+    board.rebuild();
+    board.seedRoles();
+    const grant = board.get<Role>('role', 'documenter').capabilities?.editProfile;
+    const saved = board.events().length;
+    board.seedRoles();
+    expect(board.events().length).toBe(saved);
+    return grant;
+  } finally {
+    board.close();
+  }
+};
+
+it('pins Documenter profile saving on histories the rule names', () => {
+  expect(
+    savedGrant([
+      { actor: 'system', grant: 'on' },
+      { actor: 'user', grant: 'off' },
+    ]),
+  ).toBe(false);
+  expect(
+    savedGrant([
+      { actor: 'system', grant: 'off' },
+      { actor: 'system', grant: 'off' },
+    ]),
+  ).toBe(true);
+  expect(savedGrant([{ actor: 'user', grant: 'off' }])).toBe(false);
+  expect(savedGrant([{ actor: 'user', grant: 'omit' }])).toBeUndefined();
+});
+
 it('turns profile saving on only when a seeded Documenter was never granted it', async () => {
-  const template = defaultRoles('demo', true).find((role) => role.id === 'documenter')!;
-  const baseCapabilities = { ...template.capabilities! };
-  delete baseCapabilities.editProfile;
   await fc.assert(
     fc.property(
       fc.array(
@@ -45,44 +100,7 @@ it('turns profile saving on only when a seeded Documenter was never granted it',
       ),
       fc.boolean(),
       (steps, retired) => {
-        const board = new Board(':memory:');
-        try {
-          const insert = board.db.prepare('INSERT INTO events(json) VALUES (?)');
-          steps.forEach((step, index) => {
-            const role: Role = {
-              ...template,
-              capabilities:
-                step.grant === 'omit'
-                  ? baseCapabilities
-                  : { ...baseCapabilities, editProfile: step.grant === 'on' },
-              ...(retired && index === steps.length - 1
-                ? { retiredAt: '2026-10-04T00:00:00.000Z' }
-                : {}),
-            };
-            insert.run(
-              JSON.stringify({
-                id: index + 1,
-                version: 36,
-                kind: 'role',
-                entityId: 'documenter',
-                data: role,
-                actor: step.actor,
-                message: 'Existing role',
-                createdAt: '2026-11-01T00:00:00Z',
-              }),
-            );
-          });
-          board.rebuild();
-          board.seedRoles();
-          expect(board.get<Role>('role', 'documenter').capabilities?.editProfile).toBe(
-            expectedGrant(steps, retired),
-          );
-          const saved = board.events().length;
-          board.seedRoles();
-          expect(board.events().length).toBe(saved);
-        } finally {
-          board.close();
-        }
+        expect(savedGrant(steps, retired)).toBe(expectedGrant(steps, retired));
       },
     ),
     { numRuns: 20 },
