@@ -15,7 +15,7 @@ import {
 import { findRun } from '@pitchcrew/board';
 import { findEntity } from '../queue/queries.ts';
 import { randomUUID } from 'node:crypto';
-import { recordChatActivity } from '../chat-activity.ts';
+import { recordChatActivity, recordRunPhase } from '../chat-activity.ts';
 import type { CrewContext } from '../types.ts';
 import type { ToolFailure } from './failures.ts';
 import { crewToolDetail } from './tool-details.ts';
@@ -128,10 +128,15 @@ export const observeChatTool = (
 ) => {
   try {
     const capability = context.capabilities.get(token);
-    // Discovery/bootstrap and non-chat capabilities have no transcript activity.
-    if (!capability || action.endsWith('_access') || action === 'report_progress') return () => {};
+    if (!capability || action === 'report_progress') return () => {};
     const run = findRun(context.board, capability.runId);
     if (!hasTranscript(run)) return () => {};
+    // Discovery/bootstrap calls have no saved step, but confirm MCP bootstrap started.
+    if (action.endsWith('_access')) {
+      if (!context.runActivities.get(capability.runId)?.entries.length)
+        recordRunPhase(context, capability.runId, 'Checking tool access…');
+      return () => {};
+    }
     const step = browserStep(context, action, data);
     const labels = crewToolLabelsFor(action);
     const detail = step ? undefined : crewToolDetail(context, capability, run, action, data);

@@ -131,6 +131,7 @@ export const runAcpText = async (
           return;
         }
         expectedId = 2;
+        context.onPhase?.('Starting session…');
         send({ id: 2, method: 'session/new', params: { cwd: context.directory, mcpServers: [] } });
       } else if (event.id === 2) {
         if (typeof result?.sessionId !== 'string' || !result.sessionId) {
@@ -139,6 +140,7 @@ export const runAcpText = async (
         }
         sessionId = result.sessionId;
         expectedId = 3;
+        context.onPhase?.('Waiting for response…');
         send({
           id: 3,
           method: 'session/prompt',
@@ -235,5 +237,6 @@ export const runAcpText = async (
       },
     });
     context.onMessage('Agent started. Preparing a reply…');
+    context.onPhase?.('Starting runtime…');
   });
 };

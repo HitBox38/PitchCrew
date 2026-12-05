@@ -21,6 +21,7 @@ const bookkeeping = new Set([
   'Finished restricted source extraction',
 ]);
 const runProgress = new Set([
+  'Preparing context…',
   'Agent started. Preparing a reply…',
   'Preparing a deterministic demo reply.',
   'Running the deterministic demo workflow.',

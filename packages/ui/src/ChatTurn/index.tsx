@@ -61,7 +61,7 @@ export const ChatTurn = ({
           </div>
         ) : null}
       </div>
-      <TurnActivity run={run} />
+      <TurnActivity run={run} replying={replying} />
       {run.status === 'failed' && run.message ? <RunFailure run={run} /> : null}
     </section>
   );
