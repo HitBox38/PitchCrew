@@ -21,6 +21,8 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeInlineBoard } from '../../board/test/fixtures/inline-board.ts';
+import { writeLegacyBoard } from '../../board/test/fixtures/legacy-board.ts';
+import Database from 'better-sqlite3';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { finishChatActivity, recordChatActivity } from '../src/crew/chat-activity.ts';
 import { readCardHistory } from '../src/crew/gateway/card-history.ts';
@@ -364,6 +366,54 @@ it('raises a missing queued packet as a storage fault, never as a newer packet',
   board.record('task', { id: 'queued', status: 'queued' } as AgentTask, 'writer', 'Queued');
   const current = board.updateCard(card.id, { packet }, 'writer', 'Drafted');
   expect(() => newerPacketSaved(context, current, 'task', 'queued')).toThrow(BoardStorageError);
+});
+
+it('reads a skipped inline board whose legacy values are shaped like stored data', async () => {
+  isolateRuntimes();
+  const directory = mkdtempSync(join(tmpdir(), 'pitchcrew-stored-blobs-'));
+  directories.push(directory);
+  const filename = join(directory, 'pitchcrew.db');
+  writeLegacyBoard(filename);
+  const marker = JSON.stringify({ blob: 'e'.repeat(64) });
+  const db = new Database(filename);
+  // The latest card and run again, with a marker-shaped packet and role and no stored data.
+  const copies = [
+    ['card', '$.data.packet'],
+    ['run', '$.data.configuration.role'],
+  ].map(([kind, path]) => {
+    const copy = db
+      .prepare(
+        `INSERT INTO events(json) SELECT json_set(json, @path, json(@marker)) FROM events
+         WHERE id = (SELECT max(id) FROM events WHERE json_extract(json,'$.kind') = @kind
+           AND json_type(json, @path) = 'object') RETURNING id, json_extract(json,'$.entityId') AS entityId`,
+      )
+      .get({ kind, path, marker }) as { id: number; entityId: string };
+    expect(copy).toBeDefined();
+    return copy;
+  });
+  db.close();
+  const reservation = await reservePort();
+  reservation.release();
+  const daemon = await createDaemon({
+    directory,
+    port: reservation.port,
+    seedSkills: false,
+    ui: false,
+  });
+  try {
+    const { board } = daemon.service;
+    expect(board.format).toBe(0);
+    await daemon.service.snapshot();
+    for (const deferred of [false, true]) expect(workspaceEvents(board, deferred)).not.toEqual([]);
+    const [card, run] = copies.map(
+      ({ id, entityId }) => board.history(entityId).find((event) => event.id === id)?.data,
+    );
+    expect(card).toMatchObject({ packet: JSON.parse(marker) });
+    expect(run).toMatchObject({ configuration: { role: JSON.parse(marker) } });
+  } finally {
+    await daemon.close();
+    restoreRuntimes();
+  }
 });
 
 it('keeps launch skills when startup recovery re-records an interrupted run', async () => {

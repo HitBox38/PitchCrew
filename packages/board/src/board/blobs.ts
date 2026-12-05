@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { fixedRead } from './fixed-read.ts';
 import { BoardStorageError } from './format.ts';
 
-type Store = { db: Database.Database };
+/** A board, or a migration's target; an inline (format 0) board's marker-shaped values stay data. */
+type Store = { db: Database.Database; format?: number };
 /** Blob text by digest, for callers that resolve many events in one read. */
 export type BlobCache = Map<string, string>;
 type Path = readonly string[];
@@ -125,6 +126,7 @@ export const resolveBlobs = <T>(
   where: string,
   cache?: BlobCache,
 ): T => {
+  if (store.format === 0) return data;
   let resolved = data;
   for (const path of blobPaths[kind] ?? [])
     resolved = replaceAt(resolved, path, (value) =>
@@ -152,14 +154,16 @@ export const decodeStoredEvent = (
 /** One SQL-selected sub-document (JSON text) that may be a marker. */
 export const resolveStoredValue = (store: Store, text: string, where: string): unknown => {
   const value: unknown = JSON.parse(text);
-  return isBlobRef(value) ? JSON.parse(readBlob(store, value.blob, where)) : value;
+  return store.format !== 0 && isBlobRef(value)
+    ? JSON.parse(readBlob(store, value.blob, where))
+    : value;
 };
 
 /** A run's launch skills, whether its projection holds them inline or as a marker. */
 export const runSkills = (store: Store, run: Run, cache?: BlobCache): Skill[] => {
   const skills = run.configuration?.skills;
   if (!skills) return [];
-  if (!isBlobRef(skills)) return skills;
+  if (store.format === 0 || !isBlobRef(skills)) return skills as Skill[];
   return JSON.parse(
     readBlob(store, skills.blob, `run ${run.id} at configuration.skills`, cache),
   ) as Skill[];

@@ -86,7 +86,7 @@ A format-0 board stays fully usable: if its migration is skipped, the build writ
 
 Any failure before the switch removes the candidate and the backup link and leaves the original in place, but only while `classifyBoard` still finds an inline board there; a board that is missing, empty or otherwise unusable raises `BoardRecoveryError` naming the board, candidate and backup, and keeps both files. Deterministic failures (a decode or verification mismatch, an unknown schema object, no hard links, two unfinished attempts) are recorded against the build in `migration-failure.json` and retried only by another build. Transient ones (disk space, I/O, locks, a stop) retry at the next launch. Startup then continues on the inline board and reports `Storage update skipped: <reason>. Pitchcrew will retry at the next launch` (or `after the next update`).
 
-The first open of the migrated board sets the record's `adoptedAt`. The `board_migration` row holds `migrationId`, the source identity, `targetBytes`, `verifiedAt`, `adoptedAt`, `noticeShownAt` and `backupDeletedAt`.
+An inline board read after a skipped migration keeps values shaped like markers as the legacy data they are: event, single-value and workspace readers resolve markers only on format 1. The first open of the migrated board sets the record's `adoptedAt`. The `board_migration` row holds `migrationId`, the source identity, `targetBytes`, `verifiedAt`, `adoptedAt`, `noticeShownAt` and `backupDeletedAt`.
 
 ### Backup retention
 

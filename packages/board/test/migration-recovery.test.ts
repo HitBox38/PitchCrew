@@ -21,6 +21,7 @@ import {
   BoardFormatError,
   BoardRecoveryError,
   prepareBoard,
+  resolveStoredValue,
   type MigrationStep,
   type PrepareBoardOptions,
 } from '../src/index.ts';
@@ -643,6 +644,18 @@ describe('retry policy', () => {
     });
     expect(stamp(paths.board)).toBe(44);
     expect(raw(paths.board, 'SELECT id, json FROM events ORDER BY id')).toEqual(before);
+    // The board stays inline, so the shape is read as the legacy data it is.
+    const board = new Board(paths.board);
+    try {
+      expect(board.format).toBe(0);
+      expect(board.events(1)[0]?.data).toMatchObject({ packet: { blob: digest } });
+      expect(board.history(event.entityId)[0]?.data).toMatchObject({ packet: { blob: digest } });
+      expect(resolveStoredValue(board, JSON.stringify({ blob: digest }), 'a packet')).toEqual({
+        blob: digest,
+      });
+    } finally {
+      board.close();
+    }
   });
 
   it('copies and verifies the event and record at the smallest rowid', async () => {

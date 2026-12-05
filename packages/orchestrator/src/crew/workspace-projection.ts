@@ -137,7 +137,8 @@ const blankPacketBodies = (event: BoardEvent): BoardEvent => {
  * Recent activity keeps the event envelope and milestones; large source and turn bodies live in
  * detail views. Run and card sub-documents may be stored as blobs: the SQL never reads inside a
  * card's packet or assessments, and a run's model comes from its stored role: only a run whose
- * role is exactly a marker (`isBlobRef`, shared as `blobRefSql`) joins its stored data.
+ * role is exactly a marker (`isBlobRef`, shared as `blobRefSql`) on a blob-format board joins its
+ * stored data; an inline board's marker-shaped role stays inline.
  */
 export const workspaceEvents = (board: Board, deferDetails = false): BoardEvent[] => {
   // Deferred: whole assessments and brief stay out; packet bodies are blanked after decoding.
@@ -168,7 +169,7 @@ export const workspaceEvents = (board: Board, deferDetails = false): BoardEvent[
          ${deferDetails ? compactBodies : ''}
          ELSE e.json END AS json,
          e.roleDigest IS NOT NULL AND role.digest IS NULL AS missingRole
-       FROM (SELECT id, json, CASE WHEN json_extract(json,'$.kind')='run'
+       FROM (SELECT id, json, CASE WHEN ${board.format ? 1 : 0} AND json_extract(json,'$.kind')='run'
            AND ${blobRefSql('events.json', '$.data.configuration.role')}
            THEN json_extract(json,'$.data.configuration.role.blob') END AS roleDigest
          FROM events ORDER BY id DESC LIMIT 100) e
