@@ -8,9 +8,8 @@ import { BriefFields } from './components/BriefFields.tsx';
 import { BriefSummary } from './components/BriefSummary.tsx';
 import { RequirementFields } from './components/RequirementFields.tsx';
 import { FormPreparation } from './components/FormPreparation.tsx';
-import type { useApplicationBrief } from './hooks/useApplicationBrief.ts';
 import { briefIntro, revealComparison } from './helpers.ts';
-import type { Card } from '@pitchcrew/core';
+import type { ApplicationBriefReviewProps } from './types.ts';
 
 /**
  * Compare with posting puts the saved posting beside the brief (above it on narrow sheets), since
@@ -23,16 +22,8 @@ export const ApplicationBriefReview = ({
   onCompare,
   onEditJob,
   dockOffers,
-}: {
-  card: Card;
-  model: ReturnType<typeof useApplicationBrief>;
-  comparing?: boolean;
-  onCompare?: (open: boolean) => void;
-  /** Opens Edit job, where an application link can be added. */
-  onEditJob?: () => void;
-  /** Brief actions the dock already offers, so the column doesn't repeat them. */
-  dockOffers?: { extract: boolean; write: boolean };
-}) => {
+  posting,
+}: ApplicationBriefReviewProps) => {
   const { draft, setDraft, loaded, editing, confirmed } = model;
   // Without a brief, the agent path leads; manual preparation stays one click away.
   const extractFirst = Boolean(loaded && !loaded.context && !editing);
@@ -49,7 +40,7 @@ export const ApplicationBriefReview = ({
       }}
       className="brief-compare"
     >
-      <OriginalPosting description={card.description} />
+      <OriginalPosting description={card.description} {...posting} />
       <section className="brief-review form grid gap-3" aria-label="Application brief review">
         {/* The Application step row titles this section; the heading keeps it navigable. */}
         <h3 className="sr-only">Application brief</h3>

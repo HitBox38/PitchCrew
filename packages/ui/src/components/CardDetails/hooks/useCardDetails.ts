@@ -1,7 +1,7 @@
 import { cardLifecycle } from '@pitchcrew/core/lifecycles';
 import { useJobWork } from '@/components/JobWorkStatus/hooks/useJobWork.ts';
 import { useNavigate } from '@tanstack/react-router';
-import type { ApplicationSection, CardDetailsProps, JobSection } from '../types.ts';
+import type { ApplicationSection, CardDetailsContentProps, JobSection } from '../types.ts';
 import { applicationRows, jobAgents, jobRole, latestJobFailure } from '../helpers.ts';
 import type { Card, Packet } from '@pitchcrew/core';
 import { workflowSeat } from '@pitchcrew/core/states';
@@ -11,8 +11,8 @@ import { packetExported, postSubmissionStates } from '@/lib/job-step.ts';
 import { useApplicationBrief } from '@/ApplicationBriefReview/hooks/useApplicationBrief.ts';
 import { useExportChoices } from './useExportChoices.ts';
 
-export const useCardDetails = (props: CardDetailsProps, sourceCurrent: boolean) => {
-  const { card, data, action, working } = props;
+export const useCardDetails = (props: CardDetailsContentProps) => {
+  const { card, data, action } = props;
   const navigate = useNavigate();
   const [tab, setTab] = useState<JobSection>(props.initialSection ?? 'job');
   const [focusSection, setFocusSection] = useState<ApplicationSection | null>(null);
@@ -32,8 +32,8 @@ export const useCardDetails = (props: CardDetailsProps, sourceCurrent: boolean) 
   const exportChoices = useExportChoices(card, action);
   const agents = jobAgents(card.id, data);
   const run = agents.find(({ run }) => run.status === 'running')?.run;
-  const busy =
-    working || Boolean(work.pending) || work.spinning || Boolean(run) || Boolean(card.owner);
+  // Only work the daemon confirmed blocks the job; a pending request disables just its own control.
+  const busy = Boolean(run) || Boolean(card.owner) || work.preparing;
   const brief = useApplicationBrief({
     card,
     roles: data.roles,
@@ -49,7 +49,7 @@ export const useCardDetails = (props: CardDetailsProps, sourceCurrent: boolean) 
     if (path === `/cards/${card.id}/run`) {
       const roleId = (body as { roleId: string }).roleId;
       const seat = workflowSeat(data.roles.find((r) => r.id === roleId)!);
-      void action(
+      return action(
         '/queue/actions',
         'POST',
         {
@@ -59,7 +59,8 @@ export const useCardDetails = (props: CardDetailsProps, sourceCurrent: boolean) 
         },
         'Crew action queued',
       ).catch(() => {});
-    } else void action(path, 'POST', body, success).catch(() => {});
+    }
+    return action(path, 'POST', body, success).catch(() => {});
   };
   const exported = packetExported(card, data.approvals);
   const current = postSubmissionStates.has(card.state)
@@ -109,7 +110,7 @@ export const useCardDetails = (props: CardDetailsProps, sourceCurrent: boolean) 
     setComparing,
     editBlocker: busy
       ? 'Finish active job work before editing.'
-      : !sourceCurrent
+      : !props.sourceCurrent
         ? 'Wait for the current posting before editing.'
         : card.submissionAttempts?.some((attempt) => attempt.status === 'uncertain')
           ? 'Resolve the uncertain submission before editing.'

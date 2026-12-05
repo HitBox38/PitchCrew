@@ -321,3 +321,21 @@ export const laterEvents: RawHistoricalEvent[] = [
     ],
   }),
 ];
+
+/** One fictional card event at every version 1–44; from version 2 on, each holds a packet. */
+export const versionedEvents: RawHistoricalEvent[] = Array.from({ length: 44 }, (_, index) =>
+  event(
+    index + 1,
+    'card',
+    'writer',
+    'Saved a versioned card',
+    40,
+    card(
+      `versioned-card-${index + 1}`,
+      'Versioned Test',
+      'drafting',
+      'writer',
+      index ? { ...packet, note: `Saved at version ${index + 1}.` } : null,
+    ),
+  ),
+);

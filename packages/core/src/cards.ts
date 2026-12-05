@@ -63,6 +63,11 @@ export interface Card extends CardInput {
   lessons?: CardLesson[];
   discovery?: JobDiscovery;
   statusEffectiveAt?: string;
+  /**
+   * The posting's `jobSourceRevision` when this card was saved. The board sets it on every card it
+   * writes in the blob format (event v45); older and inline-format cards have none.
+   */
+  sourceRevision?: string;
   id: string;
   state: CardState;
   fit: number | null;

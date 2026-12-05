@@ -2,6 +2,7 @@ import { adapters, compareRuntimeVersions, runtimeUpdateCompatible } from '@pitc
 import type { RuntimeId } from '@pitchcrew/core';
 import type { RuntimeMaintenance } from './index.ts';
 import { drainConversationQueue } from '../crew/conversation-queue.ts';
+import { startRuntimeCheck } from '../crew/models.ts';
 
 export const executeRuntimeUpdate = async (
   manager: RuntimeMaintenance,
@@ -75,16 +76,15 @@ export const executeRuntimeUpdate = async (
       throw new Error(
         'The active runtime installation changed during the update. Recheck before continuing.',
       );
+    const context = manager.context();
+    const check = startRuntimeCheck(context, id);
     const health = await adapters[id].detect();
     const comparison = compareRuntimeVersions(health.version, latest);
     if (!health.available || comparison === null || comparison < 0)
       throw new Error(
         'The installer finished, but the expected compatible version was not found on PATH.',
       );
-    const context = manager.context();
-    context.runtimes = context.runtimes.map((runtime) =>
-      runtime.id === id ? { ...runtime, ...health } : runtime,
-    );
+    check.health(health);
     context.modelCatalogs.delete(id);
     manager.clearAuthentication(id);
     await manager.authenticate({ runtime: id, model: '' }, true);
@@ -98,10 +98,9 @@ export const executeRuntimeUpdate = async (
       error instanceof Error ? error.message : 'Runtime update failed.',
     );
     const context = manager.context();
+    const check = startRuntimeCheck(context, id);
     const health = await adapters[id].detect();
-    context.runtimes = context.runtimes.map((runtime) =>
-      runtime.id === id ? { ...runtime, ...health } : runtime,
-    );
+    check.health(health);
     context.modelCatalogs.delete(id);
     update.installedVersion = health.version;
     if (!health.version) update.canUpdate = false;

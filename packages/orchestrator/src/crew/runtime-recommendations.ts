@@ -17,12 +17,19 @@ const recommendationRuntimes = async (
   return context.runtimes;
 };
 
-export const seedRecommendedRoles = async (context: CrewContext): Promise<void> => {
-  if (context.dev) return;
+/** Built-in roles a first run seeds with runtime recommendations; development seeds Demo roles. */
+const missingRoles = (context: CrewContext) => {
+  if (context.dev) return [];
   const existing = context.board.list<Role>('role');
-  const missing = defaultRoles('claude-code', false).filter(
+  return defaultRoles('claude-code', false).filter(
     (role) => !existing.some((saved) => saved.id === role.id),
   );
+};
+
+export const missingRecommendedRoles = (context: CrewContext) => missingRoles(context).length > 0;
+
+export const seedRecommendedRoles = async (context: CrewContext): Promise<void> => {
+  const missing = missingRoles(context);
   if (!missing.length) return;
   const runtimes = await recommendationRuntimes(context, false);
   context.board.seedRoles(

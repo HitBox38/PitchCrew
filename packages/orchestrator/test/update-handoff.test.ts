@@ -6,6 +6,7 @@ import {
 
 const fixture = (overrides: Partial<UpdateHandoffDependencies> = {}) => {
   let running = true;
+  let clock = 0;
   const deps: UpdateHandoffDependencies = {
     plan: { action: 'spawn' },
     matchesService: vi.fn(async () => true),
@@ -22,7 +23,12 @@ const fixture = (overrides: Partial<UpdateHandoffDependencies> = {}) => {
       running = true;
     }),
     answers: vi.fn(async () => running),
-    sleep: vi.fn(async () => {}),
+    ready: vi.fn(async () => running),
+    // A clock that only sleeping advances.
+    sleep: vi.fn(async (ms: number) => {
+      clock += ms;
+    }),
+    now: () => clock,
     ...overrides,
   };
   return { deps, handoff: createUpdateHandoff(deps) };
@@ -70,6 +76,30 @@ it('rechecks service ownership at installation time', async () => {
   matchesService.mockResolvedValue(false);
   await expect(handoff.prepare()).rejects.toThrow('separately running');
   expect(deps.stopService).not.toHaveBeenCalled();
+});
+
+it('recovers only once the restarted daemon is ready, not when it first answers', async () => {
+  let checks = 0;
+  const ready = vi.fn(async () => ++checks > 3);
+  const { handoff, deps } = fixture({ ready });
+  await handoff.prepare();
+  await handoff.recover();
+  expect(ready).toHaveBeenCalledTimes(4);
+  ready.mockResolvedValue(false);
+  await handoff.prepare();
+  const before = deps.now!();
+  await expect(handoff.recover()).rejects.toThrow('could not restart');
+  // The failure must reach the desktop, which waits 65 seconds for this answer, build check after.
+  expect(deps.now!() - before).toBeLessThanOrEqual(45_000);
+});
+
+it('counts a slow daemon start against the same recovery deadline', async () => {
+  const { handoff, deps } = fixture({ ready: vi.fn(async () => false) });
+  deps.startOwned = vi.fn(async () => deps.sleep(40_000));
+  await handoff.prepare();
+  const before = deps.now!();
+  await expect(handoff.recover()).rejects.toThrow('could not restart');
+  expect(deps.now!() - before).toBeLessThanOrEqual(45_000);
 });
 
 it('fails closed when a daemon still answers after the shutdown deadline', async () => {

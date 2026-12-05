@@ -12,9 +12,16 @@ import {
 } from '@pitchcrew/core';
 import Database from 'better-sqlite3';
 
+/** An event's envelope, without its data: what Activity lists for a job. */
+export type HistoryEntry = Pick<BoardEvent, 'id' | 'kind' | 'actor' | 'message' | 'createdAt'>;
+
 export interface BoardContext {
   filename: string;
   db: Database.Database;
+  /** 1 stores run and card sub-documents as blobs (v45); 0 writes inline v44 events. */
+  format: import('./format.ts').BoardFormat;
+  /** The file's device and inode when it opened; absent for a board with no file. */
+  opened?: { dev: bigint; ino: bigint };
   /** Whether an undeclared status move is refused or saved with a warning. */
   lifecycleMode: import('./lifecycle.ts').LifecycleMode;
   /** Undeclared moves already reported by this board, one entry per edge. */
@@ -32,6 +39,7 @@ export interface BoardContext {
   ): BoardEvent;
   events(limit?: number): BoardEvent[];
   history(entityId: string, before?: number, limit?: number): BoardEvent[];
+  historyEntries(entityId: string, before?: number, limit?: number): HistoryEntry[];
   rebuild(): void;
   createCard(input: CardInput, sample?: boolean, actor?: string): Card;
   updateCard(

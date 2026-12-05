@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { fileURLToPath } from 'node:url';
+import { runSkills } from '@pitchcrew/board';
 import type { Card } from '@pitchcrew/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { chatPromptFor, promptFor } from '../../adapters/src/process.ts';
@@ -108,7 +109,7 @@ describe('assigned skill MCP reader', () => {
       if (mode === 'child') updateRun({ deepReviewId: 'review', reviewSubagentId: 'child' });
       const context = {
         role,
-        skills: active.configuration!.skills,
+        skills: runSkills(service.board, active),
         profile: [],
         directory: '/fictional',
         mcp: { command: '', args: [], env: {} },

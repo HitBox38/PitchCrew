@@ -7,6 +7,7 @@ import {
   type Role,
   type Run,
 } from '@pitchcrew/core';
+import { runSkills } from '@pitchcrew/board';
 import { canReadConversation } from '../conversations.ts';
 import { findEntity } from '../queue/queries.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
@@ -82,8 +83,8 @@ const count = (items: unknown, noun: string) =>
  */
 const details: Readonly<Record<string, (call: Call) => string | undefined>> = {
   connector: ({ data }) => connectorTool(data.tool),
-  read_skill: ({ run, input }) =>
-    run.configuration?.skills.find((skill) => skill.id === input.skillId)?.name,
+  read_skill: ({ context, run, input }) =>
+    runSkills(context.board, run).find((skill) => skill.id === input.skillId)?.name,
   message: ({ context, data }) => roleName(context, data.roleId),
   invoke: ({ context, data }) => roleName(context, data.roleId),
   import_job_link: ({ input }) => host(input.url),

@@ -1,3 +1,4 @@
+import { runSkills } from '@pitchcrew/board';
 import type { Card, ChatRequest, Run } from '@pitchcrew/core';
 import { z } from 'zod';
 import { skillDigest } from '../chat-references.ts';
@@ -50,7 +51,7 @@ export const readRunSkill = (
   )
     throw new Error('Skill instructions are unavailable for this run.');
   const { skillId } = z.object({ skillId: z.uuid() }).strict().parse(data);
-  const skill = run.configuration.skills.find(
+  const skill = runSkills(context.board, run).find(
     (skill) =>
       skill.id === skillId && (skill.scope === 'all' || skill.roleIds.includes(capability.roleId)),
   );

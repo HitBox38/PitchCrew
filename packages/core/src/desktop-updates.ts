@@ -7,6 +7,9 @@ export interface DesktopUpdateState {
     | 'checking'
     | 'available'
     | 'downloading'
+    // Side by side on Windows: the download's checksum, then unpacking the new version beside this one.
+    | 'verifying'
+    | 'staging'
     | 'downloaded'
     | 'installing'
     | 'current'
@@ -14,6 +17,7 @@ export interface DesktopUpdateState {
     | 'disabled';
   availableVersion: string | null;
   downloadedVersion: string | null;
+  /** Progress of `downloading`, `verifying` or `staging`, from 0 to 100. */
   downloadPercent: number | null;
   checkedAt: string | null;
   message: string;

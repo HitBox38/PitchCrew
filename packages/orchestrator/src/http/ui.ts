@@ -178,4 +178,7 @@ export const registerUi = async (
   });
 };
 
-const defaultUiRoot = fileURLToPath(new URL('../../../ui/', import.meta.url));
+// The bundled runtime runs from <runtime>/dist, next to packages/ui.
+const defaultUiRoot = fileURLToPath(
+  new URL(process.env.PITCHCREW_BUNDLE ? '../packages/ui/' : '../../../ui/', import.meta.url),
+);

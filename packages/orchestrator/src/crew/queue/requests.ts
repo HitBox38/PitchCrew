@@ -20,7 +20,13 @@ import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
 import { relatedConversation } from '../conversations.ts';
 import { findEntity } from './queries.ts';
-import { ensureQueue, queueRequests, queueWaiting, saveRequest } from './state.ts';
+import {
+  ensureQueue,
+  nextRequestOrder,
+  queueRequests,
+  queueWaiting,
+  saveRequest,
+} from './state.ts';
 import { workflowStateSkip } from '../workflow-state.ts';
 export const queueBoardAction = (
   context: CrewContext,
@@ -28,7 +34,8 @@ export const queueBoardAction = (
   onReused?: () => void,
 ): ChatRequest => {
   const request = enqueueBoardAction(context, data, undefined, onReused);
-  void context.drainConversationQueue();
+  // The request is committed; the response goes out before the drain's launch work runs.
+  setImmediate(() => void context.drainConversationQueue());
   return request;
 };
 
@@ -82,10 +89,7 @@ export const enqueueBoardAction = (
     deepReviewOptions: input.deepReviewOptions,
     mode: 'workflow',
     createdAt: new Date().toISOString(),
-    order: Math.max(
-      Date.now(),
-      ...context.board.list<ChatRequest>('chat_request').map((r) => r.order + 1),
-    ),
+    order: nextRequestOrder(context, 'queue'),
     deliveries: [{ roleId: role.id, status: 'queued', runId: null, error: '' }],
   };
   context.board.db.transaction(() => {
@@ -106,9 +110,8 @@ export const requestProblem = async (
   context: CrewContext,
   request: ChatRequest,
 ): Promise<string> => {
-  const thread = context.board
-    .list<Conversation>('conversation')
-    .find((c) => c.id === request.threadId);
+  const stored = findEntity<Conversation>(context, 'conversation', request.threadId);
+  const thread = stored?.deletedAt == null ? stored : undefined;
   if (!thread) return 'This conversation was deleted.';
   const queue = ensureQueue(context, thread.id, request.rootRunId);
   if (queue.paused) return queue.reason || 'Queue paused.';
@@ -119,14 +122,16 @@ export const requestProblem = async (
       : undefined;
   let preparingBrief = false;
   for (const delivery of request.deliveries.filter((d) => d.status === 'queued')) {
-    const role = context.board.list<Role>('role').find((r) => r.id === delivery.roleId);
+    const role = findEntity<Role>(context, 'role', delivery.roleId);
     if (!role || role.retiredAt || !role.enabled) return 'Enable the assigned agent in Crew.';
     const config =
       request.boardAction || request.routine
         ? role
         : { ...role, ...thread.configurations[role.id] };
-    if (!context.runtimes.some((r) => r.id === config.runtime && r.available))
-      return 'Install the assigned runtime in Settings.';
+    // Saved health is for display only; nothing starts before the runtime has been checked.
+    const runtime = context.runtimes.find((r) => r.id === config.runtime);
+    if (context.runtimesPending || runtime?.checking) return 'Checking runtimes…';
+    if (!runtime?.available) return 'Install the assigned runtime in Settings.';
     const prepare = card && preparesDraftBrief(request, role, card);
     preparingBrief ||= !!prepare;
     if (request.boardAction || prepare) {

@@ -22,7 +22,7 @@
 .clay-participant > .role-avatar {
   box-shadow: var(--clay);
 }
-.clay-participants[data-group] > * + * {
+.clay-participants[data-group] > :where(:not(:first-child)) {
   margin-left: -6px;
 }
 .clay-participants[data-group] .clay-participant > .role-avatar {

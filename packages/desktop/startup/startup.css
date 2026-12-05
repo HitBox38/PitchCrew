@@ -1,0 +1,137 @@
+/* Keep these colours in sync with the paper and ink tokens and main.ts chrome colours. */
+:root {
+  --paper: #f2f1ec;
+  --paper-deep: #e8e6df;
+  --ink: #2b2d31;
+  --muted: #61646b;
+  --border: rgb(43 45 49 / 0.11);
+  --primary: #3a5482;
+  --error-ink: #843846;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1a1b1e;
+    --paper-deep: #141518;
+    --ink: #e9e7e1;
+    --muted: #9d9ca1;
+    --border: rgb(236 234 228 / 0.09);
+    --primary: #93abd8;
+    --error-ink: #f2b3bd;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    15px/1.5 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  user-select: none;
+}
+/* The title-bar overlay and traffic lights sit over this strip; nothing else is placed in it. */
+.drag {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 40px;
+  -webkit-app-region: drag;
+}
+main {
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: max(96px, 22vh) 24px 40px;
+}
+h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+}
+#status {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+.progress {
+  height: 4px;
+  margin: 0 0 16px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--paper-deep);
+}
+#progress-bar {
+  width: 0;
+  height: 100%;
+  background: var(--primary);
+  transition: width 200ms ease-out;
+}
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+li::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+li[data-state='done']::before {
+  background: currentColor;
+}
+li[data-state='current'] {
+  color: var(--ink);
+}
+li[data-state='current']::before {
+  border-color: var(--primary);
+  animation: pulse 1.2s ease-in-out infinite alternate;
+}
+li[data-state='failed'] {
+  color: var(--error-ink);
+}
+li[data-state='failed']::before {
+  background: currentColor;
+}
+.elapsed {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.error {
+  margin: 12px 0 0;
+  color: var(--error-ink);
+  user-select: text;
+}
+@keyframes pulse {
+  to {
+    background: var(--primary);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #progress-bar {
+    transition: none;
+  }
+  li[data-state='current']::before {
+    animation: none;
+    background: var(--primary);
+  }
+}

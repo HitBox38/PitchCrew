@@ -1,6 +1,6 @@
 import { cardInput, type Card, type ComputerApproval } from '@pitchcrew/core';
 import { afterEach, expect, it, vi } from 'vitest';
-import { assertReviewedContext, Board, updateJobDetails } from '../src/index.ts';
+import { assertReviewedContext, Board, jobSourceRevision, updateJobDetails } from '../src/index.ts';
 import { reviewFixturePacket } from './fixtures/application-context.ts';
 import { packet } from './fixtures/packet.ts';
 
@@ -66,7 +66,10 @@ it('invalidates context-dependent evidence and approvals while preserving the ca
     packetContextRevision: undefined,
     packetReview: undefined,
     formAssessments: undefined,
+    // The spread kept the old revision; the board saved the edited posting's.
+    sourceRevision: jobSourceRevision(saved),
   });
+  expect(saved.sourceRevision).not.toBe(card.sourceRevision);
   expect(() => assertReviewedContext(saved)).toThrow('brief first');
   expect(board.get<{ status: string }>('approval', approval.id).status).toBe('rejected');
   expect(board.get<{ status: string }>('computer_approval', 'browser').status).toBe('rejected');

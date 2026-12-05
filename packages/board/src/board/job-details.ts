@@ -51,8 +51,10 @@ export const recordJobSourceChange = (
     packetReview: undefined,
     formAssessments: undefined,
   };
-  if (saved.state !== card.state) board.crewMove(saved, actor, reason);
-  else board.record('card', saved, actor, reason);
+  const recorded =
+    saved.state !== card.state
+      ? board.crewMove(saved, actor, reason)
+      : (board.record('card', saved, actor, reason).data as Card);
   for (const approval of board.list<Approval>('approval'))
     if (approval.cardId === card.id && approvalLifecycle.is('open', approval.status))
       board.record(
@@ -69,7 +71,7 @@ export const recordJobSourceChange = (
         actor,
         'Invalidated browser approval after job details changed',
       );
-  return saved;
+  return recorded;
 };
 
 export const updateJobDetails = (

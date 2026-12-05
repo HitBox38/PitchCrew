@@ -10,11 +10,12 @@ import {
   type RuntimeId,
   type RuntimeConfiguration,
 } from '@pitchcrew/core';
-import { createBoardContext } from './board/context.ts';
+import { createBoardContext, type BoardOpenOptions } from './board/context.ts';
 import type { LifecycleMode } from './board/lifecycle.ts';
-import type { BoardContext } from './board/types.ts';
+import type { BoardContext, HistoryEntry } from './board/types.ts';
 
 export type { LifecycleMode } from './board/lifecycle.ts';
+export type { BoardOpenOptions } from './board/context.ts';
 
 export { digestPacket, digestArtifacts } from './board/helpers.ts';
 export { currentExportApproval, exportApprovalRequest } from './board/approvals.ts';
@@ -88,11 +89,19 @@ export {
 } from './board/runs.ts';
 export class Board {
   private readonly context: BoardContext;
-  constructor(filename: string) {
-    this.context = createBoardContext(filename);
+  constructor(filename: string, options?: BoardOpenOptions) {
+    this.context = createBoardContext(filename, options);
   }
   get db() {
     return this.context.db;
+  }
+  /** 1 stores run and card sub-documents as blobs (v45); 0 is a not-yet-migrated inline board. */
+  get format() {
+    return this.context.format;
+  }
+  /** The board file's device and inode when it opened. */
+  get opened() {
+    return this.context.opened;
   }
   /** How undeclared status moves are handled: refused, saved with a warning, or unchecked. */
   get lifecycleMode() {
@@ -127,6 +136,9 @@ export class Board {
   };
   history = (entityId: string, before?: number, limit?: number): BoardEvent[] => {
     return this.context.history(entityId, before, limit);
+  };
+  historyEntries = (entityId: string, before?: number, limit?: number): HistoryEntry[] => {
+    return this.context.historyEntries(entityId, before, limit);
   };
   rebuild = (): void => {
     return this.context.rebuild();
@@ -194,7 +206,50 @@ export class Board {
     return this.context.defaultInstructionStatuses();
   };
 }
-export { workspaceMessages } from './board/workspace-messages.ts';
+export {
+  messageHistoryRevision,
+  messageThreads,
+  notificationMessages,
+  workspaceMessages,
+  type MessageThread,
+} from './board/workspace-messages.ts';
 export { fixedRead } from './board/fixed-read.ts';
+export {
+  blobRefSql,
+  decodeStoredEvent,
+  isBlobRef,
+  resolveStoredValue,
+  runSkills,
+  type BlobCache,
+} from './board/blobs.ts';
+export {
+  BoardFormatError,
+  BoardRecoveryError,
+  BoardStorageError,
+  blobFormatVersion,
+  inlineEventVersion,
+  type BoardFormat,
+} from './board/format.ts';
+export {
+  migrationAttemptFile,
+  migrationFailureFile,
+  prepareBoard,
+  retainMigrationBackup,
+  type MigrationStep,
+  type PrepareBoardOptions,
+  type PreparedBoard,
+} from './board/migration.ts';
+export {
+  acknowledgeStorageNotice,
+  backupFile,
+  backupRetentionMs,
+  boardFile,
+  candidateFile,
+  compactedDetail,
+  readMigrationRecord,
+  storageNotice,
+  type MigrationRecord,
+  type StorageNotice,
+} from './board/migration-record.ts';
 export { findStoredEntity } from './board/events.ts';
 export { conversationHistory, searchConversationMessages } from './board/conversation-history.ts';

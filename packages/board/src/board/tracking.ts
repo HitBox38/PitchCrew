@@ -96,8 +96,7 @@ export const recordExternalApplication = (
     statusEffectiveAt: submission.submittedAt,
     tracking: { origin: 'external', ...submission, gmailThreads: [] },
   };
-  board.record('card', external, 'user', message);
-  return external;
+  return board.record('card', external, 'user', message).data as Card;
 };
 /** `signals` lets callers checking many cards read the tracking signals once. */
 export const latestTrackingTime = (
@@ -312,8 +311,7 @@ export const updateTrackingIdentifier = (
     tracking: { ...tracking, jobIdentifier },
     updatedAt: new Date().toISOString(),
   };
-  board.record('card', updated, 'user', 'Updated application job identifier');
-  return updated;
+  return board.record('card', updated, 'user', 'Updated application job identifier').data as Card;
 };
 export const unlinkTrackingThread = (
   board: Board,
@@ -333,8 +331,7 @@ export const unlinkTrackingThread = (
     },
     updatedAt: new Date().toISOString(),
   };
-  board.record('card', next, 'user', 'Removed Gmail thread link');
-  return next;
+  return board.record('card', next, 'user', 'Removed Gmail thread link').data as Card;
 };
 export const refreshTrackingSignal = (board: Board, id: string): TrackingSignal => {
   const signal = board.get<TrackingSignal>('tracking_signal', id);

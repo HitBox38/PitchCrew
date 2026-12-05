@@ -1,3 +1,4 @@
+import type { BoardOpenOptions } from '@pitchcrew/board';
 import { startSubmission, completeSubmission } from './crew/submission-handoff.ts';
 import { queueBoardAction } from './crew/queue/requests.ts';
 import { workspaceQueue } from './crew/queue/projection.ts';
@@ -61,6 +62,7 @@ import {
 import { deleteRoutine, routines, saveRoutine } from './crew/routines/index.ts';
 import { startScheduler, tickRoutines } from './crew/routines/scheduler.ts';
 import { runtimeRecommendation } from './crew/runtime-recommendations.ts';
+import { checkRuntimesAfterStartup } from './crew/models.ts';
 import { SkillUpdates } from './crew/skill-updates.ts';
 import { externalCall } from './external/gateway.ts';
 export const ensureDirectory = async (directory: string) => {
@@ -100,6 +102,7 @@ export class CrewService {
     browserLaunch?: (profile?: string) => Promise<BrowserDriver>,
     diagnostics?: DiagnosticSink,
     funnelUsage?: DiagnosticSink,
+    boardOptions?: BoardOpenOptions,
   ) {
     this.context = createCrewContext(
       directory,
@@ -109,6 +112,7 @@ export class CrewService {
       browserLaunch,
       diagnostics,
       funnelUsage,
+      boardOptions,
     );
   }
   queue = () => {
@@ -246,11 +250,19 @@ export class CrewService {
   subscribeChat = (listener: (messagesChanged: boolean) => void): (() => void) => {
     return this.context.subscribeChat(listener);
   };
-  initialize = (seedSkills?: boolean): Promise<void> => {
-    return this.context.initialize(seedSkills);
+  initialize = (seedSkills?: boolean, deferRuntimeCheck?: boolean): Promise<void> => {
+    return this.context.initialize(seedSkills, deferRuntimeCheck);
+  };
+  /** Starts the first runtime check after startup, once, and settles when it finishes. */
+  checkRuntimesAfterStartup = (): Promise<void> => {
+    return checkRuntimesAfterStartup(this.context);
   };
   detect = (): Promise<RuntimeInfo[]> => {
     return this.context.detect();
+  };
+  /** Settles after the first runtime check that follows startup; it never rejects. */
+  runtimesChecked = (): Promise<void> => {
+    return this.context.runtimeCheck ?? Promise.resolve();
   };
   runtimeModels = (id: RuntimeId, refresh?: boolean): Promise<RuntimeModelCatalog> => {
     return this.context.runtimeModels(id, refresh);
@@ -258,8 +270,8 @@ export class CrewService {
   runtimeRecommendation = (id: RoleId) => {
     return runtimeRecommendation(this.context, id);
   };
-  snapshotRevision = (): Promise<string> => {
-    return snapshotRevision(this.context);
+  snapshotRevision = (options?: { live?: boolean }): Promise<string> => {
+    return snapshotRevision(this.context, options);
   };
   snapshot = (options?: SnapshotOptions): Promise<Snapshot> => {
     return this.context.snapshot(options);
@@ -276,7 +288,7 @@ export class CrewService {
   startScheduler = (): void => {
     startScheduler(this.context);
   };
-  tickRoutines = (now?: Date): Promise<void> => {
+  tickRoutines = (now?: Date): Promise<boolean> => {
     return tickRoutines(this.context, now);
   };
   skills = (roleId?: RoleId): Skill[] => {

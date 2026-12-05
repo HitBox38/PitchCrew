@@ -16,6 +16,14 @@ export interface CardDetailsProps {
   onPacket: () => void;
   onChat: (thread: string, runId: string) => void;
 }
+/** The open sheet's props: the saved card renders at once while its posting text loads. */
+export type CardDetailsContentProps = CardDetailsProps & {
+  sourceReady: boolean;
+  sourceCurrent: boolean;
+  sourceError: string;
+  retrySource: () => void;
+  packetFolder: PacketFolder;
+};
 export type CardDetailsModel = ReturnType<typeof useCardDetails>;
 export type PacketFolder = ReturnType<typeof usePacketFolder>;
 export type JobActionsProps = CardDetailsModel;
@@ -26,7 +34,7 @@ export type JobStateProps = Pick<CardDetailsModel, 'card'>;
 export type JobOverviewProps = CardDetailsModel;
 export type JobPacketProps = Pick<CardDetailsModel, 'document' | 'setDocument' | 'card'>;
 export type JobTabsProps = CardDetailsModel;
-export type OutcomeActionsProps = Pick<CardDetailsModel, 'card' | 'working' | 'run' | 'act'>;
+export type OutcomeActionsProps = Pick<CardDetailsModel, 'card' | 'working' | 'run'>;
 export type PacketDocumentPickerProps = Pick<CardDetailsModel, 'document' | 'setDocument'>;
 /** `handedOff`: the run is waiting, but the user already answered its question. */
 export type JobAgent = { run: Run; name: string; detail?: string; handedOff?: boolean };

@@ -2,7 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { markUpdateRestart, verifyUpdateRestart } from '../src/background/update-restart.ts';
+import {
+  markUpdateRestart,
+  verifyServingBuild,
+  verifyUpdateRestart,
+} from '../src/background/update-restart.ts';
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-update-restart-'));
   directories.push(directory);
@@ -61,29 +65,44 @@ it.each([
   expect(await readFile(join(directory, 'update-restart.json'), 'utf8')).toContain('0.2.0');
 });
 
-it('reopening the previous app after a failed OS installation clears intent without network requests', async () => {
-  const directory = await fixture();
-  const fetcher = vi.fn();
-  vi.stubGlobal('fetch', fetcher);
-  await verifyUpdateRestart(directory, { ...build, version: '0.1.0' }, 'http://127.0.0.1:4417');
-  expect(fetcher).not.toHaveBeenCalled();
-  await expect(readFile(join(directory, 'update-restart.json'))).rejects.toMatchObject({
-    code: 'ENOENT',
-  });
-});
+const serving = (current: typeof build) =>
+  vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response('', { headers: { 'set-cookie': 'pitchcrew_session=fixture' } }),
+    )
+    .mockResolvedValueOnce(Response.json({ current }));
 
-it('clears an unreadable marker instead of failing every later launch', async () => {
-  for (const text of ['{"version":"0.2', 'null', '']) {
+it.each([
+  ['reopening the previous app after a failed OS installation', '0.1.0'],
+  ['rolling back from a trial version that never opened the board', '0.2.0'],
+])(
+  'verifies its own build is serving before clearing a marker for another version: %s',
+  async (_case, version) => {
     const directory = await fixture();
-    await writeFile(join(directory, 'update-restart.json'), text);
-    const fetcher = vi.fn();
+    await markUpdateRestart(directory, '0.3.0');
+    const previous = { ...build, version, commit: 'c'.repeat(40) };
+    const fetcher = serving(previous);
     vi.stubGlobal('fetch', fetcher);
-    await verifyUpdateRestart(directory, build, 'http://127.0.0.1:4417');
-    expect(fetcher).not.toHaveBeenCalled();
+    await verifyUpdateRestart(directory, previous, 'http://127.0.0.1:4417');
+    expect(fetcher).toHaveBeenCalledTimes(2);
     await expect(readFile(join(directory, 'update-restart.json'))).rejects.toMatchObject({
       code: 'ENOENT',
     });
-  }
+  },
+);
+
+it('refuses a trial daemon still serving after a rollback without deleting the marker', async () => {
+  const directory = await fixture();
+  vi.stubGlobal('fetch', serving(build));
+  await expect(
+    verifyUpdateRestart(
+      directory,
+      { ...build, version: '0.1.0', commit: 'c'.repeat(40) },
+      'http://127.0.0.1:4417',
+    ),
+  ).rejects.toThrow('previous daemon');
+  expect(await readFile(join(directory, 'update-restart.json'), 'utf8')).toContain('0.2.0');
 });
 
 it('rejects invalid marker versions before writing', async () => {
@@ -93,16 +112,27 @@ it('rejects invalid marker versions before writing', async () => {
 });
 
 it.each(['{"version":"0.2', 'null', ''])(
-  'clears a damaged restart marker instead of failing every launch (%j)',
+  'clears a damaged restart marker once its own build is serving (%j)',
   async (text) => {
     const directory = await fixture();
     await writeFile(join(directory, 'update-restart.json'), text);
-    const fetcher = vi.fn();
-    vi.stubGlobal('fetch', fetcher);
+    vi.stubGlobal('fetch', serving(build));
     await verifyUpdateRestart(directory, build, 'http://127.0.0.1:4417');
-    expect(fetcher).not.toHaveBeenCalled();
     await expect(readFile(join(directory, 'update-restart.json'))).rejects.toMatchObject({
       code: 'ENOENT',
     });
   },
 );
+
+it('checks the serving build whatever the marker says, for update recovery', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('', { headers: { 'set-cookie': 'pitchcrew_session=fixture' } }),
+      )
+      .mockResolvedValueOnce(Response.json({ current: { ...build, commit: 'c'.repeat(40) } })),
+  );
+  await expect(verifyServingBuild(build, 'http://127.0.0.1:4417')).rejects.toThrow('still running');
+});

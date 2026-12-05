@@ -1,4 +1,15 @@
-import { cardLifecycle, workflowSeat, type AgentTask, type Card, type Role } from '@pitchcrew/core';
+import {
+  cardLifecycle,
+  workflowSeat,
+  type AgentTask,
+  type Card,
+  type ChatRequest,
+  type Role,
+} from '@pitchcrew/core';
+import { correctableDraft, currentWritingCorrection } from '../quality/corrections.ts';
+import { newerPacketReason, newerPacketSaved } from './queue/packet-version.ts';
+import { findEntity } from './queue/queries.ts';
+import type { CrewContext } from './types.ts';
 
 /** A queued workflow is no longer applicable; skip it instead of failing the job queue. */
 export class StaleWorkflowError extends Error {}
@@ -43,4 +54,29 @@ export const queuedWorkflowStateSkip = (
   )
     return `The queued draft was skipped because the job status is ${card.state.replaceAll('_', ' ')}.`;
   return undefined;
+};
+
+export const checkQueuedWorkflow = (
+  context: CrewContext,
+  role: Role,
+  card: Card,
+  task: AgentTask,
+) => {
+  const isWriter = workflowSeat(role) === 'writer';
+  const userCorrection =
+    task.writingCorrectionId &&
+    !findEntity<ChatRequest>(context, 'chat_request', task.rootRunId)?.external;
+  if (isWriter && userCorrection && correctableDraft(card))
+    return currentWritingCorrection(context, card, task, true);
+  const skip = queuedWorkflowStateSkip(role, card, task);
+  if (skip) throw new StaleWorkflowError(skip);
+  if (
+    isWriter &&
+    !userCorrection &&
+    card.state !== 'lead' &&
+    card.state !== 'drafting' &&
+    newerPacketSaved(context, card, 'task', task.id)
+  )
+    throw new StaleWorkflowError(newerPacketReason);
+  return currentWritingCorrection(context, card, task);
 };

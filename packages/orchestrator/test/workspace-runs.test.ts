@@ -41,12 +41,17 @@ it('reuses compact runs and refetches only runs named by newer events', () => {
     expect(first.map((r) => r.id)).toEqual(['b', 'a']);
     expect(first[0]).toMatchObject({ model: 'fictional-model' });
     expect(first[0].configuration).toBeUndefined();
-    // Callers own their copies.
-    first[0].message = 'changed by caller';
-    expect(workspaceRuns(board)[0].message).toBe('Fictional b');
+    // Unchanged reads share one frozen array; a caller's write throws instead of reaching others.
+    expect(workspaceRuns(board)).toBe(first);
+    expect(() => (first as Run[]).push(run('stray'))).toThrow(TypeError);
+    expect(() => {
+      (first[0] as Run).status = 'failed';
+    }).toThrow(TypeError);
 
     board.record('run', run('a', 'failed'), 'system', 'Fixture update');
     board.record('run', run('c'), 'system', 'Fixture');
+    // After this connection's writes, unchanged runs are shared between lists without copies.
+    expect(workspaceRuns(board).find((r) => r.id === 'b')).toBe(first.find((r) => r.id === 'b'));
     expect(() =>
       board.db.transaction(() => {
         board.record('run', run('rolled-back'), 'system', 'Fixture');
@@ -58,6 +63,8 @@ it('reuses compact runs and refetches only runs named by newer events', () => {
     const updated = workspaceRuns(board);
     expect(updated.map((r) => r.id)).toEqual(['external', 'c', 'b', 'a']);
     expect(updated.find((r) => r.id === 'a')?.status).toBe('failed');
+    // A change builds a new array; earlier snapshots keep what they returned.
+    expect(first.find((r) => r.id === 'a')?.status).toBe('running');
 
     // A row change without an event is not re-read, proving warm snapshots skip the full scan.
     board.db

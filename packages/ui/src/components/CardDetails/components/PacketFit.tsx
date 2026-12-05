@@ -4,7 +4,7 @@ import type { CardDetailsModel } from '../types.ts';
 import { jobRole, launchBlocker } from '../helpers.ts';
 import { keyedItems } from '@/lib/list-keys.ts';
 import { runtimeLabels } from '@/lib/labels.ts';
-import { Button } from '@pitchcrew/design-system/button';
+import { PendingButton } from './PendingButton.tsx';
 
 export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
   const { card, data, busy, brief } = model;
@@ -13,11 +13,17 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
     .filter((queue) => queue.cardId === card.id)
     .flatMap((queue) => queue.requests)
     .some((request) => request.boardAction === 'reevaluate');
+  // A job write rereads the brief, so a missing read is loading (or failed), not unprepared.
   const blocker = !card.packet
     ? 'Draft a packet to rate its match to this job.'
-    : !brief.loaded?.context || brief.loaded.context.sourceRevision !== brief.loaded.sourceRevision
-      ? 'Prepare the current job brief before reevaluating.'
-      : launchBlocker(data, role?.id);
+    : !brief.current
+      ? brief.failed
+        ? 'Retry the brief to reevaluate.'
+        : 'Loading the brief…'
+      : !brief.current.context ||
+          brief.current.context.sourceRevision !== brief.current.sourceRevision
+        ? 'Prepare the current job brief before reevaluating.'
+        : launchBlocker(data, role?.id);
   const rated = card.packetFit;
   return (
     <section className="detail-packet-fit" aria-label="Packet match to job">
@@ -50,11 +56,12 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
         </>
       ) : null}
       <div className="detail-inline-actions">
-        <Button
+        <PendingButton
           variant="ghost"
           size="sm"
           disabled={busy || brief.editing || queued || !!blocker}
-          onClick={() =>
+          icon={<RefreshCw size={14} />}
+          perform={() =>
             model.act(
               '/queue/actions',
               { cardId: card.id, roleId: role?.id, action: 'reevaluate' },
@@ -62,9 +69,8 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
             )
           }
         >
-          <RefreshCw size={14} />
           {queued ? 'Reevaluation queued' : 'Reevaluate with packet'}
-        </Button>
+        </PendingButton>
       </div>
       <p className="detail-run-meta">
         {blocker ||

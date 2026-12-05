@@ -23,6 +23,7 @@ import {
 import type { CrewContext } from '../crew/types.ts';
 import { runRuntimeInstaller } from '../runtime-maintenance/installer.ts';
 import { drainConversationQueue } from '../crew/conversation-queue.ts';
+import { startRuntimeCheck } from '../crew/models.ts';
 import { RuntimeSetupStore } from './store.ts';
 import {
   managedExecutable,
@@ -199,6 +200,7 @@ export class RuntimeSetupManager {
         const paths = this.store.paths();
         if (path === null) delete paths[id];
         else paths[id] = path;
+        const check = startRuntimeCheck(this.context(), id);
         const health = await withRuntimeExecutables(paths, () => this.host.detect(id));
         if (path !== null && !health.version)
           throw new Error(
@@ -208,9 +210,7 @@ export class RuntimeSetupManager {
           throw new Error('The workspace is closing.');
         this.invalidate(id);
         this.adopt(id, path === null ? undefined : { path, source: 'custom' });
-        this.context().runtimes = this.context().runtimes.map((entry) =>
-          entry.id === id ? { ...entry, ...health } : entry,
-        );
+        check.health(health);
       })
       .finally(() => this.release(id));
     manager.active.set(id, operation);

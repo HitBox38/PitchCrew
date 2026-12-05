@@ -7,7 +7,7 @@ import metadata from '../../../../package.json' with { type: 'json' };
 
 /** Installer metadata survives without Git. Source launches read HEAD once per daemon. */
 export const readAppBuild = async (
-  root = new URL('../../../../', import.meta.url),
+  root = new URL(process.env.PITCHCREW_BUNDLE ? '../' : '../../../../', import.meta.url),
 ): Promise<AppBuild> => {
   try {
     const value = JSON.parse(await readFile(new URL('build-info.json', root), 'utf8'));

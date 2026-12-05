@@ -1,5 +1,5 @@
+import { decodeStoredEvent } from '@pitchcrew/board';
 import {
-  decodeEvent,
   pipelineFollowupInput,
   pipelineReviewInput,
   type PipelineReview,
@@ -23,7 +23,7 @@ const validateEvidence = (
       | { json: string }
       | undefined;
     if (!row) throw new Error(`Evidence event ${id} does not exist.`);
-    const event = decodeEvent(row.json);
+    const event = decodeStoredEvent(context.board, { id, json: row.json });
     if (!pipelineEvidenceKinds.includes(event.kind))
       throw new Error('Use board application, run, role, skill or review evidence.');
     if ((scope.from && event.createdAt < scope.from) || (scope.to && event.createdAt > scope.to))

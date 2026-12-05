@@ -2,6 +2,11 @@ import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { extractApplicationContext } from './application-context/extraction.ts';
 import { briefDecision, isBriefAuthorization } from './application-context/decision.ts';
 import { preparesDraftBrief } from './queue/workflow-context.ts';
+import {
+  isExternalRewritePart,
+  newerPacketReason,
+  newerPacketSaved,
+} from './queue/packet-version.ts';
 import { queueMayStart } from './queue/dispatch.ts';
 import { reportDrainFailure } from './queue/drain-failure.ts';
 import { observeBoardDispatch } from '../telemetry/funnel.ts';
@@ -19,6 +24,7 @@ import {
   ensureQueue,
   patchQueue,
   nextOrder,
+  nextRequestOrder,
   laneId,
   queueRequests,
   saveRequest,
@@ -37,6 +43,7 @@ import { reconcileExportApprovalQuestions } from './user-input/export-approval.t
 import { randomUUID } from 'node:crypto';
 import {
   chatInput,
+  workflowSeat,
   type Card,
   type ChatRequest,
   type Run,
@@ -77,20 +84,6 @@ const publishAccepted = (context: CrewContext, effects: (() => void)[]) => {
   void drainConversationQueue(context);
 };
 
-const requestOrder = (context: CrewContext, intent: 'queue' | 'interrupt') => {
-  const direction = intent === 'interrupt' ? 'ASC' : 'DESC';
-  const bound = context.board.db
-    .prepare(
-      `SELECT json_extract(json,'$.order') AS position FROM entities
-       WHERE kind='chat_request' AND json_type(json,'$.order') IN ('integer','real')
-       ORDER BY json_extract(json,'$.order') ${direction} LIMIT 1`,
-    )
-    .get() as { position: number } | undefined;
-  const now = Date.now();
-  return intent === 'interrupt'
-    ? Math.min(now, bound?.position ?? now) - 1
-    : Math.max(now, (bound?.position ?? 0) + 1);
-};
 /**
  * What a send reads from its conversation. Activity fields (`updatedAt`, `archived`) change with
  * every saved message, so comparing the whole record rejected sends that nothing had invalidated.
@@ -155,7 +148,7 @@ const sendConversationPrepared = async (
       content: input.content,
       attachments: [],
       createdAt: new Date().toISOString(),
-      order: requestOrder(context, 'queue'),
+      order: nextRequestOrder(context, 'queue'),
       deliveries: [],
     };
     // The shared ID makes the user-session receipt verifiable without searching chat history.
@@ -198,7 +191,10 @@ const sendConversationPrepared = async (
     return (
       role.enabled &&
       !role.retiredAt &&
-      context.runtimes.some((runtime) => runtime.id === config.runtime && runtime.available)
+      // A runtime still being checked after startup accepts messages; the queue holds them.
+      context.runtimes.some(
+        (runtime) => runtime.id === config.runtime && (runtime.available || runtime.checking),
+      )
     );
   });
   if (!eligible.length)
@@ -227,7 +223,7 @@ const sendConversationPrepared = async (
           references,
           submission,
           (effect) => effects.push(effect),
-          requestOrder(context, intent),
+          nextRequestOrder(context, intent),
         );
       })();
       committed = true;
@@ -244,7 +240,7 @@ const sendConversationPrepared = async (
       references,
       attachments: files,
       createdAt: new Date().toISOString(),
-      order: requestOrder(context, intent),
+      order: nextRequestOrder(context, intent),
       deliveries: eligible.map((roleId) => ({ roleId, status: 'queued', runId: null, error: '' })),
     };
     const effects: (() => void)[] = [];
@@ -279,7 +275,8 @@ const openConversation = (context: CrewContext, id: string): Conversation | unde
 };
 
 export const drainConversationQueue = async (context: CrewContext): Promise<void> => {
-  if (context.closing || context.initializing || context.profileWriting) return;
+  if (context.closing || context.initializing || context.runtimesPending || context.profileWriting)
+    return;
   if (draining.has(context)) {
     drainAgain.add(context);
     return;
@@ -291,13 +288,18 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
       context.publishChat(true);
       queuedRequests = queuedChatRequests(context);
     }
-    for (const request of queuedRequests
-      .filter((request) => openConversation(context, request.threadId))
-      .sort(
-        (a, b) =>
-          ensureQueue(context, a.threadId, a.rootRunId).order -
-            ensureQueue(context, b.threadId, b.rootRunId).order || a.order - b.order,
-      )) {
+    // Resolve each lane once, in request insertion order, which also creates missing lanes in it.
+    const lanes = new Map(
+      queuedRequests
+        .filter((request) => openConversation(context, request.threadId))
+        .map((request) => [
+          request,
+          ensureQueue(context, request.threadId, request.rootRunId).order,
+        ]),
+    );
+    for (const request of [...lanes.keys()].sort(
+      (a, b) => lanes.get(a)! - lanes.get(b)! || a.order - b.order,
+    )) {
       if (context.closing) break;
       for (const queued of request.deliveries.filter((delivery) => delivery.status === 'queued')) {
         // Another turn may delete a later queued conversation while setup awaits.
@@ -348,6 +350,18 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           })
         )
           continue;
+        const rewriteCardId = isExternalRewritePart(current, delivery.roleId) ? item.cardId : null;
+        // A storage fault in the packet history fails this delivery alone; other lanes continue.
+        const supersededRewrite = () => {
+          if (!rewriteCardId) return false;
+          try {
+            return skipSupersededRewritePart(context, current, rewriteCardId, delivery.roleId);
+          } catch (error) {
+            failDelivery(context, current.id, delivery.roleId, queue.id, error, 'queued');
+            return true;
+          }
+        };
+        if (supersededRewrite()) continue;
         const deepRequest =
           current.deepReviewRequest ??
           (current.boardAction === 'deep-review' ? { cardId: item.cardId! } : undefined);
@@ -414,6 +428,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           drainAgain.add(context);
           continue;
         }
+        if (supersededRewrite()) continue;
         patchQueue(context, queue.id, { reason: '' });
         // Reserve delivery before setup awaits; another drain cannot duplicate it.
         delivery.status = 'running';
@@ -521,18 +536,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
               current.deepReviewRequest.resumeId,
               error instanceof Error ? error.message : 'Continuation failed.',
             );
-          const latest = context.board.get<ChatRequest>('chat_request', current.id);
-          const entry = latest.deliveries.find((entry) => entry.roleId === role.id)!;
-          if (entry.status === 'running') {
-            entry.status = 'failed';
-            entry.error = error instanceof Error ? error.message : 'Could not start the turn.';
-            patchQueue(context, queue.id, {
-              paused: true,
-              pauseKind: 'failed',
-              reason: entry.error,
-            });
-            saveRequest(context, latest);
-          }
+          failDelivery(context, current.id, role.id, queue.id, error, 'running');
         }
       }
     }
@@ -546,12 +550,53 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
     }
   }
 };
+/**
+ * Stops one delivery that could not start, keeping why, and pauses its lane with that reason. A
+ * queued delivery never ran, so its lifecycle stops it as paused rather than failed.
+ */
+const failDelivery = (
+  context: CrewContext,
+  requestId: string,
+  roleId: string,
+  queueId: string,
+  error: unknown,
+  from: 'queued' | 'running',
+): void => {
+  const latest = context.board.get<ChatRequest>('chat_request', requestId);
+  const entry = latest.deliveries.find((entry) => entry.roleId === roleId);
+  if (entry?.status !== from) return;
+  entry.status = from === 'running' ? 'failed' : 'paused';
+  entry.error = error instanceof Error ? error.message : 'Could not start the turn.';
+  patchQueue(context, queueId, { paused: true, pauseKind: 'failed', reason: entry.error });
+  saveRequest(context, latest);
+};
+
+const skipSupersededRewritePart = (
+  context: CrewContext,
+  request: ChatRequest,
+  cardId: string,
+  roleId: string,
+): boolean => {
+  const role = findEntity<Role>(context, 'role', roleId);
+  const card = findEntity<Card>(context, 'card', cardId);
+  if (
+    !role ||
+    workflowSeat(role) !== 'writer' ||
+    !card ||
+    !newerPacketSaved(context, card, 'chat_request', request.id)
+  )
+    return false;
+  skipStaleWorkflowDelivery(context, request, roleId, newerPacketReason, false);
+  return true;
+};
+
 /** Complete an inapplicable workflow delivery so later work on the job can continue. */
 const skipStaleWorkflowDelivery = (
   context: CrewContext,
   request: ChatRequest,
   roleId: string,
   skip: string,
+  notify = true,
 ): void => {
   const latest = context.board.get<ChatRequest>('chat_request', request.id);
   const entry = latest.deliveries.find((delivery) => delivery.roleId === roleId);
@@ -559,6 +604,7 @@ const skipStaleWorkflowDelivery = (
   entry.status = 'cancelled';
   entry.error = skip;
   saveRequest(context, latest);
+  if (!notify) return;
   const thread = context.board
     .list<Conversation>('conversation')
     .find((item) => item.id === latest.threadId);
@@ -583,7 +629,9 @@ export const sendDelegation = async (
   if (
     !lead.enabled ||
     lead.retiredAt ||
-    !context.runtimes.some((runtime) => runtime.id === leadConfig.runtime && runtime.available)
+    !context.runtimes.some(
+      (runtime) => runtime.id === leadConfig.runtime && (runtime.available || runtime.checking),
+    )
   )
     throw new Error(`${lead.name} must be enabled with an available runtime to collect results.`);
   await Promise.all(
@@ -601,10 +649,7 @@ export const sendDelegation = async (
     content: input.content,
     attachments: [],
     createdAt: new Date().toISOString(),
-    order: Math.max(
-      Date.now(),
-      ...context.board.list<ChatRequest>('chat_request').map((entry) => entry.order + 1),
-    ),
+    order: nextRequestOrder(context, 'queue'),
     deliveries: [],
   };
   context.board.db.transaction(() => {

@@ -237,7 +237,7 @@ test('can confirm the brief while an agent question is still open', async () => 
       continuationVisible,
       busyButtons,
       reviewBusy: await review.getAttribute('aria-busy'),
-    }).toEqual({ continuationVisible: true, busyButtons: ['Saving job…'], reviewBusy: null });
+    }).toEqual({ continuationVisible: true, busyButtons: ['Confirm brief'], reviewBusy: null });
     await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
   } finally {
     releaseSave();

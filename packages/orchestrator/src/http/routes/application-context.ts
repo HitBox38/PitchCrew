@@ -24,6 +24,11 @@ export const registerApplicationContextRoutes = (app: FastifyInstance, service: 
       flagged: applicationSource(card).flagged,
       form: inspectedApplicationForm(card) ?? null,
       formCurrent: applicationFormIsCurrent(card),
+      // The version this answer describes, so the job sheet can tell when it is out of date.
+      updatedAt: card.updatedAt,
+      // The job source revision saved with the card; null for a card written before blobs.
+      storedRevision: card.sourceRevision ?? null,
+      formAssessmentId: card.formAssessments?.at(-1)?.id ?? null,
     };
   });
   app.post<IdRoute>('/api/cards/:id/application-form/inspect', (req) =>

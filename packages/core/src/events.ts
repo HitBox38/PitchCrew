@@ -67,7 +67,8 @@ export const decodeEvent = (raw: string): BoardEvent => {
     event.version !== 41 &&
     event.version !== 42 &&
     event.version !== 43 &&
-    event.version !== 44
+    event.version !== 44 &&
+    event.version !== 45
   )
     throw new Error(`Unsupported event version: ${event.version}`);
   return event;
@@ -119,7 +120,8 @@ export interface BoardEvent {
     | 41
     | 42
     | 43
-    | 44;
+    | 44
+    | 45;
   kind:
     | 'writing_guide'
     | 'writing_correction'
@@ -190,6 +192,10 @@ export interface BoardEvent {
   createdAt: string;
 }
 /**
+ * Version 45 stores run `configuration.role` and `configuration.skills` and card `packet` and
+ * `formAssessments` once in the board's `blobs` table, keyed by digest, and records a `{ blob }`
+ * marker in their place (only on boards in the blob format; the board decodes markers in any
+ * version). Card events in that format also carry `sourceRevision`.
  * Version 44 records the job status when a Writer workflow follow-up is queued.
  * Version 43 adds runtime usage-limit metadata to runs and limit pauses to queues.
  * Version 42 adds the optional personal application answer marker to user input requests.
@@ -198,4 +204,4 @@ export interface BoardEvent {
  * Version 39 adds the Accept edits, Auto and Full access browser modes and the mode that approved an
  * automatic browser action. Versions 1-41 remain readable.
  */
-export const currentEventVersion = 44 as const;
+export const currentEventVersion = 45 as const;

@@ -1,9 +1,13 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { open, readFile, rm, stat } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { payloadVersion } from '../install-layout.ts';
 import { lockFileName } from './paths.ts';
 import { withLockMutation } from './lock-mutation.ts';
+import type { DaemonHealth } from './launcher.ts';
 
 export const isProcessAlive = (pid: number) => {
   try {
@@ -15,14 +19,73 @@ export const isProcessAlive = (pid: number) => {
   }
 };
 
-/** Fetches /api/health; null when nothing or something other than Pitchcrew answers. */
-export const probeDaemon = async (port: number, timeout = 1000) => {
+const run = promisify(execFile);
+
+/** When a Windows process started, in milliseconds, or null when it is gone or unreadable. */
+export const windowsProcessStart = async (pid: number) => {
+  if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return null;
+  const powershell = join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  const script = `$p = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'; if ($p) { [DateTimeOffset]::new($p.CreationDate).ToUnixTimeMilliseconds() }`;
+  try {
+    const { stdout } = await run(
+      powershell,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 20_000 },
+    );
+    const started = Number(stdout.trim());
+    return stdout.trim() && Number.isFinite(started) ? started : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether a live process with the lock's ID is still the one that wrote it. Windows reuses process
+ * IDs, but only for a process that starts after the previous one ended, so after the lock was
+ * written; the writer started before it wrote, loading the daemon in between.
+ */
+export const wroteLock = (lock: DaemonLock, started: number | null) => {
+  const written = Date.parse(lock.startedAt);
+  return started !== null && Number.isFinite(written) && started < written;
+};
+
+/**
+ * Fetches /api/health; null when nothing or something other than Pitchcrew answers. A booting
+ * daemon answers with `ready: false` and still counts as running; one without the field is ready.
+ */
+export const probeDaemon = async (port: number, timeout = 1000): Promise<DaemonHealth | null> => {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: AbortSignal.timeout(timeout),
     });
-    const data = (await response.json()) as { app?: string; service?: boolean };
-    return data.app === 'pitchcrew' ? { app: 'pitchcrew' as const, service: !!data.service } : null;
+    const data = (await response.json()) as {
+      app?: string;
+      service?: boolean;
+      version?: unknown;
+      ready?: unknown;
+      phase?: { id?: unknown; detail?: unknown; progress?: unknown } | null;
+    };
+    if (data.app !== 'pitchcrew') return null;
+    const phase = data.phase;
+    return {
+      app: 'pitchcrew',
+      service: !!data.service,
+      ...(typeof data.version === 'string' && { version: data.version }),
+      ready: data.ready !== false,
+      ...(typeof phase?.id === 'string' && {
+        phase: {
+          id: phase.id,
+          ...(typeof phase.detail === 'string' && { detail: phase.detail }),
+          ...(typeof phase.progress === 'number' && { progress: phase.progress }),
+        },
+      }),
+    };
   } catch {
     return null;
   }
@@ -39,6 +102,7 @@ export const parseDaemonLock = (text: string): DaemonLock | null => {
       startedAt: String(value.startedAt ?? ''),
       bootedAt: String(value.bootedAt ?? ''),
       token: value.token,
+      ...(typeof value.version === 'string' && { version: value.version }),
     };
   } catch {
     return null;
@@ -83,6 +147,7 @@ const claimDaemonLock = async (
     startedAt: new Date(checks.now()).toISOString(),
     bootedAt: new Date(checks.bootTime()).toISOString(),
     token: randomUUID(),
+    ...(payloadVersion && { version: payloadVersion }),
   };
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -131,6 +196,8 @@ export interface DaemonLock {
   startedAt: string;
   bootedAt: string;
   token: string;
+  /** The versioned payload that holds the folder, so a rollback stops only a failed trial. */
+  version?: string;
 }
 
 export interface LockChecks {

@@ -157,6 +157,48 @@ describe('workspace store', () => {
     expect(store.getState().data?.streamingMessages).toEqual([message]);
   });
 
+  it('asks polls for live streaming state only while the stream is down', async () => {
+    const store = createWorkspaceStore();
+    stop = store.getState().startSync();
+    await vi.advanceTimersByTimeAsync(0);
+    const paths = () => vi.mocked(api).mock.calls.map(([path]) => path);
+    expect(paths()).toEqual(['/snapshot?view=workspace&live=1']);
+    const [onState, onDisconnect] = vi.mocked(subscribeChatStream).mock.calls[0]!;
+    onState(stream);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(paths().at(-1)).toBe('/snapshot?view=workspace');
+    onDisconnect();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(paths().at(-1)).toBe('/snapshot?view=workspace&live=1');
+    onState(stream);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(paths().at(-1)).toBe('/snapshot?view=workspace');
+  });
+
+  it('rereads with live fields when the stream drops during a read without them', async () => {
+    const store = createWorkspaceStore();
+    stop = store.getState().startSync();
+    await vi.advanceTimersByTimeAsync(0);
+    const [onState, onDisconnect] = vi.mocked(subscribeChatStream).mock.calls[0]!;
+    onState(stream);
+    const held = deferred<Snapshot>();
+    const older = { ...message, content: 'An older reply' };
+    vi.mocked(api)
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValueOnce({ ...snapshot, streamingMessages: [message] });
+    await vi.advanceTimersByTimeAsync(2000);
+    onDisconnect();
+    // A full body built without live fields can carry streaming text from an older version.
+    held.resolve({ ...snapshot, streamingMessages: [older] });
+    await vi.advanceTimersByTimeAsync(0);
+    const paths = vi.mocked(api).mock.calls.map(([path]) => path);
+    expect(paths.slice(-2)).toEqual([
+      '/snapshot?view=workspace',
+      '/snapshot?view=workspace&live=1',
+    ]);
+    expect(store.getState().data?.streamingMessages).toEqual([message]);
+  });
+
   it('rechecks uncertain send receipts once after reconnect without posting or consuming the current draft', async () => {
     const submission = { id: '00000000-0000-4000-8000-000000000001', intent: 'queue' as const };
     useComposerStore.setState({
@@ -284,7 +326,7 @@ describe('workspace store', () => {
     expect(error).toMatchObject({ mutationAccepted: true, result, cause });
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
       '/user-input/question/answer',
-      '/snapshot?view=workspace',
+      '/snapshot?view=workspace&live=1',
     ]);
     expect(store.getState().toast).toBe('Refresh offline');
     expect(store.getState().working).toBe(false);
@@ -399,10 +441,10 @@ describe('workspace store', () => {
     await expect(store.getState().action('/save')).resolves.toEqual({ id: 'accepted' });
     expect(store.getState().data).toEqual(complete);
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
-      '/snapshot?view=workspace',
+      '/snapshot?view=workspace&live=1',
       '/save',
-      '/snapshot?view=workspace',
-      '/snapshot?view=workspace',
+      '/snapshot?view=workspace&live=1',
+      '/snapshot?view=workspace&live=1',
     ]);
     expect(vi.mocked(api).mock.calls.at(-1)?.[4]?.etag).toBeNull();
   });
@@ -539,5 +581,156 @@ it('tracks overlapping starts independently and clears failed job requests', asy
   vi.mocked(api).mockRejectedValueOnce(new Error('Refresh failed'));
   await expect(two).rejects.toThrow('Refresh failed');
   expect(store.getState().pendingJobActions).toEqual({});
+  expect(store.getState().working).toBe(false);
+});
+
+it('marks job actions on their job only and keeps working for workspace-wide calls and the job editor', async () => {
+  const data: Snapshot = {
+    ...snapshot,
+    runs: [{ id: 'run', cardId: 'stopped' } as Snapshot['runs'][number]],
+    // A run the stream has started but no refresh has listed yet.
+    activityRuns: [{ id: 'started', cardId: 'starting' } as Snapshot['runs'][number]],
+    cards: [
+      {
+        id: 'resolved',
+        submissionAttempts: [{ id: 'attempt' }],
+      } as unknown as Snapshot['cards'][number],
+    ],
+    approvals: [{ id: 'approval', cardId: 'submitted' } as Snapshot['approvals'][number]],
+  };
+  // Each action's refresh returns the same jobs, so the next action can find its card.
+  vi.mocked(api).mockResolvedValue(data);
+  const store = createWorkspaceStore();
+  store.setState({ data });
+  const jobActions: [string, unknown, string, string][] = [
+    ['/queue/actions', { cardId: 'queued', action: 'fit' }, 'queued', 'Starting agent…'],
+    ['/cards/moved/move', { state: 'withdrawn' }, 'moved', 'Moving to Withdrawn…'],
+    ['/runs/run/cancel', undefined, 'stopped', 'Stopping agent…'],
+    ['/runs/started/cancel', undefined, 'starting', 'Stopping agent…'],
+    ['/submissions/attempt/resolve', { confirmed: true }, 'resolved', 'Saving job…'],
+    ['/approvals/approval/submit', { method: 'agent' }, 'submitted', 'Starting agent…'],
+    ['/approvals/approval/submit', { method: 'manual' }, 'submitted', 'Saving job…'],
+  ];
+  for (const [path, body, cardId, label] of jobActions) {
+    const request = deferred<unknown>();
+    vi.mocked(api).mockReturnValueOnce(request.promise);
+    const pending = store.getState().action(path, 'POST', body);
+    expect(store.getState().working).toBe(false);
+    expect(store.getState().pendingJobActions[cardId]).toEqual([
+      expect.objectContaining({ cardId, path, label }),
+    ]);
+    request.resolve({});
+    await pending;
+    expect(store.getState().pendingJobActions).toEqual({});
+  }
+  for (const [path, method] of [
+    ['/cards/edited', 'PUT'],
+    ['/cards/deleted', 'DELETE'],
+    ['/queue/settings', 'PUT'],
+  ]) {
+    const request = deferred<unknown>();
+    vi.mocked(api).mockReturnValueOnce(request.promise);
+    const pending = store.getState().action(path, method, {});
+    expect(store.getState().working).toBe(true);
+    expect(store.getState().pendingJobActions).toEqual({});
+    request.resolve({});
+    await pending;
+    expect(store.getState().working).toBe(false);
+  }
+});
+
+it('keeps a later job’s queued row when an earlier job’s refresh returns last', async () => {
+  const first = deferred<unknown>();
+  const second = deferred<unknown>();
+  const firstRefresh = deferred<Snapshot>();
+  const queued = {
+    ...snapshot,
+    queue: { queues: [{ cardId: 'second' }] } as unknown as Snapshot['queue'],
+  };
+  vi.mocked(api)
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(firstRefresh.promise)
+    .mockResolvedValueOnce(queued);
+  const store = createWorkspaceStore();
+  const one = store.getState().action('/queue/actions', 'POST', { cardId: 'first', action: 'fit' });
+  const two = store
+    .getState()
+    .action('/queue/actions', 'POST', { cardId: 'second', action: 'fit' });
+  first.resolve({});
+  await vi.advanceTimersByTimeAsync(0);
+  second.resolve({});
+  await two;
+  expect(store.getState().data?.queue?.queues[0]?.cardId).toBe('second');
+  expect(store.getState().pendingJobActions.first).toHaveLength(1);
+  // The earlier refresh was read before the second action committed, so it must not repaint.
+  firstRefresh.resolve(snapshot);
+  await one;
+  expect(store.getState().data?.queue?.queues[0]?.cardId).toBe('second');
+  expect(store.getState().pendingJobActions).toEqual({});
+  expect(store.getState().working).toBe(false);
+});
+
+it('keeps a job’s confirmed queue row through a stream drop, a late poll and an older stream frame', async () => {
+  const late = deferred<WorkspaceDelta>();
+  const post = deferred<unknown>();
+  const queued = {
+    ...snapshot,
+    queue: { queues: [{ cardId: 'job' }] } as unknown as Snapshot['queue'],
+  };
+  let reads = 0;
+  vi.mocked(api).mockImplementation(async (path, _method, _body, _signal, conditional) => {
+    if (path === '/queue/actions') return post.promise;
+    reads += 1;
+    if (reads === 1) {
+      conditional?.updateEtag('W/"before"');
+      return snapshot;
+    }
+    if (reads === 2) {
+      const response = await late.promise;
+      conditional?.updateEtag('W/"late"');
+      return response;
+    }
+    conditional?.updateEtag('W/"queued"');
+    return queued;
+  });
+  const store = createWorkspaceStore();
+  stop = store.getState().startSync();
+  await vi.advanceTimersByTimeAsync(0);
+  const [onState, onDisconnect] = vi.mocked(subscribeChatStream).mock.calls[0]!;
+  onState(stream);
+  // A poll read before the press is still in flight when the job's request is sent.
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reads).toBe(2);
+  const pressed = store
+    .getState()
+    .action('/queue/actions', 'POST', { cardId: 'job', action: 'fit' });
+  expect(store.getState().pendingJobActions.job).toHaveLength(1);
+  // The stream drops and reconnects before the request is answered.
+  onDisconnect();
+  onState({ messages: [{ ...message, id: 'reply' }], streamingMessages: [] });
+  post.resolve({});
+  await pressed;
+  // The reconnect dropped the patch base, so the action's refresh is a full read.
+  expect(vi.mocked(api).mock.calls.at(-1)?.[4]?.etag).toBeNull();
+  expect(store.getState().data?.queue?.queues.map((queue) => queue.cardId)).toEqual(['job']);
+  expect(store.getState().data?.messages.map((item) => item.id)).toEqual(['reply']);
+  expect(store.getState().pendingJobActions).toEqual({});
+  // The earlier poll answers last, from before the press: it must not remove the row.
+  late.resolve({
+    kind: 'workspace-delta',
+    base: 'W/"before"',
+    patch: { fields: { queue: { value: { queues: [] } } } },
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(store.getState().data?.queue?.queues.map((queue) => queue.cardId)).toEqual(['job']);
+  // A stream frame carries chat only, so even an older one leaves the queue as confirmed.
+  onState(stream);
+  expect(store.getState().data?.queue?.queues.map((queue) => queue.cardId)).toEqual(['job']);
+  expect(store.getState().data?.streamingMessages).toEqual([message]);
+  // Polling continues from the action's read.
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(vi.mocked(api).mock.calls.at(-1)?.[4]?.etag).toBe('W/"queued"');
+  expect(store.getState().data?.queue?.queues.map((queue) => queue.cardId)).toEqual(['job']);
   expect(store.getState().working).toBe(false);
 });

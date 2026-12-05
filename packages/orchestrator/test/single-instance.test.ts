@@ -9,6 +9,8 @@ import {
   DaemonRunningError,
   lockHeld,
   probeDaemon,
+  windowsProcessStart,
+  wroteLock,
   type DaemonLock,
   type LockChecks,
 } from '../src/background/lock.ts';
@@ -82,7 +84,12 @@ describe('single daemon per data folder', () => {
     const { port, listen } = await reservePort();
     const daemon = await createDaemon({ directory, port, seedSkills: false, service: true });
     await listen(daemon.http);
-    expect(await probeDaemon(port)).toEqual({ app: 'pitchcrew', service: true });
+    expect(await probeDaemon(port)).toEqual({
+      app: 'pitchcrew',
+      service: true,
+      version: expect.any(String),
+      ready: true,
+    });
     await daemon.close();
     expect(await probeDaemon(port)).toBeNull();
     await expect(readFile(join(directory, 'daemon.lock'))).rejects.toThrow();
@@ -129,6 +136,21 @@ describe('single daemon per data folder', () => {
         checks({ now: () => Date.now() }),
       ),
     ).rejects.toThrow('starting');
+  });
+
+  it('tells the lock writer from a process that reused its ID', async () => {
+    const now = Date.now();
+    const written = { startedAt: new Date(now).toISOString() } as DaemonLock;
+    expect(wroteLock(written, now - 50)).toBe(true);
+    // A process that started at or after the write reused the writer's ID.
+    expect(wroteLock(written, now)).toBe(false);
+    expect(wroteLock(written, now + 1)).toBe(false);
+    expect(wroteLock(written, null)).toBe(false);
+    if (process.platform !== 'win32') return;
+    const started = await windowsProcessStart(process.pid);
+    expect(started).not.toBeNull();
+    expect(started!).toBeLessThanOrEqual(Date.now());
+    expect(await windowsProcessStart(0)).toBeNull();
   });
 
   it('allows only one contender to reclaim a stale lock', async () => {

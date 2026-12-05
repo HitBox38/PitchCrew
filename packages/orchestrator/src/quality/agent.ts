@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { assertConfirmedContext, digestPacket, runsWithStatus } from '@pitchcrew/board';
 import {
-  approvalLifecycle,
   qualityAgentInput,
   writingGuidePreferenceLimit,
   detectorRevisionPrefix,
@@ -12,7 +11,6 @@ import {
   type ChatMessage,
   type ChatRequest,
   type WritingCorrection,
-  type Approval,
   type Role,
   type CareerPlan,
 } from '@pitchcrew/core';
@@ -20,6 +18,7 @@ import { readProfile } from '@pitchcrew/packet';
 import type { CrewContext, RunCapability } from '../crew/types.ts';
 import { findEntity } from '../crew/queue/queries.ts';
 import { writingGuide, saveGuide, checkGuideRevision, addPreference } from './writing.ts';
+import { correctableDraft, requestCorrectedDraft } from './corrections.ts';
 import {
   currentPlan,
   planCards,
@@ -129,11 +128,7 @@ export const qualityAgentAction = async (
       .find((c) => c.messageId === message.id && c.cardId === card.id);
     if (existing) return { correctionId: existing.id, alreadyQueued: true };
     assertConfirmedContext(card);
-    if (
-      !card.packet ||
-      !['in_review', 'agreed', 'awaiting_approval', 'changes_requested'].includes(card.state)
-    )
-      throw new Error('A current application draft is required.');
+    if (!correctableDraft(card)) throw new Error('A current application draft is required.');
     const writer = context.board.get<Role>('role', input.writerId);
     if (workflowSeat(writer) !== 'writer')
       throw new Error('Choose an agent assigned to the Writer workflow.');
@@ -159,8 +154,8 @@ export const qualityAgentAction = async (
         instruction: input.quote,
         preference: input.preference,
         scope: input.scope,
-        packetDigest: digestPacket(card.id, card.packet!),
-        before: { resume: card.packet!.resume, coverLetter: card.packet!.coverLetter },
+        packetDigest: digestPacket(card.id, card.packet),
+        before: { resume: card.packet.resume, coverLetter: card.packet.coverLetter },
         retired: false,
         // A revision the user requested from a detector advisory is not a style instruction.
         eligible:
@@ -182,25 +177,7 @@ export const qualityAgentAction = async (
         'user',
         'Requested application correction in chat',
       );
-      for (const approval of context.board
-        .list<Approval>('approval')
-        .filter((a) => a.cardId === card.id && approvalLifecycle.is('open', a.status)))
-        context.board.record(
-          'approval',
-          { ...approval, status: 'rejected', decidedAt: new Date().toISOString() },
-          'user',
-          'Correction invalidated unused export approval',
-        );
-      context.board.crewMove(
-        {
-          ...card,
-          state: 'changes_requested',
-          packetReview: undefined,
-          updatedAt: new Date().toISOString(),
-        },
-        'user',
-        'Requested a corrected draft',
-      );
+      requestCorrectedDraft(context, card);
       return { correctionId: correction.id, taskId: task.id };
     })();
   }

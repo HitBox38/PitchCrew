@@ -309,6 +309,13 @@ describe('application source boundary', () => {
   });
 
   it('fails closed on malformed extraction and unsupported runtime isolation', async () => {
+    // Hermes is found installed, so the second request passes the launch guard to the isolation check.
+    vi.spyOn(adapters.hermes, 'detect').mockResolvedValue({
+      id: 'hermes',
+      available: true,
+      version: '0.22.2',
+      detail: 'Fixture installed.',
+    });
     const { daemon, request } = await setup();
     const card = daemon.service.createCard({
       company: 'Fixture',
@@ -420,6 +427,10 @@ describe('application source boundary', () => {
       )
     ).result;
     expect(captured.context.flagged).toHaveLength(2);
+    // The UI never receives the captured markup; the daemon still reads it to flag hidden text.
+    expect((await request<Card>(`/cards/${card.id}`)).result.sourceHtml).toBeUndefined();
+    const flagged = await request<{ flagged: unknown[] }>(`/cards/${card.id}/application-context`);
+    expect(flagged.result.flagged).toHaveLength(2);
     for (const field of ['companyContext', 'requirements'] as const) {
       const malicious = { ...brief(), flagged: captured.context.flagged };
       const hidden = captured.context.flagged[0]!.text;

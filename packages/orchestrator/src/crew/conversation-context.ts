@@ -1,5 +1,6 @@
 import { runHeaders } from '@pitchcrew/board';
 import type { ChatMessage, ChatRequest } from '@pitchcrew/core';
+import { newerPacketReason } from './queue/packet-version.ts';
 import type { CrewContext } from './types.ts';
 export const conversationMessages = (
   context: CrewContext,
@@ -21,7 +22,16 @@ export const conversationMessages = (
       .map((request) => request.id),
   );
   const unreadMessages = new Set(
-    requests.filter((request) => unread.has(request.id)).map((request) => request.messageId),
+    requests
+      .filter(
+        (request) =>
+          unread.has(request.id) ||
+          (request.external &&
+            request.deliveries.some(
+              (delivery) => delivery.status === 'cancelled' && delivery.error === newerPacketReason,
+            )),
+      )
+      .map((request) => request.messageId),
   );
   // Thread messages through the thread index; their runs without configuration snapshots.
   const messages = (

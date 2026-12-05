@@ -2,7 +2,7 @@ import { QueueBusyError, reserveLaunch } from '../queue/admission.ts';
 import { ensureQueue } from '../queue/state.ts';
 import { randomUUID } from 'node:crypto';
 import { RuntimeHeldError } from '../../runtime-maintenance/availability.ts';
-import { assertConfirmedContext, digestPacket, runsWithStatus } from '@pitchcrew/board';
+import { assertConfirmedContext, digestPacket, runSkills, runsWithStatus } from '@pitchcrew/board';
 import {
   cardLifecycle,
   deepReviewLifecycle,
@@ -36,7 +36,12 @@ const workflowRole = (context: CrewContext, seat: 'reviewer' | 'writer', id?: st
   if (!role || !role.enabled || role.retiredAt || workflowSeat(role) !== seat)
     throw new Error(`Configure and enable a ${seat} in Crew first.`);
   assertApplicationRuntime(role);
-  if (!context.runtimes.some((runtime) => runtime.id === role.runtime && runtime.available))
+  // A runtime still being checked is accepted here; the launch guard holds the run until it answers.
+  if (
+    !context.runtimes.some(
+      (runtime) => runtime.id === role.runtime && (runtime.available || runtime.checking),
+    )
+  )
     throw new Error(`The ${seat} runtime is unavailable. Check Crew settings.`);
   return { ...role, workflow: seat };
 };
@@ -54,7 +59,13 @@ const startDeepReviewPrepared = async (
     const existing = context.board
       .list<DeepReview>('deep_review')
       .find((item) => item.sourceRunId === sourceRunId);
-    if (existing) return context.board.get<Run>('run', existing.runId);
+    if (existing) {
+      // The projection keeps launch skills as a marker; the caller gets the snapshot itself.
+      const run = context.board.get<Run>('run', existing.runId);
+      return run.configuration
+        ? { ...run, configuration: { ...run.configuration, skills: runSkills(context.board, run) } }
+        : run;
+    }
   }
   assertProfileReady(context);
   if (context.closing || context.profileWriting)

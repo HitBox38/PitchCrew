@@ -42,6 +42,19 @@ const schema = z.object({
   updates: z.array(update).max(13),
   running: z.record(z.string(), z.number().int().positive()).default({}),
   identities: z.record(z.string(), z.string().max(10_000)).default({}),
+  // Last version-check result per runtime, shown while the startup check runs; never used to launch.
+  // Invalid saved health is dropped without discarding the rest of the file.
+  lastHealth: z
+    .partialRecord(
+      z.enum(runtimeIds),
+      z.object({
+        available: z.boolean(),
+        version: z.string().max(100),
+        checkedAt: z.iso.datetime(),
+      }),
+    )
+    .default({})
+    .catch({}),
 });
 export class RuntimeMaintenanceStore {
   readonly path: string;
@@ -53,6 +66,7 @@ export class RuntimeMaintenanceStore {
     updates: [],
     running: {},
     identities: {},
+    lastHealth: {},
   };
   constructor(directory: string) {
     this.path = join(directory, 'runtime-maintenance.json');

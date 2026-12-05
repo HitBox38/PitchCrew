@@ -1,8 +1,8 @@
 import type { RuntimeHealth, RuntimeId } from '@pitchcrew/core';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { cliEnvironment } from './environment.ts';
 import { runtimeCommand } from './executable.ts';
+import { terminateCli } from './termination.ts';
 export const requireCliVersion = (
   health: RuntimeHealth,
   minimum: readonly number[],
@@ -25,11 +25,15 @@ export const detectCli = async (
   normalizeVersion?: (stdout: string) => string,
 ): Promise<RuntimeHealth> => {
   try {
-    const { stdout } = await exec(command, ['--version'], {
-      env: cliEnvironment(),
-      timeout: 5000,
-      windowsHide: true,
-    });
+    const stdout = await version(command);
+    if (stdout === undefined)
+      return {
+        id,
+        available: false,
+        version: '',
+        detail: `Install ${command} and configure its native authentication to connect.`,
+        timedOut: true,
+      };
     return {
       id,
       available: true,
@@ -37,6 +41,7 @@ export const detectCli = async (
       detail: 'Installed. Authentication is managed by the CLI.',
     };
   } catch {
+    // A failed start, a nonzero exit or a maxBuffer overflow is not a timeout.
     return {
       id,
       available: false,
@@ -46,8 +51,29 @@ export const detectCli = async (
   }
 };
 
-const execFileAsync = promisify(execFile);
-const exec: typeof execFileAsync = ((command: string, args: string[], options: object) => {
-  const invocation = runtimeCommand(command, args);
-  return execFileAsync(invocation.file, invocation.args, options);
-}) as typeof execFileAsync;
+/**
+ * The version output, or undefined at the deadline. The deadline settles the check and kills the
+ * process outright, since a process that ignores SIGTERM would otherwise hold every queue.
+ */
+const version = (command: string) =>
+  new Promise<string | undefined>((done, fail) => {
+    const invocation = runtimeCommand(command, ['--version']);
+    const child = execFile(
+      invocation.file,
+      invocation.args,
+      { env: cliEnvironment(), windowsHide: true },
+      (error, stdout) => {
+        clearTimeout(deadline);
+        if (error) fail(error);
+        else done(stdout);
+      },
+    );
+    const deadline = setTimeout(() => {
+      done(undefined);
+      if (process.platform === 'win32') terminateCli(child);
+      else child.kill('SIGKILL');
+      // A descendant that inherited the pipes must not keep them open.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, 5000);
+  });

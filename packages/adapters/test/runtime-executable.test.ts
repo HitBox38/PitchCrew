@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
@@ -53,6 +53,41 @@ it('does not silently use PATH when a configured executable disappears', async (
     expect((await detectCli('codex', 'codex')).available).toBe(false);
   });
 });
+
+it('ends a version check that ignores termination at its deadline and kills the process', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'pitchcrew-executable-'));
+  folders.push(folder);
+  const marker = join(folder, 'pid');
+  let executable = join(folder, 'pi');
+  if (process.platform === 'win32') {
+    // Windows has no SIGTERM to ignore; a process that never exits needs the same forced end.
+    const script = join(folder, 'node_modules', 'fixture-cli', 'cli.js');
+    await mkdir(dirname(script), { recursive: true });
+    await writeFile(
+      script,
+      `require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid));\nprocess.on('SIGTERM', () => {});\nsetInterval(() => {}, 1000);\n`,
+    );
+    executable = join(folder, 'pi.cmd');
+    await writeFile(executable, '@ECHO off\r\n"%dp0%\\node_modules\\fixture-cli\\cli.js" %*\r\n');
+  } else
+    await writeFile(executable, `#!/bin/sh\necho $$ > '${marker}'\ntrap '' TERM\nexec sleep 30\n`, {
+      mode: 0o755,
+    });
+  const started = Date.now();
+  const health = await withRuntimeExecutables({ pi: executable }, () => detectCli('pi', 'pi'));
+  expect(health).toMatchObject({ available: false, timedOut: true });
+  expect(Date.now() - started).toBeLessThan(8000);
+  const pid = Number(await readFile(marker, 'utf8'));
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  await expect.poll(alive).toBe(false);
+}, 15_000);
 
 it('normalizes npm Windows command shims without invoking a shell and preserves arguments', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'pitchcrew-executable-'));

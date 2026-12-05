@@ -11,7 +11,7 @@ import { useColumnSort } from '@/BoardPage/hooks/useColumnSort.ts';
 import { useJobPage, type JobReveal } from '@/BoardPage/hooks/useJobPage.ts';
 import { sortBoardCards } from '@/BoardPage/sorting.ts';
 import { columnBeads } from '../jobs.ts';
-import type { JobSignal } from '../signals.ts';
+import { noSignal, type JobSignal } from '../signals.ts';
 import { ClayDraggableJob } from './ClayDraggableJob.tsx';
 
 type ClayColumnProps = {
@@ -83,7 +83,7 @@ export const ClayColumn = ({ stage, cards, total, query, reveal, ...props }: Cla
           <ClayDraggableJob
             key={card.id}
             card={card}
-            signal={signals.get(card.id) ?? {}}
+            signal={signals.get(card.id) ?? noSignal}
             dragging={!!active}
             {...rest}
           />

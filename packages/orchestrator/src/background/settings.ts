@@ -1,7 +1,10 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { assertDataDirectoryOutsideRepository } from '../data-directory.ts';
+import {
+  assertDataDirectoryOutsideInstall,
+  assertDataDirectoryOutsideRepository,
+} from '../data-directory.ts';
+import { installResources, shellRoot } from '../install-layout.ts';
 
 /** Value of `--name value` in an argument list. */
 export const flagValue = (argv: readonly string[], name: string) => {
@@ -26,12 +29,14 @@ export const resolveDaemonSettings = (
     flagValue(argv, '--home') ?? env.PITCHCREW_HOME ?? join(home, '.pitchcrew'),
   );
   assertDataDirectoryOutsideRepository(repositoryRoot, directory);
+  if (installResources) assertDataDirectoryOutsideInstall(installResources, directory);
   return { directory, port };
 };
 
 export const defaultPort = 4417;
-export const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-export const cliEntry = fileURLToPath(new URL('../cli.ts', import.meta.url));
+export const repositoryRoot = shellRoot;
+// The bundled runtime keeps this file as a forwarder, so the service task and MCP configs work.
+export const cliEntry = join(shellRoot, 'packages', 'orchestrator', 'src', 'cli.ts');
 
 export interface DaemonSettings {
   directory: string;

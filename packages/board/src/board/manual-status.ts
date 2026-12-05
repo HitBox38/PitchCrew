@@ -17,8 +17,12 @@ export const setCardStatus = (board: Board, id: string, state: CardState): Card 
       throw new Error('Wait for the active run or cancel it before moving this card.');
     if (card.state === state) return card;
     const now = new Date().toISOString();
-    const next = { ...card, state, updatedAt: now, statusEffectiveAt: now };
-    board.record('card', next, 'user', `User changed status to ${state.replaceAll('_', ' ')}`);
+    const next = board.record(
+      'card',
+      { ...card, state, updatedAt: now, statusEffectiveAt: now },
+      'user',
+      `User changed status to ${state.replaceAll('_', ' ')}`,
+    ).data as Card;
     for (const approval of board.list<Approval>('approval')) {
       if (approval.cardId !== id || !approvalLifecycle.is('open', approval.status)) continue;
       board.record(

@@ -21,17 +21,20 @@ export const createWorkspaceActions = (
       }
     },
     action: async (path, method = 'POST', body, success, options) => {
-      pendingActions += 1;
+      // A job's action marks only that job; `working` stays for workspace-wide work.
       const jobAction = pendingJobAction(path, method, body, get().data);
-      set((state) => ({
-        working: true,
-        pendingJobActions: jobAction
-          ? {
-              ...state.pendingJobActions,
-              [jobAction.cardId]: [...(state.pendingJobActions[jobAction.cardId] ?? []), jobAction],
-            }
-          : state.pendingJobActions,
-      }));
+      if (jobAction && options?.control) jobAction.control = options.control;
+      if (jobAction)
+        set((state) => ({
+          pendingJobActions: {
+            ...state.pendingJobActions,
+            [jobAction.cardId]: [...(state.pendingJobActions[jobAction.cardId] ?? []), jobAction],
+          },
+        }));
+      else {
+        pendingActions += 1;
+        set({ working: true });
+      }
       try {
         const result = await api<unknown>(path, method, body);
         try {
@@ -53,17 +56,19 @@ export const createWorkspaceActions = (
           });
         throw error;
       } finally {
-        pendingActions -= 1;
-        set((state) => {
-          const pendingJobActions = { ...state.pendingJobActions };
-          if (jobAction) {
+        if (jobAction)
+          set((state) => {
+            const pendingJobActions = { ...state.pendingJobActions };
             const remaining =
               pendingJobActions[jobAction.cardId]?.filter((item) => item !== jobAction) ?? [];
             if (remaining.length) pendingJobActions[jobAction.cardId] = remaining;
             else delete pendingJobActions[jobAction.cardId];
-          }
-          return { working: pendingActions > 0, pendingJobActions };
-        });
+            return { pendingJobActions };
+          });
+        else {
+          pendingActions -= 1;
+          set({ working: pendingActions > 0 });
+        }
       }
     },
     act: (path, method = 'POST', body, success) => {

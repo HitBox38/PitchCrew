@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   acceptedFiles,
   briefConfirmationBlocker,
+  cardVersion,
   emptyBrief,
   fieldKind,
   formFindings,
   pageName,
+  readVersion,
   type InspectedField,
 } from '../helpers.ts';
 import type { ContextResponse } from '../types.ts';
+import type { Card } from '@pitchcrew/core';
 
 const loaded: ContextResponse = {
   sourceRevision: 'source-1',
@@ -16,7 +19,44 @@ const loaded: ContextResponse = {
   flagged: [],
   form: null,
   formCurrent: false,
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  formAssessmentId: null,
 };
+
+describe('brief read version', () => {
+  it('tells apart writes in the same millisecond that change the brief', () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    const confirmed = { revision: 2, confirmedRevision: 2, confirmedAt: at };
+    const read = { ...loaded, updatedAt: at, context: confirmed } as unknown as ContextResponse;
+    const card = (applicationContext: unknown) =>
+      ({ updatedAt: at, applicationContext }) as unknown as Card;
+    expect(readVersion(read)).toBe(cardVersion(card(confirmed)));
+    // A posting edit in the same millisecond clears the brief; a new confirmation revises it.
+    expect(readVersion(read)).not.toBe(cardVersion(card(null)));
+    expect(readVersion(read)).not.toBe(cardVersion(card({ ...confirmed, revision: 3 })));
+    expect(readVersion({ ...read, formAssessmentId: 'form-2' })).not.toBe(
+      cardVersion(card(confirmed)),
+    );
+  });
+});
+
+describe('stored source revision', () => {
+  it('keeps the brief read across writes that leave the job source unchanged', () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    const read = { ...loaded, updatedAt: at, storedRevision: 'source-1' };
+    const card = (patch: object) =>
+      ({ updatedAt: at, sourceRevision: 'source-1', ...patch }) as unknown as Card;
+    // A packet save or state move changes updatedAt only.
+    expect(readVersion(read)).toBe(cardVersion(card({ updatedAt: '2026-01-02T00:00:00.000Z' })));
+    expect(readVersion(read)).not.toBe(cardVersion(card({ sourceRevision: 'source-2' })));
+    // A card written before the revision was stored falls back to updatedAt on both sides.
+    const legacy = { ...loaded, updatedAt: at, storedRevision: null };
+    expect(readVersion(legacy)).toBe(cardVersion(card({ sourceRevision: undefined })));
+    expect(readVersion(legacy)).not.toBe(
+      cardVersion(card({ sourceRevision: undefined, updatedAt: '2026-01-02T00:00:00.000Z' })),
+    );
+  });
+});
 
 describe('brief confirmation blocker', () => {
   it('waits for the brief and active work before anything else', () => {

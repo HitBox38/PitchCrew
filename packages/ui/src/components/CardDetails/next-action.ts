@@ -1,4 +1,10 @@
-import { jobStep, outcomeHints, postSubmissionStates, type JobStep } from '@/lib/job-step.ts';
+import {
+  jobStep,
+  outcomeHints,
+  postSubmissionStates,
+  snapshotStepFacts,
+  type JobStep,
+} from '@/lib/job-step.ts';
 import { cardPacketStage } from '@/ClayInterface/packet-guidance.ts';
 import { stateLabels } from '@/lib/labels.ts';
 import type { CardState } from '@pitchcrew/core';
@@ -10,7 +16,6 @@ import type { CardDetailsModel } from './types.ts';
 /** What the dock is showing, so its line and material follow the same decision as its buttons. */
 export type JobNowKind =
   | JobStep
-  | 'pending'
   | 'running'
   | 'waiting'
   | 'uncertain'
@@ -25,8 +30,11 @@ export type JobNowKind =
 
 export type JobNextAction = {
   label: string;
+  /** Names the operation and target when the label repeats across targets (each run's Cancel). */
+  key?: string;
   hint?: string | null;
-  perform: () => void;
+  /** Returns the request's promise when it sends one, so only the pressed control shows pending. */
+  perform: () => unknown;
   disabled?: boolean;
   roleId?: string;
   /** A launch that setup (agent, runtime or profile notes) blocks; the hint names what to fix. */
@@ -64,6 +72,10 @@ export const outcomeChoices = (model: CardDetailsModel): JobNextAction[] =>
         model.act(`/cards/${model.card.id}/move`, { state }, `Moved to ${stateLabels[state]}`),
     }));
 
+/** Opening the brief editor needs its current baseline; until it arrives the action waits. */
+const awaitsBrief = (brief: CardDetailsModel['brief']): Partial<JobNextAction> =>
+  brief.current ? {} : { disabled: true, hint: 'Loading the brief…' };
+
 const confirmsWhat = (form: CardDetailsModel['brief']['draft']['form']) =>
   form?.status === 'inspected'
     ? `Uses this brief, its requirements and all ${form.fields.length} form fields for the draft.`
@@ -84,7 +96,7 @@ const briefReviewAction = ({
         hint: brief.confirmationHint || confirmsWhat(brief.draft.form),
         acts: true,
         disabled: brief.confirmDisabled,
-        perform: () => void brief.confirm(),
+        perform: () => brief.confirm(),
       }
     : {
         kind: brief.editing ? 'brief-editing' : 'confirm-brief',
@@ -94,24 +106,31 @@ const briefReviewAction = ({
           openApplication('brief');
           if (!brief.editing) brief.setEditing(true);
         },
+        ...awaitsBrief(brief),
       };
 };
 
 export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   const { card, brief, data, run, agents, openApplication, setTab, runRole, act } = model;
   const goBrief = () => openApplication('brief');
-  // The loaded context also compares the source revision, which the snapshot cannot.
+  // The loaded context also compares the source revision, which the snapshot cannot. Until a
+  // current one arrives the saved card decides, as on the board: a source change clears its brief.
   const applicationStep = () =>
-    jobStep(card, {
-      hasBrief: !!brief.loaded?.context,
-      briefConfirmed: brief.confirmed,
-      formMissing: !!card.url && !brief.draft.form,
-      missingAnswers: brief.draft.requirements.some(
-        (entry) => entry.required && entry.personal && !entry.answer.trim(),
-      ),
-      exported: model.exported,
-    });
-  const launch = (label: string, perform: () => void, roleId = runRole): JobNextAction => ({
+    jobStep(
+      card,
+      brief.current
+        ? {
+            hasBrief: !!brief.current.context,
+            briefConfirmed: brief.confirmed,
+            formMissing: !!card.url && !brief.draft.form,
+            missingAnswers: brief.draft.requirements.some(
+              (entry) => entry.required && entry.personal && !entry.answer.trim(),
+            ),
+            exported: model.exported,
+          }
+        : snapshotStepFacts(card, data.approvals),
+    );
+  const launch = (label: string, perform: () => unknown, roleId = runRole): JobNextAction => ({
     label,
     perform,
     hint: launchBlocker(data, roleId),
@@ -125,21 +144,12 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   const asked =
     waiting?.threadId &&
     data.userInputs?.some((input) => input.runId === waiting.id && input.status === 'pending');
-  const pending = model.work?.pending;
-  // Keep the question dock mounted while its brief action saves.
-  if (pending && !(asked && pending.path === `/cards/${card.id}/application-context/confirm`))
-    return {
-      kind: 'pending',
-      label: pending.label,
-      hint: pending.targetState ? 'Saving the job’s new stage.' : 'Your request is being prepared.',
-      disabled: true,
-      perform: () => {},
-    };
   const uncertain = card.submissionAttempts?.findLast((attempt) => attempt.status === 'uncertain');
   if (run)
     return {
       kind: 'running',
       label: 'Cancel run',
+      key: `cancel-${run.id}`,
       hint: run.message,
       perform: () => act(`/runs/${run.id}/cancel`),
       secondary: true,
@@ -156,7 +166,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   if (waiting?.threadId) {
     const canReviewBrief =
       asked &&
-      brief.loaded &&
+      brief.current &&
       !uncertain &&
       !postSubmissionStates.has(card.state) &&
       (brief.editing || applicationStep() === 'confirm-brief');
@@ -165,7 +175,12 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       label: asked ? 'Answer in job chat' : 'Open job chat',
       hint: 'Your agent is waiting for you.',
       perform: () => model.openChat(waiting.threadId!, waiting.id),
-      alternates: canReviewBrief ? [briefReviewAction(model)] : undefined,
+      // A failed brief read keeps its Retry while the question holds the dock.
+      alternates: canReviewBrief
+        ? [briefReviewAction(model)]
+        : brief.failed
+          ? [{ label: 'Retry brief', quiet: true, perform: brief.retry }]
+          : undefined,
     };
   }
   if (uncertain) {
@@ -205,13 +220,14 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       ],
     };
   }
+  // Queued work the daemon confirmed; only a reserved start disables the dock.
   if (model.work?.starting)
     return {
       kind: 'starting',
-      label: model.work.spinning ? 'Starting agent…' : 'View queued action',
+      label: model.work.preparing ? 'Starting agent…' : 'View queued action',
       hint: model.work.reason || 'This job already has queued work.',
-      disabled: model.work.spinning,
-      perform: model.work.spinning ? () => {} : model.openQueue,
+      disabled: model.work.preparing,
+      perform: model.work.preparing ? () => {} : model.openQueue,
     };
   if (card.owner)
     return {
@@ -232,14 +248,8 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       ...(choices.length ? { choices } : { quiet: true }),
     };
   }
-  if (!brief.loaded)
-    return {
-      kind: 'brief-loading',
-      label: brief.error ? 'Retry brief' : 'Review brief',
-      hint: brief.error || 'Loading application brief…',
-      disabled: !brief.error,
-      perform: brief.error ? brief.retry : goBrief,
-    };
+  if (brief.failed)
+    return { kind: 'brief-loading', label: 'Retry brief', hint: brief.error, perform: brief.retry };
   if (brief.editing) return briefReviewAction(model);
   const evaluate = (label: string) =>
     launch(label, () =>
@@ -256,7 +266,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
     case 'prepare-brief': {
       // A lead's dock keeps one glaze: Shortlist stays a quiet alternative.
       const lead = card.state === 'lead' ? [{ ...shortlist, quiet: true }] : [];
-      const extract = () => void Promise.resolve(brief.extract()).catch(() => {});
+      const extract = () => Promise.resolve(brief.extract()).catch(() => {});
       // The dock names the agent the brief column has chosen.
       const extractor =
         brief.available?.find((role) => role.id === brief.roleId)?.name ?? 'An agent';
@@ -272,7 +282,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
               intent: 'extract-brief',
               quiet: true,
               acts: true,
-              disabled: brief.disabled,
+              disabled: model.busy,
               perform: extract,
             },
           ],
@@ -286,7 +296,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
             card.state === 'lead'
               ? `${extractor} reads the posting and prepares a brief so the fit can be checked.`
               : `${extractor} reads the posting and prepares a brief for you to confirm.`,
-          disabled: brief.disabled,
+          disabled: model.busy,
           perform: extract,
           alternates: [
             {
@@ -297,6 +307,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
                 goBrief();
                 brief.setEditing(true);
               },
+              ...awaitsBrief(brief),
             },
             ...lead,
           ],
@@ -335,8 +346,8 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
         return at({
           label: 'Inspect application form',
           hint: 'An agent opens the form and lists its required fields and files.',
-          disabled: brief.disabled,
-          perform: () => void Promise.resolve(brief.inspectForm()).catch(() => {}),
+          disabled: model.busy,
+          perform: () => Promise.resolve(brief.inspectForm()).catch(() => {}),
           alternates: [
             {
               label: 'I’ll check it myself',
@@ -345,6 +356,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
                 goBrief();
                 brief.setEditing(true);
               },
+              ...awaitsBrief(brief),
             },
           ],
         });
@@ -363,9 +375,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
     case 'revise': {
       const action = launch(
         step === 'revise' ? 'Revise application' : 'Draft application',
-        () => {
-          void Promise.resolve(brief.startDraft()).catch(() => {});
-        },
+        () => Promise.resolve(brief.startDraft()).catch(() => {}),
         brief.roleId,
       );
       // Requested changes without a saved packet: an earlier draft produced nothing to revise.
@@ -384,9 +394,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
         card.packet
           ? launch(
               'Review packet',
-              () => {
-                void Promise.resolve(brief.reviewPacket()).catch(() => {});
-              },
+              () => Promise.resolve(brief.reviewPacket()).catch(() => {}),
               brief.reviewer?.id,
             )
           : {

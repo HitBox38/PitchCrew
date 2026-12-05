@@ -1,0 +1,95 @@
+name: Side-by-side update spike
+
+# C2-0: decides whether side-by-side Windows updates ship (see scripts/sxs-spike/). It installs,
+# updates and uninstalls builds only on this disposable runner, publishes nothing, keeps read-only
+# permissions and uploads only its own evidence.
+on:
+  push:
+    branches: [t3/perf-updater]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sxs-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spike:
+    name: Side-by-side updates (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      SXS_ROOT: C:\sxs
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Cache Bun packages
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock', '.bun-version') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
+      - run: bun install --frozen-lockfile
+      - name: Mount a separate install volume
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\sxs\evidence | Out-Null
+          @(
+            'create vdisk file=C:\sxs\install.vhdx maximum=30000 type=expandable',
+            'select vdisk file=C:\sxs\install.vhdx',
+            'attach vdisk',
+            'create partition primary',
+            'format fs=ntfs quick label=SXS',
+            'assign letter=V'
+          ) | Set-Content -Path C:\sxs\vhd.txt -Encoding ascii
+          diskpart /s C:\sxs\vhd.txt
+          Get-Volume -DriveLetter V | Format-List DriveLetter, FileSystem, Size, SizeRemaining
+      - name: Download the 1.3.0 installer for the first hop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,name \
+            --jq '.[] | select(.name == "Pitchcrew 1.3.0") | .tagName' | head -n 1)
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern 'Pitchcrew-1.3.0-win-x64.exe' --dir /c/sxs/legacy
+          else
+            echo 'No 1.3.0 release found for the first hop (T11).'
+            exit 1
+          fi
+      - name: Build A, D and the derived side-by-side releases
+        run: |
+          bun run build
+          bun --no-env-file --no-install scripts/sxs-spike/build.ts
+      - name: Run T0–T12
+        # Below the job limit, so the evidence upload still runs when a scenario hangs.
+        timeout-minutes: 100
+        shell: pwsh
+        run: |
+          $server = Start-Process -FilePath bun -ArgumentList '--no-env-file','--no-install','scripts/sxs-spike/server.ts' `
+            -PassThru -NoNewWindow -RedirectStandardOutput C:\sxs\evidence\server.log -RedirectStandardError C:\sxs\evidence\server.err
+          try {
+            bun --no-env-file --no-install scripts/sxs-spike/run.ts
+            $code = $LASTEXITCODE
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+          exit $code
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: sxs-spike-evidence
+          path: C:\sxs\evidence
+          retention-days: 7

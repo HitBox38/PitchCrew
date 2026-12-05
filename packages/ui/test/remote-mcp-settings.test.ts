@@ -213,36 +213,48 @@ test('an uncertain consent response requires a read before any repeated change',
   expect(stops).toBe(1);
 }, 30000);
 
-test('foreground keyboard approval preserves focus when a second request remains', async () => {
-  const second = {
-    ...request,
-    id: '63513adc-4876-4de8-bd44-11de10a27c93',
-    name: 'Second fixture app',
-    code: 'EFGH34',
-  };
-  state = {
-    ...state,
-    state: 'ready',
-    url: 'https://fixture.trycloudflare.com/mcp',
-    requests: [request, second],
-  };
-  await page.getByRole('button', { name: 'Check status', exact: true }).click();
-  await page.bringToFront();
-  const approve = page
-    .locator(`[aria-labelledby="remote-request-${request.id}"]`)
-    .getByRole('button', { name: 'Approve read-only', exact: true });
-  await approve.focus();
-  expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
-  expect(await page.evaluate(() => document.hasFocus())).toBe(true);
-  await page.keyboard.press('Enter');
-  await page.locator(`[aria-labelledby="remote-request-${second.id}"]`).waitFor();
-  await expect
-    .poll(() =>
-      page
-        .locator('#remote-request-heading')
-        .evaluate((element) => element === document.activeElement),
-    )
-    .toBe(true);
-  expect(state.requests.map((item) => item.id)).toEqual([second.id]);
-  expect(decisions).toEqual([{ approved: true, write: false }]);
-}, 30000);
+test.each([false, true])(
+  'foreground keyboard approval preserves focus when a second request remains (frame before the update renders: %s)',
+  async (frameFirst) => {
+    const second = {
+      ...request,
+      id: '63513adc-4876-4de8-bd44-11de10a27c93',
+      name: 'Second fixture app',
+      code: 'EFGH34',
+    };
+    state = {
+      ...state,
+      state: 'ready',
+      url: 'https://fixture.trycloudflare.com/mcp',
+      requests: [request, second],
+    };
+    await page.getByRole('button', { name: 'Check status', exact: true }).click();
+    await page.bringToFront();
+    // On a busy machine the next frame can run before React renders the decision's result.
+    if (frameFirst)
+      await page.evaluate(() => {
+        window.requestAnimationFrame = (callback) => {
+          queueMicrotask(() => callback(performance.now()));
+          return 0;
+        };
+      });
+    const approve = page
+      .locator(`[aria-labelledby="remote-request-${request.id}"]`)
+      .getByRole('button', { name: 'Approve read-only', exact: true });
+    await approve.focus();
+    expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
+    expect(await page.evaluate(() => document.hasFocus())).toBe(true);
+    await page.keyboard.press('Enter');
+    await page.locator(`[aria-labelledby="remote-request-${second.id}"]`).waitFor();
+    await expect
+      .poll(() =>
+        page
+          .locator('#remote-request-heading')
+          .evaluate((element) => element === document.activeElement),
+      )
+      .toBe(true);
+    expect(state.requests.map((item) => item.id)).toEqual([second.id]);
+    expect(decisions).toEqual([{ approved: true, write: false }]);
+  },
+  30000,
+);

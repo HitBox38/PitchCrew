@@ -20,7 +20,13 @@ export const readDatabaseImport = async (data: unknown): Promise<DatabaseImportC
     const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`), {
       execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 128 },
-      workerData: { module: new URL('./database-worker.ts', import.meta.url).href, bytes },
+      workerData: {
+        module: new URL(
+          process.env.PITCHCREW_BUNDLE ? './node-database.mjs' : './database-worker.ts',
+          import.meta.url,
+        ).href,
+        bytes,
+      },
     });
     let settled = false;
     const finish = (result?: DatabaseImportConversion, error?: Error) => {
@@ -64,8 +70,12 @@ const request = z
   .strict();
 const bootstrap = `
 import { parentPort, workerData } from 'node:worker_threads';
-import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};
-register();
+${
+  process.env.PITCHCREW_BUNDLE
+    ? ''
+    : `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};
+register();`
+}
 const { convertDatabase } = await import(workerData.module);
 try { parentPort.postMessage({ result: convertDatabase(workerData.bytes) }); }
 catch (error) { parentPort.postMessage({ error: error.message }); }

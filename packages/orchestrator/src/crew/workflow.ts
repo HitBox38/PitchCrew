@@ -8,11 +8,14 @@ import {
   finishChatActivity,
 } from './chat-activity.ts';
 import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
+import { newerPacketReason } from './queue/packet-version.ts';
 import { assertSubmitterExport } from './queue/submitter.ts';
 import { ensureQueue, patchQueue, runLane } from './queue/state.ts';
+import { abortRunChains, findEntity, tasksWithStatus } from './queue/queries.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { documentReviewCycle } from '../quality/repair.ts';
 import { guideForRun, finishWritingCorrection } from '../quality/writing.ts';
+import { correctableDraft } from '../quality/corrections.ts';
 import {
   endQuestionTurn,
   finishUserContinuation,
@@ -58,6 +61,7 @@ import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
 import {
   StaleWorkflowError,
+  checkQueuedWorkflow,
   queuedWorkflowStateSkip,
   writerAwaitsReview,
 } from './workflow-state.ts';
@@ -83,20 +87,8 @@ const startRunPrepared = async (
   let role = applicationDraft ? { ...storedRole, workflow: 'writer' as const } : storedRole;
   const skills = crewContext.skills(roleId);
   const card = crewContext.board.get<Card>('card', cardId);
-  const correction = task?.writingCorrectionId
-    ? crewContext.board.get<import('@pitchcrew/core').WritingCorrection>(
-        'writing_correction',
-        task.writingCorrectionId,
-      )
-    : undefined;
-  if (
-    correction &&
-    (!card.packet ||
-      correction.cardId !== card.id ||
-      digestPacket(card.id, card.packet) !== correction.packetDigest ||
-      correction.after)
-  )
-    throw new Error('The correction draft changed. Request a fresh correction.');
+  const correction =
+    task && !packetEvaluation ? checkQueuedWorkflow(crewContext, role, card, task) : undefined;
   const correctionRequest = correction
     ? crewContext.board.get<ChatMessage>('message', correction.messageId).content
     : undefined;
@@ -112,7 +104,7 @@ const startRunPrepared = async (
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
   if (seat === 'writer' && card.state === 'drafting') throw new Error(strandedDraftMessage);
   assertApplicationRuntime(role);
-  const skip = !packetEvaluation && queuedWorkflowStateSkip(role, card, task);
+  const skip = !task && !packetEvaluation && queuedWorkflowStateSkip(role, card);
   if (skip) throw new StaleWorkflowError(skip);
   if (task && writerAwaitsReview(role, card))
     throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
@@ -202,6 +194,8 @@ const startRunPrepared = async (
     throw new QueueBusyError('This queue was paused while the action was starting.');
   const currentCard = crewContext.board.get<Card>('card', cardId);
   const hasActiveRun = crewContext.board.hasActiveRun(cardId);
+  if (task && correction && correctableDraft(currentCard))
+    checkQueuedWorkflow(crewContext, role, currentCard, task);
   if (!packetEvaluation && currentCard.state !== card.state) {
     if (seat === 'writer' && currentCard.state === 'drafting') {
       if (hasActiveRun)
@@ -212,9 +206,16 @@ const startRunPrepared = async (
     }
     const skip = queuedWorkflowStateSkip(role, currentCard, task);
     if (skip) throw new StaleWorkflowError(skip);
-    if (task && writerAwaitsReview(role, currentCard))
-      throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
   }
+  if (
+    task &&
+    seat === 'writer' &&
+    currentCard.packet &&
+    packetDigest(currentCard) !== run.inputPacketDigest
+  )
+    throw new StaleWorkflowError(newerPacketReason);
+  if (task && writerAwaitsReview(role, currentCard))
+    throw new QueueBusyError('Waiting for Reviewer to save blocking corrections.');
   if (
     crewContext.closing ||
     crewContext.profileWriting ||
@@ -239,7 +240,13 @@ const startRunPrepared = async (
   if (seat === 'writer') crewContext.board.move(cardId, 'drafting', 'orchestrator');
   if (seat === 'reviewer' && card.state !== 'in_review')
     crewContext.board.crewMove(
-      { ...card, state: 'in_review', packetReview: undefined, updatedAt: new Date().toISOString() },
+      // The re-read card keeps edits saved during setup, such as tags.
+      {
+        ...currentCard,
+        state: 'in_review',
+        packetReview: undefined,
+        updatedAt: new Date().toISOString(),
+      },
       'orchestrator',
       'Started fresh review of the existing packet',
     );
@@ -516,9 +523,7 @@ export const cancelRun = (context: CrewContext, id: string): void => {
   const controller = context.controllers.get(parentId);
   if (!controller) throw new Error('This run is no longer active.');
   const lane = runLane(context, reviewRun);
-  const queue = context.board
-    .list<import('@pitchcrew/core').WorkQueue>('work_queue')
-    .find((q) => q.id === lane);
+  const queue = findEntity<import('@pitchcrew/core').WorkQueue>(context, 'work_queue', lane);
   if (queue && !queue.id.startsWith('routine:'))
     patchQueue(context, queue.id, { paused: true, pauseKind: 'user', reason: 'Paused by you.' });
   controller.abort();
@@ -526,22 +531,15 @@ export const cancelRun = (context: CrewContext, id: string): void => {
   const rootRunId = run.rootRunId ?? run.id;
   cancelUserQuestions(
     context,
-    (q) => {
-      const origin = context.board.get<Run>('run', q.runId);
+    (q, header) => {
+      const origin = header(q.runId);
       return (origin.rootRunId ?? origin.id) === rootRunId;
     },
     'The run chain was stopped by the user.',
   );
-  for (const sibling of context.board
-    .list<Run>('run')
-    .filter((r) => (r.rootRunId ?? r.id) === rootRunId)) {
-    context.controllers.get(sibling.id)?.abort();
-    context.streamingMessages.delete(sibling.id);
-  }
+  abortRunChains(context, new Set([rootRunId]));
   context.publishChat();
-  for (const task of context.board
-    .list<AgentTask>('task')
-    .filter((t) => t.rootRunId === rootRunId && t.status === 'queued'))
+  for (const task of tasksWithStatus(context, ['queued']).filter((t) => t.rootRunId === rootRunId))
     context.board.record(
       'task',
       { ...task, status: 'cancelled', error: 'The run chain was stopped by the user.' },

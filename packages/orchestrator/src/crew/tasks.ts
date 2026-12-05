@@ -38,7 +38,7 @@ import {
 import { findRunAdmission, tasksWithStatus } from '@pitchcrew/board';
 import { randomUUID } from 'node:crypto';
 import type { CrewContext } from './types.ts';
-import { StaleWorkflowError, queuedWorkflowStateSkip } from './workflow-state.ts';
+import { StaleWorkflowError, checkQueuedWorkflow } from './workflow-state.ts';
 
 export const enqueue = (
   context: CrewContext,
@@ -176,7 +176,7 @@ export const taskPermissionsAllow = (context: CrewContext, task: AgentTask): boo
   );
 };
 export const drainTasks = async (context: CrewContext): Promise<void> => {
-  if (context.closing || context.initializing) return;
+  if (context.closing || context.initializing || context.runtimesPending) return;
   if (context.draining) {
     context.drainAgain = true;
     return;
@@ -236,41 +236,33 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         task.mode === 'workflow' && task.cardId
           ? context.board.get<Card>('card', task.cardId)
           : undefined;
-      const skip = card && queuedWorkflowStateSkip(taskRole, card, task);
-      if (skip) {
-        skipTask(context, task, skip, true);
-        continue;
-      }
-      const prepare = card && workflowSeat(taskRole) === 'writer' && needsFirstDraftBrief(card);
-      const prerequisite = card ? workflowContextProblem(taskRole, card, prepare) : '';
-      if (prerequisite) {
-        context.queueChains.delete(taskLane(context, task));
-        if (task.error !== prerequisite)
-          context.board.record(
-            'task',
-            { ...task, error: prerequisite },
-            'system',
-            'Held crew follow-up for unmet prerequisite',
-          );
-        continue;
-      }
-      if (!(await queueMayStart(context, taskLane(context, task), task.rootRunId))) continue;
-      // Admission awaited: Stop, deletion or retirement may have cancelled this follow-up.
-      const queued = context.board.get<AgentTask>('task', task.id);
-      if (queued.status !== 'queued' || cardBusyFor(context, queued)) continue;
       try {
+        if (card) checkQueuedWorkflow(context, taskRole, card, task);
+        const prepare = card && workflowSeat(taskRole) === 'writer' && needsFirstDraftBrief(card);
+        const prerequisite = card ? workflowContextProblem(taskRole, card, prepare) : '';
+        if (prerequisite) {
+          context.queueChains.delete(taskLane(context, task));
+          if (task.error !== prerequisite)
+            context.board.record(
+              'task',
+              { ...task, error: prerequisite },
+              'system',
+              'Held crew follow-up for unmet prerequisite',
+            );
+          continue;
+        }
+        if (!(await queueMayStart(context, taskLane(context, task), task.rootRunId))) continue;
+        // Admission awaited: Stop, deletion or retirement may have cancelled this follow-up.
+        const queued = context.board.get<AgentTask>('task', task.id);
+        if (queued.status !== 'queued' || cardBusyFor(context, queued)) continue;
         assertSubmitterExport(context, queued.roleId, queued.cardId);
-        if (queued.mode === 'workflow' && queued.cardId) {
-          const skip = queuedWorkflowStateSkip(
+        if (queued.mode === 'workflow' && queued.cardId)
+          checkQueuedWorkflow(
+            context,
             requireRole(context, queued.roleId),
             context.board.get<Card>('card', queued.cardId),
             queued,
           );
-          if (skip) {
-            skipTask(context, queued, skip, true);
-            continue;
-          }
-        }
         const launch = task.roundPart === 'collection' ? collectionTask(context, queued) : queued;
         if (prepare) {
           await extractApplicationContext(context, launch.cardId!, launch.roleId, {

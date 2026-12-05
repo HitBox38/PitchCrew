@@ -1,4 +1,4 @@
-import type { ExtractedJob } from '@pitchcrew/core';
+import type { Card, ExtractedJob } from '@pitchcrew/core';
 import type { ContextResponse } from './types.ts';
 export const emptyBrief = (): ExtractedJob => ({
   brief: { companyContext: '', responsibilities: [], qualifications: [], constraints: [] },
@@ -15,6 +15,26 @@ export const briefFromContext = (loaded: ContextResponse): ExtractedJob =>
         form: loaded.form ?? loaded.context.form,
       }
     : { ...emptyBrief(), flagged: loaded.flagged, form: loaded.form ?? undefined };
+const briefKey = (context: Card['applicationContext'] | null | undefined) =>
+  context ? [context.revision, context.confirmedRevision, context.confirmedAt].join() : '';
+/**
+ * The saved job version a brief was read from: the card's stored source revision, which only a
+ * posting edit changes, or `updatedAt` for a card saved before it existed (both sides fall back
+ * together). The latest form assessment and the brief's own revision complete it.
+ * shortcut: on a card without a stored revision, two writes in one millisecond that leave the
+ * brief and form unchanged look alike, even a posting edit; the daemon still rejects a stale
+ * confirmation.
+ */
+export const cardVersion = (card: Card) =>
+  [
+    card.sourceRevision ?? card.updatedAt,
+    card.formAssessments?.at(-1)?.id ?? '',
+    briefKey(card.applicationContext),
+  ].join('|');
+export const readVersion = (read: ContextResponse) =>
+  [read.storedRevision ?? read.updatedAt, read.formAssessmentId ?? '', briefKey(read.context)].join(
+    '|',
+  );
 export const splitLines = (text: string) => text.split('\n');
 export const normalizedBrief = (draft: ExtractedJob): ExtractedJob => ({
   ...draft,

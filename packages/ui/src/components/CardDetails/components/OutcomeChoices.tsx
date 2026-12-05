@@ -7,6 +7,7 @@ import {
 } from '@pitchcrew/design-system/dropdown-menu';
 import { ChevronDown } from 'lucide-react';
 import type { JobNextAction } from '../next-action.ts';
+import { PendingButton } from './PendingButton.tsx';
 
 /**
  * Recorded outcomes are equal choices, so none is glazed. Wide docks show them as clay buttons;
@@ -24,15 +25,15 @@ export const OutcomeChoices = ({
   <>
     <fieldset className="job-dock-choices" aria-label={label}>
       {choices.map((choice) => (
-        <Button
+        <PendingButton
           key={choice.label}
           size="sm"
           variant="outline"
           disabled={disabled}
-          onClick={choice.perform}
+          perform={choice.perform}
         >
           {choice.label}
-        </Button>
+        </PendingButton>
       ))}
     </fieldset>
     <DropdownMenu>

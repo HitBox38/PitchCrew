@@ -33,6 +33,8 @@ beforeEach(() => {
       busy: () => [],
       clearAuthentication: clear,
       authenticate,
+      // A sign-in recheck saves the runtime's health for the next start.
+      store: { state: { lastHealth: {} }, save: vi.fn() },
     },
     board: {
       list: () => sessions,

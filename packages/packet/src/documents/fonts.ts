@@ -46,7 +46,12 @@ export interface BundledFont {
   subsetName: string;
 }
 const bundled = (file: string, bold: boolean, tag: string): BundledFont => ({
-  path: fileURLToPath(new URL(`../../fonts/${file}.ttf`, import.meta.url)),
+  path: fileURLToPath(
+    new URL(
+      `${process.env.PITCHCREW_BUNDLE ? '../packages/packet/fonts' : '../../fonts'}/${file}.ttf`,
+      import.meta.url,
+    ),
+  ),
   name: file,
   bold,
   subsetName: `${tag}+${file}`,

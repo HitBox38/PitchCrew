@@ -33,6 +33,7 @@ export const ApplicationSectionContent = ({
         onCompare={model.setComparing}
         onEditJob={model.editBlocker ? undefined : () => model.setEditing(true)}
         dockOffers={dockOffers(model)}
+        posting={{ ready: model.sourceReady, error: !!model.sourceError }}
       />
     );
   if (section === 'documents') return <ApplicationDocuments model={model} />;

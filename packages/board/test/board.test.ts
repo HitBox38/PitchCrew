@@ -1,5 +1,9 @@
 import { reviewFixturePacket } from './fixtures/application-context.ts';
 import { cardInput, currentEventVersion, decodeEvent, type Card } from '@pitchcrew/core';
+import Database from 'better-sqlite3';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Board, digestPacket } from '../src/index.ts';
 import { packet } from './fixtures/packet.ts';
@@ -93,6 +97,29 @@ describe('event-sourced board', () => {
     expect(() => decodeEvent(JSON.stringify({ version: currentEventVersion + 1 }))).toThrow(
       'Unsupported',
     );
+  });
+  it('stamps its event version and refuses a board stamped by a newer build', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'pitchcrew-board-format-'));
+    try {
+      const filename = join(directory, 'pitchcrew.db');
+      const board = new Board(filename);
+      expect(board.db.pragma('user_version', { simple: true })).toBe(currentEventVersion);
+      board.db.pragma(`user_version = ${currentEventVersion + 1}`);
+      board.close();
+      expect(() => new Board(filename)).toThrow('newer version of Pitchcrew');
+      const raw = new Database(filename);
+      expect(raw.pragma('user_version', { simple: true })).toBe(currentEventVersion + 1);
+      expect(raw.prepare('SELECT count(*) AS count FROM events').get()).toEqual({ count: 0 });
+      // A newer board kept in rollback-journal mode stays in it: the refusal writes nothing.
+      raw.pragma('journal_mode = DELETE');
+      raw.close();
+      expect(() => new Board(filename)).toThrow('newer version of Pitchcrew');
+      const after = new Database(filename);
+      expect(after.pragma('journal_mode', { simple: true })).toBe('delete');
+      after.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
   it('prevents event deletion and rewriting at the database layer', () => {
     const board = create();

@@ -12,7 +12,7 @@ const setup = async (install: () => Promise<typeof unsupportedStatus>) => {
   const app = Fastify();
   apps.push(app);
   await app.register(cookie);
-  registerSessionSecurity(app, { port: 4418 }, 'http://127.0.0.1:4418', new Set(['fixture']));
+  registerSessionSecurity(app, { port: 4418 }, new Set(['fixture']));
   app.setErrorHandler((error, _request, reply) =>
     reply.code(400).send({ error: (error as Error).message }),
   );

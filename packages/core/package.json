@@ -1,6 +1,6 @@
 {
   "name": "@pitchcrew/core",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -41,6 +41,7 @@
     "./runtime-model-preferences": "./src/runtime-model-preferences-helpers.ts",
     "./reasoning": "./src/reasoning.ts",
     "./native-browser": "./src/native-browser.ts",
+    "./desktop-startup": "./src/desktop-startup.ts",
     "./browser-profiles": "./src/browser-profiles.ts",
     "./import-limits": "./src/import-limits.ts",
     "./packet-rule-options": "./src/packet-rule-options.ts",

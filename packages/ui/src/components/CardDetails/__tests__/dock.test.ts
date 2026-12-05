@@ -16,7 +16,7 @@ const model = (patch: Partial<CardDetailsModel> = {}): CardDetailsModel =>
       userInputs: [],
     },
     brief: {
-      loaded: { context: {} },
+      current: { context: {} },
       confirmed: true,
       draft: { requirements: [] },
       roleId: 'writer',
@@ -190,4 +190,15 @@ it('tints the dock ochre when the step’s own decision waits, by the header’s
   const lead = { ...card, state: 'lead', fit: null } as unknown as CardDetailsModel['card'];
   const leadValue = { ...value, card: lead, data: { ...value.data, cards: [lead] } };
   expect(dock(leadValue as CardDetailsModel).material).toBe('raised');
+});
+
+it('names a request in flight in the sentence and keeps the step and its controls', () => {
+  const pending = { cardId: 'job', path: '/queue/actions', label: 'Starting agent…' };
+  const value = model({ work: { pending, starting: false, spinning: true } as never });
+  expect(dock(value)).toMatchObject({
+    material: 'raised',
+    line: 'Starting agent…',
+    detail: 'Writer · Demo · No AI calls',
+  });
+  expect(jobNextAction(value)).toMatchObject({ kind: 'draft', disabled: false });
 });

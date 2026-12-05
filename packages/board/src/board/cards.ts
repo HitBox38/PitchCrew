@@ -28,8 +28,7 @@ export const createCard = (
     updatedAt: now,
     sample,
   };
-  context.record('card', card, actor, `Added ${card.company} to the board`);
-  return card;
+  return context.record('card', card, actor, `Added ${card.company} to the board`).data as Card;
 };
 export const updateCard = (
   context: BoardContext,
@@ -61,8 +60,7 @@ export const updateCard = (
     previous.applicationContext?.revision !== card.applicationContext?.revision
   )
     card.packetFit = undefined;
-  context.record('card', card, actor, message);
-  return card;
+  return context.record('card', card, actor, message).data as Card;
 };
 export const move = (
   context: BoardContext,
@@ -80,8 +78,8 @@ export const move = (
     updatedAt: now,
     ...(actor === 'user' ? { statusEffectiveAt: now } : {}),
   };
-  context.record('card', next, actor, message ?? `Moved to ${state.replaceAll('_', ' ')}`);
-  return next;
+  return context.record('card', next, actor, message ?? `Moved to ${state.replaceAll('_', ' ')}`)
+    .data as Card;
 };
 /**
  * Saves a job that crew work moved to a new status, checked against the workflow graph plus its
@@ -91,8 +89,7 @@ export const move = (
 export const crewMove = (context: BoardContext, next: Card, actor: string, message: string): Card =>
   context.db.transaction(() => {
     guardCrewMove(context, context.get<Card>('card', next.id).state, next.state);
-    context.record('card', next, actor, message);
-    return next;
+    return context.record('card', next, actor, message).data as Card;
   })();
 export const hasActiveRun = (context: BoardContext, cardId: string): boolean => {
   // Select running rows through the status index before parsing: every historical run carries its

@@ -1,6 +1,17 @@
 import type { ConversationHeadingProps } from './types.ts';
 import type { Card, Role, Snapshot, Conversation } from '@pitchcrew/core';
 import { conversationQueue, queueNeedsResume } from './queue-presentation.ts';
+import { runtimeUsable } from '@/lib/runtimes.ts';
+
+/** Enabled agents other than the lead whose runtime is installed or still being checked. */
+export const delegateCandidates = (data: Snapshot, leadId: string) =>
+  data.roles.filter(
+    (role) =>
+      role.id !== leadId &&
+      !role.retiredAt &&
+      role.enabled &&
+      runtimeUsable(data.runtimes, role.runtime),
+  );
 
 export const leadIsUnavailable = (
   data: Snapshot,
@@ -10,11 +21,7 @@ export const leadIsUnavailable = (
   lead &&
   (!lead.enabled ||
     lead.retiredAt ||
-    !data.runtimes.some(
-      (runtime) =>
-        runtime.id === (conversation?.configurations[lead.id]?.runtime ?? lead.runtime) &&
-        runtime.available,
-    ));
+    !runtimeUsable(data.runtimes, conversation?.configurations[lead.id]?.runtime ?? lead.runtime));
 export const conversationSubtitle = (props: ConversationHeadingProps, lead: Role | undefined) => {
   if (props.conversation?.kind === 'history') return 'Crew history · read-only';
   if (props.conversation?.kind === 'agent_dm') return 'Agent collaboration · read-only';

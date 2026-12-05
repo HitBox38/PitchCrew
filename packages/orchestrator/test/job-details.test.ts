@@ -1,11 +1,13 @@
 import {
   cardInput,
+  type BoardEvent,
   defaultCapabilities,
   type Card,
   type Role,
   type Run,
   type SubmissionAttempt,
 } from '@pitchcrew/core';
+import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { cleanup, resources, setup } from './helpers/daemon.ts';
 
@@ -156,4 +158,46 @@ it('rejects invalid fields and empty corrections before mutation', async () => {
     call({ cardId: 'invalid', changes: { company: 'Correct Fixture' }, reason: 'User correction' }),
   ).rejects.toThrow();
   expect(service.board.events()).toEqual(events);
+});
+
+it('lists a job history from its event envelopes, matching the full history page', async () => {
+  const { daemon, request } = await setup();
+  const { board } = daemon.service;
+  const card = board.createCard(cardInput.parse({ company: 'Fictional', title: 'Engineer' }));
+  // A version-1 event, stored as written then: history reads only fields every version shares.
+  board.db.prepare('INSERT INTO events(json) VALUES (?)').run(
+    JSON.stringify({
+      id: 0,
+      version: 1,
+      kind: 'card',
+      entityId: card.id,
+      data: { ...card, title: 'Legacy title' },
+      actor: 'user',
+      message: 'Fictional legacy event',
+      createdAt: '2025-01-01T00:00:00.000Z',
+    }),
+  );
+  const update = (patch: Partial<Card>, message: string) =>
+    board.record('card', { ...board.get<Card>('card', card.id), ...patch }, 'user', message);
+  update({ description: 'Fictional posting '.repeat(20_000) }, 'Fictional large posting');
+  for (let index = 0; index < 205; index++)
+    update({ title: `Engineer ${index}` }, `Fictional retitle ${index}`);
+  const envelope = ({ id, kind, actor, message, createdAt }: BoardEvent) => ({
+    id,
+    kind,
+    actor,
+    message,
+    createdAt,
+  });
+  const page = (await request<unknown[]>(`/cards/${card.id}/history`)).result;
+  expect(page).toHaveLength(200);
+  expect(page).toEqual(board.history(card.id, undefined, 200).map(envelope));
+  // Older pages, across the large body and the version-1 event, keep the same IDs and order.
+  const oldest = board.history(card.id, undefined, 300);
+  expect(board.historyEntries(card.id, undefined, 300)).toEqual(oldest.map(envelope));
+  expect(oldest.map((event) => event.message)).toContain('Fictional legacy event');
+  expect(oldest.map((event) => event.message)).toContain('Fictional large posting');
+  expect(oldest.every((event) => event.id > 0)).toBe(true);
+  const missing = await request(`/cards/${randomUUID()}/history`);
+  expect(missing.response.ok).toBe(false);
 });

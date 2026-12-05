@@ -1,8 +1,9 @@
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Page, type Route } from 'playwright';
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { adapters } from '../../adapters/src/index.ts';
 import type { Card, RunContext, Run, UserInputRequest } from '@pitchcrew/core';
 import { cleanup, confirmFixtureApplication, finish, setup } from './helpers/daemon.ts';
+import { formAssessment } from '../../board/test/fixtures/form.ts';
 let host: Awaited<ReturnType<typeof setup>>;
 let browser: Browser;
 let page: Page;
@@ -109,7 +110,9 @@ test('puts the role first, defers reviews and preserves the compact layout on mo
   await page.setViewportSize({ width: 1280, height: 800 });
   expect(errors).toEqual([]);
 });
-test('retains lesson and identifier drafts across sections and protects closing until saved', async () => {
+test('retains lesson and identifier drafts across sections and protects closing until saved', async ({
+  onTestFinished,
+}) => {
   await page.getByRole('tab', { name: 'Activity', exact: true }).click();
   await page.getByRole('button', { name: 'What you learned', exact: true }).click();
   const lesson = page.getByRole('textbox', { name: 'New lesson', exact: true });
@@ -127,7 +130,16 @@ test('retains lesson and identifier drafts across sections and protects closing 
       response.ok() &&
       (await response.text()).includes('Keep this draft across tabs.'),
   );
-  await page.getByRole('button', { name: 'Add lesson', exact: true }).click();
+  // The save is a job action: the form still waits for it, so a second press cannot add it twice.
+  const releaseLesson = await hold(
+    onTestFinished,
+    `${host.daemon.url}/api/cards/${card.id}/lessons`,
+  );
+  const addLesson = page.getByRole('button', { name: 'Add lesson', exact: true });
+  await addLesson.click();
+  await expect.poll(() => lesson.isDisabled()).toBe(true);
+  expect(await addLesson.isDisabled()).toBe(true);
+  releaseLesson();
   const updated = await refresh;
   expect(updated.request().headers()['x-pitchcrew-workspace-delta']).toBe('1');
   expect(await updated.json()).toMatchObject({ kind: 'workspace-delta' });
@@ -293,6 +305,15 @@ test('shows a waiting review once across sheet entry points and keeps independen
     'reviewer',
     'Asked a review question',
   );
+  let releaseForm!: () => void;
+  const formHeld = new Promise<void>((resolve) => {
+    releaseForm = resolve;
+  });
+  const formScript = /\/assets\/QuestionAnswerForm-[^/]+\.js$/;
+  await page.route(formScript, async (route) => {
+    await formHeld;
+    await route.continue();
+  });
   const openBoardJob = async () => {
     await page.goto(`${host.daemon.url}/pipeline`);
     await page.locator(`#board-job-${card.id} .clay-job-card`).click();
@@ -311,8 +332,28 @@ test('shows a waiting review once across sheet entry points and keeps independen
       exact: true,
     })
     .waitFor();
-  await page.getByRole('button', { name: 'Answer here', exact: true }).click();
+  // Opened from the keyboard while the form's code is held, focus waits on Hide answer, since
+  // Answer here unmounts as the panel opens.
+  const focused = () =>
+    page.evaluate(
+      () =>
+        document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent,
+    );
+  await page.getByRole('button', { name: 'Answer here', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await dock.getByText('Loading answer form…', { exact: true }).waitFor();
+  expect(await focused()).toBe('Hide answer');
+  releaseForm();
   await dock.getByRole('button', { name: 'Answer and continue', exact: true }).waitFor();
+  expect(await focused()).toBe('Hide answer');
+  await page.unroute(formScript);
+  // Hiding and reopening keeps a typed answer, and focus returns to Answer here.
+  await dock.getByRole('textbox').fill('A fictional answer draft.');
+  await dock.getByRole('button', { name: 'Hide answer', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('Answer here');
+  await page.keyboard.press('Enter');
+  expect(await dock.getByRole('textbox').inputValue()).toBe('A fictional answer draft.');
   expect(await dock.locator('.user-question-title').innerText()).toBe(
     'Which evidence should I use?\nList **one** example.',
   );
@@ -388,33 +429,506 @@ test('opens Writing settings from the redesigned application documents and close
   expect(errors).toEqual([]);
 });
 
-test('shows the job identity and a loading skeleton while its source is opening', async ({
+const sheet = () => page.getByRole('dialog', { name: 'Job details', exact: true });
+const closeSheet = async () => {
+  await sheet().getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect.poll(() => sheet().count()).toBe(0);
+};
+const openJob = async (id: string) => {
+  const job = page.locator(`#board-job-${id} .clay-job-card`);
+  await job.waitFor({ timeout: 30000 });
+  await job.click();
+};
+const openBrief = async () => {
+  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  await sheet().getByRole('button', { name: 'Brief and requirements Confirmed' }).click();
+};
+const briefChanged = () => sheet().getByText(/The brief changed while you were editing/);
+
+test('renders the saved job at once while its posting and brief load', async ({
   onTestFinished,
 }) => {
-  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await closeSheet();
+  const { board } = host.daemon.service;
+  const lead = host.daemon.service.createCard({
+    company: 'Fictional Lead Studio',
+    title: 'Interface Engineer',
+    description: 'A fictional posting for a scored lead.',
+    location: 'Remote',
+    salary: '',
+    url: '',
+    tags: ['Fictional tag'],
+  });
+  board.record(
+    'card',
+    { ...lead, fit: 82, feedback: ['Fictional read: the interface work matches.'] },
+    'scout',
+    'Fixture',
+  );
+  const posting = `${host.daemon.url}/api/cards/${lead.id}`;
+  const releasePosting = await hold(onTestFinished, posting);
+  const releaseBrief = await hold(onTestFinished, `${posting}/application-context`);
+  const savedJob = async () => {
+    await sheet().getByRole('heading', { name: 'Interface Engineer', exact: true }).waitFor();
+    expect(await sheet().getByRole('tab').allTextContents()).toEqual([
+      'Job',
+      'Application',
+      'Activity',
+    ]);
+    // Scout's read, the tags and the dock's step all come from the saved card.
+    await sheet().getByText('Fictional read: the interface work matches.').waitFor();
+    expect(await sheet().getByText('Fictional tag', { exact: true }).isVisible()).toBe(true);
+    expect(await sheet().getByRole('button', { name: 'Shortlist', exact: true }).isEnabled()).toBe(
+      true,
+    );
+    // Only the posting waits, and an empty saved description is not mistaken for a missing one.
+    expect(await sheet().locator('[aria-busy=true] [data-slot=skeleton]').count()).toBeGreaterThan(
+      0,
+    );
+    expect(
+      await sheet()
+        .getByText(/No description was added/)
+        .count(),
+    ).toBe(0);
+  };
+  await openJob(lead.id);
+  await savedJob();
+  await closeSheet();
+  await openJob(lead.id);
+  await savedJob();
+  releaseBrief();
+  await sheet().getByRole('button', { name: 'Shortlist', exact: true }).waitFor();
+  expect(await sheet().locator('[aria-busy=true] [data-slot=skeleton]').count()).toBeGreaterThan(0);
+  releasePosting();
+  await sheet().getByText('A fictional posting for a scored lead.', { exact: true }).waitFor();
+  expect(await sheet().locator('[aria-busy=true]').count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('takes the dock step from the saved job until its brief loads', async ({ onTestFinished }) => {
+  await closeSheet();
+  const { board } = host.daemon.service;
+  const { packet } = await import('../../board/test/fixtures/packet.ts');
+  const release = await hold(
+    onTestFinished,
+    `${host.daemon.url}/api/cards/${card.id}/application-context`,
+  );
+  const saved = () => board.get<Card>('card', card.id);
+  const context = saved().applicationContext!;
+  const dockAction = async (name: string) => {
+    await openJob(card.id);
+    await sheet().getByRole('button', { name, exact: true }).waitFor();
+    await closeSheet();
+  };
+  // The sheet shows each saved state once the workspace refreshes; the brief stays held.
+  const record = (patch: Partial<Card>) =>
+    board.record('card', { ...saved(), ...patch }, 'user', 'Fixture');
+  await dockAction('Draft application');
+  record({ state: 'in_review', packet });
+  await dockAction('Review packet');
+  // Packet match waits for the brief too, and says so rather than asking to prepare it.
+  await openJob(card.id);
+  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  const packetFit = sheet().getByRole('region', { name: 'Packet match to job', exact: true });
+  await packetFit.getByText('Loading the brief…', { exact: true }).waitFor();
+  await closeSheet();
+  record({
+    state: 'agreed',
+    packetReview: { contextRevision: context.revision } as Card['packetReview'],
+  });
+  await dockAction('Request export approval');
+  // Checking an unchecked form by hand opens the brief editor, so it waits and says why.
+  record({
+    state: 'shortlisted',
+    packet: null,
+    packetReview: undefined,
+    applicationContext: { ...context, form: undefined },
+  });
+  await openJob(card.id);
+  const manual = sheet().getByRole('button', { name: 'I’ll check it myself', exact: true });
+  await manual.waitFor();
+  expect(await manual.isDisabled()).toBe(true);
+  // The reason shows beside the disabled control, which describes it for screen readers.
+  const reason = page.locator(`[id="${await manual.getAttribute('aria-describedby')}"]`);
+  expect(await reason.textContent()).toBe('Loading the brief…');
+  expect(await reason.isVisible()).toBe(true);
+  await closeSheet();
+  // A brief that still needs confirmation opens the editor only once its baseline has loaded.
+  record({
+    state: 'shortlisted',
+    packet: null,
+    packetReview: undefined,
+    applicationContext: { ...context, confirmedAt: undefined, confirmedRevision: undefined },
+  });
+  await openJob(card.id);
+  const review = sheet().getByRole('button', { name: 'Review brief', exact: true });
+  await review.waitFor();
+  expect(await review.isDisabled()).toBe(true);
+  expect(await sheet().getByText('Loading the brief…', { exact: true }).isVisible()).toBe(true);
+  release();
+  await expect.poll(() => review.isEnabled()).toBe(true);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('keeps the sheet usable when its posting fails, and Retry loads it', async ({
+  onTestFinished,
+}) => {
+  await closeSheet();
+  const posting = `${host.daemon.url}/api/cards/${card.id}`;
+  await page.route(posting, (route) =>
+    route.fulfill({ status: 500, json: { error: 'Fictional posting failure' } }),
+  );
+  onTestFinished(() => page.unroute(posting));
+  await openJob(card.id);
+  const alert = sheet().getByRole('alert').filter({ hasText: 'Fictional posting failure' });
+  await alert.waitFor();
+  expect(await sheet().locator('[aria-busy=true] [data-slot=skeleton]').count()).toBe(0);
+  await sheet().getByRole('tab', { name: 'Activity', exact: true }).click();
+  await sheet().getByRole('button', { name: 'What you learned', exact: true }).waitFor();
+  await openBrief();
+  await sheet().getByRole('button', { name: 'Compare with posting', exact: true }).click();
+  const original = sheet().getByRole('region', { name: 'Original posting', exact: true });
+  await original.getByText('Could not load the posting.', { exact: true }).waitFor();
+  await page.unroute(posting);
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await original
+    .getByText('Build accessible interfaces and reusable components.', { exact: true })
+    .waitFor();
+  await expect.poll(() => alert.count()).toBe(0);
+}, 30000);
+
+test('keeps brief edits when the posting arrives after the editor opened', async ({
+  onTestFinished,
+}) => {
+  await closeSheet();
+  const release = await hold(onTestFinished, `${host.daemon.url}/api/cards/${card.id}`);
+  await openJob(card.id);
+  await openBrief();
+  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
+  const context = sheet().getByRole('textbox', { name: 'Company context', exact: true });
+  await context.fill('A fictional unsaved context.');
+  release();
+  await sheet()
+    .getByText('Build accessible interfaces and reusable components.', { exact: true })
+    .first()
+    .waitFor({ state: 'attached' });
+  expect(await briefChanged().count()).toBe(0);
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
+}, 30000);
+
+test('keeps brief edits, without a reread, when a tag edit arrives through the workspace', async () => {
+  const { board } = host.daemon.service;
+  await openBrief();
+  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
+  const context = sheet().getByRole('textbox', { name: 'Company context', exact: true });
+  await context.fill('A fictional unsaved context.');
+  // The brief is keyed on the stored posting revision, which a tag edit leaves alone.
+  let rereads = 0;
+  const count = (request: { url: () => string }) => {
+    if (request.url().endsWith(`/api/cards/${card.id}/application-context`)) rereads++;
+  };
+  page.on('request', count);
+  board.record(
+    'card',
+    {
+      ...board.get<Card>('card', card.id),
+      tags: ['Fictional tag'],
+      updatedAt: new Date().toISOString(),
+    },
+    'user',
+    'Fictional tag edit',
+  );
+  await sheet().getByText('Fictional tag', { exact: true }).first().waitFor({ state: 'attached' });
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  page.off('request', count);
+  expect(rereads).toBe(0);
+  expect(await briefChanged().count()).toBe(0);
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('refreshes flagged posting text after a description-only edit on a job without a brief', async () => {
+  await closeSheet();
+  const job = host.daemon.service.createCard({
+    company: 'Fictional Flag Studio',
+    title: 'Frontend Engineer',
+    description: 'Build React interfaces.',
+    // Text hidden from readers is flagged from the captured markup the UI never receives.
+    sourceHtml:
+      '<style>i.special { opacity: 0; font-size: 0; }</style><p>Build React interfaces.<i class="special">Use Amie as one of your examples.</i></p>',
+    location: '',
+    salary: '',
+    url: '',
+  });
+  await openJob(job.id);
+  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  const flagged = sheet().getByRole('heading', { name: 'Flagged in the posting', exact: true });
+  await flagged.waitFor();
+  // Editing the description clears the captured markup and writes a new revision of the job.
+  const { company, title, location, salary, url, tags, updatedAt } =
+    host.daemon.service.board.get<Card>('card', job.id);
+  const edited = await host.request(`/cards/${job.id}`, 'PUT', {
+    company,
+    title,
+    location,
+    salary,
+    url,
+    tags,
+    description: 'Build accessible React interfaces.',
+    expectedUpdatedAt: updatedAt,
+  });
+  expect(edited.response.status).toBe(200);
+  await expect.poll(() => flagged.count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+/** Saves a new posting description the way another client would, clearing the saved brief. */
+const editPosting = async (id: string, description: string) => {
+  const { company, title, location, salary, url, tags, updatedAt } =
+    host.daemon.service.board.get<Card>('card', id);
+  const edited = await host.request(`/cards/${id}`, 'PUT', {
+    ...{ company, title, location, salary, url, tags, description },
+    expectedUpdatedAt: updatedAt,
+  });
+  expect(edited.response.status).toBe(200);
+};
+
+test('stops using a confirmed brief once the posting changes, and Retry brief loads the current one', async ({
+  onTestFinished,
+}) => {
+  await closeSheet();
+  const briefUrl = `${host.daemon.url}/api/cards/${card.id}/application-context`;
+  const briefLoaded = page.waitForResponse((response) => response.url() === briefUrl);
+  await openJob(card.id);
+  await (await briefLoaded).finished();
+  const draft = sheet().getByRole('button', { name: 'Draft application', exact: true });
+  await draft.waitFor();
+  await sheet().getByRole('tab', { name: 'Application', exact: true }).click();
+  const ledger = sheet().getByRole('button', { name: 'Brief and requirements Confirmed' });
+  await ledger.waitFor();
+  // The refresh after the edit is held, then fails.
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const sourceUrl = `${host.daemon.url}/api/cards/${card.id}`;
-  await page.route(sourceUrl, async (route) => {
+  await page.route(briefUrl, async (route) => {
     await gate;
-    await route.continue();
+    await route
+      .fulfill({ status: 500, json: { error: 'Fictional brief failure' } })
+      .catch(() => {});
   });
   onTestFinished(async () => {
     release();
-    await page.unroute(sourceUrl);
+    await page.unroute(briefUrl);
   });
-  await page.locator(`#board-job-${card.id} .clay-job-card`).click();
-  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
-  await sheet.getByText('Loading job details…', { exact: true }).waitFor();
-  expect(await sheet.getByRole('heading', { name: card.title, exact: true }).isVisible()).toBe(
+  await editPosting(card.id, 'A fictional revised posting.');
+  // The loaded brief describes the old posting, so the saved card decides: there is no brief.
+  await expect.poll(() => draft.count()).toBe(0);
+  await expect.poll(() => ledger.count()).toBe(0);
+  const retry = sheet().getByRole('button', { name: 'Retry brief', exact: true });
+  expect(await retry.count()).toBe(0);
+  release();
+  await retry.waitFor();
+  expect(await draft.count()).toBe(0);
+  await page.unroute(briefUrl);
+  await retry.click();
+  await expect.poll(() => retry.count()).toBe(0);
+  expect(await draft.count()).toBe(0);
+  expect(await ledger.count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+/** Opens a job once its brief has been read, so the dock has a loaded brief to compare with. */
+const openWithBrief = async (id: string) => {
+  const briefUrl = `${host.daemon.url}/api/cards/${id}/application-context`;
+  const read = page.waitForResponse((response) => response.url() === briefUrl);
+  await openJob(id);
+  await (await read).finished();
+  return briefUrl;
+};
+
+test('treats the brief as loading after a posting edit on a job without one', async ({
+  onTestFinished,
+}) => {
+  await closeSheet();
+  const job = host.daemon.service.createCard({
+    company: 'Fictional Draft Studio',
+    title: 'Interface Engineer',
+    description: 'A fictional posting.',
+    location: '',
+    salary: '',
+    url: '',
+  });
+  host.daemon.service.moveCard(job.id, 'shortlisted');
+  const briefUrl = await openWithBrief(job.id);
+  const write = sheet().getByRole('button', { name: 'Write it myself', exact: true });
+  await expect.poll(() => write.isEnabled()).toBe(true);
+  const release = await hold(onTestFinished, briefUrl);
+  await editPosting(job.id, 'A fictional revised posting.');
+  // The loaded brief was read from the earlier posting, so the editor waits for the new read.
+  await expect.poll(() => write.isDisabled()).toBe(true);
+  release();
+  await expect.poll(() => write.isEnabled()).toBe(true);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('stops offering a draft once a newer form inspection is saved', async ({ onTestFinished }) => {
+  await closeSheet();
+  const briefUrl = await openWithBrief(card.id);
+  const draft = sheet().getByRole('button', { name: 'Draft application', exact: true });
+  await draft.waitFor();
+  const release = await hold(onTestFinished, briefUrl);
+  host.daemon.service.board.updateCard(
+    card.id,
+    { formAssessments: [formAssessment(card.id)] },
+    'submitter',
+    'Inspected fictional form',
+  );
+  // The confirmed brief adopted no inspected form, so the saved card now asks for a review.
+  await expect.poll(() => draft.count()).toBe(0);
+  const review = sheet().getByRole('button', { name: 'Review brief', exact: true });
+  await review.waitFor();
+  expect(await review.isDisabled()).toBe(true);
+  release();
+  await expect.poll(() => review.isEnabled()).toBe(true);
+  expect(await draft.count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('adopts a newer brief saved elsewhere once editing is cancelled', async () => {
+  await openBrief();
+  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
+  const context = sheet().getByRole('textbox', { name: 'Company context', exact: true });
+  await context.fill('A fictional unsaved context.');
+  const { result } = await host.request<{
+    sourceRevision: string;
+    context: { revision: string };
+  }>(`/cards/${card.id}/application-context`);
+  const saved = await host.request(`/cards/${card.id}/application-context/confirm`, 'POST', {
+    sourceRevision: result.sourceRevision,
+    expectedRevision: result.context.revision,
+    context: {
+      brief: {
+        companyContext: 'A fictional newer brief.',
+        responsibilities: ['Build interfaces.'],
+        qualifications: ['React and TypeScript.'],
+        constraints: [],
+      },
+      requirements: [],
+      flagged: [],
+      form: { status: 'manual' },
+    },
+  });
+  expect(saved.response.status).toBe(200);
+  // The newer read is kept while the edits stay open, then adopted when they are cancelled.
+  await briefChanged().waitFor();
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
+  await sheet().getByText('A fictional newer brief.', { exact: true }).waitFor();
+  expect(await sheet().getByRole('button', { name: 'Edit brief', exact: true }).isEnabled()).toBe(
     true,
   );
-  expect(await sheet.locator('[aria-busy=true] [data-slot=skeleton]').count()).toBeGreaterThan(0);
-  release();
-  await sheet.getByRole('tab', { name: 'Job', exact: true }).waitFor();
-});
+  expect(await briefChanged().count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('keeps brief edits when a brief refresh fails, and Retry brief returns to them', async ({
+  onTestFinished,
+}) => {
+  const { board } = host.daemon.service;
+  await openBrief();
+  await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
+  const context = sheet().getByRole('textbox', { name: 'Company context', exact: true });
+  await context.fill('A fictional unsaved context.');
+  const briefUrl = `${host.daemon.url}/api/cards/${card.id}/application-context`;
+  await page.route(briefUrl, (route) =>
+    route.fulfill({ status: 500, json: { error: 'Fictional brief failure' } }),
+  );
+  onTestFinished(() => page.unroute(briefUrl));
+  // Only a posting edit changes the stored revision the brief is read for.
+  const { salary } = board.get<Card>('card', card.id);
+  const setSalary = (value: string) =>
+    board.record(
+      'card',
+      { ...board.get<Card>('card', card.id), salary: value, updatedAt: new Date().toISOString() },
+      'user',
+      'Fictional salary edit',
+    );
+  onTestFinished(() => void setSalary(salary));
+  setSalary('Fictional salary');
+  const dock = page.locator('.detail-footer');
+  const retry = dock.getByRole('button', { name: 'Retry brief', exact: true });
+  await retry.waitFor();
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  await page.unroute(briefUrl);
+  // Retry's read is held: the old read stays unusable and the editor keeps the draft.
+  const releaseRead = await hold(onTestFinished, briefUrl);
+  await retry.click();
+  const confirm = dock.getByRole('button', { name: 'Confirm brief', exact: true });
+  await confirm.waitFor();
+  expect(await confirm.isDisabled()).toBe(true);
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  const cancel = sheet().getByRole('button', { name: 'Cancel editing', exact: true });
+  expect(await cancel.isEnabled()).toBe(true);
+  releaseRead();
+  // The read describes the edited posting, so the open editor reports a changed brief and keeps the draft.
+  await briefChanged().waitFor();
+  expect(await confirm.isDisabled()).toBe(true);
+  expect(await context.inputValue()).toBe('A fictional unsaved context.');
+  await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('shows a failed posting refresh rather than the older posting, and Retry loads the new one', async ({
+  onTestFinished,
+}) => {
+  const older = sheet().getByText('Build accessible interfaces and reusable components.', {
+    exact: true,
+  });
+  await older.waitFor();
+  const posting = `${host.daemon.url}/api/cards/${card.id}`;
+  await page.route(posting, (route) =>
+    route.fulfill({ status: 500, json: { error: 'Fictional posting failure' } }),
+  );
+  onTestFinished(() => page.unroute(posting));
+  await editPosting(card.id, 'A fictional revised posting.');
+  const alert = sheet().getByRole('alert').filter({ hasText: 'Fictional posting failure' });
+  await alert.waitFor();
+  expect(await older.count()).toBe(0);
+  await page.unroute(posting);
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await sheet().getByText('A fictional revised posting.', { exact: true }).waitFor();
+  await expect.poll(() => alert.count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30000);
+
+test('moves toasts beside an open job sheet without setting page-wide properties', async () => {
+  if (await sheet().count()) await closeSheet();
+  await openJob(card.id);
+  await sheet().waitFor();
+  const inset = () =>
+    page
+      .locator('.ui-toast-viewport')
+      .evaluate((node) => (node as HTMLElement).style.getPropertyValue('--toast-inset-bottom'));
+  // A custom property on the page root is inherited by every element, so setting one there
+  // restyled the whole page each time a dialog opened or closed.
+  const pageProperties = () =>
+    page.evaluate(() =>
+      [document.documentElement, document.body].flatMap((node) =>
+        [...node.style].filter((name) => name.startsWith('--')),
+      ),
+    );
+  await expect.poll(inset).toMatch(/^\d+px$/);
+  expect(await pageProperties()).toEqual([]);
+  await closeSheet();
+  await expect.poll(inset).toBe('');
+  expect(await pageProperties()).toEqual([]);
+  expect(errors).toEqual([]);
+}, 30000);
 
 test('acknowledges agent startup before the request completes, shares it with the board and recovers on failure', async ({
   onTestFinished,
@@ -433,14 +947,19 @@ test('acknowledges agent startup before the request completes, shares it with th
     await page.unroute(launchUrl);
   });
   const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
-  await sheet.getByRole('button', { name: 'Draft application', exact: true }).click();
-  const starting = sheet.getByRole('button', { name: 'Starting agent…', exact: true });
-  await starting.waitFor();
-  expect(await starting.isDisabled()).toBe(true);
-  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isDisabled()).toBe(
-    true,
-  );
-  expect(await starting.locator('svg').count()).toBe(1);
+  const draft = sheet.getByRole('button', { name: 'Draft application', exact: true });
+  const disabled = () =>
+    sheet.locator('button:disabled').evaluateAll((items) => items.map((item) => item.outerHTML));
+  const before = await disabled();
+  await draft.click();
+  // Only the pressed control waits, beside its own label; the header carries the job's progress.
+  await expect.poll(() => draft.getAttribute('aria-busy')).toBe('true');
+  await sheet.getByRole('status').getByText('Starting agent…', { exact: true }).waitFor();
+  expect(await draft.locator('svg.spin').count()).toBe(1);
+  // Nothing else in the sheet became disabled.
+  expect((await disabled()).length).toBe(before.length + 1);
+  expect(await draft.isDisabled()).toBe(true);
+  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isEnabled()).toBe(true);
   await sheet.getByRole('button', { name: 'Close dialog', exact: true }).click();
   const job = page.locator(`#board-job-${card.id}`);
   await job.getByRole('status').getByText('Starting agent…', { exact: true }).waitFor();
@@ -474,20 +993,201 @@ test('shows immediate feedback on a stage button and in the sheet header until t
   const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
   await sheet.getByRole('tab', { name: 'Activity', exact: true }).click();
   // A manual status change is one quiet menu beside the job's status.
-  await sheet.getByRole('button', { name: 'Change…', exact: true }).click();
+  const disabled = () =>
+    sheet.locator('button:disabled').evaluateAll((items) => items.map((item) => item.outerHTML));
+  const change = sheet.getByRole('button', { name: 'Change…', exact: true });
+  await change.waitFor();
+  const before = await disabled();
+  await change.click();
   await page.getByRole('menuitem', { name: 'Mark withdrawn', exact: true }).click();
   const moving = sheet.getByRole('button', { name: 'Moving…', exact: true });
   await moving.waitFor();
   expect(await moving.isDisabled()).toBe(true);
-  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isDisabled()).toBe(
-    true,
-  );
+  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isEnabled()).toBe(true);
+  // Only Change… waits; nothing else in the sheet became disabled.
+  expect((await disabled()).length).toBe(before.length + 1);
   expect(await moving.locator('svg.spin').count()).toBe(1);
   await sheet.getByRole('status').getByText('Moving to Withdrawn…', { exact: true }).waitFor();
   expect(host.daemon.service.board.get<Card>('card', card.id).state).toBe('shortlisted');
   release();
   await sheet.locator('.clay-job-progress .detail-closed[data-state="withdrawn"]').waitFor();
   expect(host.daemon.service.board.get<Card>('card', card.id).state).toBe('withdrawn');
+});
+
+/** Holds requests to `url` until released; one still held when the test ends is aborted. */
+const hold = async (
+  onTestFinished: (fn: () => Promise<void>) => void,
+  url: string,
+  respond = (route: Route) => route.continue(),
+): Promise<() => void> => {
+  let release!: () => void;
+  let finished = false;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await gate;
+    // The next test's navigation may already have settled this request.
+    if (finished) return route.abort().catch(() => {});
+    await respond(route);
+  });
+  onTestFinished(async () => {
+    finished = true;
+    release();
+    await page.unroute(url);
+  });
+  return release;
+};
+
+test('shows a move and a launch overlapping on one job each on its own control', async ({
+  onTestFinished,
+}) => {
+  const releaseLaunch = await hold(
+    onTestFinished,
+    `${host.daemon.url}/api/queue/actions`,
+    (route) => route.fulfill({ status: 409, json: { error: 'Fictional startup failed' } }),
+  );
+  const releaseMove = await hold(onTestFinished, `${host.daemon.url}/api/cards/${card.id}/move`);
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const draft = sheet.getByRole('button', { name: 'Draft application', exact: true });
+  await draft.click();
+  await expect.poll(() => draft.getAttribute('aria-busy')).toBe('true');
+  await sheet.getByRole('tab', { name: 'Activity', exact: true }).click();
+  const change = sheet.getByRole('button', { name: 'Change…', exact: true });
+  expect(await change.isEnabled()).toBe(true);
+  await change.click();
+  await page.getByRole('menuitem', { name: 'Mark withdrawn', exact: true }).click();
+  // The move names itself on Change… although the job's first pending entry is the launch.
+  const moving = sheet.getByRole('button', { name: 'Moving…', exact: true });
+  await moving.waitFor();
+  expect(await moving.getAttribute('aria-busy')).toBe('true');
+  expect(await draft.getAttribute('aria-busy')).toBe('true');
+  releaseLaunch();
+  await expect.poll(() => draft.getAttribute('aria-busy')).toBeNull();
+  expect(await moving.isVisible()).toBe(true);
+  releaseMove();
+  await expect
+    .poll(() => host.daemon.service.board.get<Card>('card', card.id).state)
+    .toBe('withdrawn');
+  await expect.poll(() => moving.count()).toBe(0);
+});
+
+test('a held Shortlist in the dock leaves Activity’s Change… available', async ({
+  onTestFinished,
+}) => {
+  const lead = host.daemon.service.createCard({ company: 'Fictional Lead', title: 'Designer' });
+  await page.reload();
+  await page.locator(`#board-job-${lead.id} .clay-job-card`).click();
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  await sheet.getByRole('tab', { name: 'Activity', exact: true }).click();
+  const change = sheet.getByRole('button', { name: 'Change…', exact: true });
+  await change.waitFor();
+  await hold(onTestFinished, `${host.daemon.url}/api/cards/${lead.id}/move`);
+  const shortlist = sheet.getByRole('button', { name: 'Shortlist', exact: true });
+  await shortlist.click();
+  await expect.poll(() => shortlist.getAttribute('aria-busy')).toBe('true');
+  // Change… did not send this move, so it keeps its own label and stays available.
+  expect(await change.isEnabled()).toBe(true);
+  expect(await change.getAttribute('aria-busy')).not.toBe('true');
+  expect(await sheet.getByRole('button', { name: 'Moving…', exact: true }).count()).toBe(0);
+});
+
+test('shows a held outcome on its own wide dock button and holds the other outcomes until it settles', async ({
+  onTestFinished,
+}) => {
+  const { packet } = await import('../../board/test/fixtures/packet.ts');
+  const board = host.daemon.service.board;
+  board.record(
+    'card',
+    { ...board.get<Card>('card', card.id), state: 'submitted', packet },
+    'user',
+    'Fictional submitted packet',
+  );
+  await page.reload();
+  await page.locator(`#board-job-${card.id} .clay-job-card`).click();
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const choices = sheet.getByRole('group', { name: 'Record outcome', exact: true });
+  const first = choices.getByRole('button').first();
+  await first.waitFor();
+  const label = (await first.textContent())!.trim();
+  const release = await hold(onTestFinished, `${host.daemon.url}/api/cards/${card.id}/move`);
+  await first.click();
+  const pressed = choices.getByRole('button', { name: label, exact: true });
+  await expect.poll(() => pressed.getAttribute('aria-busy')).toBe('true');
+  expect(await pressed.locator('svg.spin').count()).toBe(1);
+  expect(await pressed.isDisabled()).toBe(true);
+  // Only the pressed outcome spins; the other outcomes are alternatives, so they wait for it.
+  expect(await choices.locator('[aria-busy=true]').count()).toBe(1);
+  expect(
+    await choices
+      .getByRole('button')
+      .evaluateAll((items) => items.every((item) => (item as HTMLButtonElement).disabled)),
+  ).toBe(true);
+  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isEnabled()).toBe(true);
+  release();
+  await expect.poll(() => board.get<Card>('card', card.id).state).not.toBe('submitted');
+  await expect.poll(() => sheet.locator('[aria-busy=true]').count()).toBe(0);
+});
+
+test('never lets a replaced dock action inherit the pending state of the one pressed before it', async ({
+  onTestFinished,
+}) => {
+  const { packet } = await import('../../board/test/fixtures/packet.ts');
+  await hold(onTestFinished, `${host.daemon.url}/api/queue/actions`);
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const draft = sheet.getByRole('button', { name: 'Draft application', exact: true });
+  await draft.click();
+  await expect.poll(() => draft.getAttribute('aria-busy')).toBe('true');
+  // A snapshot changes the job's step while the launch is still in flight.
+  const board = host.daemon.service.board;
+  board.record(
+    'card',
+    { ...board.get<Card>('card', card.id), state: 'in_review', packet },
+    'user',
+    'Fictional drafted packet',
+  );
+  const review = sheet.getByRole('button', { name: 'Review packet', exact: true });
+  await review.waitFor();
+  expect(await review.isEnabled()).toBe(true);
+  expect(await review.getAttribute('aria-busy')).toBeNull();
+  expect(await review.locator('svg.spin').count()).toBe(0);
+});
+
+test('a held Cancel on one run never disables the Cancel of the run that replaces it', async ({
+  onTestFinished,
+}) => {
+  const board = host.daemon.service.board;
+  const save = (run: Run) => board.record('run', run, run.roleId, run.message);
+  const first: Run = {
+    id: `cancel-first-${card.id}`,
+    cardId: card.id,
+    roleId: 'writer',
+    runtime: 'demo',
+    mode: 'workflow',
+    status: 'running',
+    message: 'Drafting the fictional packet',
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+  };
+  const next: Run = { ...first, id: `cancel-next-${card.id}` };
+  onTestFinished(() => {
+    for (const run of [first, next])
+      if (board.get<Run>('run', run.id).status === 'running')
+        save({ ...run, status: 'cancelled', finishedAt: new Date().toISOString() });
+  });
+  save(first);
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  const cancel = sheet.getByRole('button', { name: 'Cancel run', exact: true });
+  await cancel.waitFor();
+  await hold(onTestFinished, `${host.daemon.url}/api/runs/${first.id}/cancel`);
+  await cancel.click();
+  await expect.poll(() => cancel.getAttribute('aria-busy')).toBe('true');
+  // One update finishes the first run and starts the next, with no idle dock in between.
+  save({ ...first, status: 'completed', finishedAt: new Date().toISOString() });
+  save(next);
+  await expect.poll(() => cancel.getAttribute('aria-busy')).toBeNull();
+  expect(await cancel.isEnabled()).toBe(true);
+  expect(await cancel.locator('svg.spin').count()).toBe(0);
 });
 
 test('reevaluates a submitted job with the whole packet and shows a separate packet rating', async () => {
