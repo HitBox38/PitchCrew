@@ -76,9 +76,10 @@ it('replays steps sent before the startup page subscribed, with the current step
   f.boot.phase({ id: 'probe' });
   f.boot.phase({ id: 'migration', detail: 'Fixture step', progress: 0.2 });
   f.boot.phase({ id: 'migration', detail: 'Fixture step', progress: 0.6 });
-  f.boot.phase({ id: 'ready' });
+  // The packaged launcher's order: the migration result rides on both ready steps.
+  f.boot.phase({ id: 'ready', detail: 'Fixture result' });
   f.boot.phase({ id: 'verify-update' });
-  f.boot.phase({ id: 'ready' });
+  f.boot.phase({ id: 'ready', detail: 'Fixture result' });
   // Nothing is pushed to a document other than the startup page.
   expect(f.webContents.send).not.toHaveBeenCalled();
   f.mainFrame.url = startupPage;
@@ -86,7 +87,7 @@ it('replays steps sent before the startup page subscribed, with the current step
     { id: 'probe', elapsedMs: 1500 },
     { id: 'migration', detail: 'Fixture step', progress: 0.6, elapsedMs: 1500 },
     { id: 'verify-update', elapsedMs: 1500 },
-    { id: 'ready', elapsedMs: 1500 },
+    { id: 'ready', detail: 'Fixture result', elapsedMs: 1500 },
   ]);
   f.boot.fail('Fixture failure.');
   expect(f.webContents.send).toHaveBeenLastCalledWith(
