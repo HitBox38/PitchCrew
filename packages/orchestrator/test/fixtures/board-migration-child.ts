@@ -2,7 +2,8 @@
  * A separate Bun process for board-migration-runtime.ts. `stop <directory> <step>` migrates and
  * blocks at a boundary until its parent kills it by PID; `hold <directory>` takes the board lease,
  * starts migrating and pauses mid-copy; `wait` and `refuse` take the lease as the background
- * service and an interactive start do, then migrate.
+ * service and an interactive start do, then migrate; `measure` migrates alone and reports the
+ * process's peak RSS as the operating system tracked it, whatever its event loop sampled.
  */
 import { prepareBoard, type MigrationStep } from '@pitchcrew/board';
 import { acquireBoardLease } from '../../src/background/board-lease.ts';
@@ -20,6 +21,21 @@ if (mode === 'stop') {
       await block();
     },
   });
+} else if (mode === 'measure') {
+  const bun = (globalThis as unknown as { Bun: { gc: (force: boolean) => void } }).Bun;
+  const gc = bun.gc;
+  let collections = 0;
+  // Writable but not configurable in Bun 1.4.
+  bun.gc = (force: boolean) => {
+    collections++;
+    return gc(force);
+  };
+  const started = performance.now();
+  const { kind } = await prepareBoard(directory, { build });
+  const seconds = (performance.now() - started) / 1000;
+  // Kilobytes, from the OS's peak working set (Windows) or getrusage (POSIX).
+  const peakKb = process.resourceUsage().maxRSS;
+  console.log(`RESULT ${JSON.stringify({ kind, peakKb, collections, seconds })}`);
 } else if (mode === 'hold') {
   await acquireBoardLease(directory, { wait: false });
   await prepareBoard(directory, {

@@ -233,41 +233,30 @@ const writeLargeBoard = (file: string) =>
     })();
   });
 
+/** The migration runs in its own process, so its peak RSS excludes writing the fixture. */
 const boundedMemory = async () => {
   const directory = folder();
   const board = join(directory, 'pitchcrew.db');
   writeLargeBoard(board);
   const before = digest(board);
   const fromBytes = statSync(board).size;
-  bun.gc(true);
-  const baseline = process.memoryUsage().rss;
-  let peak = baseline;
-  let collections = 0;
-  const gc = bun.gc;
-  // Writable but not configurable in Bun 1.4.
-  bun.gc = (force: boolean) => {
-    collections++;
-    return gc(force);
+  const child = start('measure', directory);
+  const result = JSON.parse((await child.line('RESULT ', 120_000)).slice('RESULT '.length)) as {
+    kind: string;
+    peakKb: number;
+    collections: number;
+    seconds: number;
   };
-  const sample = setInterval(() => (peak = Math.max(peak, process.memoryUsage().rss)), 10);
-  const started = performance.now();
-  let result;
-  try {
-    result = await prepareBoard(directory, { build });
-  } finally {
-    clearInterval(sample);
-    bun.gc = gc;
-  }
-  const seconds = (performance.now() - started) / 1000;
-  peak = Math.max(peak, process.memoryUsage().rss);
+  assert.equal(await child.exited, 0);
   assert.equal(result.kind, 'migrated');
-  assert.ok(collections > 0, 'Bun.gc ran between batches');
+  assert.ok(result.collections > 0, 'Bun.gc ran between batches');
   const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
+  const peak = result.peakKb * 1024;
   assert.ok(fromBytes > 40 * 1024 * 1024, `fixture is ${mb(fromBytes)} MB`);
   assert.ok(peak < 300 * 1024 * 1024, `peak RSS ${mb(peak)} MB stays under 300 MB`);
   assert.equal(digest(board), before);
   console.log(
-    `Migrated ${mb(fromBytes)} MB → ${mb(statSync(board).size)} MB in ${seconds.toFixed(1)} s; peak RSS ${mb(peak)} MB (baseline ${mb(baseline)} MB); ${collections} collections.`,
+    `Migrated ${mb(fromBytes)} MB → ${mb(statSync(board).size)} MB in ${result.seconds.toFixed(1)} s; OS peak RSS ${mb(peak)} MB; ${result.collections} collections.`,
   );
 };
 
