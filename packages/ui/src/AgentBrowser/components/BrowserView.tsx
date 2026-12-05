@@ -1,11 +1,23 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useBrowserInput } from '../hooks/useBrowserInput.ts';
 import type { BrowserViewProps } from '../types.ts';
 export const BrowserView = (props: BrowserViewProps) => {
-  const { frame, control, name } = props;
+  const { frame, control, name, takeFocus, rememberFocus } = props;
   const manual = props.manual && !props.panView;
   const image = useRef<HTMLButtonElement>(null);
   const input = useBrowserInput({ ...props, manual }, image);
+  useLayoutEffect(() => {
+    const screen = image.current;
+    if (!manual) {
+      rememberFocus?.(false);
+      return;
+    }
+    if (takeFocus?.() && (!document.activeElement || document.activeElement === document.body))
+      screen?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === screen) rememberFocus?.(true);
+    };
+  }, [manual, takeFocus, rememberFocus]);
   const scale =
     props.size.width && props.size.height
       ? Math.min(props.size.width / frame.width, props.size.height / frame.height) * props.zoom
