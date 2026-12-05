@@ -666,6 +666,34 @@ describe('a board lost after preparation', () => {
     expect(await lockReleased(directory)).toBe(true);
   });
 
+  it('keeps the migration files when an incompatible board replaces the original before the switch', async () => {
+    const { directory, port } = await workspace();
+    const board = join(directory, 'pitchcrew.db');
+    writeLegacyBoard(board);
+    const error = await server
+      .createDaemon({
+        directory,
+        port,
+        seedSkills: false,
+        ui: false,
+        boardMigration: {
+          step: (name) => {
+            if (name !== 'sealed') return;
+            unlinkSync(board);
+            const replacement = new Database(board);
+            replacement.exec('CREATE TABLE entities (kind TEXT, id TEXT, json TEXT)');
+            replacement.close();
+          },
+        },
+      })
+      .catch((caught: unknown) => caught);
+    const files = [board, `${board}.migrating`, join(directory, 'pitchcrew.pre-migration.db')];
+    expect(error).toBeInstanceOf(BoardRecoveryError);
+    expect((error as BoardRecoveryError).files).toEqual(files);
+    expect(files.every((file) => existsSync(file))).toBe(true);
+    expect(await lockReleased(directory)).toBe(true);
+  });
+
   it('refuses a board replaced with an empty file after preparation and writes nothing', async () => {
     const { directory, port } = await workspace();
     const board = join(directory, 'pitchcrew.db');

@@ -1,5 +1,15 @@
 import Database from 'better-sqlite3';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -123,7 +133,7 @@ describe('the primary is checked before the backup goes', () => {
     );
     expect(await kept(board, directory, adoptedAt)).toMatchObject({
       result: 'kept',
-      line: expect.stringContaining('missing stored data for event'),
+      line: expect.stringContaining('stored data for event'),
     });
     expect(existsSync(backup)).toBe(true);
     expect(readMigrationRecord(board.db)?.backupDeletedAt).toBeNull();
@@ -146,6 +156,84 @@ describe('the primary is checked before the backup goes', () => {
     const { directory, board, backup, adoptedAt } = await migrated();
     const other = { db: board.db, format: board.format, opened: { dev: 0n, ino: 1n } };
     expect(await kept(other, directory, adoptedAt)).toMatchObject({ result: 'kept' });
+    expect(existsSync(backup)).toBe(true);
+  });
+
+  it('keeps the backup when a migrated event is missing from an otherwise valid primary', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    board.db.exec('DROP TRIGGER events_no_delete');
+    board.db.exec('DELETE FROM events WHERE id = (SELECT min(id) FROM events)');
+    expect(board.db.pragma('quick_check', { simple: true })).toBe('ok');
+    expect(await kept(board, directory, adoptedAt)).toMatchObject({
+      result: 'kept',
+      line: expect.stringContaining('missing after the migration'),
+    });
+    expect(existsSync(backup)).toBe(true);
+  });
+
+  it('keeps the backup when stored data no longer matches its digest', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    board.db.exec('DROP TRIGGER blobs_no_update');
+    board.db.exec(
+      `UPDATE blobs SET json = substr(json, 1, length(json) - 1) WHERE rowid = (SELECT min(rowid) FROM blobs)`,
+    );
+    expect(await kept(board, directory, adoptedAt)).toMatchObject({ result: 'kept' });
+    expect(existsSync(backup)).toBe(true);
+  });
+
+  it('keeps the backup when the adoption time does not parse', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    const record = readMigrationRecord(board.db)!;
+    board.db
+      .prepare('UPDATE board_migration SET json = ? WHERE id = 1')
+      .run(JSON.stringify({ ...record, adoptedAt: 'not a date' }));
+    expect(await kept(board, directory, adoptedAt)).toMatchObject({
+      result: 'kept',
+      line: expect.stringContaining('adoption time'),
+    });
+    expect(existsSync(backup)).toBe(true);
+  });
+
+  it('keeps the backup when its path names another file after a batch yields', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    // Same bytes and times, another file: only its identity tells them apart.
+    const copy = `${backup}.copy`;
+    copyFileSync(backup, copy);
+    const { atime, mtime } = statSync(backup);
+    utimesSync(copy, atime, mtime);
+    const retained = retainMigrationBackup(directory, board, adoptedAt + 15 * day);
+    // Windows refuses the swap while the check still has the backup open.
+    for (let swapped = false; !swapped;) {
+      await new Promise((resolve) => setImmediate(resolve));
+      try {
+        renameSync(copy, backup);
+        swapped = true;
+      } catch {}
+    }
+    expect(await retained).toBe('kept');
+    expect(existsSync(backup)).toBe(true);
+  });
+
+  it('pages past the largest safe integer without repeating or skipping an event', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    const { count } = board.db.prepare('SELECT count(*) AS count FROM events').get() as {
+      count: number;
+    };
+    expect(count).toBeLessThan(1999);
+    // The first 2,000-event page ends at 2^53 + 3, which a double rounds up to 2^53 + 4.
+    board.db
+      .exec(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ${1999 - count})
+      INSERT INTO events(id, json) SELECT 9007199254740995 - i, '{"kind":"fixture"}' FROM n`);
+    board.db.prepare('INSERT INTO events(id, json) VALUES (9007199254740996, ?)').run(
+      JSON.stringify({
+        kind: 'run',
+        data: { configuration: { role: { blob: 'd'.repeat(64) } } },
+      }),
+    );
+    expect(await kept(board, directory, adoptedAt)).toMatchObject({
+      result: 'kept',
+      line: expect.stringContaining('event 9007199254740996'),
+    });
     expect(existsSync(backup)).toBe(true);
   });
 

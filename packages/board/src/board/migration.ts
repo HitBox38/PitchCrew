@@ -1,6 +1,6 @@
 import { currentEventVersion, decodeEvent } from '@pitchcrew/core';
 import Database from 'better-sqlite3';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync,
   existsSync,
@@ -19,8 +19,10 @@ import { join } from 'node:path';
 import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises';
 import {
   assertInline,
+  blobRefSql,
   decodeStoredEvent,
   encodeBlobs,
+  eventBlobPaths,
   projectedData,
   resolveBlobs,
 } from './blobs.ts';
@@ -29,6 +31,7 @@ import { createBoardContext } from './context.ts';
 import { BoardRecoveryError, BoardStorageError, classifyBoard } from './format.ts';
 import {
   backupFile,
+  backupRetentionMs,
   boardFile,
   candidateFile,
   migrationTable,
@@ -173,12 +176,13 @@ const freeBytes = (directory: string) => {
   }
 };
 const fileBytes = (path: string) => (existsSync(path) ? statSync(path).size : 0);
-/** Whether the path holds a board with tables; cleanup never leaves a candidate or backup as the only copy. */
-const holdsBoard = (path: string) => {
+/** Whether the path still holds an inline board the crew can open; only then may cleanup remove the candidate and backup. */
+const holdsInlineBoard = (path: string) => {
   try {
-    const db = new Database(path, { fileMustExist: true });
+    const db = new Database(path, { readonly: true, fileMustExist: true });
     try {
-      return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table'").get();
+      const board = classifyBoard(db, path);
+      return board.kind === 'board' && board.format === 0;
     } finally {
       db.close();
     }
@@ -404,10 +408,10 @@ export const prepareBoard = async (
       error instanceof Skip
         ? error
         : new Skip(error instanceof Error ? error.message : String(error), !transient(error));
-    // The board went missing or empty: the candidate and backup may be the only copies.
-    if (!holdsBoard(board))
+    // The board went missing, empty or unusable: the candidate and backup may be the only copies.
+    if (!holdsInlineBoard(board))
       throw new BoardRecoveryError(
-        'The board file went missing or empty during the storage update, so Pitchcrew keeps the migration files and does not create a new board. Restore the backup to pitchcrew.db.',
+        'The board file went missing or became unusable during the storage update, so Pitchcrew keeps the migration files and does not open or create a board. Restore the backup to pitchcrew.db.',
         [board, ...[candidate, backup].filter((path) => existsSync(path))],
       );
     // Before the swap a stop or failure removes what this attempt made; the board is untouched.
@@ -572,12 +576,67 @@ const zip = <T>(left: T[], right: T[]) =>
     (_, index) => [left[index], right[index]] as const,
   );
 
+// Ids read as bigint: SQLite refuses the smallest rowid back as a double.
+type EventRow = { id: bigint; kind: string | null; json: string };
+const readEvents = (db: Database.Database) =>
+  pages(db, "SELECT id, json_extract(json,'$.kind') AS kind, json FROM events", 'id', (statement) =>
+    statement.safeIntegers(true),
+  );
+
+/**
+ * Step 7's event check, also run by retention: `target` holds every `source` event in lockstep. A
+ * run or card event may hold a reference, so it always decodes to the same JSON, row id included;
+ * other kinds match byte for byte. Target rows after `through` are newer than the source.
+ */
+const verifyEvents = (
+  source: Database.Database,
+  target: Database.Database,
+  pause: (last: Key) => Promise<void>,
+  through?: bigint,
+) => {
+  const store = { db: target };
+  const sourceEvents = readEvents(source);
+  const targetEvents = readEvents(target);
+  return inBatches(
+    (after) =>
+      zip(
+        sourceEvents(after) as EventRow[],
+        (targetEvents(after) as EventRow[]).filter(
+          (row) => through === undefined || row.id <= through,
+        ),
+      ),
+    ([left, right]) => (left ?? right)!.id,
+    ([left, right]) => {
+      const id = Number((left ?? right)!.id);
+      if (!left || !right || left.id !== right.id)
+        throw new Skip(`event ${id} is missing after the migration`, true, id);
+      if (!referenceKinds.has(left.kind) && !referenceKinds.has(right.kind)) {
+        if (left.json !== right.json) throw new Skip(`event ${id} did not verify`, true, id);
+        return;
+      }
+      const cache: BlobCache = new Map();
+      if (
+        JSON.stringify(decodeStoredEvent(store, { id, json: right.json }, cache)) !==
+        JSON.stringify({ ...decodeEvent(left.json), id })
+      )
+        throw new Skip(`event ${id} did not verify`, true, id);
+    },
+    pause,
+  );
+};
+
 /** Steps 5–8: build, index, verify and seal the candidate; returns its size. */
 const buildCandidate = async (migration: Migration, pause: Pause) => {
   const { board, candidate, schema } = migration;
   if (existsSync(candidate)) throw new Skip('a leftover candidate file is in the way', false);
   const source = new Database(board, { readonly: true, fileMustExist: true });
-  const target = new Database(candidate);
+  let target: Database.Database;
+  try {
+    target = new Database(candidate);
+  } catch (error) {
+    source.close();
+    throw error;
+  }
   try {
     target.pragma('journal_mode = OFF');
     target.pragma('synchronous = OFF');
@@ -595,15 +654,6 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
 
     // Step 5: events keep their id, version and every byte except encoded sub-documents. An
     // inline board never holds a marker, so a legacy value shaped like one is refused.
-    // Ids read as bigint: SQLite refuses the smallest rowid back as a double.
-    type EventRow = { id: bigint; kind: string | null; json: string };
-    const readEvents = (db: Database.Database) =>
-      pages(
-        db,
-        "SELECT id, json_extract(json,'$.kind') AS kind, json FROM events",
-        'id',
-        (statement) => statement.safeIntegers(true),
-      );
     const sourceEvents = readEvents(source);
     const insertEvent = target.prepare('INSERT INTO events(id, json) VALUES (?, ?)');
     let events = 0;
@@ -735,28 +785,9 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
       await pause('Building indexes', 0.65, 'trigger');
     }
 
-    // Step 7: verify in lockstep. A run or card event may hold a reference, so it always decodes
-    // to the same JSON, row id included; other kinds are copied byte for byte.
-    const targetEvents = readEvents(target);
-    await inBatches(
-      (after) => zip(sourceEvents(after) as EventRow[], targetEvents(after) as EventRow[]),
-      ([left, right]) => (left ?? right)!.id,
-      ([left, right]) => {
-        const id = Number((left ?? right)!.id);
-        if (!left || !right || left.id !== right.id)
-          throw new Skip(`event ${id} is missing after the migration`, true, id);
-        if (!referenceKinds.has(left.kind) && !referenceKinds.has(right.kind)) {
-          if (left.json !== right.json) throw new Skip(`event ${id} did not verify`, true, id);
-          return;
-        }
-        const cache: BlobCache = new Map();
-        if (
-          JSON.stringify(decodeStoredEvent(store, { id, json: right.json }, cache)) !==
-          JSON.stringify({ ...decodeEvent(left.json), id })
-        )
-          throw new Skip(`event ${id} did not verify`, true, id);
-      },
-      (last) => pause('Checking', 0.65 + 0.25 * fraction(last, maxEventId), 'verify'),
+    // Step 7: verify in lockstep.
+    await verifyEvents(source, target, (last) =>
+      pause('Checking', 0.65 + 0.25 * fraction(last, maxEventId), 'verify'),
     );
     const targetEntities = readEntities(target);
     await inBatches(
@@ -849,4 +880,133 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
     if (source.open) source.close();
     if (target.open) target.close();
   }
+};
+
+export type RetentionResult = 'deleted' | 'kept' | 'none';
+
+const scanRows = 2000;
+const firstEvents = `SELECT id, json FROM events ORDER BY id LIMIT ${scanRows}`;
+const nextEvents = `SELECT id, json FROM events WHERE id > ? ORDER BY id LIMIT ${scanRows}`;
+/** The first event in a page whose marker has no stored data, and the page's last id. */
+const missingReference = (page: string) => `WITH page AS (${page})
+  SELECT (SELECT max(id) FROM page) AS last, (SELECT ref.id FROM (${eventBlobPaths
+    .map(
+      ({ kind, path }) =>
+        `SELECT p.id, json_extract(p.json,'${path}.blob') AS digest FROM page p
+          WHERE json_extract(p.json,'$.kind') = '${kind}' AND ${blobRefSql('p.json', path)}`,
+    )
+    .join(' UNION ALL ')}) ref LEFT JOIN blobs ON blobs.digest = ref.digest
+    WHERE blobs.digest IS NULL LIMIT 1) AS missing`;
+/** Device and inode, with size and modification time when `content` counts too. */
+const fileIdentity = (path: string, content = false) => {
+  try {
+    const { dev, ino, size, mtimeNs } = statSync(path, { bigint: true });
+    return [dev, ino, ...(content ? [size, mtimeNs] : [])].join(':');
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Deletes the pre-migration backup only when the open board is the verified, adopted migration
+ * that made it, adopted at least 14 days ago, and the file is still that migration's source: same
+ * size and modification time, and the same last event id and event count. The primary must still
+ * be the open file and pass `quick_check`; its migrated events must match the backup's as step 7
+ * checks them, every stored value must hash to its digest, and every event's marker must have its
+ * stored data. The checks run in batches that yield, so both files are checked again just before
+ * the unlink. Anything else keeps the file and logs why once. Files moved aside by a later attempt
+ * are never deleted.
+ */
+export const retainMigrationBackup = async (
+  directory: string,
+  board: { db: Database.Database; format: number; opened?: { dev: bigint; ino: bigint } },
+  now = Date.now(),
+  log: (line: string) => void = () => {},
+): Promise<RetentionResult> => {
+  const backup = join(directory, backupFile);
+  const primaryPath = join(directory, boardFile);
+  if (!existsSync(backup)) return 'none';
+  const keep = (reason: string): RetentionResult => {
+    log(`Kept the pre-migration board at ${backup}: ${reason}.`);
+    return 'kept';
+  };
+  if (board.format !== 1) return keep('the open board is not migrated');
+  const record = readMigrationRecord(board.db);
+  if (!record?.adoptedAt || !record.verifiedAt)
+    return keep('the open board has no verified and adopted migration record');
+  if (record.backupDeletedAt) return keep('the record says it was already deleted');
+  const adoptedAt = Date.parse(record.adoptedAt);
+  if (!Number.isFinite(adoptedAt)) return keep('the migration record has no valid adoption time');
+  if (now - adoptedAt < backupRetentionMs) return 'kept';
+  const primary = fileIdentity(primaryPath);
+  const original = fileIdentity(backup, true);
+  if (!board.opened || primary !== `${board.opened.dev}:${board.opened.ino}`)
+    return keep('the open board is no longer the file at pitchcrew.db');
+  const stats = statSync(backup);
+  if (stats.size !== record.source.bytes || stats.mtimeMs !== record.source.mtimeMs)
+    return keep('it is not the file this board was migrated from');
+  const pause = async () => {
+    await nextTurn();
+    if (!board.db.open) throw new Error('the board closed before its check finished');
+  };
+  try {
+    const source = new Database(backup, { readonly: true, fileMustExist: true });
+    try {
+      const events = source
+        .prepare('SELECT max(id) AS maxEventId, count(*) AS events FROM events')
+        .safeIntegers(true)
+        .get() as { maxEventId: bigint | null; events: bigint };
+      if (
+        Number(events.maxEventId ?? 0) !== record.source.maxEventId ||
+        Number(events.events) !== record.source.events
+      )
+        return keep('its events differ from the migration record');
+      if (board.db.pragma('quick_check', { simple: true }) !== 'ok')
+        return keep('the board failed its integrity check');
+      // The migrated prefix is immutable, so a live board is checked like the candidate was.
+      const through = events.maxEventId ?? 0n;
+      await verifyEvents(source, board.db, pause, through);
+      const { count } = board.db
+        .prepare('SELECT count(*) AS count FROM events WHERE id <= ?')
+        .safeIntegers(true)
+        .get(through) as { count: bigint };
+      if (count !== events.events) return keep('its migrated events differ from the backup');
+    } finally {
+      source.close();
+    }
+    const blobs = pages(board.db, 'SELECT rowid, digest, json FROM blobs', 'rowid', (statement) =>
+      statement.safeIntegers(true),
+    );
+    await inBatches(
+      (after) => blobs(after) as { rowid: bigint; digest: string; json: string }[],
+      (row) => row.rowid,
+      (row) => {
+        JSON.parse(row.json);
+        if (createHash('sha256').update(row.json).digest('hex') !== row.digest)
+          throw new Error(`the stored data for ${row.digest} does not match its digest`);
+      },
+      pause,
+    );
+    const first = board.db.prepare(missingReference(firstEvents)).safeIntegers(true);
+    const next = board.db.prepare(missingReference(nextEvents)).safeIntegers(true);
+    for (let after: bigint | undefined; ;) {
+      const page = (after === undefined ? first.get() : next.get(after)) as {
+        last: bigint | null;
+        missing: bigint | null;
+      };
+      if (page.missing !== null)
+        return keep(`the board is missing stored data for event ${page.missing}`);
+      if (page.last === null) break;
+      after = page.last;
+      await pause();
+    }
+  } catch (error) {
+    return keep(error instanceof Error ? error.message : String(error));
+  }
+  if (fileIdentity(primaryPath) !== primary || fileIdentity(backup, true) !== original)
+    return keep('a file changed while it was being checked');
+  // Unlink first: an interruption leaves a record that still names a backup, never the reverse.
+  unlinkSync(backup);
+  updateMigrationRecord(board.db, { backupDeletedAt: new Date(now).toISOString() });
+  return 'deleted';
 };

@@ -84,7 +84,7 @@ A format-0 board stays fully usable: if its migration is skipped, the build writ
 7. **Seal**: `journal_mode=DELETE`, `synchronous=FULL`, stamp 45, fsync.
 8. **Switch.** Before every attempt, re-check cancellation, that the board is still the backup's linked file with the recorded size and mtime, and that it has no sidecars, then one replacing `rename` of the candidate over `pitchcrew.db` (retried for 5 s while Windows holds the file). The board path holds either the original or the verified candidate at every moment; the original is also at the backup link from step 4 on. On POSIX the folder is then synced; a failed sync raises `BoardRecoveryError`, keeps the backup, and is retried before the next start opens the unadopted board.
 
-Any failure before the switch removes the candidate and the backup link and leaves the original in place, unless the board is then missing or empty: that raises `BoardRecoveryError` and keeps both files. Deterministic failures (a decode or verification mismatch, an unknown schema object, no hard links, two unfinished attempts) are recorded against the build in `migration-failure.json` and retried only by another build. Transient ones (disk space, I/O, locks, a stop) retry at the next launch. Startup then continues on the inline board and reports `Storage update skipped: <reason>. Pitchcrew will retry at the next launch` (or `after the next update`).
+Any failure before the switch removes the candidate and the backup link and leaves the original in place, but only while `classifyBoard` still finds an inline board there; a board that is missing, empty or otherwise unusable raises `BoardRecoveryError` naming the board, candidate and backup, and keeps both files. Deterministic failures (a decode or verification mismatch, an unknown schema object, no hard links, two unfinished attempts) are recorded against the build in `migration-failure.json` and retried only by another build. Transient ones (disk space, I/O, locks, a stop) retry at the next launch. Startup then continues on the inline board and reports `Storage update skipped: <reason>. Pitchcrew will retry at the next launch` (or `after the next update`).
 
 The first open of the migrated board sets the record's `adoptedAt`. The `board_migration` row holds `migrationId`, the source identity, `targetBytes`, `verifiedAt`, `adoptedAt`, `noticeShownAt` and `backupDeletedAt`.
 
@@ -93,11 +93,14 @@ The first open of the migrated board sets the record's `adoptedAt`. The `board_m
 After startup is ready, `retainMigrationBackup` deletes `pitchcrew.pre-migration.db` only when all of these hold:
 
 - The board is format 1.
-- The record was verified and adopted, the adoption was at least 14 days ago, and there is no `backupDeletedAt`.
+- The record was verified and adopted, `adoptedAt` parses to a time at least 14 days ago, and there is no `backupDeletedAt`.
 - The backup's bytes, mtime, last event id and event count equal the record's source identity (opened read-only).
 - The open board is still the file at `pitchcrew.db`, with the same device and inode.
 - The primary passes `quick_check`.
-- A batched scan of the events finds stored data for every marker. It yields between batches of 2,000.
+- The primary's migrated events (ids up to the backup's last) match the backup's by step 6's lockstep check, smallest rowid included, and by count.
+- Every stored value parses and hashes (SHA-256) to its digest.
+- A scan of the events with a 64-bit cursor finds stored data for every marker.
+- The checks yield between batches, so just before the unlink both paths must still name the files seen at the start, the backup with the same size and mtime.
 
 It unlinks the backup first, then sets `backupDeletedAt`. On any failure it keeps the backup and logs once. Files moved aside in step 4 are never deleted automatically.
 
