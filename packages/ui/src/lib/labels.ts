@@ -1,4 +1,5 @@
 import type { CardState, JobProvider, RuntimeId } from '@pitchcrew/core';
+import { retiredRuntimeLabels, type RetiredRuntimeId } from '@pitchcrew/core/states';
 import {
   ChartNoAxesCombined,
   Compass,
@@ -61,10 +62,9 @@ export const runtimeLabels: Record<RuntimeId, string> = {
   demo: 'Demo',
   codex: 'Codex',
   'claude-code': 'Claude Code',
-  'gemini-cli': 'Gemini CLI',
+  'antigravity-cli': 'Antigravity CLI',
   opencode: 'OpenCode',
   'copilot-cli': 'GitHub Copilot CLI',
-  'cursor-agent': 'Cursor Agent',
   goose: 'Goose',
   'kiro-cli': 'Kiro CLI',
   grok: 'Grok Build',
@@ -72,6 +72,12 @@ export const runtimeLabels: Record<RuntimeId, string> = {
   'oh-my-pi': 'oh-my-pi',
   hermes: 'Hermes Agent',
 };
+
+/** Display name for active and retired runtimes (used by history, Crew and chat). */
+export const runtimeLabel = (runtime: string): string =>
+  runtimeLabels[runtime as RuntimeId] ??
+  retiredRuntimeLabels[runtime as RetiredRuntimeId] ??
+  runtime;
 
 export const weightLabels: Record<number, string> = {
   [-2]: 'Strong miss',

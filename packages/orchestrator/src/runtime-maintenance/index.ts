@@ -1,13 +1,15 @@
 import { RuntimeLimitError, type RuntimeUsageLimit } from '@pitchcrew/core/run-limits';
 import { runRuntimeInstaller } from './installer.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import type {
-  Role,
-  RuntimeAuthentication,
-  RuntimeConfiguration,
-  RuntimeId,
-  RuntimeMaintenanceState,
-  RuntimeUpdateInfo,
+import {
+  isRetiredRuntime,
+  retiredRuntimeMessage,
+  type Role,
+  type RuntimeAuthentication,
+  type RuntimeConfiguration,
+  type RuntimeId,
+  type RuntimeMaintenanceState,
+  type RuntimeUpdateInfo,
 } from '@pitchcrew/core';
 import {
   adapters,
@@ -253,6 +255,7 @@ export class RuntimeMaintenance {
     const context = this.context();
     if (context.closing || this.controller.signal.aborted)
       throw new RuntimeHeldError('The workspace is closing.');
+    if (isRetiredRuntime(config.runtime)) throw new Error(retiredRuntimeMessage(config.runtime));
     // A launch never relies on saved health: until a check in this process finds the runtime
     // installed, it waits for the startup check and launches only if a check found it.
     const runtime = () => context.runtimes.find((entry) => entry.id === config.runtime);

@@ -6,6 +6,7 @@ import {
   crewRoster,
   crewStatus,
   pendingProposals,
+  runtimeLine,
 } from '../helpers.ts';
 
 const role = (id: string, patch: Record<string, unknown> = {}) =>
@@ -114,6 +115,16 @@ describe('crew status', () => {
       },
     } as unknown as Snapshot;
     expect(crewStatus(role('scout'), signedOut, now).kind).toBe('signin');
+    const retired = role('scout', { runtime: 'gemini-cli' as unknown as Role['runtime'] });
+    expect(crewStatus(retired, base, now)).toEqual({
+      kind: 'unavailable',
+      runtime: 'gemini-cli',
+      runtimeName: 'Gemini CLI',
+      retired: true,
+      replacement: 'antigravity-cli',
+      busy: false,
+    });
+    expect(runtimeLine(retired, base)).toBe('Gemini CLI · gpt-fictional');
   });
   const live = (patch: Partial<Run> = {}) =>
     run({ status: 'running', finishedAt: null, startedAt: '2026-11-01T11:54:00', ...patch });

@@ -113,7 +113,7 @@ describe('local daemon workflow', () => {
     });
     expect(claudeList).toHaveBeenCalledOnce();
     expect(
-      (await request<RuntimeModelCatalog>('/runtimes/gemini-cli/models', 'POST', {})).result
+      (await request<RuntimeModelCatalog>('/runtimes/antigravity-cli/models', 'POST', {})).result
         .modelSource,
     ).toBe('fallback');
     expect(
@@ -173,10 +173,9 @@ describe('local daemon workflow', () => {
       'demo',
       'claude-code',
       'codex',
-      'gemini-cli',
+      'antigravity-cli',
       'opencode',
       'copilot-cli',
-      'cursor-agent',
       'goose',
       'kiro-cli',
       'grok',
@@ -215,10 +214,9 @@ describe('local daemon workflow', () => {
       expect(daemon.service.board.get<Role>('role', 'scout')).toMatchObject(settings);
     }
     for (const [id, runtime, model] of [
-      ['scout', 'gemini-cli', 'fixture-model'],
+      ['scout', 'antigravity-cli', 'fixture-model'],
       ['writer', 'opencode', 'example/fixture-model'],
       ['reviewer', 'copilot-cli', 'fixture-model'],
-      ['scout', 'cursor-agent', 'fixture-model'],
       ['writer', 'goose', 'openai/fixture-model'],
       ['reviewer', 'kiro-cli', 'fixture-model'],
       ['scout', 'grok', 'fixture-model'],

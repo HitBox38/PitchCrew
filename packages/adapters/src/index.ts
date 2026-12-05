@@ -1,10 +1,9 @@
 import type { RuntimeAdapter, RuntimeId } from '@pitchcrew/core';
+import { antigravityCli } from './antigravity-cli/index.ts';
 import { claudeCode } from './claude-code/index.ts';
 import { codex } from './codex/index.ts';
 import { copilotCli } from './copilot-cli/index.ts';
-import { cursorAgent } from './cursor-agent/index.ts';
 import { demo } from './demo/index.ts';
-import { geminiCli } from './gemini-cli/index.ts';
 import { goose } from './goose/index.ts';
 import { hermes } from './hermes/index.ts';
 import { grok } from './grok/index.ts';
@@ -38,10 +37,9 @@ export const adapters: Record<RuntimeId, RuntimeAdapter> = {
   demo,
   'claude-code': claudeCode,
   codex,
-  'gemini-cli': geminiCli,
+  'antigravity-cli': antigravityCli,
   opencode,
   'copilot-cli': copilotCli,
-  'cursor-agent': cursorAgent,
   goose,
   'kiro-cli': kiroCli,
   grok,

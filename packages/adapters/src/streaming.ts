@@ -166,17 +166,17 @@ export const chatEventStream = (
           }
           break;
         }
-        case 'gemini-cli':
-          if (event.type === 'tool_use') replace('');
-          if (
-            event.type === 'message' &&
-            event.role === 'assistant' &&
-            typeof event.content === 'string'
-          ) {
-            if (event.delta === true) append(event.content);
-            else replace(event.content);
+        case 'antigravity-cli': {
+          if (event.event !== 'step_update') break;
+          const step = event.step_update as { step_type?: string; text_delta?: string } | undefined;
+          if (step?.step_type === 'tool') {
+            activity.boundary();
+            replace('');
           }
+          if (step?.step_type === 'agent_response' && typeof step.text_delta === 'string')
+            append(step.text_delta);
           break;
+        }
         case 'copilot-cli':
           if (event.type === 'tool.execution_start') replace('');
           if (
@@ -199,16 +199,6 @@ export const chatEventStream = (
             typeof data?.content === 'string'
           )
             replace(data.content);
-          break;
-        case 'cursor-agent':
-          if (event.type === 'tool_call' && event.subtype === 'started') replace('');
-          // Buffered flushes duplicate the deltas; only timestamped non-flush events are new.
-          if (
-            event.type === 'assistant' &&
-            typeof event.timestamp_ms === 'number' &&
-            !event.model_call_id
-          )
-            append(textParts(message?.content));
           break;
         case 'goose':
           if (event.type === 'message' && message?.role === 'assistant') {

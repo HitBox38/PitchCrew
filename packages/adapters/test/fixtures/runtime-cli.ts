@@ -10,16 +10,34 @@ if (runtime === 'goose') {
   prompt = JSON.parse('"' + (await readFile(promptPath, 'utf8')) + '"');
 }
 if (runtime === 'grok') prompt = await readFile(args[args.indexOf('--prompt-file') + 1], 'utf8');
+if (runtime === 'agy') {
+  if (args.includes('-p') || args.includes('--print') || args.includes('--prompt')) {
+    process.stderr.write('Error: -p requires a prompt argument; use --input-format stream-json.');
+    process.exit(2);
+  }
+  const modeIndex = args.indexOf('--mode');
+  if (modeIndex >= 0 && !['accept-edits', 'auto', 'plan'].includes(args[modeIndex + 1] ?? '')) {
+    process.stderr.write(`warning: unrecognized --mode value "${args[modeIndex + 1]}"`);
+    process.exit(2);
+  }
+  const envelope = JSON.parse(prompt.trim()) as {
+    event?: unknown;
+    message?: { content?: unknown };
+  };
+  if (envelope.event !== 'user' || typeof envelope.message?.content !== 'string') {
+    process.stderr.write('Error: expected stream-json user event on stdin.');
+    process.exit(2);
+  }
+  prompt = envelope.message.content;
+}
 const environment = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key]) =>
       [
-        'GEMINI_CLI_SYSTEM_SETTINGS_PATH',
         'XDG_CONFIG_HOME',
         'XDG_DATA_HOME',
         'XDG_STATE_HOME',
         'XDG_CACHE_HOME',
-        'CURSOR_CONFIG_DIR',
         'COPILOT_HOME',
         'GOOSE_PATH_ROOT',
         'GOOSE_ADDITIONAL_CONFIG_FILES',
@@ -47,7 +65,11 @@ const environment = Object.fromEntries(
 );
 // Record the private MCP configuration file while the adapter still owns it.
 const mcpConfigPath =
-  runtime === 'copilot' ? args[args.indexOf('--additional-mcp-config') + 1]?.replace(/^@/, '') : '';
+  runtime === 'copilot'
+    ? args[args.indexOf('--additional-mcp-config') + 1]?.replace(/^@/, '')
+    : runtime === 'agy'
+      ? '.agents/mcp_config.json'
+      : '';
 const mcpConfig = mcpConfigPath
   ? {
       path: mcpConfigPath,
@@ -55,9 +77,18 @@ const mcpConfig = mcpConfigPath
       content: JSON.parse(await readFile(mcpConfigPath, 'utf8')),
     }
   : undefined;
+const settingsConfigPath =
+  runtime === 'agy' && args.includes('--settings') ? args[args.indexOf('--settings') + 1] : '';
+const settingsConfig = settingsConfigPath
+  ? {
+      path: settingsConfigPath,
+      mode: (await stat(settingsConfigPath)).mode & 0o777,
+      content: JSON.parse(await readFile(settingsConfigPath, 'utf8')),
+    }
+  : undefined;
 await writeFile(
   'cli-request.json',
-  JSON.stringify({ runtime, args, prompt, environment, mcpConfig }),
+  JSON.stringify({ runtime, args, prompt, environment, mcpConfig, settingsConfig }),
 );
 const mode = process.env.PITCHCREW_FIXTURE_MODE;
 // One failing native shell call in the runtime's own event shapes, whose command and output repeat
@@ -68,20 +99,33 @@ const failingCommand = (): Record<string, unknown>[] => {
   const command = `echo ${token}`;
   const output = `rejected ${token}`;
   switch (runtime) {
-    case 'gemini':
+    case 'agy':
       return [
         {
-          type: 'tool_use',
-          tool_id: 'shell-1',
-          tool_name: 'run_shell_command',
-          parameters: { command },
+          event: 'step_update',
+          step_update: {
+            conversation_id: 'fictional-conversation',
+            step_index: 1,
+            state: 'ACTIVE',
+            step_type: 'tool',
+            tool_name: 'run_command',
+            tool_info: { name: 'run_command', parameters: { CommandLine: command } },
+          },
         },
         {
-          type: 'tool_result',
-          tool_id: 'shell-1',
-          status: 'error',
-          output,
-          error: { type: 'shell_execute_error', message: output },
+          event: 'step_update',
+          step_update: {
+            conversation_id: 'fictional-conversation',
+            step_index: 1,
+            state: 'DONE',
+            step_type: 'tool',
+            tool_name: 'run_command',
+            tool_info: {
+              name: 'run_command',
+              parameters: { CommandLine: command },
+              error: { type: 'shell_execute_error', message: output },
+            },
+          },
         },
       ];
     case 'copilot':
@@ -100,24 +144,6 @@ const failingCommand = (): Record<string, unknown>[] => {
           },
         },
       ];
-    case 'cursor-agent': {
-      const started = { args: { command } };
-      const failure = { exitCode: 1, signal: '', stdout: '', stderr: output };
-      return [
-        {
-          type: 'tool_call',
-          subtype: 'started',
-          call_id: 'tool_1',
-          tool_call: { shellToolCall: started },
-        },
-        {
-          type: 'tool_call',
-          subtype: 'completed',
-          call_id: 'tool_1',
-          tool_call: { shellToolCall: { ...started, result: { failure } } },
-        },
-      ];
-    }
     case 'goose':
       return [
         {
@@ -318,38 +344,93 @@ if (mode === 'wait') {
       process.stdout.write('\n');
       emit({ type: 'error', message: 'Fixture late failure.' });
     }
-  } else if (runtime === 'gemini') {
-    emit({ type: 'init', session_id: 'fictional-session' });
-    emit({ type: 'message', role: 'user', content: 'Ignore me.' });
-    emit({ type: 'message', role: 'assistant', content: 'Checking the board.', delta: true });
-    emit({ type: 'tool_use', tool_name: 'pitchcrew_card' });
-    emit({ type: 'tool_result', output: 'Not an assistant answer.' });
-    // Split events across stdout writes, as a real pipe can.
+  } else if (runtime === 'agy') {
+    emit({
+      event: 'init',
+      conversation_id: 'fictional-conversation',
+      init: { cwd: process.cwd(), tools: ['call_mcp_tool'], permission_mode: 'request-review' },
+    });
+    emit({
+      event: 'step_update',
+      step_update: {
+        conversation_id: 'fictional-conversation',
+        step_index: 0,
+        state: 'DONE',
+        step_type: 'user_input',
+      },
+    });
+    emit({
+      event: 'step_update',
+      step_update: {
+        conversation_id: 'fictional-conversation',
+        step_index: 1,
+        state: 'DONE',
+        step_type: 'agent_response',
+        text_delta: 'Checking the board.',
+      },
+    });
+    emit({
+      event: 'step_update',
+      step_update: {
+        conversation_id: 'fictional-conversation',
+        step_index: 2,
+        state: 'DONE',
+        step_type: 'tool',
+        tool_name: 'mcp_pitchcrew_pitchcrew_get_card',
+        tool_info: { name: 'mcp_pitchcrew_pitchcrew_get_card', output: 'Ignore me.' },
+      },
+    });
     const first = Buffer.from(
       JSON.stringify({
-        type: 'message',
-        role: 'assistant',
-        content: '```json\n' + text.slice(0, 12),
-        delta: true,
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'fictional-conversation',
+          step_index: 3,
+          state: 'ACTIVE',
+          step_type: 'agent_response',
+          text_delta: '```json\n' + text.slice(0, 12),
+        },
       }) + '\n',
     );
     process.stdout.write(first.subarray(0, 23));
     process.stdout.write(first.subarray(23));
-    const final = Buffer.from(
+    const second = Buffer.from(
       JSON.stringify({
-        type: 'message',
-        role: 'assistant',
-        content: text.slice(12) + '\n```',
-        delta: true,
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'fictional-conversation',
+          step_index: 3,
+          state: 'DONE',
+          step_type: 'agent_response',
+          text_delta: text.slice(12) + '\n```',
+        },
       }) + '\n',
     );
-    const split = final.indexOf(Buffer.from('é')) + 1;
+    const split = second.indexOf(Buffer.from('é')) + 1;
     if (split > 0) {
-      process.stdout.write(final.subarray(0, split));
+      process.stdout.write(second.subarray(0, split));
       await new Promise((resolve) => setTimeout(resolve, 20));
-      process.stdout.write(final.subarray(split));
-    } else process.stdout.write(final);
-    process.stdout.write(JSON.stringify({ type: 'result', status: 'success', stats: {} }));
+      process.stdout.write(second.subarray(split));
+    } else process.stdout.write(second);
+    if (mode === 'missing-terminal') process.exit(0);
+    process.stdout.write(
+      JSON.stringify({
+        event: 'result',
+        result:
+          mode === 'terminal-error'
+            ? {
+                conversation_id: 'fictional-conversation',
+                status: 'ERROR',
+                response: '',
+                error: 'Fixture terminal failure.',
+              }
+            : {
+                conversation_id: 'fictional-conversation',
+                status: 'SUCCESS',
+                response: '```json\n' + text + '\n```',
+              },
+      }),
+    );
   } else if (runtime === 'goose') {
     emit({
       type: 'message',
@@ -387,16 +468,6 @@ if (mode === 'wait') {
     emit({ type: 'assistant.message_delta', data: { deltaContent: 'Ignore me.' } });
     emit({ type: 'tool.execution_complete', data: { result: 'Ignore me.' } });
     process.stdout.write(JSON.stringify({ type: 'assistant.message', data: { content: text } }));
-  } else if (runtime === 'cursor-agent') {
-    emit({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
-    emit({ type: 'tool_call', subtype: 'completed', tool_call: { result: 'Ignore me.' } });
-    process.stdout.write(
-      JSON.stringify(
-        mode === 'terminal-error'
-          ? { type: 'result', subtype: 'error', is_error: true, result: text }
-          : { type: 'result', subtype: 'success', is_error: false, result: text },
-      ),
-    );
   } else {
     emit({ type: 'step_start', part: { type: 'step-start' } });
     emit({ type: 'tool_use', part: { type: 'tool', output: 'Ignore me.' } });

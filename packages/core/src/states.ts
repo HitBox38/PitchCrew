@@ -111,10 +111,9 @@ export const runtimeIds = [
   'demo',
   'claude-code',
   'codex',
-  'gemini-cli',
+  'antigravity-cli',
   'opencode',
   'copilot-cli',
-  'cursor-agent',
   'goose',
   'kiro-cli',
   'grok',
@@ -123,6 +122,25 @@ export const runtimeIds = [
   'hermes',
 ] as const;
 export type RuntimeId = (typeof runtimeIds)[number];
+/** Retired runtime IDs ignored when loading existing workspace preference/maintenance files. */
+export const retiredRuntimeIds = ['gemini-cli', 'cursor-agent'] as const;
+export type RetiredRuntimeId = (typeof retiredRuntimeIds)[number];
+export const isRetiredRuntime = (id: string): id is RetiredRuntimeId =>
+  (retiredRuntimeIds as readonly string[]).includes(id);
+export const retiredRuntimeLabels: Record<RetiredRuntimeId, string> = {
+  'gemini-cli': 'Gemini CLI',
+  'cursor-agent': 'Cursor Agent',
+};
+export const retiredRuntimeReplacement: Record<RetiredRuntimeId, RuntimeId> = {
+  'gemini-cli': 'antigravity-cli',
+  'cursor-agent': 'grok',
+};
+export const retiredRuntimeMessage = (id: string): string =>
+  id === 'gemini-cli'
+    ? 'Gemini CLI has been retired. Choose Antigravity CLI or another runtime in Crew settings.'
+    : id === 'cursor-agent'
+      ? 'Cursor Agent has been retired. Choose Grok Build or another runtime in Crew settings.'
+      : `The ${id} runtime is no longer supported. Choose another runtime in Crew settings.`;
 export const roleIds = ['scout', 'writer', 'reviewer'] as const;
 export const defaultRoleIds = [
   ...roleIds,

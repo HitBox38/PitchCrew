@@ -42,14 +42,13 @@ Managed installation is available for a missing runtime when npm is available, i
 | ------------------ | --------------------------------- |
 | Claude Code        | `@anthropic-ai/claude-code`       |
 | Codex              | `@openai/codex`                   |
-| Gemini CLI         | `@google/gemini-cli`              |
 | OpenCode           | `opencode-ai`                     |
 | GitHub Copilot CLI | `@github/copilot`                 |
 | Grok Build         | `@xai-official/grok`              |
 | Pi                 | `@earendil-works/pi-coding-agent` |
 | oh-my-pi           | `@oh-my-pi/pi-coding-agent`       |
 
-Cursor Agent, Goose, Kiro CLI and Hermes Agent use manual first-install guidance. Their existing supported update mechanisms remain separate from first installation. No universal one-click installer is claimed.
+Antigravity CLI, Goose, Kiro CLI and Hermes Agent use manual first-install guidance. Their existing supported update mechanisms remain separate from first installation. No universal one-click installer is claimed.
 
 The daemon verifies a compatible stable release from the allowlisted distribution, pins that version and invokes npm with server-owned arguments and the official registry. Installation goes into `<data-directory>/runtimes/<runtime-id>`, with containment and symbolic-link checks. It does not alter the system PATH. The installed package identity, launcher and compatible version must be verified before its executable is adopted.
 
@@ -63,10 +62,10 @@ See [managed installer preparation](../packages/orchestrator/src/runtime-setup/m
 
 The Sign-in step offers the methods supported by the selected adapter:
 
-- Codex, Claude Code and Cursor use native browser sign-in; Claude requests a one-time code only when its CLI requires it.
+- Codex and Claude Code use native browser sign-in; Claude requests a one-time code only when its CLI requires it.
 - OpenCode and Copilot use fixed auth-only commands in a real native PTY.
-- Grok supports a native device-login PTY and browser methods advertised through its ACP authentication contract, using a private workspace auth home.
-- All twelve production runtimes offer allowlisted credentials/provider settings. Gemini, Goose, Kiro, Pi, oh-my-pi and Hermes retain honest credential or external setup guidance; in-app OAuth is not implied. Pi/oh-my-pi do not start interactive chats for authentication, and Hermes native OAuth is not wired.
+- Grok Build supports a native device-login PTY and browser methods advertised through its ACP authentication contract, using a private workspace auth home.
+- All eleven production runtimes offer allowlisted credentials/provider settings. Antigravity CLI, Goose, Kiro, Pi, oh-my-pi and Hermes retain honest credential or external setup guidance; in-app OAuth is not implied. Pi/oh-my-pi do not start interactive chats for authentication, and Hermes native OAuth is not wired.
 
 **Credentials and provider settings** stores write-only, per-runtime workspace overrides in the private `runtime-connections/credentials.json` file. Status reports saved, inherited, disabled or unset without returning saved or inherited secret values. Use daemon value removes an override; Disable saves an empty value that suppresses inheritance. This is permission-protected file storage, not OS-keychain encryption. It cannot change `PATH`, `HOME`, `NODE_OPTIONS`, hooks, tools, startup commands or arbitrary runtime configuration.
 
@@ -84,7 +83,7 @@ See [runtime authentication](runtime-authentication.md) for the support matrix, 
 
 The Models step combines the runtime's native or labeled fallback catalog with explicit custom definitions. Users can filter the list, favorite models, control picker visibility, reorder choices and add or edit custom selectors, labels and supported reasoning metadata. Favorites sort before other visible choices. Hiding affects picker presentation; it does not remove a saved agent or conversation selection. An already selected hidden model remains visible to that editor, and server validation retains hidden definitions.
 
-Native discovery remains cached independently of these preferences. Refresh requests a new catalog; it does not verify account entitlement or make a model request. Custom definitions are explicitly unverified. They add a selector and optional reasoning metadata, not a provider connection, account grant or runtime capability. Reasoning controls are accepted only for adapters with an explicit supported reasoning argument: Codex, Claude Code, OpenCode, Copilot CLI, Pi and oh-my-pi. Native catalog entries take precedence if a custom selector later appears natively.
+Native discovery remains cached independently of these preferences. Refresh requests a new catalog; it does not verify account entitlement or make a model request. Custom definitions are explicitly unverified. They add a selector and optional reasoning metadata, not a provider connection, account grant or runtime capability. Reasoning controls are accepted only for adapters with an explicit supported reasoning argument: Codex, Claude Code, Antigravity CLI, OpenCode, Copilot CLI, Grok Build, Pi and oh-my-pi. Native catalog entries take precedence if a custom selector later appears natively.
 
 Preferences are per runtime within the workspace and stored in `runtime-model-preferences.json`, outside board events and native CLI configuration. Editing choices does not rewrite agent defaults or conversation overrides. Removing a custom definition, or removing reasoning support required by a saved selection, is rejected while an agent or conversation still uses it. Change that saved selection first.
 
@@ -112,4 +111,4 @@ Native login output and app-server protocols can change. Unsupported responses f
 
 ## Contributor rules
 
-Settings > Runtimes hosts a workspace-scoped Installation / Sign-in / Models setup dialog independently of runtime row sorting. Absolute executable overrides apply consistently to checks, native auth, discovery, maintenance and runs. Explicit verified npm first-installation supports Claude Code, Codex, Gemini CLI, OpenCode, Copilot CLI, Grok Build, Pi and oh-my-pi; Cursor Agent, Goose, Kiro CLI and Hermes retain manual guidance. Models offers workspace favorites, visibility, order and unverified custom definitions with supported reasoning metadata; revision conflicts retain drafts, used definitions are guarded, and confirmed unreadable-file recovery keeps a backup and resets choices for all runtimes without rewriting saved agent/conversation selectors. A typed model-preference read failure retains fresh native catalogs and native reasoning, shows read-only native choices with one recovery action and never invents missing custom reasoning or overwrites the damaged file. See [docs/runtime-setup.md](runtime-setup.md).
+Settings > Runtimes hosts a workspace-scoped Installation / Sign-in / Models setup dialog independently of runtime row sorting. Absolute executable overrides apply consistently to checks, native auth, discovery, maintenance and runs. Explicit verified npm first-installation supports Claude Code, Codex, OpenCode, Copilot CLI, Grok Build, Pi and oh-my-pi; Antigravity CLI, Goose, Kiro CLI and Hermes retain manual guidance. Models offers workspace favorites, visibility, order and unverified custom definitions with supported reasoning metadata; revision conflicts retain drafts, used definitions are guarded, and confirmed unreadable-file recovery keeps a backup and resets choices for all runtimes without rewriting saved agent/conversation selectors. A typed model-preference read failure retains fresh native catalogs and native reasoning, shows read-only native choices with one recovery action and never invents missing custom reasoning or overwrites the damaged file. See [docs/runtime-setup.md](runtime-setup.md).

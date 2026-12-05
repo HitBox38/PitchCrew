@@ -12,10 +12,9 @@ import { cleanup, contextFor, requestFor } from './helpers/runtime.ts';
 
 afterEach(cleanup);
 describe.each([
-  'gemini-cli',
+  'antigravity-cli',
   'opencode',
   'copilot-cli',
-  'cursor-agent',
   'goose',
   'kiro-cli',
   'grok',
@@ -25,10 +24,9 @@ describe.each([
 ] as const)('%s adapter', (runtime) => {
   it('detects its executable through the side-effect-free version helper', async () => {
     const command = {
-      'gemini-cli': 'gemini',
+      'antigravity-cli': 'agy',
       opencode: 'opencode',
       'copilot-cli': 'copilot',
-      'cursor-agent': 'cursor-agent',
       goose: 'goose',
       'kiro-cli': 'kiro-cli',
       grok: 'grok',
@@ -60,27 +58,51 @@ describe.each([
     expect(request.environment.PITCHCREW_RUN_TOKEN).toBe('fictional-token');
     // Process arguments are visible to other local users; the scoped token stays off argv.
     expect(request.args.some((arg) => arg.includes('fictional-token'))).toBe(false);
-    if (runtime === 'gemini-cli') {
+    if (runtime === 'antigravity-cli') {
+      const settingsPath = request.settingsConfig?.path;
+      expect(settingsPath?.startsWith(resolve(context.directory))).toBe(true);
       expect(request.args).toEqual([
+        '--input-format',
+        'stream-json',
         '--output-format',
         'stream-json',
-        '--approval-mode',
-        'default',
-        '--extensions',
-        'none',
-        '--allowed-mcp-server-names',
-        'pitchcrew',
+        '--disable-slash-commands',
+        '--settings',
+        settingsPath,
         '--model',
         'fixture-model',
       ]);
-      const settings = JSON.parse(
-        await readFile(request.environment.GEMINI_CLI_SYSTEM_SETTINGS_PATH, 'utf8'),
-      );
-      expect(settings.tools).toEqual({ core: [], discoveryCommand: '', callCommand: '' });
-      expect(settings.mcp.allowed).toEqual(['pitchcrew']);
-      expect(settings.mcpServers).toEqual({ pitchcrew: { ...context.mcp, trust: true } });
-      expect(settings.hooksConfig.enabled).toBe(false);
-      expect(settings.skills.enabled).toBe(false);
+      expect(request.args).not.toContain('-p');
+      expect(request.args).not.toContain('--mode');
+      expect(request.args).not.toContain('--dangerously-skip-permissions');
+      expect(request.settingsConfig?.content).toEqual({
+        agentMode: '',
+        toolPermission: 'request-review',
+        allowNonWorkspaceAccess: false,
+        disableSlashCommands: true,
+        permissions: {
+          allow: ['mcp(pitchcrew/*)'],
+          deny: [
+            'command(*)',
+            'read_file(*)',
+            'write_file(*)',
+            'read_url(*)',
+            'execute_url(*)',
+            'download_url(*)',
+          ],
+        },
+      });
+      expect(request.mcpConfig?.content).toEqual({
+        mcpServers: { pitchcrew: context.mcp },
+      });
+      if (process.platform !== 'win32') {
+        expect(request.mcpConfig?.mode).toBe(0o600);
+        expect(request.settingsConfig?.mode).toBe(0o600);
+      }
+      await expect(
+        readFile(join(context.directory, '.agents', 'mcp_config.json'), 'utf8'),
+      ).rejects.toThrow();
+      await expect(readFile(settingsPath!, 'utf8')).rejects.toThrow();
     } else if (runtime === 'opencode') {
       expect(request.args).toEqual([
         'run',
@@ -133,27 +155,6 @@ describe.each([
       ).toEqual({ disableAllHooks: true });
       expect(request.environment.COPILOT_ALLOW_ALL).toBe('false');
       expect(request.environment.GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS).toBe('false');
-    } else if (runtime === 'cursor-agent') {
-      expect(request.args).toContain('--print');
-      expect(request.args).not.toContain('--force');
-      expect(request.args).not.toContain('--yolo');
-      expect(request.args).not.toContain('--auto-review');
-      expect(request.args[request.args.indexOf('--workspace') + 1]).toBe(context.directory);
-      const config = JSON.parse(
-        await readFile(join(request.environment.CURSOR_CONFIG_DIR, 'cli-config.json'), 'utf8'),
-      );
-      expect(config.approvalMode).toBe('allowlist');
-      expect(config.permissions).toEqual({
-        allow: ['Mcp(pitchcrew:*)'],
-        deny: ['Shell(*)', 'Read(**)', 'Write(**)', 'WebFetch(*)'],
-      });
-      expect(
-        JSON.parse(await readFile(join(context.directory, '.cursor', 'cli.json'), 'utf8')),
-      ).toEqual({ permissions: config.permissions });
-      expect(
-        JSON.parse(await readFile(join(context.directory, '.cursor', 'mcp.json'), 'utf8')),
-      ).toEqual({ mcpServers: { pitchcrew: context.mcp } });
-      expect(request.environment.XDG_CONFIG_HOME).toBe(process.env.XDG_CONFIG_HOME);
     } else if (runtime === 'goose') {
       expect(request.args).toContain('--no-session');
       expect(request.args).not.toContain('--no-profile');
@@ -438,6 +439,14 @@ describe.each(['grok', 'pi', 'oh-my-pi'] as const)('%s terminal validation', (ru
       );
     },
   );
+});
+it('rejects Antigravity CLI terminal error and missing result events', async () => {
+  await expect(
+    adapters['antigravity-cli'].run(await contextFor('antigravity-cli', 'terminal-error')),
+  ).rejects.toThrow('Fixture terminal failure.');
+  await expect(
+    adapters['antigravity-cli'].run(await contextFor('antigravity-cli', 'missing-terminal')),
+  ).rejects.toThrow('valid structured result');
 });
 describe.each(['pi', 'oh-my-pi'] as const)('%s native agent completion', (runtime) => {
   it.each(['truncated', 'empty-terminal'])('rejects %s agent_end output', async (mode) => {

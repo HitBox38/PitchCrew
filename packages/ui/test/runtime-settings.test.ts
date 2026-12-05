@@ -59,7 +59,7 @@ beforeEach(async () => {
     structuredClone(codex),
     {
       ...codex,
-      id: 'gemini-cli',
+      id: 'antigravity-cli',
       available: false,
       version: '',
       detail: 'Install the fictional CLI, then recheck.',
@@ -198,7 +198,7 @@ test('explains busy runtimes and shows a copyable manual command beside installe
 test('a failed update stays visible when its CLI is no longer detected', async () => {
   manager().context().runtimes = [
     { ...codex, available: false, version: '' },
-    { ...codex, id: 'gemini-cli', available: false, version: '' },
+    { ...codex, id: 'antigravity-cli', available: false, version: '' },
   ];
   manager().store.state.updates = [
     {
@@ -228,8 +228,8 @@ test('a failed update stays visible when its CLI is no longer detected', async (
   expect(await page.getByText('1 runtime needs attention.', { exact: true }).isVisible()).toBe(
     true,
   );
-  expect(await page.getByRole('article', { name: 'Gemini CLI', exact: true }).isVisible()).toBe(
-    false,
-  );
+  expect(
+    await page.getByRole('article', { name: 'Antigravity CLI', exact: true }).isVisible(),
+  ).toBe(false);
   await capture('v6-fixture-runtime-missing-after-failure.png');
 }, 30000);

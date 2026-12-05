@@ -34,7 +34,9 @@ afterEach(async () => {
 const reasoningRuntimes = [
   ['codex', '-c', 'model_reasoning_effort="high"'],
   ['claude-code', '--effort', 'high'],
+  ['antigravity-cli', '--effort', 'high'],
   ['copilot-cli', '--reasoning-effort', 'high'],
+  ['grok', '--reasoning-effort', 'high'],
   ['opencode', '--variant', 'high'],
   ['pi', '--thinking', 'high'],
   ['oh-my-pi', '--thinking', 'high'],

@@ -50,14 +50,6 @@ export const latestRuntimeVersion = async (
     )) as { version?: string; versions?: { stable?: string } };
     return cask ? (result.version ?? null) : (result.versions?.stable ?? null);
   }
-  if (id === 'cursor-agent') {
-    const installer = await readPublicText('https://cursor.com/install', signal);
-    return (
-      installer.match(
-        /https:\/\/downloads\.cursor\.com\/lab\/(\d{4}\.\d{2}\.\d{2}-[a-f0-9]+)\//,
-      )?.[1] ?? null
-    );
-  }
   if (definition.package) {
     const result = (await readPublicMetadata(
       `https://registry.npmjs.org/${encodeURIComponent(definition.package)}/latest`,

@@ -27,6 +27,8 @@ import { startTaskRun } from './task-start.ts';
 import {
   runLifecycle,
   defaultCapabilities,
+  isRetiredRuntime,
+  retiredRuntimeMessage,
   workflowSeat,
   type AgentTask,
   type Card,
@@ -53,6 +55,7 @@ export const enqueue = (
   const rootRunId = parent.rootRunId ?? parent.id;
   const role = requireRole(context, roleId);
   if (!role.enabled) throw new Error('The target role is paused.');
+  if (isRetiredRuntime(role.runtime)) throw new Error(retiredRuntimeMessage(role.runtime));
   if (!context.runtimes.find((r) => r.id === role.runtime)?.available)
     throw new Error('The target runtime is not available.');
   if (mode === 'workflow' && !capability.cardId)
@@ -219,6 +222,18 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
         task.mode === 'workflow'
           ? taskRole
           : { ...taskRole, ...conversation(context, task.threadId).configurations[task.roleId] };
+      if (isRetiredRuntime(taskConfig.runtime)) {
+        const reason = retiredRuntimeMessage(taskConfig.runtime);
+        context.queueChains.delete(taskLane(context, task));
+        if (task.error !== reason)
+          context.board.record(
+            'task',
+            { ...task, error: reason },
+            'system',
+            'Held crew follow-up for retired runtime',
+          );
+        continue;
+      }
       if (context.runtimeMaintenance.held(taskConfig)) {
         context.queueChains.delete(taskLane(context, task));
         continue;

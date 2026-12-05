@@ -13,8 +13,6 @@ export const nativeRuntimeCanLogout = (runtime: RuntimeId) => {
   if (runtime === 'codex') return !environment.CODEX_API_KEY;
   if (runtime === 'claude-code')
     return !environment.ANTHROPIC_API_KEY && !environment.ANTHROPIC_AUTH_TOKEN;
-  if (runtime === 'cursor-agent')
-    return !environment.CURSOR_API_KEY && !environment.CURSOR_AUTH_TOKEN;
   if (runtime === 'grok') {
     const directory = runtimeConnectionDirectory();
     if (!directory) return false;

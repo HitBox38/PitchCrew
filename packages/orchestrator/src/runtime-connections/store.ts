@@ -10,8 +10,22 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { runtimeIds, type RuntimeId } from '@pitchcrew/core';
+import { retiredRuntimeIds, runtimeIds, type RuntimeId } from '@pitchcrew/core';
 import { validateRuntimeConnectionValue } from '@pitchcrew/adapters';
+
+const retired = new Set<string>(retiredRuntimeIds);
+const stripRetired = (raw: unknown): unknown => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const record = raw as Record<string, unknown>;
+  if (!record.runtimes || typeof record.runtimes !== 'object' || Array.isArray(record.runtimes))
+    return raw;
+  return {
+    ...record,
+    runtimes: Object.fromEntries(
+      Object.entries(record.runtimes).filter(([key]) => !retired.has(key)),
+    ),
+  };
+};
 
 const entrySchema = z
   .object({
@@ -51,7 +65,7 @@ export class RuntimeConnectionStore {
       if (lstatSync(this.folder).isSymbolicLink()) throw new Error();
       const info = lstatSync(this.path);
       if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024) throw new Error();
-      const state = fileSchema.parse(JSON.parse(readFileSync(this.path, 'utf8')));
+      const state = fileSchema.parse(stripRetired(JSON.parse(readFileSync(this.path, 'utf8'))));
       for (const [runtime, entry] of Object.entries(state.runtimes)) {
         if (runtime === 'demo') throw new Error();
         for (const [name, value] of Object.entries(entry!.values))

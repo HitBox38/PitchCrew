@@ -48,4 +48,6 @@ export type BrowserViewProps = {
   name: string;
   zoom: number;
   panView: boolean;
+  takeFocus?: () => boolean;
+  rememberFocus?: (focused: boolean) => void;
 };

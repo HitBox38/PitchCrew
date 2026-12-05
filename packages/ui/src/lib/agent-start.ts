@@ -6,7 +6,8 @@ import type {
   Snapshot,
   WorkQueueView,
 } from '@pitchcrew/core';
-import { runtimeLabels } from './labels.ts';
+import { isRetiredRuntime } from '@pitchcrew/core/states';
+import { runtimeLabel } from './labels.ts';
 import { isolatesApplications, runtimeUsable } from './runtimes.ts';
 
 // Why an agent cannot start the work assigned to it, whatever the work slots say. The server makes
@@ -68,7 +69,9 @@ export const startBlock = (
   if (!role.enabled || role.retiredAt)
     return block('paused', `after you resume ${role.name} in Crew`);
   const runtime = configuration.runtime ?? role.runtime;
-  const name = runtimeLabels[runtime] ?? runtime;
+  const name = runtimeLabel(runtime);
+  if (isRetiredRuntime(runtime))
+    return block('unavailable', `once you choose a supported runtime for ${role.name} in Crew`);
   if (!runtimeUsable(data.runtimes, runtime))
     return block('unavailable', `once you install ${name} in Settings`);
   if (application && !isolatesApplications(data.runtimes, runtime))

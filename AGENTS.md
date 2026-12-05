@@ -42,10 +42,9 @@ packages/
     src/demo/
     src/claude-code/
     src/codex/
-    src/gemini-cli/
+    src/antigravity-cli/
     src/opencode/
     src/copilot-cli/
-    src/cursor-agent/
     src/goose/
     src/kiro-cli/
     src/grok/

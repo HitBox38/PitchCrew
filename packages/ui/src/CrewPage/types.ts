@@ -45,7 +45,13 @@ export type CrewStatus = (
       kind: 'paused';
       cause?: { text: string; section: 'runtimes' | 'accounts'; runtime?: RuntimeId };
     }
-  | { kind: 'unavailable' | 'signin'; runtime: RuntimeId; runtimeName: string }
+  | {
+      kind: 'unavailable' | 'signin';
+      runtime: RuntimeId;
+      runtimeName: string;
+      retired?: boolean;
+      replacement?: RuntimeId;
+    }
   | { kind: 'idle'; fact: string }
 ) & { busy: boolean };
 

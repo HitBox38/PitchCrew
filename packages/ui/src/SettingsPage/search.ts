@@ -68,7 +68,7 @@ export const settingEntries: SettingEntry[] = [
     label: 'Runtime setup and updates',
     section: 'runtimes',
     target: 'runtime-heading',
-    keywords: ['CLI', 'codex', 'claude', 'install', 'sign-in'],
+    keywords: ['CLI', 'codex', 'claude', 'antigravity', 'grok', 'install', 'sign-in'],
   },
   {
     label: 'Automatic runtime update checks',

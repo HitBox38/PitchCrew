@@ -27,6 +27,8 @@ import {
   defaultCapabilities,
   chatInput,
   chatResultSchema,
+  isRetiredRuntime,
+  retiredRuntimeMessage,
   type AgentTask,
   type Card,
   type ChatMessage,
@@ -133,7 +135,10 @@ export const sendChat = async (
   // Validate the user override without mutating the saved role. startChatRun
   // rechecks it and reserves the role synchronously before setup awaits.
   if (input.reasoning != null) {
-    const role = requireRole(context, roleId);
+    const storedRole = requireRole(context, roleId);
+    const thread = conversations(context).find((item) => item.id === (input.threadId ?? roleId));
+    const role = { ...storedRole, ...thread?.configurations[roleId] };
+    if (isRetiredRuntime(role.runtime)) throw new Error(retiredRuntimeMessage(role.runtime));
     validateReasoning(
       { ...role, reasoning: input.reasoning },
       await context.runtimeModels(role.runtime),
@@ -190,6 +195,7 @@ const startChatRunPrepared = async (
     ? storedRole
     : { ...storedRole, ...conversation?.configurations[roleId] };
   const role = reasoning === undefined ? configuredRole : { ...configuredRole, reasoning };
+  if (isRetiredRuntime(role.runtime)) throw new Error(retiredRuntimeMessage(role.runtime));
   if (reasoning != null)
     validateReasoning(
       role,

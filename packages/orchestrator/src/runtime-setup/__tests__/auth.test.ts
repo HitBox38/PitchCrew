@@ -131,8 +131,9 @@ it('reports completed but unverified when a native auth command finishes without
 });
 
 it('declares supported native methods without exposing a general command launcher', () => {
-  expect(manager.methods('cursor-agent')).toMatchObject([{ id: 'cursor', kind: 'browser' }]);
+  expect(manager.methods('codex')).toMatchObject([{ id: 'chatgpt', kind: 'browser' }]);
   expect(manager.methods('opencode')).toMatchObject([{ id: 'native', kind: 'terminal' }]);
+  expect(manager.methods('antigravity-cli')).toEqual([]);
   expect(manager.methods('pi')).toEqual([]);
   expect(() => manager.start('codex', 'untrusted-command')).toThrow('CLI sign-in');
   expect(start).not.toHaveBeenCalled();

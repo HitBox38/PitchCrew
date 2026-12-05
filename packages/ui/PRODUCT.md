@@ -12,7 +12,7 @@ web
 
 ## Users
 
-(Inferred from packages/landing/PRODUCT.md and docs/status.md.) Tech professionals such as engineers, designers and product managers who are actively looking for a job and already use, or are willing to install and sign in to, an AI coding CLI (Codex, Claude Code, Gemini CLI, Grok Build and others). In the app they run a job search over weeks: adding and triaging leads, shortlisting, letting role agents draft and review application packets, approving exports and browser submissions, answering agent questions, and tracking outcomes. They work mostly on a laptop and check in from a phone.
+(Inferred from packages/landing/PRODUCT.md and docs/status.md.) Tech professionals such as engineers, designers and product managers who are actively looking for a job and already use, or are willing to install and sign in to, an AI coding CLI (Codex, Claude Code, Antigravity CLI, Grok Build and others). In the app they run a job search over weeks: adding and triaging leads, shortlisting, letting role agents draft and review application packets, approving exports and browser submissions, answering agent questions, and tracking outcomes. They work mostly on a laptop and check in from a phone.
 
 ## Product Purpose
 

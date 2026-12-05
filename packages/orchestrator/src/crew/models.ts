@@ -1,5 +1,7 @@
 import { adapters, discoverModels, suggestedModels } from '@pitchcrew/adapters';
 import {
+  isRetiredRuntime,
+  retiredRuntimeMessage,
   type RuntimeAdapter,
   type RuntimeHealth,
   type RuntimeId,
@@ -260,6 +262,7 @@ const runtimeModelsPrepared = async (
   id: RuntimeId,
   refresh: boolean = false,
 ): Promise<RuntimeModelCatalog> => {
+  if (isRetiredRuntime(id) || !adapters[id]) throw new Error(retiredRuntimeMessage(id));
   if (id === 'demo' && !context.dev)
     throw new Error('Demo runtime is only available in development mode.');
   if (context.closing) throw new Error('The workspace is closing.');
@@ -306,6 +309,8 @@ export const runtimeModels = (
   context: CrewContext,
   ...args: Parameters<CrewContext['runtimeModels']>
 ): Promise<RuntimeModelCatalog> => {
+  if (isRetiredRuntime(args[0]) || !adapters[args[0]])
+    return Promise.reject(new Error(retiredRuntimeMessage(args[0])));
   return context.runtimeMaintenance
     .metadata(args[0], () => runtimeModelsPrepared(context, ...args))
     .then((catalog) => runtimeModelsWithCustomDefinitions(context.directory, args[0], catalog));

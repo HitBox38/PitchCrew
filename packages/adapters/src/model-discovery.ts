@@ -111,17 +111,6 @@ export const discoverModels = async (
   }
 };
 
-export const parseCursorModels = (text: string): RuntimeModel[] => {
-  const models = stripVTControlCharacters(text)
-    .split(/\r?\n/)
-    .flatMap((line) => {
-      const match = line.match(/^\s*(\S+)\s+-\s+(.+?)\s*$/);
-      return match ? [{ value: match[1], label: match[2].replace(/ \(default\)$/, '') }] : [];
-    });
-  if (!models.length) throw new Error('Unrecognized Cursor model list.');
-  return normalizeModels(models);
-};
-
 export const parseOpenCodeModels = (text: string): RuntimeModel[] => {
   const lines = stripVTControlCharacters(text).trim().split(/\r?\n/).filter(Boolean);
   const models: RuntimeModel[] = [];

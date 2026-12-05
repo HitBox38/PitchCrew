@@ -108,7 +108,7 @@ export const confirmApplicationBrief = (
           role.enabled &&
           !role.retiredAt &&
           workflowSeat(role) === 'scout' &&
-          adapters[role.runtime].applicationIsolation &&
+          adapters[role.runtime]?.applicationIsolation &&
           context.runtimes.some((runtime) => runtime.id === role.runtime && runtime.available),
       );
     if (scout) {

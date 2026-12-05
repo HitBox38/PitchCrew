@@ -44,7 +44,7 @@ it('summarizes unique actionable installations separately from optional availabl
     runtime,
     { ...runtime, id: 'opencode', available: false },
     { ...runtime, id: 'claude-code' },
-    { ...runtime, id: 'gemini-cli', available: false, version: '' },
+    { ...runtime, id: 'antigravity-cli', available: false, version: '' },
   ];
   const state = {
     authentication: [{ runtime: 'codex', model: '', result: { ...unknown, status: 'missing' } }],

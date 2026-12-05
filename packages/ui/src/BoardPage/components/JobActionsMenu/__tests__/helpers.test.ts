@@ -10,7 +10,7 @@ const data = {
   profile: [{ name: 'experience', content: 'Fictional experience' }],
   runtimes: [
     { id: 'codex', available: true, applicationIsolation: true },
-    { id: 'gemini-cli', available: true },
+    { id: 'antigravity-cli', available: true },
   ] as RuntimeInfo[],
 } as unknown as Snapshot;
 const confirmed = {
@@ -65,7 +65,7 @@ describe('board job actions', () => {
     for (const roles of [[], [{ ...role, enabled: false }], [{ ...role, retiredAt: 'today' }]])
       expect(crewShortcut(card, { ...data, roles })?.reason).toContain('Enable an agent');
     expect(
-      crewShortcut(card, { ...data, roles: [{ ...role, runtime: 'gemini-cli' }] })?.reason,
+      crewShortcut(card, { ...data, roles: [{ ...role, runtime: 'antigravity-cli' }] })?.reason,
     ).toContain('isolated application');
     expect(crewShortcut(card, { ...data, runtimes: [] })?.reason).toContain('Install');
     expect(crewShortcut(card, { ...data, profile: [] })?.reason).toContain('profile notes');

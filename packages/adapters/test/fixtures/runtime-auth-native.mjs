@@ -4,15 +4,7 @@ import { join } from 'node:path';
 
 const mode = process.argv[2],
   args = process.argv.slice(3);
-if (mode.startsWith('cursor')) {
-  if (args.join(' ') !== 'login' || process.env.NO_OPEN_BROWSER !== '1') process.exit(2);
-  if (mode === 'cursor-bad')
-    process.stdout.write('https://example.invalid/cli/auth?state=fixture\n');
-  else {
-    process.stdout.write('https://cursor.com/cli/auth?state=');
-    setImmediate(() => process.stdout.write('fixture-state\n'));
-  }
-} else if (mode === 'logout') {
+if (mode === 'logout') {
   if (!process.env.GROK_HOME || args.join(' ') !== '--no-auto-update logout') process.exit(3);
   if (
     process.env.GROK_AUTH ||
