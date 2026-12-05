@@ -608,9 +608,7 @@ describe('board ownership', () => {
 
   it('a failure between construction and Fastify startup closes the board and frees the lease', async () => {
     const daemon = await options();
-    vi.spyOn(remoteMcp, 'RemoteMcpAccess').mockImplementation(function () {
-      throw new Error('Fixture startup failure.');
-    });
+    vi.spyOn(remoteMcp, 'RemoteMcpAccess').mockImplementation(fixtureFailure);
     await expect(server.createDaemon(daemon)).rejects.toThrow('Fixture startup failure.');
     expect(await leaseFree(daemon.directory)).toBe(true);
     expect(boardClosed(daemon.directory)).toBe(true);
