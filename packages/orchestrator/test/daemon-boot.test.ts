@@ -183,6 +183,7 @@ describe('command-line daemon boot', () => {
       service: false,
       pid: process.pid,
       ready: true,
+      phase: { id: 'ready' },
     });
     for (const response of await foreignRequests(port)) expect(response.status).toBe(403);
     // Only a session this daemon issued reads its process ID, which ties the session to it.
@@ -828,4 +829,28 @@ it('carries the migration result through recovery to the launcher', async () => 
   expect(phases.find((phase) => phase.id === 'recovery')?.detail).toMatch(
     /^Board compacted: \d+ MB → \d+ MB\./,
   );
+});
+
+it('reports the migration result to a launcher whose first answer is ready', async () => {
+  const { directory, port, argv } = await workspace();
+  writeInlineBoard(join(directory, 'pitchcrew.db'));
+  daemons.push((await runDaemon(argv, fakeProcess().host))!);
+  const phases: DaemonBootPhase[] = [];
+  expect(
+    await prepareDaemon({
+      settings: { directory, port },
+      platform: null,
+      health: () => health(port).catch(() => null),
+      serviceStatus: async () => null,
+      startService: async () => {},
+      spawnDaemon: () => {
+        throw new Error('The running daemon is reused.');
+      },
+      sleep: async () => {},
+      log: () => {},
+      onPhase: (phase) => phases.push(phase),
+    }),
+  ).toMatchObject({ plan: { action: 'reuse' } });
+  expect(phases.map((phase) => phase.id)).toEqual(['probe', 'ready']);
+  expect(phases[1]?.detail).toMatch(/^Board compacted: \d+ MB → \d+ MB\./);
 });

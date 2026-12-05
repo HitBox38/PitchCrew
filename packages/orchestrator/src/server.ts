@@ -314,6 +314,8 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       // Tells a caller that started this daemon apart from another one on the same port.
       pid: process.pid,
       ready: true,
+      // The ready phase keeps the migration result for a launcher whose poll skipped ahead.
+      ...(boot && { phase: boot.current() }),
     }));
     // Sessions live in this process, so a caller can confirm its session came from the daemon it started.
     app.get('/api/session', () => ({ pid: process.pid }));
@@ -364,7 +366,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       if (boot.cancelled()) throw new Error('Pitchcrew is stopping.');
       boot.serve(handler!);
       served = true;
-      boot.phase('ready');
+      boot.phase('ready', { detail });
       afterReady();
     }
     recordOperationalLog(diagnostics, { code: 'daemon_ready', area: 'daemon' });
