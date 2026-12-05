@@ -75,9 +75,12 @@ const expectMigrated = async (paths: ReturnType<typeof legacy>, options = {}) =>
 };
 
 describe('recovery table', () => {
-  it('creates a fresh board only when no board, candidate or backup exists', async () => {
+  it('leaves a fresh install to the first open when no board, candidate or backup exists', async () => {
     const paths = folder();
     expect(await prepare(paths.directory)).toEqual({ kind: 'fresh' });
+    // Onboarding tells a new install from an upgrade by the board file, so nothing is created yet.
+    expect(readdirSync(paths.directory)).toEqual([]);
+    new Board(paths.board).close();
     expect(stamp(paths.board)).toBe(currentEventVersion);
   });
 

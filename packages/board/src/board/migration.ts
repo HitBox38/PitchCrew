@@ -204,8 +204,8 @@ interface Identity {
 }
 
 /**
- * Leaves `pitchcrew.db` as an existing board this build opens, migrating an inline board to the
- * blob format once. The original is always at the board path or the backup link: the backup is
+ * Leaves `pitchcrew.db` as an existing board this build opens, or absent on a fresh install (the
+ * first open creates it), migrating an inline board to the blob format once. The original is always at the board path or the backup link: the backup is
  * linked before the candidate is built, and the only change to the board path is one replacing
  * rename of a verified, sealed candidate. Runs under the board lease. Throws `BoardRecoveryError`
  * when the files are in a state it must not guess about, and `BoardFormatError` for a newer board.
@@ -238,7 +238,8 @@ export const prepareBoard = async (
         'The board file is missing but migration files remain, so Pitchcrew does not create a new board. Restore the backup to pitchcrew.db, or remove these files to start fresh.',
         [board, ...leftovers],
       );
-    return fresh();
+    // The crew's first open creates it, after onboarding has seen a new install.
+    return { kind: 'fresh' };
   }
 
   // Step 0: classify under the lease, writing nothing. A hot journal is recovered by this open.

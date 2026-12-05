@@ -617,16 +617,18 @@ test('keeps brief edits when the posting arrives after the editor opened', async
   await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
 }, 30000);
 
-test('keeps brief edits when a tag edit arrives through the workspace', async () => {
+test('keeps brief edits, without a reread, when a tag edit arrives through the workspace', async () => {
   const { board } = host.daemon.service;
   await openBrief();
   await sheet().getByRole('button', { name: 'Edit brief', exact: true }).click();
   const context = sheet().getByRole('textbox', { name: 'Company context', exact: true });
   await context.fill('A fictional unsaved context.');
-  // The new revision refetches the brief, which is unchanged, so the open editor is left alone.
-  const refetch = page.waitForResponse((response) =>
-    response.url().endsWith(`/api/cards/${card.id}/application-context`),
-  );
+  // The brief is keyed on the stored posting revision, which a tag edit leaves alone.
+  let rereads = 0;
+  const count = (request: { url: () => string }) => {
+    if (request.url().endsWith(`/api/cards/${card.id}/application-context`)) rereads++;
+  };
+  page.on('request', count);
   board.record(
     'card',
     {
@@ -637,10 +639,12 @@ test('keeps brief edits when a tag edit arrives through the workspace', async ()
     'user',
     'Fictional tag edit',
   );
-  await (await refetch).finished();
+  await sheet().getByText('Fictional tag', { exact: true }).first().waitFor({ state: 'attached' });
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
+  page.off('request', count);
+  expect(rereads).toBe(0);
   expect(await briefChanged().count()).toBe(0);
   expect(await context.inputValue()).toBe('A fictional unsaved context.');
   await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
@@ -845,16 +849,17 @@ test('keeps brief edits when a brief refresh fails, and Retry brief returns to t
     route.fulfill({ status: 500, json: { error: 'Fictional brief failure' } }),
   );
   onTestFinished(() => page.unroute(briefUrl));
-  board.record(
-    'card',
-    {
-      ...board.get<Card>('card', card.id),
-      tags: ['Fictional tag'],
-      updatedAt: new Date().toISOString(),
-    },
-    'user',
-    'Fictional tag edit',
-  );
+  // Only a posting edit changes the stored revision the brief is read for.
+  const { salary } = board.get<Card>('card', card.id);
+  const setSalary = (value: string) =>
+    board.record(
+      'card',
+      { ...board.get<Card>('card', card.id), salary: value, updatedAt: new Date().toISOString() },
+      'user',
+      'Fictional salary edit',
+    );
+  onTestFinished(() => void setSalary(salary));
+  setSalary('Fictional salary');
   const dock = page.locator('.detail-footer');
   const retry = dock.getByRole('button', { name: 'Retry brief', exact: true });
   await retry.waitFor();
@@ -870,9 +875,10 @@ test('keeps brief edits when a brief refresh fails, and Retry brief returns to t
   const cancel = sheet().getByRole('button', { name: 'Cancel editing', exact: true });
   expect(await cancel.isEnabled()).toBe(true);
   releaseRead();
-  await expect.poll(() => confirm.isEnabled()).toBe(true);
+  // The read describes the edited posting, so the open editor reports a changed brief and keeps the draft.
+  await briefChanged().waitFor();
+  expect(await confirm.isDisabled()).toBe(true);
   expect(await context.inputValue()).toBe('A fictional unsaved context.');
-  expect(await briefChanged().count()).toBe(0);
   await sheet().getByRole('button', { name: 'Cancel editing', exact: true }).click();
   expect(errors).toEqual([]);
 }, 30000);

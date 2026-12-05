@@ -69,7 +69,7 @@ A format-0 board stays fully usable: if its migration is skipped, the build writ
 
    | Files found                                                                                      | Result                                                                                                          |
    | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-   | no `pitchcrew.db`, no migration files                                                            | a new board                                                                                                     |
+   | no `pitchcrew.db`, no migration files                                                            | nothing here; the crew's first open creates a format-1 board, after onboarding has seen a new install           |
    | no `pitchcrew.db` or an empty one, with `pitchcrew.db.migrating` or `pitchcrew.pre-migration.db` | `BoardRecoveryError` naming the files; nothing is created                                                       |
    | a format-1 board                                                                                 | open it; a leftover candidate is logged, a stale attempt file removed                                           |
    | a format-0 board                                                                                 | remove a leftover candidate and its journal, and a backup that is a hard link to the board itself, then migrate |
