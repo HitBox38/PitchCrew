@@ -268,6 +268,28 @@ describe('interruptions', () => {
     },
   );
 
+  it('a board another process locks during the cleanup check keeps every file and retries next start', async () => {
+    const paths = legacy();
+    const locker = new Database(paths.board);
+    try {
+      const error = await prepare(paths.directory, {
+        step: (name) => {
+          if (name !== 'sealed') return;
+          locker.exec('BEGIN EXCLUSIVE');
+          throw fault('SQLITE_IOERR');
+        },
+      }).catch((caught: unknown) => caught);
+      expect(error).not.toBeInstanceOf(BoardRecoveryError);
+      expect((error as Error).message).toMatch(/Another process held the board/);
+      expect([paths.candidate, paths.backup].every((path) => existsSync(path))).toBe(true);
+    } finally {
+      if (locker.inTransaction) locker.exec('ROLLBACK');
+      locker.close();
+    }
+    expect(await prepare(paths.directory)).toMatchObject({ kind: 'migrated' });
+    expect(readBoard(paths.board)).toEqual(paths.before);
+  }, 20_000);
+
   it('a stop cancels before the switch and removes the candidate and backup link', async () => {
     const paths = legacy();
     let stopped = false;

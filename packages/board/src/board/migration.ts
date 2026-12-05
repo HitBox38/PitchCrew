@@ -193,7 +193,13 @@ const holdsInlineBoard = (path: string) => {
     } finally {
       db.close();
     }
-  } catch {
+  } catch (error) {
+    // A lock says nothing about the board: keep every file and let the next start decide.
+    if (/^SQLITE_(BUSY|LOCKED)/.test(String((error as { code?: unknown } | null)?.code)))
+      throw new Error(
+        'Another process held the board while Pitchcrew checked it after a failed storage update. Nothing was changed; start Pitchcrew again.',
+        { cause: error },
+      );
     return false;
   }
 };
@@ -1013,7 +1019,13 @@ export const retainMigrationBackup = async (
   if (fileIdentity(primaryPath) !== primary || fileIdentity(backup, true) !== original)
     return keep('a file changed while it was being checked');
   // Unlink first: an interruption leaves a record that still names a backup, never the reverse.
-  unlinkSync(backup);
+  try {
+    unlinkSync(backup);
+  } catch (error) {
+    return keep(
+      `it could not be deleted (${(error as { code?: string }).code ?? error}); the next start tries again`,
+    );
+  }
   updateMigrationRecord(board.db, { backupDeletedAt: new Date(now).toISOString() });
   return 'deleted';
 };
