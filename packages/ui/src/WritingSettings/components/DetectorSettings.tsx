@@ -28,8 +28,10 @@ export const DetectorSettings = () => {
             >
               <div className="settings-list-main">
                 <div className="min-w-0 flex-1 basis-60">
-                  <h4>{entry.name}</h4>
-                  <span className="quiet">
+                  <div className="settings-list-title">
+                    <h4>{entry.name}</h4>
+                  </div>
+                  <p className="quiet">
                     {status.configured && status.savedAt
                       ? `Key saved ${timeAgo(status.savedAt)}. `
                       : 'No key saved. '}
@@ -37,7 +39,7 @@ export const DetectorSettings = () => {
                     <a href={entry.docsUrl} target="_blank" rel="noreferrer">
                       API documentation
                     </a>
-                  </span>
+                  </p>
                 </div>
                 {model.editing !== status.provider ? (
                   <div className="settings-row-actions">

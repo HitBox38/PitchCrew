@@ -9,7 +9,11 @@ export const SkillCheckButton = () => {
   );
   return (
     <Button variant="outline" size="sm" disabled={busy} onClick={() => void check()}>
-      <RefreshCw size={14} aria-hidden="true" className={busy ? 'spin' : ''} />
+      <RefreshCw
+        size={14}
+        aria-hidden="true"
+        className={busy ? 'animate-spin motion-reduce:animate-none' : ''}
+      />
       {busy ? 'Checking skills…' : 'Check now'}
     </Button>
   );

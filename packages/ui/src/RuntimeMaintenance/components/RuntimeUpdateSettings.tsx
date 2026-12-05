@@ -6,6 +6,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@pitchcrew/design-system/collapsible';
+import { SettingRow } from '@/SettingsPage/components/SettingRow.tsx';
 import { ChevronDown } from 'lucide-react';
 
 export const RuntimeUpdateSettings = () => {
@@ -18,26 +19,28 @@ export const RuntimeUpdateSettings = () => {
   const navigation = useLocation({ select: (location) => location.state.settingsFocus });
   if (!maintenance) return null;
   const preference = (
-    <label className="settings-row" htmlFor="automatic-runtime-updates">
-      <span>
-        <strong id="runtime-update-checks-label">Check for updates daily</strong>
-        <span id="runtime-update-checks-description" className="quiet block">
-          This workspace. Checks run while Pitchcrew is running; updates install only when you
-          choose.
-        </span>
-        {!maintenance.enabled ? (
-          <span className="quiet block">Release checks are disabled for this installation.</span>
-        ) : null}
-      </span>
-      <Switch
+    <div className="settings-list settings-preferences">
+      <SettingRow
         id="automatic-runtime-updates"
-        aria-labelledby="runtime-update-checks-label"
-        aria-describedby="runtime-update-checks-description"
-        checked={maintenance.automatic}
-        disabled={working || !maintenance.enabled}
-        onCheckedChange={(automatic) => act('/runtimes/updates/preferences', 'PUT', { automatic })}
-      />
-    </label>
+        title="Check for updates daily"
+        description={
+          maintenance.enabled
+            ? 'Checks run while Pitchcrew is running; updates install only when you choose.'
+            : 'Checks run while Pitchcrew is running; updates install only when you choose. Release checks are disabled for this installation.'
+        }
+      >
+        <Switch
+          id="automatic-runtime-updates"
+          aria-labelledby="automatic-runtime-updates-label"
+          aria-describedby="automatic-runtime-updates-description"
+          checked={maintenance.automatic}
+          disabled={working || !maintenance.enabled}
+          onCheckedChange={(automatic) =>
+            act('/runtimes/updates/preferences', 'PUT', { automatic })
+          }
+        />
+      </SettingRow>
+    </div>
   );
   return maintenance.enabled ? (
     preference

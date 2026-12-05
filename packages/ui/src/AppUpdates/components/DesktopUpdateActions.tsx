@@ -19,9 +19,10 @@ export const DesktopUpdateActions = () => {
           ? 'Install and restart'
           : 'Download update';
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col items-start gap-2">
       {state.availableVersion ? (
         <Button
+          size="sm"
           disabled={busy || state.status === 'checking'}
           onClick={() => void (ready ? install() : download())}
         >
@@ -29,9 +30,7 @@ export const DesktopUpdateActions = () => {
         </Button>
       ) : null}
       {ready ? (
-        <p className="text-sm text-muted-foreground">
-          Restarting interrupts running agents. Your work stays saved.
-        </p>
+        <p className="quiet">Restarting interrupts running agents. Your work stays saved.</p>
       ) : null}
     </div>
   );

@@ -9,6 +9,7 @@ export const RulesIntro = ({ controller }: { controller: PacketRulesController }
         <h3 id="packet-rules-heading" className="ui-section-heading" tabIndex={-1}>
           Rules <span className="ui-count">{rules.length}</span>
         </h3>
+        <span className="settings-section-scope">This workspace</span>
         <div className="settings-section-actions">
           <RuleFileActions controller={controller} />
         </div>

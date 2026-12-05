@@ -36,20 +36,24 @@ export const RuntimeOperation = ({ update }: { update: RuntimeUpdateInfo }) => {
         </div>
       </div>
       {failed && update.manualCommand ? (
-        <div className="mt-3 space-y-2 pl-6">
+        <div className="space-y-2 pl-6">
           <p className="quiet">
             Run this command in your terminal to update manually, then recheck the runtime.
           </p>
-          <SourceBlock value={update.manualCommand} label="Manual update command" />
+          <SourceBlock
+            value={update.manualCommand}
+            label="Manual update command"
+            className="my-0"
+          />
         </div>
       ) : null}
       {operation.output ? (
-        <Collapsible className="mt-2 pl-6">
+        <Collapsible className="pl-6">
           <CollapsibleTrigger className="settings-text-trigger">
             Installer output
           </CollapsibleTrigger>
-          <CollapsibleContent>
-            <SourceBlock value={operation.output} label="Installer output" />
+          <CollapsibleContent className="pt-2">
+            <SourceBlock value={operation.output} label="Installer output" className="my-0" />
           </CollapsibleContent>
         </Collapsible>
       ) : null}

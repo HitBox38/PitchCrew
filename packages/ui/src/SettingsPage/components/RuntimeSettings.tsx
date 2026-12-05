@@ -29,6 +29,7 @@ export const RuntimeSettings = ({ runtimes }: { runtimes: Snapshot['runtimes'] }
       <SettingsSection
         id="runtime-heading"
         title="Installed runtimes"
+        scope="This workspace"
         count={installed}
         actions={
           <>

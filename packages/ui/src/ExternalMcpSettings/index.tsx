@@ -21,8 +21,13 @@ export const ExternalMcpSettings = () => {
         description="Let an agent in another local app read your workspace or ask your crew to work."
         actions={
           !info || error ? (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={refresh}>
-              <RefreshCw size={14} aria-hidden="true" /> Check again
+            <Button variant="outline" size="sm" disabled={busy} onClick={refresh}>
+              <RefreshCw
+                size={14}
+                aria-hidden="true"
+                className={busy ? 'animate-spin motion-reduce:animate-none' : ''}
+              />{' '}
+              Check again
             </Button>
           ) : undefined
         }
@@ -42,12 +47,14 @@ export const ExternalMcpSettings = () => {
             <ol className="external-mcp-steps">
               <li>
                 <h4>Choose access</h4>
-                <p className="quiet">
-                  All configured local apps share this access. Changing either switch requires every
-                  local app to reconnect.
-                </p>
-                <ExternalAccess info={info} busy={busy} configure={configure} />
-                {saved ? <output className="quiet">{saved}</output> : null}
+                <div className="external-mcp-step-body">
+                  <p className="quiet">
+                    All configured local apps share this access. Changing either switch requires
+                    every local app to reconnect.
+                  </p>
+                  <ExternalAccess info={info} busy={busy} configure={configure} />
+                  {saved ? <output className="quiet">{saved}</output> : null}
+                </div>
               </li>
               <li>
                 <h4>Connect your app</h4>

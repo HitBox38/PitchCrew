@@ -20,14 +20,16 @@ export const RulesActions = ({ controller }: { controller: PacketRulesController
                 ? 'Repair required'
                 : `${controller.rules.length} saved rules`}
       </output>
-      {controller.dirty ? (
-        <Button variant="ghost" onClick={controller.discard}>
-          Discard changes
+      <div className="packet-rules-action-buttons">
+        {controller.dirty ? (
+          <Button variant="ghost" onClick={controller.discard}>
+            Discard changes
+          </Button>
+        ) : null}
+        <Button type="submit" disabled={!controller.canSave}>
+          {controller.working ? 'Saving…' : 'Save rules'}
         </Button>
-      ) : null}
-      <Button type="submit" disabled={!controller.canSave}>
-        {controller.working ? 'Saving…' : 'Save rules'}
-      </Button>
+      </div>
     </div>
   );
 };

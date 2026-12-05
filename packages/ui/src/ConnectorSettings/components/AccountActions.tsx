@@ -10,22 +10,24 @@ type Props = Pick<ConnectedAccountsProps, 'working' | 'action' | 'open'> & {
 export const AccountActions = ({ connector, working, action, open }: Props) => {
   if (connector.connected || connector.pending)
     return (
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={working}
-        onClick={() =>
-          void action(
-            `/connectors/${connector.id}/disconnect`,
-            'POST',
-            {},
-            'Account disconnected',
-          ).catch(() => {})
-        }
-      >
-        <Unplug size={14} aria-hidden="true" />{' '}
-        {connector.pending ? 'Cancel sign-in' : 'Disconnect'}
-      </Button>
+      <div className="settings-row-actions">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={working}
+          onClick={() =>
+            void action(
+              `/connectors/${connector.id}/disconnect`,
+              'POST',
+              {},
+              'Account disconnected',
+            ).catch(() => {})
+          }
+        >
+          <Unplug size={14} aria-hidden="true" />{' '}
+          {connector.pending ? 'Cancel sign-in' : 'Disconnect'}
+        </Button>
+      </div>
     );
   return (
     <div className="settings-row-actions">

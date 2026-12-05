@@ -32,12 +32,17 @@ export const RemoteMcpSettings = () => {
       actions={
         <Button
           id="remote-mcp-check"
-          variant="ghost"
+          variant="outline"
           size="sm"
           disabled={loading || !!busy}
           onClick={refresh}
         >
-          <RefreshCw size={14} aria-hidden="true" /> Check status
+          <RefreshCw
+            size={14}
+            aria-hidden="true"
+            className={loading ? 'animate-spin motion-reduce:animate-none' : ''}
+          />{' '}
+          Check status
         </Button>
       }
     >

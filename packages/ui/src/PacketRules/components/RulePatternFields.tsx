@@ -24,7 +24,7 @@ export const RulePatternFields = ({ rule, index, change }: RuleFormProps) => {
         />
       </label>
       {canonical ? (
-        <div>
+        <div className="field">
           <label htmlFor={ruleFormKey(index, 'values')}>Allowed lines</label>
           <Textarea
             id={ruleFormKey(index, 'values')}
@@ -33,7 +33,7 @@ export const RulePatternFields = ({ rule, index, change }: RuleFormProps) => {
             value={Array.isArray(rule.values) ? rule.values.map(fieldText).join('\n') : ''}
             onChange={(event) => change({ values: event.target.value.split('\n') })}
           />
-          <p id={ruleFormKey(index, 'values-help')} className="quiet mt-1">
+          <p id={ruleFormKey(index, 'values-help')} className="quiet font-normal">
             Enter one complete allowed line per row.
           </p>
         </div>

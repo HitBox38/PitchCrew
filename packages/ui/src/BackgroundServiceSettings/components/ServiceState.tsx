@@ -50,18 +50,20 @@ export const ServiceState = ({
             ) : null}
           </div>
           {canInstall ? (
-            <Button variant="outline" size="sm" disabled={disabled} onClick={install}>
-              {installing ? (
-                <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" />
-              ) : (
-                <Download size={14} />
-              )}
-              {installing
-                ? 'Installing…'
-                : info.status.installed
-                  ? 'Use for this workspace'
-                  : 'Install background service'}
-            </Button>
+            <div className="settings-row-actions">
+              <Button variant="outline" size="sm" disabled={disabled} onClick={install}>
+                {installing ? (
+                  <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <Download size={14} />
+                )}
+                {installing
+                  ? 'Installing…'
+                  : info.status.installed
+                    ? 'Use for this workspace'
+                    : 'Install background service'}
+              </Button>
+            </div>
           ) : null}
         </div>
         {installing ? (
