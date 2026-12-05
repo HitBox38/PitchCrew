@@ -421,6 +421,12 @@ export const prepareBoard = async (
       error instanceof Skip
         ? error
         : new Skip(error instanceof Error ? error.message : String(error), !transient(error));
+    // A handled failure is not a crash: only a killed attempt counts toward the stop limit.
+    try {
+      removeIfPresent(attemptPath);
+    } catch {
+      log(`Could not remove ${attemptPath}.`);
+    }
     // The board went missing, empty or unusable: the candidate and backup may be the only copies.
     if (!holdsInlineBoard(board))
       throw new BoardRecoveryError(
@@ -433,11 +439,6 @@ export const prepareBoard = async (
       if (sameFile(backup, board)) files.unlink(backup);
     } catch {
       log(`Could not remove ${candidate} or ${backup}; the next start removes them.`);
-    }
-    try {
-      removeIfPresent(attemptPath);
-    } catch {
-      log(`Could not remove ${attemptPath}.`);
     }
     if (failure.deterministic) recordFailure(failure);
     return {

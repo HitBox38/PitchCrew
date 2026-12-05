@@ -282,6 +282,8 @@ describe('interruptions', () => {
       expect(error).not.toBeInstanceOf(BoardRecoveryError);
       expect((error as Error).message).toMatch(/Another process held the board/);
       expect([paths.candidate, paths.backup].every((path) => existsSync(path))).toBe(true);
+      // A lock is not a crash: it never counts toward the two-attempt stop limit.
+      expect(existsSync(paths.attempt)).toBe(false);
     } finally {
       if (locker.inTransaction) locker.exec('ROLLBACK');
       locker.close();
