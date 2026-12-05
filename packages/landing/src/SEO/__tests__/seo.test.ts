@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canIndex, createMetadata, structuredData } from '../helpers';
+import { canIndex, createMetadata, serializeJsonLd, structuredData } from '../helpers';
 
 describe('landing search configuration', () => {
   it('indexes only production with a configured canonical origin', () => {
@@ -32,5 +32,12 @@ describe('landing search configuration', () => {
         offers: expect.objectContaining({ price: 0 }),
       }),
     );
+  });
+
+  it('escapes HTML script terminators without changing JSON-LD data', () => {
+    const data = { name: '</script><script>alert(1)</script>' };
+    const serialized = serializeJsonLd(data);
+    expect(serialized).not.toContain('<');
+    expect(JSON.parse(serialized)).toEqual(data);
   });
 });
