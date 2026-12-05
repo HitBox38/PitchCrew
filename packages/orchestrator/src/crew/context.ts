@@ -2,7 +2,7 @@ import { RuntimeMaintenance } from '../runtime-maintenance/index.ts';
 import { RuntimeSetupManager } from '../runtime-setup/index.ts';
 import { RuntimeAuthManager } from '../runtime-setup/auth.ts';
 import { RuntimeConnections } from '../runtime-connections/index.ts';
-import { Board } from '@pitchcrew/board';
+import { Board, type BoardOpenOptions } from '@pitchcrew/board';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { writingGuide, saveGuide } from '../quality/writing.ts';
 import { ProfileOrganizationStore } from '../profile-organization.ts';
@@ -65,9 +65,39 @@ export const createCrewContext = (
   browserLaunch?: (profile?: string) => Promise<BrowserDriver>,
   diagnostics?: import('@pitchcrew/core').DiagnosticSink,
   funnelUsage?: import('@pitchcrew/core').DiagnosticSink,
+  boardOptions?: BoardOpenOptions,
 ): CrewContext => {
+  // Onboarding tells a new install from an upgrade by the board file, before the board opens.
   const onboarding = new OnboardingPreferences(directory);
-  const board = new Board(join(directory, 'pitchcrew.db'));
+  const board = new Board(join(directory, 'pitchcrew.db'), boardOptions);
+  try {
+    return crewContext(board, onboarding, directory, daemonUrl, mcpEntry, dev, browserLaunch, {
+      diagnostics,
+      funnelUsage,
+    });
+  } catch (error) {
+    // A construction that fails must not leave the board open once the caller lets the lease go.
+    board.close();
+    throw error;
+  }
+};
+
+const crewContext = (
+  board: Board,
+  onboarding: OnboardingPreferences,
+  directory: string,
+  daemonUrl: string,
+  mcpEntry: string,
+  dev: boolean,
+  browserLaunch: ((profile?: string) => Promise<BrowserDriver>) | undefined,
+  {
+    diagnostics,
+    funnelUsage,
+  }: {
+    diagnostics?: import('@pitchcrew/core').DiagnosticSink;
+    funnelUsage?: import('@pitchcrew/core').DiagnosticSink;
+  },
+): CrewContext => {
   // A move the lifecycle tables missed reaches consented diagnostics, not just stderr.
   board.onLifecycleReport = (violation) =>
     recordOperationalLog(diagnostics, {

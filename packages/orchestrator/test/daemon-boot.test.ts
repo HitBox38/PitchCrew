@@ -15,7 +15,21 @@ import { isolateRuntimes, reservePort, restoreRuntimes } from './helpers/daemon.
 import { acquireBoardLease, BoardLeaseBusyError } from '../src/background/board-lease.ts';
 import { writeLegacyBoard } from '../../board/test/fixtures/legacy-board.ts';
 import Database from 'better-sqlite3';
-import { existsSync, linkSync, renameSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { BoardRecoveryError } from '@pitchcrew/board';
+import type { DaemonBootPhase } from '@pitchcrew/core/desktop-startup';
+import { prepareDaemon } from '../src/background/launcher.ts';
+import * as remoteMcp from '../src/remote-mcp/index.ts';
+import * as writing from '../src/quality/writing.ts';
+import { writeInlineBoard } from '../../board/test/fixtures/inline-board.ts';
 
 type Daemon = Awaited<ReturnType<typeof server.createDaemon>>;
 const daemons: Daemon[] = [];
@@ -61,6 +75,8 @@ const fakeProcess = () => {
   const host: DaemonProcess = {
     exit: (code) => exit(code),
     onStop: (listener) => (stop = listener),
+    // Long enough for two independent health callers, short enough for the suite.
+    failureWait: 2000,
   };
   return { host, exited, stop: () => stop(false) };
 };
@@ -229,15 +245,20 @@ describe('command-line daemon boot', () => {
           await expect.poll(() => health(port).catch(() => null)).toMatchObject({ ready: false });
           process.stop();
         }
-        // A start that fails before the board opens keeps answering health with why, until a
-        // caller has read it. Fastify owns the listener once it exists and closes it on failure.
-        if (failure === 'import')
-          await expect
-            .poll(() => health(port).catch(() => null))
-            .toMatchObject({
-              ready: false,
-              phase: { id: 'failed', detail: 'Fixture import failure.' },
-            });
+        // A start that fails before Fastify serves keeps answering health with why for a fixed
+        // window, even after construction: the listener stays with startup until it serves.
+        if (failure === 'import' || failure === 'initialize') {
+          const failed = {
+            ready: false,
+            phase: {
+              id: 'failed',
+              detail: failure === 'import' ? 'Fixture import failure.' : expect.any(String),
+            },
+          };
+          await expect.poll(() => health(port).catch(() => null)).toMatchObject(failed);
+          // A second, independent caller still reads it: the first one did not consume it.
+          expect(await health(port)).toMatchObject(failed);
+        }
         expect(await process.exited).toBe(failure === 'signal' ? 0 : 1);
         gate.resolve();
         await started;
@@ -532,4 +553,184 @@ describe('board preparation at startup', () => {
     // Closing the board released the lease.
     (await acquireBoardLease(directory, { wait: false })).release();
   });
+});
+
+describe('board ownership', () => {
+  const options = async () => {
+    const { directory, port } = await workspace();
+    return { directory, port, seedSkills: false, ui: false as const };
+  };
+  /** Free once no daemon in this process holds the board lease. */
+  const leaseFree = async (directory: string) => {
+    try {
+      (await acquireBoardLease(directory, { wait: false })).release();
+      return true;
+    } catch (error) {
+      if (error instanceof BoardLeaseBusyError) return false;
+      throw error;
+    }
+  };
+  /** A WAL board leaves WAL mode only when no other connection has it open. */
+  const boardClosed = (directory: string) => {
+    const db = new Database(join(directory, 'pitchcrew.db'), { fileMustExist: true, timeout: 0 });
+    try {
+      return db.pragma('journal_mode = DELETE', { simple: true }) === 'delete';
+    } catch (error) {
+      if ((error as { code?: string }).code === 'SQLITE_BUSY') return false;
+      throw error;
+    } finally {
+      db.close();
+    }
+  };
+  const fixtureFailure = () => {
+    throw new Error('Fixture startup failure.');
+  };
+
+  it.each([
+    ['its own lock', false],
+    ['a supplied lock', true],
+  ])(
+    'a construction failure after the board opened closes it before the lease goes, with %s',
+    async (_label, supplied) => {
+      const daemon = await options();
+      vi.spyOn(writing, 'writingGuide').mockImplementation(fixtureFailure);
+      const lock = supplied
+        ? await acquireDaemonLock(daemon.directory, { port: daemon.port, service: false })
+        : undefined;
+      await expect(server.createDaemon({ ...daemon, lock })).rejects.toThrow(
+        'Fixture startup failure.',
+      );
+      expect(await leaseFree(daemon.directory)).toBe(true);
+      expect(boardClosed(daemon.directory)).toBe(true);
+      await lock?.release();
+    },
+  );
+
+  it('a failure between construction and Fastify startup closes the board and frees the lease', async () => {
+    const daemon = await options();
+    vi.spyOn(remoteMcp, 'RemoteMcpAccess').mockImplementation(function () {
+      throw new Error('Fixture startup failure.');
+    });
+    await expect(server.createDaemon(daemon)).rejects.toThrow('Fixture startup failure.');
+    expect(await leaseFree(daemon.directory)).toBe(true);
+    expect(boardClosed(daemon.directory)).toBe(true);
+  });
+
+  it.each([
+    ['its own lock', false],
+    ['a supplied lock', true],
+  ])(
+    'a crew that cannot close keeps the lease and the lock until a close succeeds, with %s',
+    async (_label, supplied) => {
+      const daemon = await options();
+      const lock = supplied
+        ? await acquireDaemonLock(daemon.directory, { port: daemon.port, service: false })
+        : undefined;
+      const started = await server.createDaemon({ ...daemon, lock });
+      const shutdown = vi
+        .spyOn(started.service, 'close')
+        .mockRejectedValue(new Error('Some runs did not stop in time.'));
+      await expect(started.close()).rejects.toThrow('Some runs did not stop in time.');
+      expect(await leaseFree(daemon.directory)).toBe(false);
+      expect(boardClosed(daemon.directory)).toBe(false);
+      expect(await lockReleased(daemon.directory)).toBe(false);
+      shutdown.mockRestore();
+      await started.close();
+      expect(await leaseFree(daemon.directory)).toBe(true);
+      expect(boardClosed(daemon.directory)).toBe(true);
+      expect(await lockReleased(daemon.directory)).toBe(true);
+    },
+  );
+});
+
+describe('a board lost after preparation', () => {
+  it('refuses to start when the board disappears at the sealed boundary, keeping both files', async () => {
+    const { directory, port } = await workspace();
+    const board = join(directory, 'pitchcrew.db');
+    writeLegacyBoard(board);
+    const error = await server
+      .createDaemon({
+        directory,
+        port,
+        seedSkills: false,
+        ui: false,
+        boardMigration: {
+          step: (name) => {
+            if (name === 'sealed') unlinkSync(board);
+          },
+        },
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BoardRecoveryError);
+    expect(existsSync(board)).toBe(false);
+    expect(existsSync(`${board}.migrating`)).toBe(true);
+    expect(existsSync(join(directory, 'pitchcrew.pre-migration.db'))).toBe(true);
+    expect(await lockReleased(directory)).toBe(true);
+  });
+
+  it('refuses a board replaced with an empty file after preparation and writes nothing', async () => {
+    const { directory, port } = await workspace();
+    const board = join(directory, 'pitchcrew.db');
+    writeLegacyBoard(board);
+    const backup = join(directory, 'pitchcrew.pre-migration.db');
+    const error = await server
+      .createDaemon({
+        directory,
+        port,
+        seedSkills: false,
+        ui: false,
+        boardMigration: {
+          files: {
+            rename: (from, to) => {
+              renameSync(from, to);
+              if (to !== board) return;
+              unlinkSync(board);
+              writeFileSync(board, '');
+            },
+          },
+        },
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BoardRecoveryError);
+    expect((error as BoardRecoveryError).files).toEqual([board, backup]);
+    expect(statSync(board).size).toBe(0);
+    expect(readFileSync(backup).subarray(0, 15).toString()).toBe('SQLite format 3');
+    expect(await lockReleased(directory)).toBe(true);
+  });
+});
+
+it('carries the migration result through recovery to the launcher', async () => {
+  const { directory, port, argv } = await workspace();
+  // An inline board with no roles: recovery checks runtimes, which the test holds.
+  writeInlineBoard(join(directory, 'pitchcrew.db'));
+  const gate = deferred();
+  const entered = deferred();
+  vi.spyOn(adapters.codex, 'detect').mockImplementation(async () => {
+    entered.resolve();
+    await gate.promise;
+    return { id: 'codex', available: false, version: '', detail: 'Fixture.' };
+  });
+  const started = runDaemon(argv, fakeProcess().host);
+  await entered.promise;
+  const phases: DaemonBootPhase[] = [];
+  const launched = prepareDaemon({
+    settings: { directory, port },
+    platform: null,
+    health: () => health(port).catch(() => null),
+    serviceStatus: async () => null,
+    startService: async () => {},
+    spawnDaemon: () => {
+      throw new Error('The running daemon is reused.');
+    },
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 20))),
+    log: () => {},
+    onPhase: (phase) => phases.push(phase),
+  });
+  await expect.poll(() => phases.map((phase) => phase.id)).toContain('recovery');
+  gate.resolve();
+  expect(await launched).toMatchObject({ plan: { action: 'reuse' } });
+  daemons.push((await started)!);
+  expect(phases.find((phase) => phase.id === 'recovery')?.detail).toMatch(
+    /^Board compacted: \d+ MB → \d+ MB\./,
+  );
 });

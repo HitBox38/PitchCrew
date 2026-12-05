@@ -148,6 +148,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     cancelled: () => boot?.cancelled() ?? false,
   });
   let service: CrewService;
+  let detail: string | undefined;
   try {
     markBoardOpened();
     const prepared = await prepareBoard(options.directory, {
@@ -160,7 +161,7 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       cancelled: () => boot?.cancelled() ?? false,
       ...options.boardMigration,
     });
-    const detail = preparedDetail(prepared);
+    detail = preparedDetail(prepared);
     if (detail) {
       console.log(detail);
       boot?.phase('migration', { detail, progress: 1 });
@@ -179,93 +180,117 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
       options.browserLaunch,
       diagnostics,
       options.analytics ? funnelUsage : undefined,
+      // Only a fresh install creates the board; any other missing or empty board was lost.
+      { existing: prepared.kind !== 'fresh' },
     );
   } catch (error) {
+    // Nothing holds the board: preparation closes its handles and a failed construction its board.
     lease.release();
     throw error;
   }
-  service.runtimeMaintenance.enabled = options.runtimeUpdateChecks ?? false;
-  service.runtimeMaintenance.authenticationEnabled = options.runtimeAuthenticationChecks ?? false;
-  const remoteMcp = new RemoteMcpAccess(options.directory, service.externalCall);
-  let handler: RequestListener | undefined;
-  const app = Fastify({
-    bodyLimit: 1024 * 1024,
-    forceCloseConnections: true,
-    // Fastify attaches nothing to a factory server, so the boot listener keeps answering health
-    // until `serve` hands requests to Fastify.
-    ...(boot && {
-      serverFactory: (fastifyHandler: RequestListener) => {
-        handler = fastifyHandler;
-        return boot.server;
-      },
-    }),
-  });
-  const http = app.server;
-  const sessions = new Set<string>();
-  const chatStreams = new Set<ServerResponse>();
-  const seedSkills = options.seedSkills ?? true;
-  const afterReady = () => {
-    // Its integrity and stored-data checks yield between batches while the app serves.
-    void retainMigrationBackup(options.directory, service.board, Date.now(), (line) =>
-      console.log(line),
-    ).catch((error: unknown) =>
-      console.log(
-        `Could not check the pre-migration board: ${error instanceof Error ? error.message : error}`,
-      ),
-    );
-    // The bundled defaults are ready. Missing public sources can take multiple network requests.
-    if (seedSkills) void service.seedStarterSkills().catch(() => {});
-    // Work starts after the first runtime check. Account probes can take seconds and are not
-    // required to render the workspace or start the scheduler; every launch still joins the
-    // same authentication request through guard(), and close() aborts and drains these probes.
-    void service.checkRuntimesAfterStartup().finally(() => {
-      service.startScheduler();
-      void service.runtimeMaintenance.initializeAuthentication().catch(() => {});
-    });
-  };
-  if (!boot) http.once('listening', afterReady);
-  app.addHook('preClose', async () => {
-    // Node listen() does not set Fastify's listening flag, so its forced cleanup is skipped.
-    // Stop accepting first, then close HTTP connections; Vite closes upgraded HMR sockets.
-    http.close();
-    http.closeAllConnections();
-    for (const stream of chatStreams) stream.destroy();
-    diagnostics.clear();
-    funnelUsage.clear();
+  let served = false;
+  let closeApp = async () => {};
+  let stopRemoteMcp = async () => {};
+  /**
+   * The lease goes only once the crew closed the board. A crew that cannot close may still own
+   * it and its runs, so the lease stays held until this process exits.
+   */
+  const shutdown = async () => {
+    await closeApp();
     try {
-      await remoteMcp.stop();
+      await stopRemoteMcp();
     } finally {
       await service.close();
     }
-  });
-  app.setErrorHandler((error, req, res) => {
-    if (res.raw.headersSent) return;
-    const statusCode =
-      error && typeof error === 'object' && 'statusCode' in error ? error.statusCode : undefined;
-    const status =
-      typeof statusCode === 'number' &&
-      Number.isInteger(statusCode) &&
-      statusCode >= 400 &&
-      statusCode <= 599
-        ? statusCode
-        : 400;
-    recordOperationalLog(diagnostics, {
-      code: 'http_request_failed',
-      area: 'http',
-      http_status: status,
-      failure_category: failureCategory(error),
-      operation: httpFailureOperation(req.method, req.routeOptions.url),
-      ...httpLogCorrelation(req),
-    });
-    return res
-      .status(status)
-      .send({ error: error instanceof Error ? error.message : 'Request failed.' });
-  });
+    lease.release();
+  };
   try {
-    boot?.phase('recovery');
+    service.runtimeMaintenance.enabled = options.runtimeUpdateChecks ?? false;
+    service.runtimeMaintenance.authenticationEnabled = options.runtimeAuthenticationChecks ?? false;
+    const remoteMcp = new RemoteMcpAccess(options.directory, service.externalCall);
+    stopRemoteMcp = async () => {
+      await remoteMcp.stop();
+    };
+    let handler: RequestListener | undefined;
+    const app = Fastify({
+      bodyLimit: 1024 * 1024,
+      forceCloseConnections: true,
+      // Fastify attaches nothing to a factory server, so the boot listener keeps answering health
+      // until `serve` hands requests to Fastify.
+      ...(boot && {
+        serverFactory: (fastifyHandler: RequestListener) => {
+          handler = fastifyHandler;
+          return boot.server;
+        },
+      }),
+    });
+    closeApp = async () => {
+      await app.close();
+    };
+    const http = app.server;
+    const sessions = new Set<string>();
+    const chatStreams = new Set<ServerResponse>();
+    const seedSkills = options.seedSkills ?? true;
+    const afterReady = () => {
+      // Its integrity and stored-data checks yield between batches while the app serves.
+      void retainMigrationBackup(options.directory, service.board, Date.now(), (line) =>
+        console.log(line),
+      ).catch((error: unknown) =>
+        console.log(
+          `Could not check the pre-migration board: ${error instanceof Error ? error.message : error}`,
+        ),
+      );
+      // The bundled defaults are ready. Missing public sources can take multiple network requests.
+      if (seedSkills) void service.seedStarterSkills().catch(() => {});
+      // Work starts after the first runtime check. Account probes can take seconds and are not
+      // required to render the workspace or start the scheduler; every launch still joins the
+      // same authentication request through guard(), and close() aborts and drains these probes.
+      void service.checkRuntimesAfterStartup().finally(() => {
+        service.startScheduler();
+        void service.runtimeMaintenance.initializeAuthentication().catch(() => {});
+      });
+    };
+    if (!boot) http.once('listening', afterReady);
+    app.addHook('preClose', async () => {
+      // Node listen() does not set Fastify's listening flag, so its forced cleanup is skipped.
+      // Stop accepting first, then close HTTP connections; Vite closes upgraded HMR sockets. Until
+      // Fastify serves, the boot listener belongs to startup, which reports a failure on it.
+      if (served || !boot) {
+        http.close();
+        http.closeAllConnections();
+      }
+      for (const stream of chatStreams) stream.destroy();
+      diagnostics.clear();
+      funnelUsage.clear();
+    });
+    app.setErrorHandler((error, req, res) => {
+      if (res.raw.headersSent) return;
+      const statusCode =
+        error && typeof error === 'object' && 'statusCode' in error ? error.statusCode : undefined;
+      const status =
+        typeof statusCode === 'number' &&
+        Number.isInteger(statusCode) &&
+        statusCode >= 400 &&
+        statusCode <= 599
+          ? statusCode
+          : 400;
+      recordOperationalLog(diagnostics, {
+        code: 'http_request_failed',
+        area: 'http',
+        http_status: status,
+        failure_category: failureCategory(error),
+        operation: httpFailureOperation(req.method, req.routeOptions.url),
+        ...httpLogCorrelation(req),
+      });
+      return res
+        .status(status)
+        .send({ error: error instanceof Error ? error.message : 'Request failed.' });
+    });
+    // The migration result stays on every later phase so a launcher polling health sees it.
+    boot?.phase('recovery', { detail });
     // A daemon with an early listener checks runtimes once it serves the app.
     await service.initialize(seedSkills, !!boot);
-    boot?.phase('routes');
+    boot?.phase('routes', { detail });
     await app.register(cookie);
     registerSessionSecurity(app, { ...options, analyticsHost: options.analytics?.host }, sessions);
     registerJsonBody(app);
@@ -327,26 +352,24 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
     if (boot) {
       if (boot.cancelled()) throw new Error('Pitchcrew is stopping.');
       boot.serve(handler!);
+      served = true;
       boot.phase('ready');
       afterReady();
     }
     recordOperationalLog(diagnostics, { code: 'daemon_ready', area: 'daemon' });
+    // A board that could not close keeps the data folder lock as well as the lease.
     const close = async () => {
-      try {
-        await app.close();
-      } finally {
-        lease.release();
-        await releaseLock();
-      }
+      await shutdown();
+      await releaseLock();
     };
     return { app, http, service, url, close };
   } catch (error) {
     recordOperationalLog(diagnostics, { code: 'daemon_start_failed', area: 'daemon' });
-    try {
-      await app.close();
-    } finally {
-      lease.release();
-    }
+    await shutdown().catch((closeError: unknown) =>
+      console.error(
+        `Could not close the board after a failed start: ${closeError instanceof Error ? closeError.message : closeError}`,
+      ),
+    );
     throw error;
   }
 };

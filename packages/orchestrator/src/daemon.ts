@@ -14,7 +14,10 @@ export interface DaemonProcess {
   onStop(stop: (finishUpdates: boolean) => void): void;
   /** How long a stop waits for a cancelled initialization to settle; 10 s unless a test sets it. */
   stopWait?: number;
-  /** How long a failed start keeps answering health with its failure; 15 s unless a test sets it. */
+  /**
+   * How long a failed start keeps answering health with its failure, whoever reads it: 15 s
+   * unless a test sets it, so a launcher polling past an unrelated probe still sees why.
+   */
   failureWait?: number;
 }
 
@@ -38,8 +41,8 @@ const nodeProcess: DaemonProcess = {
  *
  * The daemon listens right after it claims the data folder and answers health with its boot
  * phase while the server module loads and the board opens. From the lock to Fastify adopting the
- * listener, this function owns both: any failure closes the listener, releases the lock once and
- * exits 1; a stop request exits 0. A stop during initialization cancels it and waits for it to
+ * listener, this function owns both: any failure answers health with a `failed` phase for a fixed
+ * window, then closes the listener, releases the lock once and exits 1; a stop request exits 0. A stop during initialization cancels it and waits for it to
  * close the board before the lock is released. One that does not settle within the stop wait
  * may still own the board: the process exits without releasing the lock, and the next daemon
  * replaces the lock of the exited owner.
@@ -151,10 +154,7 @@ export const runDaemon = async (
     // A launcher waiting on health shows why this start failed, such as a board it must not open.
     if (boot.server.listening) {
       boot.phase('failed', { detail: message });
-      await Promise.race([
-        boot.failureSeen(),
-        new Promise((resolve) => setTimeout(resolve, host.failureWait ?? 15_000).unref()),
-      ]);
+      await new Promise((resolve) => setTimeout(resolve, host.failureWait ?? 15_000).unref());
     }
     await stop(1);
     return;
