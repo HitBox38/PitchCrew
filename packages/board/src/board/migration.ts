@@ -17,15 +17,22 @@ import {
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises';
-import { decodeStoredEvent, encodeBlobs, projectedData, resolveBlobs } from './blobs.ts';
+import {
+  assertInline,
+  decodeStoredEvent,
+  encodeBlobs,
+  projectedData,
+  resolveBlobs,
+} from './blobs.ts';
 import type { BlobCache } from './blobs.ts';
 import { createBoardContext } from './context.ts';
-import { BoardRecoveryError, classifyBoard } from './format.ts';
+import { BoardRecoveryError, BoardStorageError, classifyBoard } from './format.ts';
 import {
   backupFile,
   boardFile,
   candidateFile,
   migrationTable,
+  readMigrationRecord,
   updateMigrationRecord,
   type MigrationRecord,
 } from './migration-record.ts';
@@ -68,8 +75,10 @@ interface Files {
   rename: (from: string, to: string) => void;
   unlink: (path: string) => void;
   freeBytes: (directory: string) => number;
+  syncDirectory: (directory: string) => void;
 }
 
+/** `fresh` only when no board, candidate or backup exists: the crew's first open creates it. */
 export type PreparedBoard =
   | { kind: 'fresh' | 'current' }
   | { kind: 'migrated'; fromBytes: number; toBytes: number; backupPath: string }
@@ -81,8 +90,9 @@ export const migrationAttemptFile = 'migration-attempt.json';
 const batchRows = 250;
 const batchMs = 50;
 const prefetchChunk = 8 * 1024 * 1024;
-const firstRowid = -(2n ** 63n);
 const coreTables = new Set(['events', 'entities', 'blobs']);
+/** Event kinds whose data can hold a stored-data reference. */
+const referenceKinds = new Set<string | null>(['run', 'card']);
 
 /** A skipped migration. Deterministic ones wait for another build; transient ones retry next launch. */
 class Skip extends Error {
@@ -125,10 +135,19 @@ const readJson = <T>(path: string): T | undefined => {
     return undefined;
   }
 };
-const writeAtomic = (path: string, value: unknown) => {
+const writeAtomic = (
+  path: string,
+  value: unknown,
+  rename: (from: string, to: string) => void = renameSync,
+) => {
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, JSON.stringify(value));
-  renameSync(temporary, path);
+  try {
+    rename(temporary, path);
+  } catch (error) {
+    unlinkSync(temporary);
+    throw error;
+  }
 };
 const removeIfPresent = (path: string, unlink: (path: string) => void = unlinkSync) => {
   if (existsSync(path)) unlink(path);
@@ -154,6 +173,19 @@ const freeBytes = (directory: string) => {
   }
 };
 const fileBytes = (path: string) => (existsSync(path) ? statSync(path).size : 0);
+/** Whether the path holds a board with tables; cleanup never leaves a candidate or backup as the only copy. */
+const holdsBoard = (path: string) => {
+  try {
+    const db = new Database(path, { fileMustExist: true });
+    try {
+      return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table'").get();
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+};
 /** A free `pitchcrew.pre-migration.<UTC stamp>[-n].db`: a rename must never replace a backup. */
 const asidePath = (directory: string, now = new Date()) => {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
@@ -205,10 +237,11 @@ interface Identity {
 
 /**
  * Leaves `pitchcrew.db` as an existing board this build opens, or absent on a fresh install (the
- * first open creates it), migrating an inline board to the blob format once. The original is always at the board path or the backup link: the backup is
- * linked before the candidate is built, and the only change to the board path is one replacing
- * rename of a verified, sealed candidate. Runs under the board lease. Throws `BoardRecoveryError`
- * when the files are in a state it must not guess about, and `BoardFormatError` for a newer board.
+ * crew's first open creates it), migrating an inline board to the blob format once. The original
+ * is always at the board path or the backup link: the backup is linked before the candidate is
+ * built, and the only change to the board path is one replacing rename of a verified, sealed
+ * candidate. Runs under the board lease. Throws `BoardRecoveryError` when the files are in a
+ * state it must not guess about, and `BoardFormatError` for a newer board.
  */
 export const prepareBoard = async (
   directory: string,
@@ -219,6 +252,7 @@ export const prepareBoard = async (
     rename: renameSync,
     unlink: unlinkSync,
     freeBytes,
+    syncDirectory,
     ...options.files,
   };
   const log = options.log ?? (() => {});
@@ -228,9 +262,16 @@ export const prepareBoard = async (
   const attemptPath = join(directory, migrationAttemptFile);
   const failurePath = join(directory, migrationFailureFile);
   const leftovers = [candidate, backup].filter((path) => existsSync(path));
-  const fresh = (): PreparedBoard => {
-    createBoardContext(board).close();
-    return { kind: 'fresh' };
+  // After the switch the rename must reach the disk before anything writes to the new board.
+  const syncSwitched = () => {
+    try {
+      files.syncDirectory(directory);
+    } catch {
+      throw new BoardRecoveryError(
+        'The board was switched to the new storage format, but the data folder could not be synced, so Pitchcrew does not open it yet. Restart Pitchcrew to retry; the original is kept as the backup.',
+        [board, backup].filter((path) => existsSync(path)),
+      );
+    }
   };
   if (!existsSync(board)) {
     if (leftovers.length)
@@ -250,14 +291,20 @@ export const prepareBoard = async (
   let unfinished: number;
   const recordFailure = (failure: Skip) => {
     try {
-      writeAtomic(failurePath, {
-        build,
-        failedAt: new Date().toISOString(),
-        reason: failure.reason,
-        ...(failure.eventId !== undefined && { eventId: failure.eventId }),
-      });
+      writeAtomic(
+        failurePath,
+        {
+          build,
+          failedAt: new Date().toISOString(),
+          reason: failure.reason,
+          ...(failure.eventId !== undefined && { eventId: failure.eventId }),
+        },
+        files.rename,
+      );
+      return true;
     } catch {
       log(`Could not record the migration failure in ${failurePath}.`);
+      return false;
     }
   };
   const skip = (reason: string, deterministic: boolean): PreparedBoard => {
@@ -273,9 +320,11 @@ export const prepareBoard = async (
           [board, ...leftovers],
         );
       db.close();
-      return fresh();
+      createBoardContext(board).close();
+      return { kind: 'current' };
     }
     if (kind.format === 1) {
+      if (readMigrationRecord(db)?.adoptedAt === null) syncSwitched();
       if (existsSync(candidate)) log(`Ignored a leftover ${candidate} beside the migrated board.`);
       removeIfPresent(attemptPath);
       return { kind: 'current' };
@@ -305,8 +354,10 @@ export const prepareBoard = async (
     const attempt = readJson<{ build?: string; unfinished?: number }>(attemptPath);
     unfinished = attempt?.build === build ? (attempt.unfinished ?? 0) : 0;
     if (unfinished >= 2) {
-      removeIfPresent(attemptPath);
-      return skip('it stopped twice without finishing', true);
+      // The failure lands before the attempt record goes, so an interruption keeps one of them.
+      const reason = 'it stopped twice without finishing';
+      if (recordFailure(new Skip(reason, true))) removeIfPresent(attemptPath);
+      return { kind: 'skipped', reason, retry: 'after-update' };
     }
     if (files.freeBytes(directory) < fileBytes(board) + fileBytes(`${board}-wal`))
       return skip('there is not enough free disk space', false);
@@ -336,7 +387,7 @@ export const prepareBoard = async (
   let result: PreparedBoard;
   try {
     // A hard stop leaves this behind; two of them in a row stop retrying on this build.
-    writeAtomic(attemptPath, { build, unfinished: unfinished + 1 });
+    writeAtomic(attemptPath, { build, unfinished: unfinished + 1 }, files.rename);
     result = await migrate({
       directory,
       board,
@@ -353,6 +404,12 @@ export const prepareBoard = async (
       error instanceof Skip
         ? error
         : new Skip(error instanceof Error ? error.message : String(error), !transient(error));
+    // The board went missing or empty: the candidate and backup may be the only copies.
+    if (!holdsBoard(board))
+      throw new BoardRecoveryError(
+        'The board file went missing or empty during the storage update, so Pitchcrew keeps the migration files and does not create a new board. Restore the backup to pitchcrew.db.',
+        [board, ...[candidate, backup].filter((path) => existsSync(path))],
+      );
     // Before the swap a stop or failure removes what this attempt made; the board is untouched.
     try {
       for (const path of [candidate, `${candidate}-journal`]) removeIfPresent(path, files.unlink);
@@ -372,12 +429,8 @@ export const prepareBoard = async (
       retry: failure.deterministic ? 'after-update' : 'next-launch',
     };
   }
-  // The board path now holds the migration: nothing below may report a skip.
-  try {
-    syncDirectory(directory);
-  } catch {
-    log('Could not sync the data folder after the board was switched.');
-  }
+  // The board path now holds the migration: nothing below may report a skip or remove the backup.
+  syncSwitched();
   try {
     removeIfPresent(attemptPath);
     removeIfPresent(failurePath);
@@ -447,18 +500,20 @@ const migrate = async (migration: Migration): Promise<PreparedBoard> => {
 
   const toBytes = await buildCandidate(migration, pause);
 
-  // Step 9: the board must still be the file that was migrated.
+  // Step 9: before every attempt the board must still be the migrated file, linked to the
+  // backup, with no journal; a holder may have written before it let go.
   options.report?.('Switching', 0.99);
-  if (options.cancelled?.()) throw new Skip('Pitchcrew is stopping', false);
-  const now = statSync(board);
-  if (
-    now.size !== migration.identity.bytes ||
-    now.mtimeMs !== migration.identity.mtimeMs ||
-    sidecars(board).length
-  )
-    throw new Skip('the board changed while it was being migrated', false);
   const deadline = performance.now() + 5000;
-  for (;;)
+  for (;;) {
+    if (options.cancelled?.()) throw new Skip('Pitchcrew is stopping', false);
+    const now = statSync(board);
+    if (
+      !sameFile(board, backup) ||
+      now.size !== migration.identity.bytes ||
+      now.mtimeMs !== migration.identity.mtimeMs ||
+      sidecars(board).length
+    )
+      throw new Skip('the board changed while it was being migrated', false);
     try {
       files.rename(candidate, board);
       break;
@@ -468,21 +523,36 @@ const migrate = async (migration: Migration): Promise<PreparedBoard> => {
         throw new Skip('the board file was in use', false);
       await delay(100);
     }
+  }
   return { kind: 'migrated', fromBytes: migration.identity.bytes, toBytes, backupPath: backup };
 };
 
 type Pause = (detail: string, progress: number, step: MigrationStep) => Promise<void>;
 type Key = number | bigint;
 
-/** Keyset pages in ascending order, each batch ending at 250 rows or about 50 ms. */
+/** Keyset pages by `key` ascending; the first page has no lower bound, so no rowid is skipped. */
+const pages = (
+  db: Database.Database,
+  select: string,
+  key: string,
+  configure = (statement: Database.Statement) => statement,
+) => {
+  const first = configure(db.prepare(`${select} ORDER BY ${key} LIMIT ${batchRows}`));
+  const next = configure(
+    db.prepare(`${select} WHERE ${key} > ? ORDER BY ${key} LIMIT ${batchRows}`),
+  );
+  return (after: Key | undefined) => (after === undefined ? first.all() : next.all(after));
+};
+
+/** Pages in ascending order, each batch ending at 250 rows or about 50 ms. */
 const inBatches = async <Row>(
-  read: (after: Key) => Row[],
+  read: (after: Key | undefined) => Row[],
   key: (row: Row) => Key,
   handle: (row: Row) => void,
   pause: (last: Key) => Promise<void>,
   wrap: (work: () => void) => void = (work) => work(),
 ) => {
-  for (let after: Key = firstRowid; ;) {
+  for (let after: Key | undefined; ;) {
     const rows = read(after);
     if (!rows.length) return;
     const started = performance.now();
@@ -493,7 +563,7 @@ const inBatches = async <Row>(
         if (performance.now() - started >= batchMs) break;
       }
     });
-    await pause(after);
+    await pause(after!);
   }
 };
 const zip = <T>(left: T[], right: T[]) =>
@@ -523,25 +593,39 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
     };
     const fraction = (last: Key, max: number | null) => (max ? Number(last) / max : 1);
 
-    // Step 5: events keep their id, version and every byte except encoded sub-documents.
-    type EventRow = { id: number; json: string };
+    // Step 5: events keep their id, version and every byte except encoded sub-documents. An
+    // inline board never holds a marker, so a legacy value shaped like one is refused.
+    // Ids read as bigint: SQLite refuses the smallest rowid back as a double.
+    type EventRow = { id: bigint; kind: string | null; json: string };
     const readEvents = (db: Database.Database) =>
-      db.prepare(`SELECT id, json FROM events WHERE id > ? ORDER BY id LIMIT ${batchRows}`);
+      pages(
+        db,
+        "SELECT id, json_extract(json,'$.kind') AS kind, json FROM events",
+        'id',
+        (statement) => statement.safeIntegers(true),
+      );
     const sourceEvents = readEvents(source);
     const insertEvent = target.prepare('INSERT INTO events(id, json) VALUES (?, ?)');
     let events = 0;
     await inBatches(
-      (after) => sourceEvents.all(after) as EventRow[],
+      (after) => sourceEvents(after) as EventRow[],
       (row) => row.id,
       (row) => {
         let json = row.json;
         try {
           const event = decodeEvent(row.json);
+          assertInline(event.kind, event.data);
           const stored = encodeBlobs(store, event.kind, event.data);
           if (stored !== event.data) json = JSON.stringify({ ...event, data: stored });
         } catch (error) {
           if (transient(error)) throw error;
-          throw new Skip(`event ${row.id} could not be converted`, true, row.id);
+          if (error instanceof BoardStorageError)
+            throw new Skip(
+              `event ${row.id} holds a value shaped like stored data`,
+              true,
+              Number(row.id),
+            );
+          throw new Skip(`event ${row.id} could not be converted`, true, Number(row.id));
         }
         insertEvent.run(row.id, json);
         events++;
@@ -551,10 +635,10 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
     );
 
     // Entities keep their rowid; run rows hold the skills marker like any format-1 run.
-    type EntityRow = { rowid: number; kind: string; id: string; json: string };
+    type EntityRow = { rowid: bigint; kind: string; id: string; json: string };
     const readEntities = (db: Database.Database) =>
-      db.prepare(
-        `SELECT rowid, kind, id, json FROM entities WHERE rowid > ? ORDER BY rowid LIMIT ${batchRows}`,
+      pages(db, 'SELECT rowid, kind, id, json FROM entities', 'rowid', (statement) =>
+        statement.safeIntegers(true),
       );
     const sourceEntities = readEntities(source);
     const insertEntity = target.prepare(
@@ -562,12 +646,17 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
     );
     let entities = 0;
     await inBatches(
-      (after) => sourceEntities.all(after) as EntityRow[],
+      (after) => sourceEntities(after) as EntityRow[],
       (row) => row.rowid,
       (row) => {
         let json = row.json;
         if (row.kind === 'run') {
           const data = JSON.parse(row.json) as unknown;
+          try {
+            assertInline('run', data);
+          } catch {
+            throw new Skip(`the run record ${row.id} holds a value shaped like stored data`, true);
+          }
           const projected = projectedData('run', data, encodeBlobs(store, 'run', data));
           if (projected !== data) json = JSON.stringify(projected);
         }
@@ -588,17 +677,17 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
       const columns = (source.pragma(`table_info(${table})`) as { name: string }[]).map((column) =>
         quote(column.name),
       );
-      const read = source
-        .prepare(
-          `SELECT rowid, ${columns.join(', ')} FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ${batchRows}`,
-        )
-        .raw(true)
-        .safeIntegers(true);
+      const read = pages(
+        source,
+        `SELECT rowid, ${columns.join(', ')} FROM ${table}`,
+        'rowid',
+        (statement) => statement.raw(true).safeIntegers(true),
+      );
       const insert = target.prepare(
         `INSERT INTO ${table}(rowid, ${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')}, ?)`,
       );
       await inBatches(
-        (after) => read.all(after) as unknown[][],
+        (after) => read(after) as unknown[][],
         (row) => row[0] as bigint,
         (row) => insert.run(...row),
         () => pause('Copying records', 0.53, 'tables'),
@@ -646,22 +735,24 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
       await pause('Building indexes', 0.65, 'trigger');
     }
 
-    // Step 7: verify in lockstep. Re-encoded events decode to the same JSON, row ids included.
+    // Step 7: verify in lockstep. A run or card event may hold a reference, so it always decodes
+    // to the same JSON, row id included; other kinds are copied byte for byte.
     const targetEvents = readEvents(target);
     await inBatches(
-      (after) => zip(sourceEvents.all(after) as EventRow[], targetEvents.all(after) as EventRow[]),
+      (after) => zip(sourceEvents(after) as EventRow[], targetEvents(after) as EventRow[]),
       ([left, right]) => (left ?? right)!.id,
       ([left, right]) => {
-        const id = (left ?? right)!.id;
+        const id = Number((left ?? right)!.id);
         if (!left || !right || left.id !== right.id)
           throw new Skip(`event ${id} is missing after the migration`, true, id);
-        if (left.json === right.json) return;
-        const old = decodeEvent(left.json);
+        if (!referenceKinds.has(left.kind) && !referenceKinds.has(right.kind)) {
+          if (left.json !== right.json) throw new Skip(`event ${id} did not verify`, true, id);
+          return;
+        }
         const cache: BlobCache = new Map();
         if (
-          (old.kind !== 'run' && old.kind !== 'card') ||
-          JSON.stringify(decodeStoredEvent(store, right, cache)) !==
-            JSON.stringify({ ...old, id: left.id })
+          JSON.stringify(decodeStoredEvent(store, { id, json: right.json }, cache)) !==
+          JSON.stringify({ ...decodeEvent(left.json), id })
         )
           throw new Skip(`event ${id} did not verify`, true, id);
       },
@@ -669,8 +760,7 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
     );
     const targetEntities = readEntities(target);
     await inBatches(
-      (after) =>
-        zip(sourceEntities.all(after) as EntityRow[], targetEntities.all(after) as EntityRow[]),
+      (after) => zip(sourceEntities(after) as EntityRow[], targetEntities(after) as EntityRow[]),
       ([left, right]) => (left ?? right)!.rowid,
       ([left, right]) => {
         if (
@@ -681,19 +771,32 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
           left.id !== right.id
         )
           throw new Skip('a record is missing after the migration', true);
-        if (left.json === right.json) return;
+        // A run record holds the skills marker, so it is always resolved and compared.
         if (
-          left.kind !== 'run' ||
-          JSON.stringify(resolveBlobs(store, 'run', JSON.parse(right.json), `run ${right.id}`)) !==
-            JSON.stringify(JSON.parse(left.json))
+          left.kind === 'run'
+            ? JSON.stringify(
+                resolveBlobs(store, 'run', JSON.parse(right.json), `run ${right.id}`),
+              ) !== JSON.stringify(JSON.parse(left.json))
+            : left.json !== right.json
         )
           throw new Skip(`the ${left.kind} record did not verify`, true);
       },
       (last) => pause('Checking', 0.9 + 0.04 * fraction(last, maxRowid), 'verify'),
     );
-    // Other tables and the sequence by count and set difference; the source attaches read-only.
+    // Every table by count, independent of the paging above; other tables and the sequence also
+    // by set difference. The source attaches the candidate.
     source.prepare('ATTACH ? AS migrated').run(candidate);
     try {
+      for (const name of ['events', 'entities']) {
+        const count = (database: string) =>
+          (
+            source.prepare(`SELECT count(*) AS count FROM ${database}.${name}`).get() as {
+              count: number;
+            }
+          ).count;
+        if (count('main') !== count('migrated'))
+          throw new Skip(`table ${name} did not verify`, true);
+      }
       for (const name of [...schema.tables, 'sqlite_sequence']) {
         const table = quote(name);
         const columns = name === 'sqlite_sequence' ? 'name, seq' : 'rowid, *';
@@ -720,6 +823,8 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
     } finally {
       source.exec('DETACH migrated');
     }
+    // Nothing reads the original again; its handle must not hold the board during the switch.
+    source.close();
     if (target.pragma('quick_check', { simple: true }) !== 'ok')
       throw new Skip('the migrated board failed its integrity check', true);
     const { pageCount, pageSize } = {
@@ -737,11 +842,11 @@ const buildCandidate = async (migration: Migration, pause: Pause) => {
     target.close();
     await pause('Finishing', 0.98, 'stamp');
     fsyncPath(candidate, 'r+');
-    syncDirectory(migration.directory);
+    migration.files.syncDirectory(migration.directory);
     await pause('Finishing', 0.98, 'sealed');
     return toBytes;
   } finally {
-    source.close();
+    if (source.open) source.close();
     if (target.open) target.close();
   }
 };

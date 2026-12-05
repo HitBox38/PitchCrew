@@ -12,6 +12,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -108,12 +109,38 @@ describe('recovery table', () => {
     expect(statSync(paths.board).size).toBe(0);
   });
 
-  it('treats an empty board with no migration files as fresh', async () => {
+  it('creates the tables in an empty board with no migration files; only an absent one is fresh', async () => {
     const paths = folder();
     writeFileSync(paths.board, '');
-    expect(await prepare(paths.directory)).toEqual({ kind: 'fresh' });
+    expect(await prepare(paths.directory)).toEqual({ kind: 'current' });
     expect(stamp(paths.board)).toBe(currentEventVersion);
+    new Board(paths.board, { existing: true }).close();
   });
+
+  it.each([
+    ['a missing', (file: string) => unlinkSync(file)],
+    ['an empty', (file: string) => writeFileSync(file, '')],
+  ] as const)(
+    'an existing-board open refuses %s file, naming the backup, and writes nothing',
+    (label, lose) => {
+      const paths = folder();
+      new Board(paths.board).close();
+      writeFileSync(paths.backup, 'backup');
+      lose(paths.board);
+      const error = (() => {
+        try {
+          new Board(paths.board, { existing: true }).close();
+        } catch (caught) {
+          return caught;
+        }
+      })();
+      expect(error).toBeInstanceOf(BoardRecoveryError);
+      expect((error as BoardRecoveryError).files).toEqual([paths.board, paths.backup]);
+      expect(existsSync(paths.board) ? statSync(paths.board).size : -1).toBe(
+        label === 'an empty' ? 0 : -1,
+      );
+    },
+  );
 
   it('removes a leftover candidate and backup link of an inline board, then migrates', async () => {
     const paths = legacy();
@@ -210,6 +237,36 @@ describe('interruptions', () => {
     },
   );
 
+  it.each([
+    ['removed', (file: string) => unlinkSync(file)],
+    // A new empty file, not a truncation: the backup is still a link to the original.
+    [
+      'replaced with an empty file',
+      (file: string) => {
+        unlinkSync(file);
+        writeFileSync(file, '');
+      },
+    ],
+  ] as const)(
+    'a board %s at the sealed boundary keeps the candidate and backup and raises recovery',
+    async (_label, lose) => {
+      const paths = legacy();
+      const error = await prepare(paths.directory, {
+        step: (name) => {
+          if (name === 'sealed') lose(paths.board);
+        },
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(BoardRecoveryError);
+      expect((error as BoardRecoveryError).files).toEqual([
+        paths.board,
+        paths.candidate,
+        paths.backup,
+      ]);
+      expect(stamp(paths.candidate)).toBe(currentEventVersion);
+      expect(readBoard(paths.backup)).toEqual(paths.before);
+    },
+  );
+
   it('a stop cancels before the switch and removes the candidate and backup link', async () => {
     const paths = legacy();
     let stopped = false;
@@ -293,6 +350,94 @@ describe('switch and links', () => {
     expectUntouched(paths);
     await expectMigrated(paths);
   }, 15_000);
+
+  it('a holder that writes before it lets go during the retries is never overwritten', async () => {
+    const paths = legacy();
+    let attempts = 0;
+    const result = await prepare(paths.directory, {
+      files: {
+        rename: (from, to) => {
+          if (to === paths.board && attempts++ === 0) {
+            const db = new Database(paths.board, { fileMustExist: true });
+            try {
+              db.prepare('INSERT INTO run_activity_checkpoints(run_id, json) VALUES (?, ?)').run(
+                'late-run',
+                JSON.stringify({ note: 'x'.repeat(8192) }),
+              );
+            } finally {
+              db.close();
+            }
+            throw fault('EPERM');
+          }
+          renameSync(from, to);
+        },
+      },
+    });
+    expect(result).toEqual({
+      kind: 'skipped',
+      reason: 'the board changed while it was being migrated',
+      retry: 'next-launch',
+    });
+    expect(attempts).toBe(1);
+    expect(stamp(paths.board)).toBe(44);
+    expect(readBoard(paths.board).checkpoints).toHaveLength(3);
+    expect(existsSync(paths.candidate)).toBe(false);
+    expect(existsSync(paths.backup)).toBe(false);
+  });
+
+  it('a stop that arrives while the board is held ends the retries without a switch', async () => {
+    const paths = legacy();
+    let stopped = false;
+    const result = await prepare(paths.directory, {
+      cancelled: () => stopped,
+      files: {
+        rename: (from, to) => {
+          if (to === paths.board) {
+            stopped = true;
+            throw fault('EPERM');
+          }
+          renameSync(from, to);
+        },
+      },
+    });
+    expect(result).toEqual({
+      kind: 'skipped',
+      reason: 'Pitchcrew is stopping',
+      retry: 'next-launch',
+    });
+    expectUntouched(paths);
+  });
+
+  it('a folder sync failure after the switch blocks startup, keeps the backup and syncs first next time', async () => {
+    const paths = legacy();
+    let switched = false;
+    const failing = () => {
+      if (switched) throw fault('EIO');
+    };
+    const error = await prepare(paths.directory, {
+      files: {
+        rename: (from, to) => {
+          renameSync(from, to);
+          if (to === paths.board) switched = true;
+        },
+        syncDirectory: failing,
+      },
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BoardRecoveryError);
+    expect((error as BoardRecoveryError).files).toEqual([paths.board, paths.backup]);
+    expect(stamp(paths.board)).toBe(currentEventVersion);
+    expect(readBoard(paths.backup)).toEqual(paths.before);
+    await expect(
+      prepare(paths.directory, { files: { syncDirectory: failing } }),
+    ).rejects.toBeInstanceOf(BoardRecoveryError);
+    const synced: string[] = [];
+    expect(
+      await prepare(paths.directory, { files: { syncDirectory: (dir) => synced.push(dir) } }),
+    ).toEqual({ kind: 'current' });
+    expect(synced).toEqual([paths.directory]);
+    expect(readBoard(paths.board)).toEqual(paths.before);
+    expect(existsSync(paths.backup)).toBe(true);
+  });
 
   it.runIf(process.platform === 'win32')(
     'a switch onto a board held open by another handle is refused and changes nothing',
@@ -446,6 +591,76 @@ describe('retry policy', () => {
     expect(
       raw(paths.board, "SELECT max(json_extract(json,'$.version')) AS version FROM events"),
     ).toEqual([{ version: 44 }]);
+  });
+
+  it('keeps the attempt record when the permanent failure cannot be written', async () => {
+    const paths = legacy();
+    writeFileSync(paths.attempt, JSON.stringify({ build: 'build-a', unfinished: 2 }));
+    const result = await prepare(paths.directory, {
+      files: {
+        rename: (from, to) => {
+          if (to === paths.failure) throw fault('EIO');
+          renameSync(from, to);
+        },
+      },
+    });
+    expect(result).toMatchObject({ kind: 'skipped', retry: 'after-update' });
+    expect(JSON.parse(readFileSync(paths.attempt, 'utf8'))).toEqual({
+      build: 'build-a',
+      unfinished: 2,
+    });
+    expect(
+      readdirSync(paths.directory).filter((name) => name.startsWith('migration-failure')),
+    ).toEqual([]);
+    // The surviving attempt record still stops this build, and the next write lands.
+    expect(await prepare(paths.directory)).toMatchObject({ retry: 'after-update' });
+    expect(JSON.parse(readFileSync(paths.failure, 'utf8'))).toMatchObject({ build: 'build-a' });
+    expect(existsSync(paths.attempt)).toBe(false);
+  });
+
+  it('refuses a legacy value shaped like a stored reference, even when its digest was stored', async () => {
+    const paths = legacy();
+    const db = new Database(paths.board);
+    const earlier = db
+      .prepare(
+        "SELECT json FROM events WHERE json_extract(json,'$.kind') = 'card' AND json_type(json,'$.data.packet') = 'object' ORDER BY id LIMIT 1",
+      )
+      .get() as { json: string };
+    const event = JSON.parse(earlier.json);
+    const digest = createHash('sha256').update(JSON.stringify(event.data.packet)).digest('hex');
+    const { lastInsertRowid } = db
+      .prepare('INSERT INTO events(json) VALUES (?)')
+      .run(JSON.stringify({ ...event, data: { ...event.data, packet: { blob: digest } } }));
+    db.close();
+    const before = raw(paths.board, 'SELECT id, json FROM events ORDER BY id');
+    expect(await prepare(paths.directory)).toEqual({
+      kind: 'skipped',
+      reason: `event ${lastInsertRowid} holds a value shaped like stored data`,
+      retry: 'after-update',
+    });
+    expect(JSON.parse(readFileSync(paths.failure, 'utf8'))).toMatchObject({
+      eventId: Number(lastInsertRowid),
+    });
+    expect(stamp(paths.board)).toBe(44);
+    expect(raw(paths.board, 'SELECT id, json FROM events ORDER BY id')).toEqual(before);
+  });
+
+  it('copies and verifies the event and record at the smallest rowid', async () => {
+    const paths = folder();
+    writeLegacyBoard(paths.board);
+    const db = new Database(paths.board);
+    db.exec(`INSERT INTO events(id, json)
+      SELECT -9223372036854775808, json FROM events WHERE id = (SELECT max(id) FROM events);
+      INSERT INTO entities(rowid, kind, id, json)
+      VALUES (-9223372036854775808, 'fixture', 'first-key', '{"id":"first-key"}');`);
+    db.close();
+    const before = readBoard(paths.board);
+    expect(await prepare(paths.directory)).toEqual(expect.objectContaining({ kind: 'migrated' }));
+    expect(readBoard(paths.board)).toEqual(before);
+    expect(raw(paths.board, 'SELECT count(*) AS n FROM events WHERE id < 0')).toEqual([{ n: 1 }]);
+    expect(raw(paths.board, 'SELECT count(*) AS n FROM entities WHERE rowid < 0')).toEqual([
+      { n: 1 },
+    ]);
   });
 
   it('counts an unfinished attempt and clears it once the migration finishes', async () => {

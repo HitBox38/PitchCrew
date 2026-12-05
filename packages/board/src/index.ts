@@ -10,11 +10,12 @@ import {
   type RuntimeId,
   type RuntimeConfiguration,
 } from '@pitchcrew/core';
-import { createBoardContext } from './board/context.ts';
+import { createBoardContext, type BoardOpenOptions } from './board/context.ts';
 import type { LifecycleMode } from './board/lifecycle.ts';
 import type { BoardContext, HistoryEntry } from './board/types.ts';
 
 export type { LifecycleMode } from './board/lifecycle.ts';
+export type { BoardOpenOptions } from './board/context.ts';
 
 export { digestPacket, digestArtifacts } from './board/helpers.ts';
 export { currentExportApproval, exportApprovalRequest } from './board/approvals.ts';
@@ -88,8 +89,8 @@ export {
 } from './board/runs.ts';
 export class Board {
   private readonly context: BoardContext;
-  constructor(filename: string) {
-    this.context = createBoardContext(filename);
+  constructor(filename: string, options?: BoardOpenOptions) {
+    this.context = createBoardContext(filename, options);
   }
   get db() {
     return this.context.db;
@@ -97,6 +98,10 @@ export class Board {
   /** 1 stores run and card sub-documents as blobs (v45); 0 is a not-yet-migrated inline board. */
   get format() {
     return this.context.format;
+  }
+  /** The board file's device and inode when it opened. */
+  get opened() {
+    return this.context.opened;
   }
   /** How undeclared status moves are handled: refused, saved with a warning, or unchecked. */
   get lifecycleMode() {
