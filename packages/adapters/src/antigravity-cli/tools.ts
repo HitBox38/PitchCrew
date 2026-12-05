@@ -131,7 +131,11 @@ export const antigravityCliTools: NativeToolParser = ({ cwd }) => {
     if (!started.has(callId)) {
       if (!name) return [];
       const described = describe(name, args, cwd);
-      if (started.size < 256) started.set(callId, Boolean(described.pitchcrew));
+      if (started.size >= 256) {
+        const oldest = started.keys().next().value;
+        if (oldest !== undefined) started.delete(oldest);
+      }
+      started.set(callId, Boolean(described.pitchcrew));
       out.push({ phase: 'start', callId, ...described });
     }
     if (state === 'DONE') {

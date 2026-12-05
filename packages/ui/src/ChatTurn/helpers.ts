@@ -1,5 +1,5 @@
 import { codeTargetKinds, stepIcons, turnPresentation } from './constants.ts';
-import { runtimeLabels } from '../lib/labels.ts';
+import { runtimeLabel } from '../lib/labels.ts';
 import { reasoningLabels } from '../lib/reasoning.ts';
 import { isRuntimeStep } from '@pitchcrew/core/tool-activity';
 import { transcriptOrder } from '@pitchcrew/core/transcript-order';
@@ -144,7 +144,7 @@ export const runModel = (run: Run, models?: readonly RuntimeModel[]) => {
   const model = run.model || role?.model;
   const reasoning = run.reasoning ?? role?.reasoning;
   const label = model && (models?.find((item) => item.value === model)?.label || model);
-  return [label || runtimeLabels[run.runtime], reasoning && reasoningLabels[reasoning]]
+  return [label || runtimeLabel(run.runtime), reasoning && reasoningLabels[reasoning]]
     .filter(Boolean)
     .join(' · ');
 };

@@ -10,6 +10,26 @@ if (runtime === 'goose') {
   prompt = JSON.parse('"' + (await readFile(promptPath, 'utf8')) + '"');
 }
 if (runtime === 'grok') prompt = await readFile(args[args.indexOf('--prompt-file') + 1], 'utf8');
+if (runtime === 'agy') {
+  if (args.includes('-p') || args.includes('--print') || args.includes('--prompt')) {
+    process.stderr.write('Error: -p requires a prompt argument; use --input-format stream-json.');
+    process.exit(2);
+  }
+  const modeIndex = args.indexOf('--mode');
+  if (modeIndex >= 0 && !['accept-edits', 'auto', 'plan'].includes(args[modeIndex + 1] ?? '')) {
+    process.stderr.write(`warning: unrecognized --mode value "${args[modeIndex + 1]}"`);
+    process.exit(2);
+  }
+  const envelope = JSON.parse(prompt.trim()) as {
+    event?: unknown;
+    message?: { content?: unknown };
+  };
+  if (envelope.event !== 'user' || typeof envelope.message?.content !== 'string') {
+    process.stderr.write('Error: expected stream-json user event on stdin.');
+    process.exit(2);
+  }
+  prompt = envelope.message.content;
+}
 const environment = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key]) =>
@@ -57,9 +77,18 @@ const mcpConfig = mcpConfigPath
       content: JSON.parse(await readFile(mcpConfigPath, 'utf8')),
     }
   : undefined;
+const settingsConfigPath =
+  runtime === 'agy' && args.includes('--settings') ? args[args.indexOf('--settings') + 1] : '';
+const settingsConfig = settingsConfigPath
+  ? {
+      path: settingsConfigPath,
+      mode: (await stat(settingsConfigPath)).mode & 0o777,
+      content: JSON.parse(await readFile(settingsConfigPath, 'utf8')),
+    }
+  : undefined;
 await writeFile(
   'cli-request.json',
-  JSON.stringify({ runtime, args, prompt, environment, mcpConfig }),
+  JSON.stringify({ runtime, args, prompt, environment, mcpConfig, settingsConfig }),
 );
 const mode = process.env.PITCHCREW_FIXTURE_MODE;
 // One failing native shell call in the runtime's own event shapes, whose command and output repeat

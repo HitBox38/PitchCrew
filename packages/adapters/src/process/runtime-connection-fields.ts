@@ -17,10 +17,11 @@ const choices: Record<string, readonly string[]> = {
   AGY_ADC_AUTH: ['false', 'true'],
 };
 
-const secret = (name: string, label: string): RuntimeConnectionField => ({
+const secret = (name: string, label: string, description?: string): RuntimeConnectionField => ({
   name,
   label,
   secret: true,
+  ...(description ? { description } : {}),
 });
 const setting = (name: string, label: string, description?: string): RuntimeConnectionField => ({
   name,
@@ -69,7 +70,11 @@ const fields: Record<RuntimeId, readonly RuntimeConnectionField[]> = {
     ),
   ],
   'antigravity-cli': [
-    secret('GEMINI_API_KEY', 'Gemini API key'),
+    secret(
+      'GEMINI_API_KEY',
+      'Gemini API key',
+      'Requires "modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json; setting the key alone has no effect.',
+    ),
     setting(
       'GOOGLE_GEMINI_BASE_URL',
       'Gemini API base URL',

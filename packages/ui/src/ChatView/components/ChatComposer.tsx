@@ -7,7 +7,8 @@ import { ComposerContext } from './ComposerContext.tsx';
 import { ComposerHint } from '@/ChatView/components/ComposerHint.tsx';
 import type { ChatComposerProps } from '@/ChatView/types.ts';
 import { PromptInput } from '@/components/ai-elements/prompt-input/components/PromptInput.tsx';
-import { runtimeLabels } from '@/lib/labels.ts';
+import { isRetiredRuntime, retiredRuntimeMessage } from '@pitchcrew/core/states';
+import { runtimeLabel } from '@/lib/labels.ts';
 import { ComposerRecovery } from './ComposerRecovery.tsx';
 import { composerSubmitMode } from '../composer-retry.ts';
 
@@ -37,7 +38,9 @@ export const ChatComposer = ({
             ? `${role.name} is retired. Its conversation is kept for reference.`
             : !role.enabled
               ? `${role.name} is paused. Enable this role in its settings to chat.`
-              : `${runtimeLabels[role.runtime]} is not available. Choose an installed runtime in role settings.`}
+              : isRetiredRuntime(role.runtime)
+                ? retiredRuntimeMessage(role.runtime)
+                : `${runtimeLabel(role.runtime)} is not available. Choose an installed runtime in role settings.`}
         </p>
       ) : null}
       {error ? (

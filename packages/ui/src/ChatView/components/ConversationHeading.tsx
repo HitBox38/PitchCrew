@@ -2,7 +2,7 @@ import { ConversationIdentity } from './ConversationIdentity.tsx';
 import { BrowserButton } from '@/AgentBrowser/components/BrowserButton.tsx';
 import type { ConversationHeadingProps } from '@/ChatView/types.ts';
 import { Button } from '@pitchcrew/design-system/button';
-import { runtimeLabels } from '@/lib/labels.ts';
+import { runtimeLabel } from '@/lib/labels.ts';
 import { ConversationActions } from './ConversationActions.tsx';
 import { ConversationViewSwitch } from './ConversationViewSwitch.tsx';
 import { Square, Cpu } from 'lucide-react';
@@ -42,11 +42,11 @@ export const ConversationHeading = (props: ConversationHeadingProps) => {
             <Button
               variant="outline"
               className="chat-runtime"
-              aria-label={`Conversation runtime: ${runtimeLabels[role.runtime]}`}
+              aria-label={`Conversation runtime: ${runtimeLabel(role.runtime)}`}
               onClick={() => setDialog('runtime')}
             >
               <Cpu size={13} />
-              <span>{runtimeLabels[role.runtime]}</span>
+              <span>{runtimeLabel(role.runtime)}</span>
             </Button>
           ) : null}
           {props.readOnly && running.length ? (

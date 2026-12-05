@@ -3,6 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { adapters } from '@pitchcrew/adapters';
 import {
   defaultCapabilities,
+  isRetiredRuntime,
+  retiredRuntimeMessage,
   reviewSubagentInput,
   reviewTimeInput,
   type Run,
@@ -134,8 +136,9 @@ export const reviewAgentAction = async (
     !context.runtimes.some((r) => r.id === role.runtime && r.available)
   ) {
     const now = new Date().toISOString();
-    const reason =
-      'This runtime does not support available, isolated review subagents. Continue with the parent review.';
+    const reason = isRetiredRuntime(role.runtime)
+      ? retiredRuntimeMessage(role.runtime)
+      : 'This runtime does not support available, isolated review subagents. Continue with the parent review.';
     const child: ReviewSubagent = {
       id: randomUUID(),
       reviewId: live.id,

@@ -59,26 +59,50 @@ describe.each([
     // Process arguments are visible to other local users; the scoped token stays off argv.
     expect(request.args.some((arg) => arg.includes('fictional-token'))).toBe(false);
     if (runtime === 'antigravity-cli') {
+      const settingsPath = request.settingsConfig?.path;
+      expect(settingsPath?.startsWith(resolve(context.directory))).toBe(true);
       expect(request.args).toEqual([
-        '-p',
+        '--input-format',
+        'stream-json',
         '--output-format',
         'stream-json',
-        '--input-format',
-        'text',
         '--disable-slash-commands',
-        '--mode',
-        'default',
+        '--settings',
+        settingsPath,
         '--model',
         'fixture-model',
       ]);
+      expect(request.args).not.toContain('-p');
+      expect(request.args).not.toContain('--mode');
       expect(request.args).not.toContain('--dangerously-skip-permissions');
+      expect(request.settingsConfig?.content).toEqual({
+        agentMode: '',
+        toolPermission: 'request-review',
+        allowNonWorkspaceAccess: false,
+        disableSlashCommands: true,
+        permissions: {
+          allow: ['mcp(pitchcrew/*)'],
+          deny: [
+            'command(*)',
+            'read_file(*)',
+            'write_file(*)',
+            'read_url(*)',
+            'execute_url(*)',
+            'download_url(*)',
+          ],
+        },
+      });
       expect(request.mcpConfig?.content).toEqual({
         mcpServers: { pitchcrew: context.mcp },
       });
-      if (process.platform !== 'win32') expect(request.mcpConfig?.mode).toBe(0o600);
+      if (process.platform !== 'win32') {
+        expect(request.mcpConfig?.mode).toBe(0o600);
+        expect(request.settingsConfig?.mode).toBe(0o600);
+      }
       await expect(
         readFile(join(context.directory, '.agents', 'mcp_config.json'), 'utf8'),
       ).rejects.toThrow();
+      await expect(readFile(settingsPath!, 'utf8')).rejects.toThrow();
     } else if (runtime === 'opencode') {
       expect(request.args).toEqual([
         'run',

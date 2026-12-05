@@ -33,6 +33,8 @@ import { adapters } from '@pitchcrew/adapters';
 import { beginAiRun } from '../telemetry/ai.ts';
 import {
   cardLifecycle,
+  isRetiredRuntime,
+  retiredRuntimeMessage,
   runResultSchema,
   workflowSeat,
   type AgentTask,
@@ -93,6 +95,7 @@ const startRunPrepared = async (
     ? crewContext.board.get<ChatMessage>('message', correction.messageId).content
     : undefined;
   if (!role.enabled) throw new Error('Enable this role in Crew first.');
+  if (isRetiredRuntime(role.runtime)) throw new Error(retiredRuntimeMessage(role.runtime));
   if (!crewContext.runtimes.find((r) => r.id === role.runtime)?.available)
     throw new Error('This runtime is not installed. Check Crew settings.');
   if (crewContext.board.hasActiveRun(cardId))

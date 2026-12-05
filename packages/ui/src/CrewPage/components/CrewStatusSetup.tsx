@@ -14,9 +14,11 @@ export const CrewStatusSetup = ({ status }: { status: SetupStatus }) => {
           text:
             status.kind === 'signin'
               ? `Sign in to ${status.runtimeName}.`
-              : `${status.runtimeName} isn’t installed.`,
+              : status.retired
+                ? `${status.runtimeName} has been retired. Choose another runtime in Crew.`
+                : `${status.runtimeName} isn’t installed.`,
           section: 'runtimes' as const,
-          runtime: status.runtime,
+          runtime: status.retired ? status.replacement : status.runtime,
         };
   return (
     <div className="crew-status" data-kind={status.kind}>

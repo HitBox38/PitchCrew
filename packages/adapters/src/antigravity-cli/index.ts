@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { asRecord } from '../activity/native-tools.ts';
@@ -6,6 +7,25 @@ import { modelReasoning } from '../reasoning.ts';
 
 const extendedReasoning = modelReasoning(['low', 'medium', 'high', 'xhigh'], 'medium');
 const standardReasoning = modelReasoning(['low', 'medium', 'high'], 'medium');
+
+/** Session-only settings: allow Pitchcrew MCP tools and deny built-in shell/file/web tools. */
+const sessionSettings = {
+  agentMode: '',
+  toolPermission: 'request-review',
+  allowNonWorkspaceAccess: false,
+  disableSlashCommands: true,
+  permissions: {
+    allow: ['mcp(pitchcrew/*)'],
+    deny: [
+      'command(*)',
+      'read_file(*)',
+      'write_file(*)',
+      'read_url(*)',
+      'execute_url(*)',
+      'download_url(*)',
+    ],
+  },
+};
 
 export const antigravityCli = withChat({
   id: 'antigravity-cli',
@@ -23,29 +43,35 @@ export const antigravityCli = withChat({
     if (context.signal.aborted) throw new Error('Run cancelled.');
     const agentsDir = join(context.directory, '.agents');
     const mcpConfigPath = join(agentsDir, 'mcp_config.json');
+    const settingsPath = join(context.directory, `antigravity-settings-${randomUUID()}.json`);
     await mkdir(agentsDir, { recursive: true, mode: 0o700 });
     await writeFile(mcpConfigPath, JSON.stringify({ mcpServers: { pitchcrew: context.mcp } }), {
       encoding: 'utf8',
       mode: 0o600,
     });
+    await writeFile(settingsPath, JSON.stringify(sessionSettings), {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+    });
     const args = [
-      '-p',
+      '--input-format',
+      'stream-json',
       '--output-format',
       'stream-json',
-      '--input-format',
-      'text',
       '--disable-slash-commands',
-      '--mode',
-      'default',
+      '--settings',
+      settingsPath,
     ];
     if (context.role.model) args.push('--model', context.role.model);
     if (context.role.reasoning) args.push('--effort', context.role.reasoning);
+    const stdinPayload = `${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`;
     try {
       return await runCliText(
         'agy',
         args,
         context,
-        prompt,
+        stdinPayload,
         (event) => {
           if (event.event !== 'result') return null;
           const result = asRecord(event.result);
@@ -64,7 +90,10 @@ export const antigravityCli = withChat({
         },
       );
     } finally {
-      await rm(mcpConfigPath, { force: true }).catch(() => {});
+      await Promise.all([
+        rm(mcpConfigPath, { force: true }).catch(() => {}),
+        rm(settingsPath, { force: true }).catch(() => {}),
+      ]);
     }
   },
 });

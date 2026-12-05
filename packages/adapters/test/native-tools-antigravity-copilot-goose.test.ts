@@ -666,3 +666,14 @@ it("removes the runtime's secret values from a step's detail", () => {
     }),
   ]);
 });
+
+it('tracks active Antigravity calls past 256 without re-emitting start on repeated ACTIVE updates', () => {
+  const read = antigravityCliTools({ cwd });
+  for (let i = 1; i <= 260; i++)
+    expect(read(agyStep(i, 'ACTIVE', 'run_command', { CommandLine: `echo ${i}` }))).toHaveLength(1);
+  // A repeated ACTIVE update for the latest call must not emit a duplicate start.
+  expect(read(agyStep(260, 'ACTIVE', 'run_command', { CommandLine: 'echo 260' }))).toEqual([]);
+  expect(read(agyStep(260, 'DONE', 'run_command', { CommandLine: 'echo 260' }))).toEqual([
+    finish('260', false),
+  ]);
+});

@@ -1,6 +1,6 @@
 import type { ChatComposerProps } from '../types.ts';
 import { Button } from '@pitchcrew/design-system/button';
-import { runtimeLabels } from '@/lib/labels.ts';
+import { runtimeLabel } from '@/lib/labels.ts';
 import { reasoningLabels } from '@/lib/reasoning.ts';
 import { ChevronDown, Cpu } from 'lucide-react';
 import { RoleAvatar } from '@/components/RoleAvatar/index.tsx';
@@ -17,7 +17,7 @@ export const ComposerRuntime = ({
     .find((runtime) => runtime.id === role.runtime)
     ?.models?.find((item) => item.value === role.model)?.label;
   const label = [
-    model || role.model || runtimeLabels[role.runtime],
+    model || role.model || runtimeLabel(role.runtime),
     role.reasoning && reasoningLabels[role.reasoning],
   ]
     .filter(Boolean)
@@ -29,7 +29,7 @@ export const ComposerRuntime = ({
       size="sm"
       className="chat-composer-runtime"
       aria-label={`Conversation runtime${group ? ` for ${role.name}` : ''}: ${label}`}
-      title={`${group ? `${role.name}: ` : ''}${runtimeLabels[role.runtime]} · ${label}`}
+      title={`${group ? `${role.name}: ` : ''}${runtimeLabel(role.runtime)} · ${label}`}
       disabled={working}
       onClick={() => setDialog('runtime')}
     >
