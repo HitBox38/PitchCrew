@@ -2,9 +2,9 @@
 
 Rules for contributors and coding agents. If a change makes anything here false, update this file in the same change.
 
-New events use the current version (`currentEventVersion` in `packages/core/src/events.ts`). Every earlier version stays decodable; never rewrite or delete stored events.
+New events use the current version (`currentEventVersion` in `packages/core/src/events.ts`) on a blob-format board, and version 44 on an inline board (below). Every earlier version stays decodable. Never delete stored events or change their meaning; stored events change only through the versioned board migration below, which preserves meaning and keeps the previous file.
 
-Opening a board stamps SQLite's `user_version` with `currentEventVersion` before anything else is written. A build refuses a board stamped with a higher number before writing anything, even its journal mode, closing it unchanged and naming the newer board format, because it could not decode that build's events. Only builds with this check refuse; releases before it cannot; the side-by-side updater never rolls back across that point (see [App updates](app-updates.md#side-by-side-updates-on-windows)). Boards from builds without the stamp read 0 and are stamped on their next open.
+SQLite's `user_version` is the board's open-compatibility stamp: the newest event version that opened it. `classifyBoard` (`packages/board/src/board/format.ts`) reads it and the schema before anything is written, for both `prepareBoard` and `createBoardContext`. A build refuses a board stamped with a higher number before writing anything, even its journal mode, closing it unchanged and naming the newer board format, because it could not decode that build's events. Only builds with this check refuse; releases before it cannot; the side-by-side updater never rolls back across that point (see [App updates](app-updates.md#side-by-side-updates-on-windows)). Boards from builds without the stamp read 0. An open raises the stamp within the board's format (to 44 for an inline board, to `currentEventVersion` for a blob board) and never lowers it.
 
 The crew's `pitchcrew_get_history` reads an 8 KiB page of event IDs, actors, timestamps, messages and card states, newest first. Pass `nextCursor` as `beforeEventId` for older events. Pass an `eventId` from that card to read a historical field such as `data.feedback` or the full `message`. Long values use the same field paging as `pitchcrew_get_card`. The board retains each complete snapshot.
 
@@ -49,3 +49,52 @@ Every card, role, skill, skill proposal, run, approval, computer approval, messa
 Version 43 adds optional `runtimeLimit` metadata to runs and the `limit` queue pause kind with `limitRoleId` and `limitThreadId`. Versions 1-42 remain decodable; stored events are never rewritten.
 
 Version 44 records the job status when a Writer workflow follow-up is queued. Versions 1–43 remain decodable. Follow-ups without this status can still wait for review.
+
+Version 45 stores run `configuration.role` and `configuration.skills` and card `packet` and `formAssessments` once by content: the event holds `{"blob":"<sha256 of the JSON>"}` and the JSON lives in the `blobs` table (`digest`, `json`). Empty values stay inline. Run projections keep the skills marker; card projections and every other projection stay inline, so approval digests and SQL over projections are unchanged. Readers resolve markers before decoding (`decodeStoredEvent`, `resolveBlobs`, `runSkills`); a missing blob raises `BoardStorageError` naming the event and path. Versions 1–44 remain decodable.
+
+## Board formats
+
+| Format    | Stamp | Events written        | Sub-documents                                          |
+| --------- | ----- | --------------------- | ------------------------------------------------------ |
+| 0, inline | ≤ 44  | version 44            | inline in every event                                  |
+| 1, blobs  | ≥ 45  | `currentEventVersion` | run role/skills and card packet/assessments in `blobs` |
+
+A format-0 board stays fully usable: if its migration is skipped, the build writes inline version 44 events and older builds can still open it. Older builds cannot read a format-1 board, and no downgrade path exists.
+
+## Storage migration
+
+`prepareBoard` (`packages/board/src/board/migration.ts`) runs at daemon startup under the board lease (see [Background service](background-service.md#board-lease)), before the crew opens the board. It migrates a format-0 board to format 1 once:
+
+1. **Recovery** (writes nothing it cannot undo):
+
+   | Files found                                                                                      | Result                                                                                                          |
+   | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+   | no `pitchcrew.db`, no migration files                                                            | a new board                                                                                                     |
+   | no `pitchcrew.db` or an empty one, with `pitchcrew.db.migrating` or `pitchcrew.pre-migration.db` | `BoardRecoveryError` naming the files; nothing is created                                                       |
+   | a format-1 board                                                                                 | open it; a leftover candidate is logged, a stale attempt file removed                                           |
+   | a format-0 board                                                                                 | remove a leftover candidate and its journal, and a backup that is a hard link to the board itself, then migrate |
+   | a newer stamp                                                                                    | refused unchanged                                                                                               |
+
+2. **Decide.** Skip when this build recorded a failure (`migration-failure.json`), when two earlier attempts on this build stopped without finishing (`migration-attempt.json`), when free space is below the board plus its WAL, or when the schema holds an object the migration does not know.
+3. **Prepare.** Checkpoint the WAL (TRUNCATE) and switch the board to `journal_mode=DELETE`, so it has no sidecars. Record the source identity (bytes, mtime, last event id, event and entity counts).
+4. **Back up.** Move an older `pitchcrew.pre-migration.db` aside to `pitchcrew.pre-migration.<UTC stamp>[-n].db`, then hard-link the board to `pitchcrew.pre-migration.db`. A file system without hard links records a failure for this build.
+5. **Build** `pitchcrew.db.migrating`: events, entities, other tables and `sqlite_sequence` copied in keyset batches (250 rows or about 50 ms, yielding and collecting garbage between batches), the `board_migration` record, indexes and triggers.
+6. **Verify** before adoption: every event decodes to identical JSON and every projection matches (markers resolved), in lockstep; other tables and `sqlite_sequence` match by count and `EXCEPT` both ways; `quick_check` is ok.
+7. **Seal**: `journal_mode=DELETE`, `synchronous=FULL`, stamp 45, fsync.
+8. **Switch.** Re-check the board's identity and that it has no sidecars, then one replacing `rename` of the candidate over `pitchcrew.db` (retried for 5 s while Windows holds the file). The board path holds either the original or the verified candidate at every moment; the original is also at the backup link from step 4 on.
+
+Any failure before the switch removes the candidate and the backup link and leaves the original in place. Deterministic failures (a decode or verification mismatch, an unknown schema object, no hard links, two unfinished attempts) are recorded against the build in `migration-failure.json` and retried only by another build. Transient ones (disk space, I/O, locks, a stop) retry at the next launch. Startup then continues on the inline board and reports `Storage update skipped: <reason>. Pitchcrew will retry at the next launch` (or `after the next update`).
+
+The first open of the migrated board sets the record's `adoptedAt`. The `board_migration` row holds `migrationId`, the source identity, `targetBytes`, `verifiedAt`, `adoptedAt`, `noticeShownAt` and `backupDeletedAt`.
+
+### Backup retention
+
+After startup is ready, `retainMigrationBackup` deletes `pitchcrew.pre-migration.db` only when the board is format 1, the record was adopted at least 14 days ago and has no `backupDeletedAt`, and the backup's bytes, mtime, last event id and event count equal the record's source identity (opened read-only). It unlinks the backup first, then sets `backupDeletedAt`. On any mismatch it keeps the backup and logs once. Files moved aside in step 4 are never deleted automatically.
+
+### Restoring the backup
+
+1. Quit the app and stop the background service (`bun run service stop`, or Settings).
+2. Move `pitchcrew.db`, `pitchcrew.db-wal` and `pitchcrew.db-shm` aside together.
+3. Copy `pitchcrew.pre-migration.db` to `pitchcrew.db`, then start.
+
+Everything recorded since the migration is lost, including submission outcomes and approval decisions, so check recent applications before letting agents retry anything. The restored board is format 0 and migrates again at the next start. Only a build that reads format 1 can open a migrated board; restoring the backup is the only way back for an older build.
