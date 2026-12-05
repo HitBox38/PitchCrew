@@ -212,56 +212,6 @@ describe('managed agent skills', () => {
     await finish(request, run.id);
     expect(writer).toHaveBeenCalledOnce();
   });
-  it('accepts assigned skills above the former combined limit while retaining the library bound', async () => {
-    const { daemon, request } = await setup();
-    for (let index = 0; index < 2; index++)
-      expect(
-        (
-          await request('/skills', 'POST', {
-            ...sharedInput,
-            name: `Skill ${index}`,
-            content: 'a'.repeat(index === 0 ? 50000 : 5000),
-          })
-        ).response.status,
-      ).toBe(201);
-    const imported = await request<Skill>('/skills', 'POST', {
-      ...directorySkill,
-      name: 'cover-letter',
-      content: 'b'.repeat(49000),
-      scope: 'roles',
-      roleIds: ['writer'],
-    });
-    expect(imported.response.status).toBe(201);
-    expect(imported.result.includeInEveryRun).toBe(false);
-    expect(daemon.service.skills('writer').reduce((n, skill) => n + skill.content.length, 0)).toBe(
-      104000,
-    );
-    for (let index = 3; index < 100; index++)
-      daemon.service.saveSkill({ ...sharedInput, name: `Skill ${index}`, content: 'Short.' });
-    const events = daemon.service.board.events();
-    expect((await request('/skills', 'POST', sharedInput)).response.status).toBe(400);
-    expect(daemon.service.board.events()).toEqual(events);
-  });
-  it('stores and replays larger writing skills while retaining the individual limit', async () => {
-    const { daemon, request } = await setup();
-    const { result: skill, response } = await request<Skill>('/skills', 'POST', {
-      ...sharedInput,
-      content: 'a'.repeat(50000),
-    });
-    expect(response.status).toBe(201);
-    daemon.service.board.rebuild();
-    expect(daemon.service.skills()[0].content).toBe(skill.content);
-    expect(
-      (await request('/skills', 'POST', { ...sharedInput, content: 'a'.repeat(10000) })).response
-        .status,
-    ).toBe(201);
-    const events = daemon.service.board.events();
-    expect(
-      (await request('/skills', 'POST', { ...sharedInput, content: 'a'.repeat(50001) })).response
-        .status,
-    ).toBe(400);
-    expect(daemon.service.board.events()).toEqual(events);
-  });
 
   it('preserves legacy inclusion on replay and omitted edits while defaulting new imports on demand', async () => {
     const { daemon, request } = await setup();

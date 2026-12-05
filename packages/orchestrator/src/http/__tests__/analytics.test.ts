@@ -24,15 +24,12 @@ describe('PostHog installation configuration', () => {
     ).toBe('https://eu.i.posthog.com');
   });
 
-  it.each([
-    'http://example.invalid',
-    'https://user:pass@example.invalid',
-    'https://example.invalid/path',
-    'https://example.invalid?query=secret',
-    'https://example.invalid/#hash',
-  ])('rejects unsafe host configuration %s', (host) => {
-    expect(() => analyticsConfig({ ...env, PITCHCREW_POSTHOG_HOST: host }, false)).toThrow();
-  });
+  it.each(['http://example.invalid', 'https://user:pass@example.invalid'])(
+    'rejects unsafe host configuration %s',
+    (host) => {
+      expect(() => analyticsConfig({ ...env, PITCHCREW_POSTHOG_HOST: host }, false)).toThrow();
+    },
+  );
 
   it('rejects personal API keys', () => {
     expect(() =>

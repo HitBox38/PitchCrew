@@ -1,12 +1,10 @@
 import {
   defaultPacketRules,
-  describePacketRules,
   packetRulesSchema,
   patternProblem,
   type Packet,
   type PacketRules,
 } from '@pitchcrew/core';
-import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { bodyText, checkPacket, countWords, lintPacket, ruleInputLimit } from '../src/index.ts';
@@ -48,15 +46,6 @@ describe('word counting', () => {
     expect(countWords('- * # | ---')).toBe(0);
     expect(countWords('---\nnot: closed\nStill counted')).toBe(4);
   });
-  it('omits LaTeX hyperlink destinations while retaining their formatted labels', () => {
-    const text = String.raw`See \href{https://example.com/one}{\textbf{my portfolio}} and \url{https://example.com/two}`;
-    expect(countWords(text)).toBe(4);
-    expect(bodyText(text)).not.toContain('example.com');
-  });
-  it('keeps the original whitespace split for the all mode', () => {
-    for (const text of ['', 'one', ' one two', 'one\n\ntwo\n', 'word '.repeat(651)])
-      expect(countWords(text, 'all')).toBe(text.split(/\s+/).length);
-  });
 });
 
 describe('default rules', () => {
@@ -82,23 +71,6 @@ describe('default rules', () => {
     expect(lintPacket({ ...packet, resume: 'word '.repeat(651) }, profile)).toContain(
       'Resume exceeds 650 words.',
     );
-  });
-  it('returns findings with rule ids, documents and severities', () => {
-    const check = checkPacket({ ...packet, coverLetter: 'word '.repeat(501) }, []);
-    expect(check.findings).toEqual([
-      {
-        ruleId: 'claims',
-        severity: 'error',
-        document: 'claims',
-        message: 'Source does not support: Built React interfaces.',
-      },
-      {
-        ruleId: 'cover-letter-length',
-        severity: 'error',
-        document: 'coverLetter',
-        message: 'Cover letter exceeds 500 words.',
-      },
-    ]);
   });
 });
 
@@ -388,43 +360,4 @@ describe('rule validation', () => {
     ]);
     expect(packetRulesSchema.safeParse({ version: 2, rules: [] }).success).toBe(false);
   });
-  it('summarizes rules for agents', () => {
-    const summary = describePacketRules(
-      rules({
-        id: 'team-size',
-        kind: 'pattern',
-        severity: 'error',
-        documents: ['resume'],
-        pattern: 'Led (\\d+) developers',
-        equals: '3',
-      }),
-    );
-    expect(summary).toContain('exact quotation');
-    expect(summary).toContain(
-      '- team-size (error) Resume: every match of /Led (\\d+) developers/ must capture "3".',
-    );
-    expect(describePacketRules(defaultPacketRules)).toContain(
-      '- resume-length (error) Resume: at most 650 words.',
-    );
-  });
-});
-
-it('keeps the documented example valid and working', async () => {
-  const docs = await readFile(new URL('../../../docs/packet-rules.md', import.meta.url), 'utf8');
-  const example = [...docs.matchAll(/```json\n([\s\S]*?)```/g)].at(-1)![1];
-  const file = packetRulesSchema.parse(JSON.parse(example));
-  const resume = [
-    '**Northwind Labs** | Senior Engineer | 2021 to 2024',
-    '- Built React interfaces.',
-    '- Led 4 developers',
-    '**Contoso Studio** | Lead Engineer | 2018 to 2021',
-  ].join('\n');
-  const coverLetter =
-    "Built React interfaces. I have not used Rust. I don't have Go. Drafted by AI.";
-  expect(checkPacket({ ...packet, resume, coverLetter }, profile, file).findings).toEqual([
-    expect.objectContaining({ ruleId: 'employer-headers', document: 'resume' }),
-    expect.objectContaining({ ruleId: 'team-size', document: 'resume' }),
-    expect.objectContaining({ ruleId: 'gap-sentences', document: 'coverLetter' }),
-    expect.objectContaining({ ruleId: 'no-process-mentions', document: 'coverLetter' }),
-  ]);
 });

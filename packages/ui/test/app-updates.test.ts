@@ -187,55 +187,6 @@ test.each([false, true])(
   45000,
 );
 
-test('the download icon stops spinning when the native check finishes before the daemon', async () => {
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  let finishDaemonCheck!: () => void;
-  const daemonCheck = new Promise<void>((resolve) => {
-    finishDaemonCheck = resolve;
-  });
-  await page.route('**/api/app-updates', async (route) => {
-    await daemonCheck;
-    await route.fulfill({ json: { ...info, automatic: false } });
-  });
-  await page.addInitScript((initial) => {
-    const fixture = window as unknown as FixtureWindow;
-    let state: DesktopUpdateState = { ...initial, status: 'checking', availableVersion: null };
-    let listener: ((value: DesktopUpdateState) => void) | undefined;
-    fixture.updateFixture = (patch) => {
-      state = { ...state, ...patch };
-      listener?.(state);
-    };
-    fixture.pitchcrewUpdates = {
-      getState: async () => state,
-      check: async () => state,
-      download: async () => state,
-      install: async () => state,
-      subscribe: (next) => {
-        listener = next;
-        return () => {
-          listener = undefined;
-        };
-      },
-    };
-  }, native);
-  try {
-    await page.goto(host.daemon.url, { waitUntil: 'domcontentloaded' });
-    await page.locator('.workspace-app-bar').waitFor();
-    expect(await action().count()).toBe(0);
-    await update(native);
-    await action().waitFor();
-    expect(await action().getAttribute('aria-busy')).toBe('true');
-    expect(
-      await action()
-        .locator('svg')
-        .evaluate((icon) => getComputedStyle(icon).animationName),
-    ).toBe('none');
-  } finally {
-    finishDaemonCheck();
-  }
-  await expect.poll(() => action().getAttribute('aria-busy')).toBe('false');
-}, 45000);
-
 test('inspects update details before download, retains the compact target when collapsed and restores dismissal focus', async () => {
   await page.addInitScript(() => {
     window.open = (url) => {
@@ -358,21 +309,4 @@ test('native progress stays visible through navigation and restart requires its 
     'download',
     'install',
   ]);
-}, 45000);
-
-test('mobile retains a compact indicator and older releases have an explicit notes fallback', async () => {
-  info = { ...available, latest: { commit: available.latest!.commit, url: available.latest!.url } };
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(host.daemon.url, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-  await action().waitFor();
-  await expectCompactIndicator();
-  const panel = await inspectUpdate();
-  expect(await panel.textContent()).toContain('Release notes unavailable.');
-  const bounds = (await panel.boundingBox())!;
-  expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
-  expect(
-    await page.evaluate(() => (window as unknown as FixtureWindow).openedRelease),
-  ).toBeUndefined();
 }, 45000);

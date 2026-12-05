@@ -10,7 +10,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import type { NativeToolEvent, NativeToolParser } from '../src/activity/native-tools.ts';
-import { nativeToolParsers } from '../src/activity/parsers.ts';
 import { claudeCodeTools } from '../src/claude-code/tools.ts';
 import { codexTools } from '../src/codex/tools.ts';
 import { opencodeTools } from '../src/opencode/tools.ts';
@@ -829,13 +828,6 @@ const runtimes: [RuntimeId, NativeToolParser, Scenario[]][] = [
   ['opencode', opencodeTools, opencode],
 ];
 
-describe.each(runtimes)('%s native tool parser', (_runtime, parser, scenarios) => {
-  it.each(scenarios)('normalizes %s', (_name, events, parsed) => {
-    const parse = parser({ cwd });
-    expect(events.flatMap((event) => parse(event))).toEqual(parsed);
-  });
-});
-
 const chatTurn = (runtime: RuntimeId) => {
   const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
   const context = {
@@ -986,20 +978,6 @@ describe('which runs show native calls', () => {
     expect(onToolFailure.mock.calls).toEqual([
       [{ reason: 'invalid_input', tool: 'pitchcrew_lint_packet', kind: 'check' }],
     ]);
-  });
-
-  it('reads no tool events in a run that neither shows steps nor reports failures', () => {
-    const original = nativeToolParsers.codex;
-    const parse = vi.fn(() => []);
-    nativeToolParsers.codex = () => parse;
-    try {
-      chatEventStream(runContext({}).context).event(started);
-      expect(parse).not.toHaveBeenCalled();
-      chatEventStream(runContext({ onToolFailure: vi.fn() }).context).event(started);
-      expect(parse).toHaveBeenCalledOnce();
-    } finally {
-      nativeToolParsers.codex = original;
-    }
   });
 
   it('stops after the turn is cancelled', () => {

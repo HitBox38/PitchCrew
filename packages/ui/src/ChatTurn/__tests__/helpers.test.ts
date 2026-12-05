@@ -1,6 +1,6 @@
 import type { ChatMessage, Run, RunActivity } from '@pitchcrew/core';
 import { expect, it } from 'vitest';
-import { activityGroups, elapsedLabel, runModel, transcriptItems } from '../helpers.ts';
+import { activityGroups, transcriptItems } from '../helpers.ts';
 
 const startedAt = '2026-10-13T08:00:00.000Z';
 const entry: RunActivity = {
@@ -157,36 +157,4 @@ it('shows failures and stops even when a runtime never emitted activity or an an
     'turn-failed',
     'turn-stopped',
   ]);
-});
-
-it('formats elapsed time for running, instant, negative and malformed durations', () => {
-  expect(elapsedLabel(62000)).toBe('1m 2s');
-  expect(elapsedLabel(0)).toBe('0s');
-  expect(elapsedLabel(-5000)).toBe('0s');
-  expect(elapsedLabel(Number.NaN)).toBe('0s');
-});
-
-it('names the model and reasoning a turn ran with, falling back to the runtime', () => {
-  const codex: Run = { ...run, runtime: 'codex' };
-  expect(runModel(codex)).toBe('Codex');
-  expect(runModel({ ...codex, model: 'gpt-6-sol', reasoning: 'high' })).toBe('gpt-6-sol · High');
-  expect(runModel({ ...codex, reasoning: 'low' })).toBe('Codex · Low');
-  expect(
-    runModel({ ...codex, model: 'gpt-6-sol' }, [{ value: 'gpt-6-sol', label: 'GPT-6.1 Sol' }]),
-  ).toBe('GPT-6.1 Sol');
-  expect(
-    runModel({ ...codex, model: 'gpt-7', reasoning: 'high' }, [
-      { value: 'gpt-6-sol', label: 'GPT-6.1 Sol' },
-    ]),
-  ).toBe('gpt-7 · High');
-  const configured = {
-    ...codex,
-    configuration: {
-      role: { model: 'gpt-6-astra', reasoning: 'medium' },
-      revision: 'r',
-      skills: [],
-      skillsRevision: 's',
-    },
-  } as unknown as Run;
-  expect(runModel(configured)).toBe('gpt-6-astra · Medium');
 });

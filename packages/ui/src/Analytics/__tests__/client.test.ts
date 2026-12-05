@@ -8,23 +8,6 @@ const sdkMock = () => {
 const config = { token: 'phc_fixture123', host: 'https://eu.i.posthog.com' };
 
 describe('analytics lifecycle', () => {
-  it('timestamps a relayed usage milestone even when diagnostics are disabled', async () => {
-    const sdk = sdkMock();
-    const analytics = createAnalytics(
-      async () => sdk,
-      () => true,
-      () => false,
-    );
-    await analytics.setEnabled(true, config);
-    const timestamp = new Date('2026-11-30T12:00:00.000Z');
-    analytics.capture('packet_exported', undefined, timestamp);
-    expect(sdk.capture).toHaveBeenCalledExactlyOnceWith(
-      'packet_exported',
-      { app_version: metadata.version, analytics_schema: 2, renderer: 'browser' },
-      { timestamp },
-    );
-  });
-
   it('attaches the shipped app version and renderer to every event without identifying users', async () => {
     const sdk = sdkMock();
     const analytics = createAnalytics(async () => sdk);

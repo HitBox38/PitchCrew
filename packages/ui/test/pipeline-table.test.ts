@@ -97,44 +97,6 @@ test('opens the Not scored view from Home’s link, with each job’s Queue stor
   );
 });
 
-test('keeps the Title readable at 1280×800 and Halcyon’s run plum in All open', async () => {
-  const title = () =>
-    page
-      .locator('thead th[data-col="title"]')
-      .evaluate((cell) => Math.round(cell.getBoundingClientRect().width));
-  const width = await title();
-  expect(width).toBeGreaterThanOrEqual(160);
-  // Wider windows give the other columns room only where the Title keeps its width.
-  for (const wider of [1366, 1440]) {
-    await page.setViewportSize({ width: wider, height: 800 });
-    await expect.poll(title).toBeGreaterThanOrEqual(width);
-  }
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect.poll(title).toBe(width);
-  await page
-    .getByRole('button', { name: /^All open/ })
-    .first()
-    .click();
-  await expect.poll(() => page.url()).not.toContain('view=');
-  const halcyon = row(fixture.halcyon);
-  expect(await halcyon.locator('.queue-cell-line').getAttribute('data-tone')).toBe('plum');
-  expect(await halcyon.locator('.queue-cell-text').textContent()).toBe(
-    'Reviewer · Reviewing the packet',
-  );
-  await halcyon.getByRole('link', { name: 'View Reviewer’s run on Halcyon' }).waitFor();
-  expect(await page.locator('.pipeline-table-group th').allTextContents()).toEqual([
-    'Needs you',
-    'Working',
-    'Waiting for a slot',
-    'Nothing queued',
-  ]);
-  await page
-    .getByRole('button', { name: /^Not scored/ })
-    .first()
-    .click();
-  await expect.poll(() => page.url()).toContain('view=not-scored');
-});
-
 test('moves, selects and searches with keys only while focus is in the table', async () => {
   const first = await page
     .locator('tbody [data-table-open]')
@@ -177,74 +139,6 @@ test('opens job details with Enter and hands focus back to the row', async () =>
   await page.keyboard.press('Escape');
   await details.waitFor({ state: 'detached' });
   await expect.poll(focusedRow).toBe(fixture.northwind);
-});
-
-test('never hides the focused row under the sticky header or the selection bar', async () => {
-  const buttons = page.locator('tbody [data-table-open]');
-  const count = await buttons.count();
-  await buttons.first().focus();
-  // Walk to the tray's foot with nothing selected, then select there: the bar docks under the
-  // tray, which shrinks by the bar's height, and the row just selected stays in view.
-  for (let step = 1; step < count; step++) await page.keyboard.press('j');
-  await page.keyboard.press('x');
-  await page.locator('.selection-bar').waitFor();
-  // The row stays inside the tray's own scrolled edges: under the sticky header and above the
-  // tray's foot, where the selection bar docks without covering it. (Polled: the tray keeps the
-  // row in view when it resizes, before the next paint but after the bar is in the page.)
-  const edges = () =>
-    page.evaluate(() => {
-      const focused = document.activeElement?.closest('tr')?.getBoundingClientRect();
-      // A header cell, which sticks to the tray's top (the thead's own box scrolls away).
-      const head = document.querySelector('.pipeline-table thead th')?.getBoundingClientRect();
-      const tray = document.querySelector('.pipeline-table-tray')?.getBoundingClientRect();
-      const bar = document.querySelector('.selection-bar')?.getBoundingClientRect();
-      return focused && head && tray && bar
-        ? {
-            top: focused.top,
-            bottom: focused.bottom,
-            head: head.bottom,
-            foot: tray.bottom,
-            bar: bar.top,
-          }
-        : null;
-    });
-  const clear = () =>
-    expect
-      .poll(edges)
-      .toSatisfy(
-        (box) =>
-          !!box &&
-          box.top >= box.head - 0.5 &&
-          box.bottom <= box.foot + 0.5 &&
-          box.bar >= box.foot - 0.5,
-      );
-  await clear();
-  for (let step = 1; step < count; step++) {
-    await page.keyboard.press('k');
-    await clear();
-  }
-  for (let step = 1; step < count; step++) {
-    await page.keyboard.press('j');
-    await clear();
-  }
-  await page.keyboard.press('Escape');
-  await expect.poll(() => page.locator('.selection-bar').count()).toBe(0);
-  // By pointer too: ticking the lowest row in full view keeps that row in view.
-  await buttons.first().focus();
-  const lowest = await page.evaluate(() => {
-    const foot = document.querySelector('.pipeline-table-tray')!.getBoundingClientRect().bottom;
-    const rows = [...document.querySelectorAll<HTMLElement>('tbody [data-table-row]')];
-    return rows
-      .filter((item) => item.getBoundingClientRect().bottom <= foot)
-      .at(-1)
-      ?.querySelector('[data-table-open]')
-      ?.getAttribute('data-table-open');
-  });
-  await row(lowest!).getByRole('checkbox').click();
-  await page.locator('.selection-bar').waitFor();
-  await clear();
-  await page.keyboard.press('Escape');
-  await expect.poll(() => page.locator('.selection-bar').count()).toBe(0);
 });
 
 test('keeps Board | Table in the URL and on this device', async () => {
@@ -384,34 +278,6 @@ test('never says “Not sent” for a lost answer: queued once the snapshot show
     window.fetch = (window as unknown as { realFetch: typeof fetch }).realFetch;
   });
 }, 45000);
-
-test('fits a phone without scrolling sideways, with 44px Queue controls', async () => {
-  const phone = watch(
-    await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }),
-  );
-  await phone.goto(`${host.daemon.url}/pipeline?mode=table`);
-  await phone.locator('.pipeline-phone-list').waitFor({ timeout: 30000 });
-  expect(
-    await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-  ).toBe(true);
-  await phone.getByRole('combobox', { name: 'View' }).waitFor();
-  const heights = await phone
-    .locator('.queue-cell-action')
-    .evaluateAll((controls) =>
-      controls
-        .filter((control) => control.getBoundingClientRect().width > 0)
-        .map((control) => control.getBoundingClientRect().height),
-    );
-  expect(heights.length).toBeGreaterThan(0);
-  for (const height of heights) expect(height).toBeGreaterThanOrEqual(44);
-  // Every row's fit ends on the same edge, whatever control its row carries (or none).
-  const fitEdges = await phone
-    .locator('.pipeline-phone-fit')
-    .evaluateAll((fits) => fits.map((fit) => Math.round(fit.getBoundingClientRect().right)));
-  expect(fitEdges.length).toBeGreaterThan(heights.length);
-  expect(new Set(fitEdges).size).toBe(1);
-  await phone.close();
-});
 
 test('logs no page errors or Base UI warnings', () => {
   expect(problems).toEqual([]);

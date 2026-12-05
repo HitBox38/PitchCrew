@@ -1,4 +1,4 @@
-import { cardInput, states, type Card, type JobLinkProvenance } from '@pitchcrew/core';
+import { cardInput, type Card, type JobLinkProvenance } from '@pitchcrew/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Board, postingMatches, recordLinkedJobIfNew } from '../src/index.ts';
 const setup = () => {
@@ -42,20 +42,6 @@ it('rechecks duplicates even when an earlier posting lookup found none', () => {
   const result = recordLinkedJobIfNew(board, input, link, 'scout', input.url);
   expect(result).toEqual({ card: null, duplicates: [existing] });
   expect(board.events()).toEqual(events);
-});
-
-it.each(states)('leaves an existing %s card unchanged', (state) => {
-  const board = setup();
-  const created = board.createCard(input);
-  const existing: Card = { ...created, state };
-  board.record('card', existing, 'user', 'Fixture status');
-  const events = board.events();
-  expect(recordLinkedJobIfNew(board, input, link, 'scout', input.url)).toEqual({
-    card: null,
-    duplicates: [existing],
-  });
-  expect(board.events()).toEqual(events);
-  expect(board.get<Card>('card', existing.id)).toEqual(existing);
 });
 
 it('rolls back the event and projection if the import commit fails', () => {

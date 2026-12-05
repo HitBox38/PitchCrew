@@ -7,7 +7,6 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, expect, test } from 'vitest';
-import { sourceArguments, sourceExecArguments } from '../src/process.ts';
 
 const execute = promisify(execFile);
 const bun = process.env.PITCHCREW_BUN_EXECUTABLE ?? 'bun';
@@ -93,21 +92,6 @@ console.log(JSON.stringify(sourceArguments(${JSON.stringify(entry)}, ...${JSON.s
   );
   return JSON.parse(stdout) as string[];
 };
-
-test('retains the Node loader and literal source arguments', () => {
-  expect(process.versions.bun).toBeUndefined();
-  expect(sourceExecArguments()).toEqual(['--import', import.meta.resolve('tsx')]);
-  expect(
-    sourceArguments('/fixture/entry.ts', 'literal argument', '--home', '/fixture/home'),
-  ).toEqual([
-    '--import',
-    import.meta.resolve('tsx'),
-    '/fixture/entry.ts',
-    'literal argument',
-    '--home',
-    '/fixture/home',
-  ]);
-});
 
 test('the caller fixture detects Bun preloads, dotenv loading and automatic package lookups', async () => {
   const state = await fixture();

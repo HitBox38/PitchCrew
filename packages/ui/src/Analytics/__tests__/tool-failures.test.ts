@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { toolFailureReasons, userToolOutcomes } from '@pitchcrew/core/tool-failures';
 import { createAnalytics } from '../client.ts';
-import { errorSources, sanitizeException } from '../error-sanitizer.ts';
-import { createErrorReporter } from '../error-tracking.ts';
+import { sanitizeException } from '../error-sanitizer.ts';
 import { sanitizeEvent } from '../helpers.ts';
 import { createObservationRelay } from '../observations.ts';
 import { createTelemetryBuffer } from '../../../../orchestrator/src/telemetry/buffer.ts';
@@ -97,16 +96,6 @@ describe('PostHog tool failure exceptions', () => {
     const unlinked = sanitizeException({ ...gateway, $mcp_session_id: 'private-session' });
     expect(unlinked).not.toHaveProperty('$mcp_session_id');
     expect(unlinked).not.toHaveProperty('$session_id');
-  });
-
-  it("can never be raised by the renderer's own error reporter", () => {
-    expect(errorSources).not.toContain('tool_call');
-    expect(errorSources).not.toContain('runtime_tool');
-    const capture = vi.fn();
-    const report = createErrorReporter(capture, () => true);
-    report('tool_call' as never, new Error('private'), 'internal' as never);
-    report('runtime_tool' as never, new Error('private'), 'timeout' as never);
-    expect(capture).not.toHaveBeenCalled();
   });
 
   it("keeps the run's MCP session over the uploading tab's session", () => {

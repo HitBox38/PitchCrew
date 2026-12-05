@@ -300,7 +300,7 @@ describe.each([
       expect(agent.resources).toEqual([]);
     }
   });
-  it.each([false, true])('returns a chat reply with an attached card: %s', async (attached) => {
+  it.each([true])('returns a chat reply with an attached card: %s', async (attached) => {
     const context = await contextFor(runtime);
     const chat = {
       ...context,

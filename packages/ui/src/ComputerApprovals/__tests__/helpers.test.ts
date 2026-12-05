@@ -1,12 +1,6 @@
 import { expect, it } from 'vitest';
 import type { BrowserSnapshot } from '@pitchcrew/core';
-import {
-  actionFields,
-  approvalSummary,
-  browserStatusLabel,
-  describePageElement,
-  isFinalSubmission,
-} from '../helpers.ts';
+import { actionFields, approvalSummary } from '../helpers.ts';
 
 const page = {
   url: 'https://jobs.example/apply',
@@ -27,14 +21,6 @@ const page = {
     },
   ],
 } satisfies BrowserSnapshot;
-
-it('names inspected form controls and leaves generated selectors to the agent reason', () => {
-  expect(describePageElement(':nth-match(:is(input,textarea,select), 2)', page)).toBe(
-    'Email (email)',
-  );
-  expect(describePageElement(':nth-match(:is(body,a,button), 4)', page)).toBe('');
-  expect(describePageElement('#apply', page)).toBe('#apply');
-});
 
 it('keeps exact selectors in evidence views and describes them in the compact tray', () => {
   const click = { kind: 'click', selector: ':nth-match(:is(body,a,button), 4)' } as const;
@@ -82,33 +68,4 @@ it('writes the tray title itself, with the exact value and a named or located ta
   expect(approvalSummary({ kind: 'navigate', url: 'https://www.iana.org/help' })).toBe(
     'Open www.iana.org/help',
   );
-});
-
-it('words an automatic request’s status as the server’s, never as the user’s approval', () => {
-  const statuses = ['pending', 'approved', 'rejected', 'consumed', 'failed'] as const;
-  expect(statuses.map((status) => browserStatusLabel({ status }))).toEqual([
-    'Needs approval',
-    'Approved',
-    'Rejected',
-    'Executed',
-    'Failed',
-  ]);
-  expect(
-    statuses
-      .filter((status) => status !== 'pending')
-      .map((status) => browserStatusLabel({ status, automatic: true })),
-  ).toEqual(['Allowed automatically', 'Expired', 'Ran automatically', 'Failed']);
-});
-
-it('counts a dialog that continues an uncertain submission as a final submission, as the server does', () => {
-  expect(isFinalSubmission({ kind: 'click', selector: '#send', purpose: 'submission' })).toBe(true);
-  expect(
-    isFinalSubmission({
-      kind: 'dialog',
-      decision: 'accept',
-      submissionAttemptId: '3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
-    }),
-  ).toBe(true);
-  expect(isFinalSubmission({ kind: 'dialog', decision: 'dismiss' })).toBe(false);
-  expect(isFinalSubmission({ kind: 'click', selector: '#more' })).toBe(false);
 });

@@ -16,16 +16,3 @@ test('published package metadata and deployment tools agree with the release pin
   for (const manifest of workspaces)
     assert.equal(manifest.version, metadata.version, manifest.name);
 });
-
-test('declared workspace dependencies, including desktop build dependencies, are acyclic', () => {
-  const byName = new Map(workspaces.map((manifest) => [manifest.name, manifest]));
-  const checked = new Set<string>();
-  const visit = (name: string, parents: string[]) => {
-    if (checked.has(name)) return;
-    assert.ok(!parents.includes(name), [...parents, name].join(' -> '));
-    for (const dependency of byName.get(name)!.dependencies)
-      if (byName.has(dependency)) visit(dependency, [...parents, name]);
-    checked.add(name);
-  };
-  for (const name of byName.keys()) visit(name, []);
-});

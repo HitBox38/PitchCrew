@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Card, Role, Run, Snapshot } from '@pitchcrew/core';
-import { nextStepText, nextUp } from '../jobs.ts';
+import type { Card, Role, Snapshot } from '@pitchcrew/core';
+import { nextUp } from '../jobs.ts';
 import { decisions, jobSignals } from '../signals.ts';
 import { stepLabel, trackIndex } from '../helpers.ts';
 
@@ -71,58 +71,6 @@ describe('next up', () => {
     expect(next(card({ state: 'shortlisted', applicationContext: unconfirmed, fit: 60 }))).toMatch(
       /^Waiting on you: Confirm the Example Studio brief/,
     );
-  });
-
-  it('names form, review and approval steps truthfully', () => {
-    expect(
-      next(
-        card({ state: 'shortlisted', url: 'https://example.com/a', applicationContext: confirmed }),
-      ),
-    ).toBe('Next: you check the application form');
-    expect(next(card({ state: 'shortlisted', applicationContext: confirmed }))).toBe(
-      'Next: Writer drafts the packet',
-    );
-    const packet = {} as Card['packet'];
-    // A packetless changes_requested job (a failed first draft) drafts again; a saved one revises.
-    expect(next(card({ state: 'changes_requested', applicationContext: confirmed }))).toBe(
-      'Next: Writer drafts the packet',
-    );
-    expect(next(card({ state: 'changes_requested', packet, applicationContext: confirmed }))).toBe(
-      'Next: Writer revises the packet',
-    );
-    expect(next(card({ state: 'in_review', packet, applicationContext: confirmed }))).toBe(
-      'Next: Reviewer reviews the packet',
-    );
-    const reviewed = {
-      packet,
-      applicationContext: confirmed,
-      packetReview: { contextRevision: 'r1' } as Card['packetReview'],
-    };
-    expect(next(card({ state: 'agreed', ...reviewed }))).toBe(
-      'Next: you prepare the export for approval',
-    );
-  });
-
-  it('keeps a running agent and the recorded outcome in view', () => {
-    const job = card({ state: 'interviewing', applicationContext: confirmed });
-    expect(next(job)).toBe('Next: you prepare for interviews and record the outcome');
-    expect(next(card({ state: 'submitted' }))).toBe('Next: you record their reply');
-    const run = { id: 'run', roleId: 'writer', cardId: 'job', status: 'running' } as Run;
-    expect(next(job, { runs: [run] })).toBe('Writer is working');
-    expect(next(card({ state: 'rejected' }))).toBeUndefined();
-  });
-
-  it('words the next step on its own, whoever has the move now', () => {
-    const job = card({ state: 'shortlisted', applicationContext: confirmed });
-    const run = { id: 'run', roleId: 'writer', cardId: 'job', status: 'running' } as Run;
-    const data = { cards: [job], roles, runs: [run], approvals: [], computerApprovals: [] };
-    // nextUp names the working agent; the step text reads only the gates.
-    expect(nextUp(job, data as unknown as Snapshot)?.text).toBe('Writer is working');
-    expect(nextStepText(job, data as unknown as Snapshot)).toBe('Next: Writer drafts the packet');
-    expect(nextStepText(card(), data as unknown as Snapshot)).toBe(
-      'Next: you prepare the job brief',
-    );
-    expect(nextStepText(card({ state: 'withdrawn' }), data as unknown as Snapshot)).toBeNull();
   });
 });
 

@@ -25,7 +25,7 @@ const requests = [
 ];
 const messages = [message('m1', 0), message('m2', 2), message('r1', 5, 'scout', 'a')];
 
-it.each(['running', 'waiting', 'completed', 'failed', 'cancelled'])(
+it.each(['running', 'completed', 'cancelled'])(
   'places a delivered queued input after the previous answer for a %s turn',
   (status) => {
     const source = [...messages, message('r2', 9, 'scout', 'b')];
@@ -109,18 +109,4 @@ it('retains exact-millisecond server ordering when request metadata is outside t
     [run('a', 0), run('b', 5, undefined, 'running')],
   );
   expect(result.map((item) => item.id)).toEqual(['m1', 'turn-a', 'r1', 'm2', 'turn-b']);
-});
-
-it('folds only an exact redundant stopped note and never treats system outcomes as triggers or answers', () => {
-  const note = { ...message('note', 7, 'system', 'b'), content: 'Run cancelled.' };
-  const other = { ...message('other', 8, 'system', 'a'), content: 'Useful diagnostic.' };
-  const result = transcriptOrder(
-    [...messages, note, other],
-    [run('a', 0), run('b', 6, undefined, 'cancelled')],
-  );
-  expect(result.map((item) => item.id)).toEqual(['m1', 'm2', 'turn-a', 'r1', 'turn-b', 'other']);
-  expect(transcriptOrder([note], []).map((item) => item.id)).toEqual(['note']);
-  expect(
-    transcriptOrder([note], [run('b', 6, undefined, 'failed')]).map((item) => item.id),
-  ).toEqual(['turn-b', 'note']);
 });

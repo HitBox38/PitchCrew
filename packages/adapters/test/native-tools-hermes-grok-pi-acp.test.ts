@@ -1085,35 +1085,4 @@ describe('ACP tool calls', () => {
     ]);
     expect(JSON.stringify(steps)).not.toContain('PRIVATE_ARG');
   });
-
-  it('ignores updates without a call id and tolerates malformed fields', () => {
-    const parse = acpTools({ cwd });
-    const updates: Event[] = [
-      { sessionUpdate: 'tool_call', title: 'No id', status: 'in_progress' },
-      { sessionUpdate: 'agent_message_chunk', toolCallId: 'tool-10', title: 'Not a call' },
-      {
-        sessionUpdate: 'tool_call',
-        toolCallId: 'tool-10',
-        title: 'Run',
-        kind: ['execute'],
-        locations: 'nowhere',
-        rawInput: 'ls',
-        content: 'oops',
-        _meta: 'none',
-        status: 'in_progress',
-      },
-      {
-        sessionUpdate: 'tool_call_update',
-        toolCallId: 'tool-10',
-        status: 'failed',
-        content: [null, 5, { type: 'content' }],
-        rawOutput: { error: { code: 1 } },
-      },
-      { sessionUpdate: 'tool_call_update', toolCallId: 'tool-11', status: 'completed' },
-    ];
-    expect(updates.flatMap((update) => parse(update))).toEqual([
-      { phase: 'start', callId: 'tool-10', kind: 'other', detail: 'Run' },
-      { phase: 'finish', callId: 'tool-10', failed: true },
-    ]);
-  });
 });

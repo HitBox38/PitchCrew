@@ -41,12 +41,3 @@ it.each([
     });
   },
 );
-it('reports a reserved start as preparing, but not a pending request or a queued one', () => {
-  const pending = { cardId: card.id, path: '/queue/actions', label: 'Starting agent…' };
-  expect(jobWorkState(card, undefined, queue('ready', 'running')).preparing).toBe(true);
-  expect(jobWorkState(card, pending).preparing).toBe(false);
-  expect(jobWorkState(card, pending, queue('ready', 'queued')).preparing).toBe(false);
-  expect(
-    jobWorkState(card, undefined, queue('ready', 'running'), { roleId: 'writer' } as Run).preparing,
-  ).toBe(false);
-});

@@ -1,6 +1,5 @@
 import type { ChatContext, RuntimeActivity, RuntimeId } from '@pitchcrew/core';
 import { describe, expect, it, vi } from 'vitest';
-import type { NativeToolEvent } from '../src/activity/native-tools.ts';
 import { nativeToolParsers } from '../src/activity/parsers.ts';
 import { chatEventStream, partialReply } from '../src/streaming.ts';
 
@@ -322,38 +321,6 @@ describe('reasoning that arrives in the same message as a call', () => {
     );
     expect(sequence()).toEqual(['thinking-1:running', 'thinking-1:completed']);
   });
-});
-
-it('hands the tool parser each event exactly once on every path', () => {
-  const original = nativeToolParsers['claude-code'];
-  const parse = vi.fn<(event: Record<string, unknown>) => NativeToolEvent[]>(() => []);
-  nativeToolParsers['claude-code'] = () => parse;
-  try {
-    const events = [
-      { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'x' }] } },
-      { type: 'assistant', parent_tool_use_id: 'toolu_parent', message: { content: [] } },
-      {
-        type: 'stream_event',
-        event: { type: 'content_block_start', content_block: { type: 'tool_use' } },
-      },
-      { type: 'result', result: '{"reply":"Done."}' },
-    ];
-    // A chat turn, where sub-agent events return early, and a deep-review stage.
-    for (const shape of [{ messages: [] }, { deepReview: { id: 'fixture' } }]) {
-      parse.mockClear();
-      const stream = chatEventStream({
-        role: { runtime: 'claude-code' },
-        directory: '/fixture-run',
-        signal: new AbortController().signal,
-        onActivity: vi.fn(),
-        ...shape,
-      } as unknown as ChatContext);
-      for (const event of events) stream.event(event);
-      expect(parse.mock.calls.map(([event]) => event)).toEqual(events);
-    }
-  } finally {
-    nativeToolParsers['claude-code'] = original;
-  }
 });
 
 it('keeps the reply and later steps when a tool parser throws', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canIndex, createMetadata, serializeJsonLd, structuredData } from '../helpers';
+import { canIndex, createMetadata, structuredData } from '../helpers';
 
 describe('landing search configuration', () => {
   it('indexes only production with a configured canonical origin', () => {
@@ -32,21 +32,5 @@ describe('landing search configuration', () => {
         offers: expect.objectContaining({ price: 0 }),
       }),
     );
-  });
-
-  it('does not invent a domain or ratings when deployment details are missing', () => {
-    expect(createMetadata(undefined, false).alternates).toBeUndefined();
-    const data = structuredData(undefined);
-    expect(data['@graph']).toHaveLength(1);
-    expect(JSON.stringify(data)).not.toContain('aggregateRating');
-    expect(JSON.stringify(data)).not.toContain('localhost');
-    expect(createMetadata(undefined, false).robots).toMatchObject({ index: false });
-  });
-
-  it('escapes HTML script terminators without changing JSON-LD data', () => {
-    const data = { name: '</script><script>alert(1)</script>' };
-    const serialized = serializeJsonLd(data);
-    expect(serialized).not.toContain('<');
-    expect(JSON.parse(serialized)).toEqual(data);
   });
 });

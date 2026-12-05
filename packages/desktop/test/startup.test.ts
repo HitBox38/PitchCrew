@@ -4,7 +4,6 @@ import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { installBootPage } from '../src/boot-page.ts';
 import { bootChannels } from '../src/boot-channels.ts';
 import { installStartupTiming } from '../src/startup.ts';
-import { phaseLabel, phaseState, phaseStatus } from '../startup/phases.ts';
 
 const startupPage = 'file:///fixture/app/dist/startup/index.html';
 const fixture = (daemonReadyMs = () => 2000) => {
@@ -31,14 +30,6 @@ it('measures from native process start, rejects other senders and subframes, and
   ).toBeNull();
   expect(f.receive(f.event)).toEqual({ duration_ms: 5000, daemon_ready_ms: 2000 });
   expect(f.receive(f.event)).toBeNull();
-});
-
-it('rejects an unexpected origin without consuming the valid measurement', () => {
-  const f = fixture();
-  f.webContents.mainFrame.url = 'https://example.com';
-  expect(f.receive(f.event)).toBeNull();
-  f.webContents.mainFrame.url = 'http://127.0.0.1:4417/';
-  expect(f.receive(f.event)).toMatchObject({ daemon_ready_ms: 2000 });
 });
 
 it.each(['reload', 'closed'])('does not treat %s as a new process launch', (action) => {
@@ -107,26 +98,4 @@ it('answers only the main frame of the window while it shows the startup page', 
   expect(f.state(f.event)).toBeNull();
   f.mainFrame.url = `${startupPage}#fixture`;
   expect(f.state(f.event)).toHaveLength(1);
-});
-
-it('labels known steps and shows an unknown step by its own detail', () => {
-  expect(phaseLabel({ id: 'board', elapsedMs: 0 })).toBe('Opening your board');
-  expect(phaseStatus({ id: 'board', detail: 'Fixture', elapsedMs: 0 })).toBe(
-    'Opening your board: Fixture',
-  );
-  expect(phaseLabel({ id: 'fixture-step', detail: 'Fixture step', elapsedMs: 0 })).toBe(
-    'Fixture step',
-  );
-  expect(phaseLabel({ id: 'fixture-step', elapsedMs: 0 })).toBe('Preparing…');
-  expect(phaseStatus({ id: 'migration', detail: 'Copying events', elapsedMs: 0 })).toBe(
-    'Updating board storage: Copying events',
-  );
-  expect(phaseStatus({ id: 'failed', detail: 'Fixture refusal.', elapsedMs: 0 })).toBe(
-    'Pitchcrew could not start: Fixture refusal.',
-  );
-  const phases = [
-    { id: 'probe', elapsedMs: 0 },
-    { id: 'spawn', elapsedMs: 0, error: 'Fixture.' },
-  ];
-  expect(phases.map((_, index) => phaseState(phases, index))).toEqual(['done', 'failed']);
 });

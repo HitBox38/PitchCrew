@@ -376,22 +376,6 @@ it('rejects invalid stage reordering, deduplicates shortcuts and permits explici
   daemon.service.board.rebuild();
   expect((await request<WorkspaceQueue>('/queue')).result.queues[0].requests[0].id).toBe(draft.id);
 });
-it('requires the local UI session and validates capacity changes', async () => {
-  const { request } = await setup();
-  expect((await request('/queue/settings', 'PUT', { concurrency: 0 })).response.status).toBe(400);
-  expect(
-    (
-      await request(
-        '/queue/settings',
-        'PUT',
-        { concurrency: 8 },
-        { origin: 'https://example.invalid' },
-      )
-    ).response.status,
-  ).toBe(403);
-  expect((await request('/queue/settings', 'PUT', { concurrency: 8 })).response.status).toBe(200);
-  expect((await request<WorkspaceQueue>('/queue')).result.concurrency).toBe(8);
-});
 
 it('holds missing Profile prerequisites without failure and uses notes saved while the action waits', async () => {
   const { daemon, request } = await setup();

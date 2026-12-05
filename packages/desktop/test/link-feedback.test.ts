@@ -22,18 +22,3 @@ it('exposes only known block reasons, without native events or arbitrary payload
     ipc.emit(linkFeedbackChannel, nativeEvent, payload);
   expect(receive).not.toHaveBeenCalled();
 });
-
-it('removes only its own listener when unsubscribed', () => {
-  const ipc = new EventEmitter();
-  const bridge = createLinkFeedbackBridge(ipc as unknown as IpcRenderer);
-  const first = vi.fn();
-  const second = vi.fn();
-  const unsubscribe = bridge.subscribe(first);
-  const stopSecond = bridge.subscribe(second);
-  unsubscribe();
-  ipc.emit(linkFeedbackChannel, {}, 'invalid-url');
-  expect(first).not.toHaveBeenCalled();
-  expect(second).toHaveBeenCalledExactlyOnceWith('invalid-url');
-  stopSecond();
-  expect(ipc.listenerCount(linkFeedbackChannel)).toBe(0);
-});

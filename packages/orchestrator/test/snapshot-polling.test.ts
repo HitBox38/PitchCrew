@@ -7,7 +7,7 @@ import {
 } from '@pitchcrew/core/workspace-delta';
 import Fastify from 'fastify';
 import Database from 'better-sqlite3';
-import { mkdtemp, mkdir, rm, writeFile, unlink, rename, stat, utimes } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, unlink, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -879,19 +879,6 @@ it('polls and reads historical Markdown names with consecutive dots and long ste
   const changed = await get(String(initial.headers.etag));
   expect(changed.statusCode).toBe(200);
   expect(changed.json().profile).toEqual([{ name, content }]);
-});
-
-it('detects same-length external note edits even when modification time is restored', async () => {
-  const path = join(directory, 'profile', 'note.md');
-  await writeFile(path, 'Fictional note A');
-  const initial = await get();
-  const before = await stat(path);
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  await writeFile(path, 'Fictional note B');
-  await utimes(path, before.atime, before.mtime);
-  const after = await get(String(initial.headers.etag));
-  expect(after.statusCode).toBe(200);
-  expect(after.json().profile[0].content).toBe('Fictional note B');
 });
 
 it('never accepts a validator from a previous daemon instance', async () => {

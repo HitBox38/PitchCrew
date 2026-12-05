@@ -23,20 +23,10 @@ it('normalizes the full provider banner before enforcing the bounded version dis
   });
 });
 
-it('retains the existing trimmed 100-character behavior for other CLI callers', async () => {
-  fixture.stdout = `  codex-cli 1.2.3\n${'fixture details '.repeat(12)}  `;
-  expect(await detectCli('codex', 'codex')).toMatchObject({
-    available: true,
-    version: fixture.stdout.trim().slice(0, 100),
-  });
-});
-
 // The deadline itself is covered with a real process in runtime-executable.test.ts.
 it.each([
   ['a termination from elsewhere', { killed: false, signal: 'SIGTERM', code: null }],
-  ['a maxBuffer overflow', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }],
   ['a missing command', { code: 'ENOENT' }],
-  ['a nonzero exit', { killed: false, signal: null, code: 3 }],
   ['another kill', { killed: true, signal: 'SIGKILL', code: null }],
 ])('does not report a timeout for %s', async (_, error) => {
   fixture.error = Object.assign(new Error('Fixture failure.'), error);

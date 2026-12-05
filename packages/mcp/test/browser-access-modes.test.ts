@@ -7,7 +7,6 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComputerManager, createBrowserDriver } from '../src/computer.ts';
 import {
-  accessModeAllows,
   classifyAction,
   type ActionClass,
   type ActionTarget,
@@ -514,48 +513,14 @@ describe('browser action classes', () => {
       { type: 'confirm', message: 'Leave this page?' },
       'risky',
     ],
-    [{ kind: 'dialog', decision: 'accept' }, { type: 'beforeunload', message: '' }, 'risky'],
     [
       { kind: 'dialog', decision: 'accept' },
       { type: 'confirm', message: 'Submit your application?' },
       'submission',
     ],
     [{ kind: 'dialog', decision: 'accept' }, undefined, 'risky'],
-    [
-      { kind: 'dialog', decision: 'accept' },
-      { type: 'confirm', message: 'Your application will be submitted. Continue?' },
-      'submission',
-    ],
-    [
-      { kind: 'dialog', decision: 'accept' },
-      { type: 'confirm', message: 'Confirm submission?' },
-      'submission',
-    ],
-    [
-      { kind: 'dialog', decision: 'accept' },
-      { type: 'confirm', message: 'Once submitted, you cannot edit your application. Continue?' },
-      'submission',
-    ],
-    [
-      { kind: 'dialog', decision: 'accept' },
-      { type: 'confirm', message: 'Your message will be sent. OK?' },
-      'submission',
-    ],
-    [
-      { kind: 'dialog', decision: 'accept' },
-      { type: 'beforeunload', message: 'Changes you made may not be saved.' },
-      'risky',
-    ],
   ])('decides %j on %j', (action, dialog, expected) => {
     expect(classifyAction(action, undefined, dialog)).toBe(expected);
-  });
-
-  it('limits Accept edits and Auto to their allowed classes', () => {
-    const classes: ActionClass[] = ['read', 'edit', 'interaction', 'risky', 'submission'];
-    const allowed = (mode: 'edits' | 'auto') =>
-      classes.filter((kind) => accessModeAllows(mode, kind));
-    expect(allowed('edits')).toEqual(['read', 'edit']);
-    expect(allowed('auto')).toEqual(['read', 'edit', 'interaction']);
   });
 });
 

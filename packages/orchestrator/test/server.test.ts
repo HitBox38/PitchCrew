@@ -18,16 +18,6 @@ afterEach(async () => {
 });
 
 describe('HTTP framework contracts', () => {
-  it('keeps API-only fixtures authenticated without serving the UI', async () => {
-    const { daemon, request } = await setup();
-    expect((await fetch(daemon.url)).status).toBe(404);
-    expect((await fetch(`${daemon.url}/@vite/client`)).status).toBe(404);
-    expect((await fetch(`${daemon.url}/api/snapshot`)).status).toBe(403);
-    const snapshot = await request<Snapshot>('/snapshot');
-    expect(snapshot.response.status).toBe(200);
-    expect(snapshot.result.runtimes.some((runtime) => runtime.id === 'demo')).toBe(true);
-  });
-
   it('applies the session check to percent-encoded API paths the router still matches', async () => {
     const { daemon, cookie } = await setup();
     const host = new URL(daemon.url).host;

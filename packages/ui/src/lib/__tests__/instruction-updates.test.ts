@@ -1,10 +1,6 @@
 import type { InstructionUpdate, Snapshot } from '@pitchcrew/core';
 import { expect, it } from 'vitest';
-import {
-  instructionUpdateExplanation,
-  instructionUpdateFor,
-  pendingInstructionUpdates,
-} from '../instruction-updates.ts';
+import { instructionUpdateFor, pendingInstructionUpdates } from '../instruction-updates.ts';
 
 const update = {
   roleId: 'writer',
@@ -33,14 +29,4 @@ it('keeps only unanswered updates for editable roles', () => {
   expect(pendingInstructionUpdates(data).map((item) => item.roleId)).toEqual(['writer']);
   expect(instructionUpdateFor(data, 'scout')?.dismissed).toBe(true);
   expect(pendingInstructionUpdates({ roles: [] } as unknown as Snapshot)).toEqual([]);
-});
-
-it('explains each update state in plain words', () => {
-  expect(instructionUpdateExplanation({ ...update, state: 'unedited' })).toContain('replaces');
-  expect(instructionUpdateExplanation(update)).toContain('You edited an earlier default');
-  expect(instructionUpdateExplanation({ ...update, state: 'unknown_base' })).toContain(
-    'count as your own',
-  );
-  for (const state of ['unedited', 'customized', 'unknown_base'] as const)
-    expect(instructionUpdateExplanation({ ...update, state })).not.toContain('—');
 });

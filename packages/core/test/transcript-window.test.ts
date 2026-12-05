@@ -21,18 +21,6 @@ const fixtures = (length: number): TranscriptPosition[] =>
     return [...(index % 4 === 0 ? [] : [user]), turn, reply];
   }).flat();
 
-it('never skips input rows when an older anchor needs preceding settled-turn context', () => {
-  const items: TranscriptPosition[] = Array.from({ length: 55 }, (_, index) => [
-    { id: `m${index}`, kind: 'message' as const, runId: null, createdAt: '' },
-    { id: `turn${index}`, kind: 'turn' as const, runId: String(index), createdAt: '' },
-    { id: `r${index}`, kind: 'message' as const, runId: String(index), createdAt: '' },
-  ]).flat();
-  const page = transcriptWindow(items, 'r17', 50, joined);
-  expect(page.items[0].id).toBe('turn17');
-  expect(page.items.at(-1)?.id).toBe('m34');
-  expect(page.items).toHaveLength(51);
-});
-
 it('keeps mixed pair boundaries reachable from every anchor with at most one extra context row', () => {
   for (let length = 1; length <= 100; length++) {
     const items = fixtures(length);

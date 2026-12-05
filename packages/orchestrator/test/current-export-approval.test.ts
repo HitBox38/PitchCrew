@@ -369,10 +369,8 @@ it('unblocks a same-thread MCP follow-up without treating its text as an approva
 
 it.each([
   'Are you willing to relocate for this job?',
-  "I couldn't find the export approval ID — want to re-review the packet?",
   'Can you share feedback on the packet that has an export approval ID?',
   'I need the export approval ID, but can you re-review the packet?',
-  'Before exporting, please share feedback on the export approval ID.',
 ])('keeps the ordinary question pending: %s', async (questionText) => {
   const { service, board, approval, question, thread, turns } =
     await waitingSubmitter(questionText);

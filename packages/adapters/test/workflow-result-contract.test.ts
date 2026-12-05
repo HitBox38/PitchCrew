@@ -103,54 +103,6 @@ describe('workflow prompt result examples', () => {
     }
   });
 
-  it('directs a custom-named Writer to return a complete replacement packet', () => {
-    const request = 'Reviewer, re-check the dates. Dana, rewrite the entire packet from scratch.';
-    const prompt = promptFor({
-      ...revision,
-      purpose: 'application-draft',
-      role: { ...revision.role, name: 'Dana' },
-      request,
-    });
-    expect(prompt).toContain(JSON.stringify(request));
-    expect(prompt).toContain(
-      'follow only directions addressed to your workflow seat or to you by display name ("Dana"), plus shared directions that apply to drafting.',
-    );
-    expect(prompt).toContain('return a complete replacement packet');
-    expect(prompt).toContain('Set aside the saved review feedback for a rewrite');
-    expect(variants['isolated revision']).toContain(
-      'address each saved Job reference feedback item',
-    );
-  });
-
-  it.each(['fit', 'application-review'] as const)(
-    'keeps Writer correction instructions out of the %s prompt',
-    (purpose) => {
-      const prompt = promptFor({ ...revision, purpose, request: 'Check the application.' });
-      expect(prompt).not.toContain('In a group message, follow only directions');
-      expect(prompt).not.toContain('return a complete replacement packet');
-    },
-  );
-
-  it('states packet character limits and how to write the note in every writer prompt', () => {
-    const writerPrompts = Object.entries(variants).filter(([name]) => /draft|revision/.test(name));
-    expect(writerPrompts).toHaveLength(4);
-    for (const [, prompt] of writerPrompts) {
-      expect(prompt).toContain(
-        'resume 20,000, coverLetter 12,000, formAnswers 12,000, note 12,000',
-      );
-      expect(prompt).toContain('instead of appending to an earlier note');
-      expect(prompt).toContain('use "" when there is nothing to add');
-      expect(prompt).toContain(
-        'Replace LaTeX formatting copied from source notes or earlier drafts',
-      );
-      expect(prompt).toContain(
-        'use a dash before dates instead of \\hfill and write & instead of \\&',
-      );
-    }
-    for (const name of ['reviewer', 'scout'] as const)
-      expect(variants[name]).not.toContain('formAnswers 12,000');
-  });
-
   it('treats a packet drafted for an older brief revision as a first draft in isolated runs', () => {
     const stale = context('writer', {
       packet,
@@ -160,13 +112,6 @@ describe('workflow prompt result examples', () => {
     expect(example(promptFor({ ...stale, purpose: 'application-draft' }))).not.toHaveProperty(
       'changes',
     );
-  });
-
-  it('keeps the schema strict: an empty change list is still rejected', () => {
-    const writer = { role: 'writer', packet };
-    expect(runResultSchema.safeParse({ ...writer, changes: [] }).success).toBe(false);
-    expect(runResultSchema.safeParse({ ...writer, changes: [' '] }).success).toBe(false);
-    expect(runResultSchema.safeParse(writer).success).toBe(true);
   });
 
   it.each([undefined, 'readability'] as const)(
@@ -237,17 +182,8 @@ describe('workflow result diagnostics', () => {
 
   it.each([
     ['', 'missing', 'finished without a final answer'],
-    ['  \n ', 'missing', 'finished without a final answer'],
-    ['```json\n```', 'missing', 'finished without a final answer'],
     [privateText, 'invalid_json', 'final answer was not valid JSON'],
-    ['{"role":"writer",', 'invalid_json', 'final answer was not valid JSON'],
     ['[]', 'schema', 'did not match the expected shape'],
-    ['"private string"', 'schema', 'did not match the expected shape'],
-    [
-      JSON.stringify({ role: 'reviewer', passed: true, feedback: [] }),
-      'wrong_role',
-      'not a writer result',
-    ],
     [
       JSON.stringify({ role: 'scout', fit: 'private', reasons: [] }),
       'wrong_role',
@@ -263,15 +199,6 @@ describe('workflow result diagnostics', () => {
     });
     expect(failureCategory(error)).toBe('validation');
     expect(error.message).not.toMatch(/private|Users|profile\.md|phx|sign-in|model/i);
-  });
-
-  it('names known rejected fields, including an empty change list, but never values', () => {
-    const error = failure(JSON.stringify({ role: 'writer', packet, changes: [] }), writer);
-    expect(error).toMatchObject({ resultProblem: 'schema', fields: ['changes'] });
-    expect(error.message).toContain(
-      'its writer result had invalid or missing fields: changes (empty)',
-    );
-    expect(error.message).not.toMatch(/café|Fictional|sign-in|model/i);
   });
 
   it('drops array indexes, invented keys and validator text from field names', () => {

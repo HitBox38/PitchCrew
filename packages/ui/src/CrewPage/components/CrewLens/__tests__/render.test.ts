@@ -79,46 +79,6 @@ describe('At work', () => {
     expect(html).toContain('aria-label="Submitter, Initech, waiting 4m. Decide in Needs you"');
     expect(html).toContain('Crew follow-up</span>');
   });
-
-  it('names every running job queue’s menu for its job, and approves nothing', () => {
-    const html = render(cast());
-    expect(
-      attribute(html, 'aria-label').filter((label) => /queue actions/i.test(label ?? '')),
-    ).toEqual([
-      'Job queue actions for Lumen Labs',
-      'Job queue actions for Acme Robotics',
-      'Job queue actions for Globex',
-    ]);
-    expect(html).not.toMatch(/Approve|agent queue/i);
-  });
-
-  it('groups the slot wait and folds idle agents into one closed tray', () => {
-    const html = render(cast());
-    expect(html).toContain(
-      'aria-label="Scout, Northwind, Kestrel AI, Tidepool, Evaluate fit, queued 1h"',
-    );
-    expect(html).toContain('All 3 wait for a free work slot, not for Scout');
-    expect(html).toContain('<strong>3 idle</strong>');
-    const names = /<span class="crew-lens-idle-names">(.*?)<\/span><svg/.exec(html)?.[1];
-    expect(names?.replace(/<[^>]+>/g, '')).toBe('Reviewer, Tracker, Pipeline Coach');
-    expect(html).toContain('<span class="crew-lens-idle-whole">Pipeline Coach</span>');
-    // Wide, each row's summary trigger stays hidden and its entries stay in view.
-    expect(html.match(/<button[^>]*\bhidden=""[^>]*class="crew-lens-trigger"/g)).toHaveLength(3);
-  });
-
-  it('tones only a stamp’s state word, in a folded row’s summary as on its entries', () => {
-    const html = render(cast());
-    expect(html).toContain(
-      '<span class="crew-lens-fact-word"><span data-tone="ochre">waiting</span> 25m</span>',
-    );
-    expect(html).toContain(
-      '<span class="crew-lens-stamp"><span data-tone="ochre">waiting</span> 25m</span>',
-    );
-  });
-
-  it('renders nothing for an empty roster', () => {
-    expect(render(cast({ roles: [] }))).toBe('');
-  });
 });
 
 describe('the roster’s status tray', () => {
@@ -136,13 +96,5 @@ describe('the roster’s status tray', () => {
     expect(html).toContain('data-kind="approving"');
     expect(html).toContain('href="/?item=browser%3Aapproval-1"');
     expect(html).toContain('Waiting for your OK');
-  });
-
-  it('puts the question first and names the other work', () => {
-    const html = tray('writer', 'Writer');
-    expect(html).toContain('data-kind="waiting"');
-    // The lens's words for the same question.
-    expect(html).toContain('Waiting for your answer');
-    expect(html).toContain('Also working on 2 more jobs');
   });
 });

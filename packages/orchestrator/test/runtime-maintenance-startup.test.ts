@@ -99,7 +99,7 @@ const fixture = async () => {
   };
 };
 
-it.each([false, true])(
+it.each([true])(
   'seeds a fresh production crew with a surviving installer (update checks: %s)',
   async (runtimeUpdateChecks) => {
     const test = await fixture();

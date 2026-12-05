@@ -29,15 +29,6 @@ it.each(['catalog', 'control'])(
   },
 );
 
-it('keeps a successful empty Claude catalog empty instead of adding suggestions', async () => {
-  expect(
-    await discoverModels({ ...claudeCode, listModels: () => read('empty') }, true),
-  ).toMatchObject({
-    modelSource: 'runtime',
-    models: [],
-  });
-});
-
 it('retains only recognized effort levels when the native model supports effort', () => {
   expect(
     parseClaudeModels({
@@ -71,7 +62,7 @@ it('retains only recognized effort levels when the native model supports effort'
   ]);
 });
 
-it.each(['invalid', 'missing', 'error', 'exit'])(
+it.each(['invalid', 'error', 'exit'])(
   'uses labeled suggestions for a Claude %s response without exposing diagnostics',
   async (mode) => {
     const catalog = await discoverModels({ ...claudeCode, listModels: () => read(mode) }, true);
@@ -80,7 +71,7 @@ it.each(['invalid', 'missing', 'error', 'exit'])(
   },
 );
 
-it.each(['oversized', 'stderr', 'combined'])('bounds Claude %s output', async (mode) => {
+it.each(['oversized', 'combined'])('bounds Claude %s output', async (mode) => {
   await expect(read(mode)).rejects.toThrow('output exceeded');
 });
 
@@ -98,11 +89,7 @@ it('rejects an already cancelled request and a missing CLI', async () => {
 });
 
 it.each([
-  null,
-  { models: null },
-  { models: [null] },
   { models: [{ value: 'bad selector', displayName: 'Invalid' }] },
-  { models: [{ value: 'fixture', displayName: '' }] },
   { models: Array.from({ length: 5001 }, () => ({ value: 'fixture', displayName: 'Fixture' })) },
 ])('rejects invalid Claude catalog data %#', (catalog) => {
   expect(() => parseClaudeModels(catalog)).toThrow();

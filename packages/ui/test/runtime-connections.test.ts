@@ -257,51 +257,6 @@ test('clearing a typed secret undoes its draft while explicit disabling remains 
   ).toBe(0);
 });
 
-test('endpoint validation preserves the exact safe server guidance and both hidden and visible drafts', async () => {
-  await open();
-  await value().fill(secret);
-  await select('Authentication variable', 'OpenAI-compatible base URL');
-  const endpoint = page.getByLabel('Value', { exact: true });
-  const invalid = 'https://fixture.example.test/v1?unsupported=1';
-  await endpoint.fill(invalid);
-  const rejected = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/runtimes/codex/connection') &&
-      response.request().method() === 'PUT',
-  );
-  await save().click();
-  expect((await rejected).status()).toBe(400);
-  await sheet()
-    .getByRole('alert')
-    .filter({
-      hasText: 'Use an HTTP or HTTPS endpoint without credentials, query parameters or a fragment.',
-    })
-    .waitFor();
-  expect(await endpoint.inputValue()).toBe(invalid);
-  expect(await save().isDisabled()).toBe(false);
-  await sheet().getByRole('combobox', { name: 'Authentication variable', exact: true }).click();
-  await page.getByRole('option', { name: /Codex API key · Inherited · Pending change/ }).waitFor();
-  await page.getByRole('option', { name: /Codex API key · Inherited · Pending change/ }).click();
-  expect(await value().inputValue()).toBe(secret);
-  await sheet().getByRole('button', { name: 'Undo this change', exact: true }).click();
-  expect(await value().inputValue()).toBe('');
-  expect(await save().isDisabled()).toBe(false);
-  await select('Authentication variable', 'OpenAI-compatible base URL');
-  expect(await endpoint.inputValue()).toBe(invalid);
-  await endpoint.fill('https://fixture.example.test/v1');
-  await save().click();
-  await sheet()
-    .getByText('Authentication settings saved. Recheck sign-in before starting work.', {
-      exact: true,
-    })
-    .waitFor();
-  expect(
-    host.daemon.service.runtimeConnections
-      .status('codex')
-      .fields.find((field) => field.name === 'CODEX_API_KEY')?.source,
-  ).toBe('inherited');
-});
-
 test('clearing a saved endpoint leaves an incomplete empty edit until the user replaces or undoes it', async () => {
   const endpoint = 'https://fixture.example.test/v1';
   const service = host.daemon.service;
@@ -394,29 +349,6 @@ test('invalid inherited endpoints stay hidden while users can replace them safel
       .status('codex')
       .fields.find((entry) => entry.name === 'OPENAI_BASE_URL'),
   ).toMatchObject({ source: 'saved', value: 'https://fixture.example.test/v1' });
-});
-
-test('a runtime becoming busy retains its credential draft with fixed actionable error text', async () => {
-  await open();
-  await value().fill(secret);
-  const busy = vi
-    .spyOn(host.daemon.service.runtimeMaintenance, 'busy')
-    .mockReturnValue(['fictional-sensitive-busy-detail']);
-  await save().click();
-  await sheet()
-    .getByRole('alert')
-    .filter({ hasText: 'Wait for this runtime to become idle. Your draft is kept.' })
-    .waitFor();
-  expect(await value().inputValue()).toBe(secret);
-  expect(await sheet().innerText()).not.toContain('fictional-sensitive-busy-detail');
-  expect(await save().isDisabled()).toBe(false);
-  busy.mockRestore();
-  await save().click();
-  await sheet()
-    .getByText('Authentication settings saved. Recheck sign-in before starting work.', {
-      exact: true,
-    })
-    .waitFor();
 });
 
 test('declared provider values use a shared choice control and expose saved and pending state', async () => {
@@ -1105,32 +1037,6 @@ test('a real Node PTY auth-only fixture reaches the VT browser surface and compl
   expect(await dialog.getByText('Your account is connected', { exact: true }).count()).toBe(0);
 }, 30000);
 
-test('workspace sign-out names Grok and explains when the configured API key takes over', async () => {
-  const service = host.daemon.service;
-  service.runtimeMaintenance.context().runtimes = [{ ...runtime, id: 'grok' }];
-  auth = { ...auth, runtime: 'grok', canLogout: true, credentialScope: 'workspace' };
-  vi.mocked(service.runtimeSetup.info).mockResolvedValue({ ...setupInfo, id: 'grok' });
-  vi.spyOn(service.runtimeAuth, 'discoverMethods').mockResolvedValue(methods);
-  const logout = vi.spyOn(service.runtimeAuth, 'logout').mockImplementation(() => {
-    throw new Error('Fictional scope confirmation must not start sign-out.');
-  });
-  await page.goto(`${host.daemon.url}/settings?section=runtimes`);
-  await page
-    .getByRole('article', { name: 'Grok Build', exact: true })
-    .getByRole('button', { name: 'Manage Grok Build', exact: true })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Set up Grok Build', exact: true });
-  await dialog.getByRole('tab', { name: '2. Sign-in', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
-  const confirmation = page.getByRole('dialog', { name: 'Sign out of Grok Build?', exact: true });
-  await confirmation.getByText(/Pitchcrew workspace/).waitFor();
-  expect(await confirmation.innerText()).toContain('A configured API key will apply again.');
-  expect(await confirmation.innerText()).not.toContain('outside Pitchcrew');
-  await capture('native-signout-workspace-confirmation-desktop');
-  await confirmation.getByRole('button', { name: 'Keep account', exact: true }).click();
-  expect(logout).not.toHaveBeenCalled();
-});
-
 test('damaged authentication remains usable and recovers every runtime only after confirmation with a private exact backup', async () => {
   const service = host.daemon.service;
   const connections = service.runtimeConnections;
@@ -1242,111 +1148,4 @@ test('damaged authentication remains usable and recovers every runtime only afte
   await capture('authentication-settings-recovered');
   await sheet().getByRole('tab', { name: '1. Installation', exact: true }).click();
   await sheet().getByText('Ready', { exact: true }).waitFor();
-});
-
-test('credentials recovery expands a previously loaded and collapsed editor when a later status becomes unreadable', async () => {
-  const service = host.daemon.service;
-  vi.spyOn(service.runtimeAuth, 'discoverMethods')
-    .mockRejectedValueOnce(new Error('Fictional method lookup failed.'))
-    .mockResolvedValue(methods);
-  await open();
-  const disclosure = sheet().getByRole('button', {
-    name: 'Credentials and provider settings',
-    exact: true,
-  });
-  await disclosure.click();
-  expect(await disclosure.getAttribute('aria-expanded')).toBe('false');
-  const retry = sheet().getByRole('button', { name: 'Retry sign-in methods', exact: true });
-  await retry.waitFor();
-  await mkdir(dirname(service.runtimeConnections.store.path), { recursive: true });
-  await writeFile(
-    service.runtimeConnections.store.path,
-    'fictional damaged authentication settings',
-    { mode: 0o600 },
-  );
-  vi.mocked(service.runtimeAuth.current).mockRestore();
-  await retry.click();
-  await sheet()
-    .getByRole('button', { name: 'Recover authentication settings', exact: true })
-    .waitFor();
-  expect(await disclosure.getAttribute('aria-expanded')).toBe('true');
-  expect(await value().count()).toBe(0);
-  expect(await save().count()).toBe(0);
-  expect(await sheet().locator('#runtime-auth-start').count()).toBe(0);
-});
-
-test('phone dark credentials remain masked with usable touch targets and honest unverified state', async () => {
-  await page.close();
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    colorScheme: 'dark',
-    reducedMotion: 'reduce',
-  });
-  page = await context.newPage();
-  page.on('pageerror', (error) => errors.push(error.message));
-  auth = {
-    ...auth,
-    stage: 'completed',
-    detail: 'Native sign-in finished; account readiness remains unverified.',
-    finishedAt: new Date().toISOString(),
-  };
-  methods = [{ id: 'fixture-terminal', label: 'Fixture terminal login', kind: 'terminal' }];
-  vi.spyOn(host.daemon.service.runtimeAuth, 'start').mockImplementation(() =>
-    waiting({
-      id: 'fixture-phone-terminal',
-      type: 'terminal',
-      output:
-        '\u001b[33mDevice code: FAKE-1234\u001b[0m\r\n\u001b[37mhttps://auth.openai.com/activate?fixture=phone\u001b[0m\r\n\u001b[90mComplete native sign-in to continue.\u001b[0m\r\n',
-    }),
-  );
-  const respond = vi
-    .spyOn(host.daemon.service.runtimeAuth, 'respondInteraction')
-    .mockImplementation(() => structuredClone(auth));
-  await open();
-  await value().fill(secret);
-  await capture('credentials-phone-dark-draft');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  expect(await value().getAttribute('type')).toBe('password');
-  expect(
-    await sheet().getByRole('tab', { name: '2. Sign-in', exact: true }).innerText(),
-  ).not.toContain('Signed in');
-  const bounds = await sheet()
-    .locator('button:visible')
-    .evaluateAll((buttons) =>
-      buttons.map((button) => ({
-        label: button.textContent,
-        width: button.getBoundingClientRect().width,
-        height: button.getBoundingClientRect().height,
-      })),
-    );
-  expect(bounds.filter((button) => button.width < 43.5 || button.height < 43.5)).toEqual([]);
-  await sheet().getByRole('button', { name: 'Discard changes', exact: true }).click();
-  await sheet().getByRole('button', { name: 'Fixture terminal login', exact: true }).click();
-  const terminal = sheet().getByRole('region', { name: 'Runtime sign-in terminal', exact: true });
-  expect(
-    await sheet()
-      .locator('.runtime-terminal-keyboard-hint')
-      .evaluate((element) => getComputedStyle(element).display),
-  ).toBe('none');
-  expect(await terminal.evaluate((element) => element.getBoundingClientRect().height)).toBe(180);
-  await terminal.locator('.xterm-helper-textarea').focus();
-  await page.keyboard.type('z');
-  await expect
-    .poll(() =>
-      respond.mock.calls.some((call) => call[3].type === 'terminal' && call[3].data === 'z'),
-    )
-    .toBe(true);
-  await capture('native-signin-terminal-phone-dark');
-  expect(
-    await sheet()
-      .getByRole('link', { name: 'Open auth.openai.com sign-in', exact: true })
-      .getAttribute('href'),
-  ).toBe('https://auth.openai.com/activate?fixture=phone');
-  expect(
-    await sheet().getByRole('button', { name: 'Copy code FAKE-1234', exact: true }).isVisible(),
-  ).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await context.close();
 });

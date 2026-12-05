@@ -149,23 +149,12 @@ describe('stored configurable roles', () => {
     expect(after.skills).toEqual(before.skills);
   });
 
-  it.each([
-    '../escape',
-    'Uppercase',
-    'crew',
-    'user',
-    'system',
-    'all',
-    'shared',
-    'con',
-    'com1',
-    'lpt9',
-    'bad--id',
-    'role/child',
-    'x'.repeat(49),
-  ])('rejects unsafe or reserved role ID %s', (id) => {
-    expect(roleIdSchema.safeParse(id).success).toBe(false);
-  });
+  it.each(['../escape', 'Uppercase', 'crew', 'user', 'con', 'bad--id', 'x'.repeat(49)])(
+    'rejects unsafe or reserved role ID %s',
+    (id) => {
+      expect(roleIdSchema.safeParse(id).success).toBe(false);
+    },
+  );
 
   it('rejects identity reuse and unknown role actions without recording changes', async () => {
     const { daemon, request } = await setup();

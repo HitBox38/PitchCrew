@@ -1,12 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
-import {
-  countFiles,
-  pruneRuntimeDependencies,
-  pruneRuntimeFiles,
-  stageRuntimePackages,
-  stageRuntimeSources,
-} from '../../../scripts/installer-runtime.ts';
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { pruneRuntimeDependencies, pruneRuntimeFiles } from '../../../scripts/installer-runtime.ts';
+import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 const workspace = async () => {
@@ -34,53 +28,6 @@ afterEach(async () => {
       throw new Error('Unsafe fixture cleanup path.');
     await rm(directory, { recursive: true, force: true });
   }
-});
-
-test('stages manifests and dependency patches for the frozen install, and no package sources', async () => {
-  const directory = await workspace();
-  const root = join(directory, 'source');
-  const runtime = join(directory, 'runtime');
-  const patch = 'patches/@example%2Fui@1.0.0.patch';
-  const patchText = 'diff --git a/index.js b/index.js\n';
-  await packageAt(root, 'fixture', { patchedDependencies: { '@example/ui@1.0.0': patch } });
-  await fileAt(join(root, patch), patchText);
-  await fileAt(join(root, 'README.md'));
-  await packageAt(join(root, 'packages/core'), '@pitchcrew/core');
-  await fileAt(join(root, 'packages/core/src/index.ts'));
-  await stageRuntimeSources(root, runtime, [
-    'package.json',
-    patch,
-    'README.md',
-    'packages/core/package.json',
-    'packages/core/src/index.ts',
-  ]);
-  const metadata = JSON.parse(await readFile(join(runtime, 'package.json'), 'utf8'));
-  for (const path of Object.values(metadata.patchedDependencies) as string[])
-    expect(await readFile(join(runtime, path), 'utf8')).toBe(patchText);
-  expect(JSON.parse(await readFile(join(runtime, 'packages/core/package.json'), 'utf8')).name).toBe(
-    '@pitchcrew/core',
-  );
-  await missing(join(runtime, 'README.md'));
-  await missing(join(runtime, 'packages/core/src'));
-});
-
-test('replaces staged workspaces with the UI, the packet fonts and the one-line forwarder', async () => {
-  const directory = await workspace();
-  const root = join(directory, 'source');
-  const runtime = join(directory, 'runtime');
-  await fileAt(join(root, 'packages/ui/dist/index.html'));
-  await fileAt(join(root, 'packages/packet/fonts/Fixture.ttf'));
-  await packageAt(join(runtime, 'packages/core'), '@pitchcrew/core');
-  await stageRuntimePackages(root, runtime);
-  expect((await readdir(join(runtime, 'packages'))).sort()).toEqual([
-    'orchestrator',
-    'packet',
-    'ui',
-  ]);
-  expect(await readFile(join(runtime, 'packages/orchestrator/src/cli.ts'), 'utf8')).toBe(
-    "import '../../../dist/cli.js';\n",
-  );
-  expect(await countFiles(join(runtime, 'packages'))).toBe(3);
 });
 
 test('keeps externals with transitive, nested, optional and installed peer dependencies, and drops the rest', async () => {

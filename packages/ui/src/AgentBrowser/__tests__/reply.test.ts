@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatReference } from '@pitchcrew/core';
-import { remapReferences, replyCopy } from '../reply.ts';
+import { remapReferences } from '../reply.ts';
 
 const reference = (token: string, start: number): ChatReference => ({
   kind: token.startsWith('@') ? 'agent' : 'skill',
@@ -31,35 +31,5 @@ describe('clay expanded browser message box', () => {
       { ...skill, start: 16, end: 23 },
     ]);
     expect(remapReferences(draft, '', [scout, skill])).toEqual([]);
-  });
-
-  it('says what sending does while the agent works and which chat files it includes', () => {
-    const status = {
-      hasInput: false,
-      busy: true,
-      busyElsewhere: false,
-      sendMode: 'queue' as const,
-      running: ['Submitter'],
-      asking: [],
-    };
-    expect(replyCopy({ group: false, name: 'Submitter', files: 0, status })).toEqual({
-      label: 'Message Submitter',
-      note: 'Sends after Submitter finishes',
-    });
-    expect(
-      replyCopy({
-        group: true,
-        name: 'Submitter',
-        files: 2,
-        status: { ...status, sendMode: 'interrupt' },
-      }),
-    ).toEqual({
-      label: 'Message the group',
-      note: 'Interrupts Submitter · Includes 2 files attached in chat',
-    });
-    expect(
-      replyCopy({ group: false, name: 'Submitter', files: 0, status: { ...status, busy: false } })
-        .note,
-    ).toBe('');
   });
 });

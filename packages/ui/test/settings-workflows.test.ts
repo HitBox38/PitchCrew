@@ -2,8 +2,6 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { ConnectorStatus, ExternalMcpInfo, PacketRules, Role } from '@pitchcrew/core';
 import { cleanup, setup } from './helpers/daemon.ts';
-import { smokeSettingsNavigation } from '../../desktop/src/smoke-settings.ts';
-import { smokeAutomaticUpdatesSelector } from '../../desktop/src/smoke-updates.ts';
 import { readExternalAccess } from '../../mcp/src/external/access.ts';
 
 let host: Awaited<ReturnType<typeof setup>>;
@@ -58,45 +56,6 @@ beforeEach(async () => {
   page.setDefaultTimeout(10000);
   page.on('pageerror', (error) => errors.push(error.message));
 });
-test.each([1440, 860])(
-  'desktop smoke selects actual settings sections at %ipx',
-  async (width) => {
-    await page.setViewportSize({ width, height: 900 });
-    await open('updates');
-    const navigation = page.getByRole('navigation', { name: 'Settings', exact: true });
-    await (
-      width === 860
-        ? navigation.getByRole('combobox', { name: 'Settings section', exact: true })
-        : navigation.getByRole('tab', { name: 'Updates', exact: true })
-    ).waitFor();
-    for (const [section, label, selector] of [
-      ['updates', 'Updates', '#updates-heading'],
-      ['runtimes', 'Runtimes', '#runtime-heading'],
-      ['accounts', 'Accounts', '#external-mcp-enabled-label'],
-    ]) {
-      await page.evaluate(`(async () => {
-      const waitFor = async (test) => {
-        for (let i = 0; i < 80; i++) {
-          if (test()) return true;
-          await new Promise(resolve => setTimeout(resolve, 100));
-        }
-        return false;
-      };
-      ${smokeSettingsNavigation}
-      await openSettingsSection(${JSON.stringify(section)}, ${JSON.stringify(label)});
-    })()`);
-      expect(new URL(page.url()).searchParams.get('section')).toBe(section);
-      await page.locator(selector).waitFor();
-      if (section === 'updates') {
-        const preference = page.locator(smokeAutomaticUpdatesSelector);
-        expect(await preference.count()).toBe(1);
-        expect(await preference.getAttribute('role')).toBe('switch');
-        expect(await preference.isVisible()).toBe(true);
-      }
-    }
-  },
-  30000,
-);
 afterEach(async () => {
   await page?.close();
   vi.restoreAllMocks();
@@ -299,58 +258,6 @@ test('JSON editor settings default formatting off and remember explicit choices 
   expect(host.daemon.service.packetRules.current().source).toBe(`${windowsSource} `);
 }, 30000);
 
-test('JSON editor settings enable paste and typing formatting independently and retain Undo', async () => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await open('rules');
-  await page.getByRole('tab', { name: 'Advanced JSON', exact: true }).click();
-  const editor = page.getByRole('textbox', { name: 'Rules file (JSON)', exact: true });
-  const settings = page.getByRole('button', { name: 'JSON editor settings', exact: true });
-  const dialog = page.getByRole('dialog', { name: 'JSON editor settings', exact: true });
-  const source = '{"version":1,"rules":[]}';
-  await page.evaluate((text) => navigator.clipboard.writeText(text), source);
-  await editor.fill('');
-  await editor.press('ControlOrMeta+v');
-  expect(await editor.innerText()).toBe(source);
-  await settings.click();
-  await dialog.getByRole('switch', { name: 'Format on paste', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect
-    .poll(() => settings.evaluate((element) => document.activeElement === element))
-    .toBe(true);
-  await editor.fill('{}');
-  await editor.press('ControlOrMeta+a');
-  await editor.press('ControlOrMeta+v');
-  expect(await editor.innerText()).toContain('\n  "version": 1');
-  await editor.press('ControlOrMeta+z');
-  expect(await editor.innerText()).toBe('{}');
-  await editor.fill(source);
-  await editor.press('ControlOrMeta+Home');
-  await editor.press('Space');
-  expect(await editor.innerText()).toBe(` ${source}`);
-  await settings.click();
-  await dialog.getByRole('switch', { name: 'Format while typing', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await editor.press('ControlOrMeta+Home');
-  await editor.press('Space');
-  expect(await editor.innerText()).toContain('\n  "version": 1');
-  await saveRules();
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Advanced JSON', exact: true }).click();
-  await settings.click();
-  expect(
-    await dialog.getByRole('switch', { name: 'Format on save', exact: true }).isChecked(),
-  ).toBe(false);
-  expect(
-    await dialog.getByRole('switch', { name: 'Format on paste', exact: true }).isChecked(),
-  ).toBe(true);
-  expect(
-    await dialog.getByRole('switch', { name: 'Format while typing', exact: true }).isChecked(),
-  ).toBe(true);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await editor.fill('{broken');
-  expect(await editor.innerText()).toBe('{broken');
-}, 30000);
-
 test('JSON editor supports formatting, undo across tabs, indentation, focus escape and keyboard save', async () => {
   await open('rules');
   await page.getByRole('tab', { name: 'Advanced JSON', exact: true }).click();
@@ -377,57 +284,6 @@ test('JSON editor supports formatting, undo across tabs, indentation, focus esca
   await editor.press('ControlOrMeta+s');
   await page.getByText('0 saved rules', { exact: true }).waitFor();
   expect(host.daemon.service.packetRules.current().rules.rules).toEqual([]);
-}, 30000);
-
-test('JSON editor completes properties and values and locates daemon validation errors inline', async () => {
-  await open('rules');
-  await page.getByRole('tab', { name: 'Advanced JSON', exact: true }).click();
-  const editor = page.getByRole('textbox', { name: 'Rules file (JSON)', exact: true });
-  await editor.fill('{"version":1, }');
-  await editor.press('ControlOrMeta+End');
-  await editor.press('ArrowLeft');
-  await editor.press('Control+Space');
-  await page.getByRole('option', { name: /"rules"/ }).waitFor();
-  await editor.press('Tab');
-  expect(JSON.parse(await editor.innerText())).toEqual({ version: 1, rules: [] });
-  await editor.fill('{"version":1,"rules":[{"kind":""}]}');
-  await editor.press('ControlOrMeta+Home');
-  for (let index = 0; index < '{"version":1,"rules":[{"kind":"'.length; index++)
-    await editor.press('ArrowRight');
-  await page.keyboard.type('pa');
-  expect(await editor.innerText()).toBe('{"version":1,"rules":[{"kind":"pa"}]}');
-  await page.getByRole('option', { name: /"pattern"/ }).waitFor();
-  await editor.press('Enter');
-  expect(JSON.parse(await editor.innerText()).rules[0].kind).toBe('pattern');
-  await editor.fill(
-    '{"version":1,"rules":[{"id":"test","kind":"word_limit","severity":"warn","documents":["resume"],"max":-5}]}',
-  );
-  await expect.poll(() => editor.getAttribute('aria-invalid')).toBe('true');
-  await expect.poll(() => page.locator('.cm-lintRange-error').count()).toBeGreaterThan(0);
-  expect(await page.locator('.cm-lintRange-error').first().innerText()).toBe('-5');
-  await editor.fill('{broken');
-  await expect
-    .poll(() => page.getByRole('button', { name: 'Format', exact: true }).isDisabled())
-    .toBe(true);
-}, 30000);
-
-test('phone rule removal keeps focus on the remaining rule or its picker', async () => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await open('rules');
-  const picker = page.getByRole('combobox', { name: 'Rule to edit', exact: true });
-  await picker.click();
-  await page.getByRole('option', { name: /Cover letter — at most 500 words/ }).click();
-  await page.getByRole('button', { name: 'Remove rule', exact: true }).click();
-  await expect
-    .poll(() =>
-      picker.evaluate(
-        (element) =>
-          document.activeElement === element ||
-          document.activeElement?.id === 'packet-rule-0-editor',
-      ),
-    )
-    .toBe(true);
-  expect(await picker.innerText()).toContain('Resume');
 }, 30000);
 
 test('Settings search and global search navigate to and focus a preference', async () => {

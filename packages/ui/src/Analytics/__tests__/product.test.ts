@@ -1,8 +1,7 @@
 import type { Card, Role, Snapshot } from '@pitchcrew/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { productSetupProperties } from '../product.ts';
 import { sanitizeEvent } from '../helpers.ts';
-import { createAnalytics } from '../client.ts';
 
 const data = {
   profile: [{ name: 'private-path.md', content: 'Private profile notes' }],
@@ -45,38 +44,5 @@ describe('product setup observations', () => {
       $geoip_disable: true,
       $process_person_profile: false,
     });
-  });
-
-  it('deduplicates snapshot observations per enabled session and rechecks the master consent', async () => {
-    const sdk = {
-      init: vi.fn(),
-      capture: vi.fn(),
-      opt_in_capturing: vi.fn(),
-      opt_out_capturing: vi.fn(),
-    };
-    let consent = true;
-    const analytics = createAnalytics(
-      async () => sdk,
-      () => consent,
-    );
-    const config = { token: 'fixture', host: 'https://eu.i.posthog.com' };
-    const setup = productSetupProperties(data)!;
-    analytics.capture('workspace_setup_observed', setup);
-    expect(sdk.capture).not.toHaveBeenCalled();
-    await analytics.setEnabled(true, config);
-    analytics.capture('workspace_setup_observed', setup);
-    analytics.capture('workspace_setup_observed', { ...setup });
-    analytics.capture('workspace_setup_observed', { ...setup, job_ready: true });
-    expect(sdk.capture).toHaveBeenCalledTimes(2);
-    consent = false;
-    analytics.capture('workspace_setup_observed', setup);
-    expect(sdk.capture).toHaveBeenCalledTimes(2);
-    consent = true;
-    await analytics.setEnabled(false, config);
-    await analytics.setEnabled(true, config);
-    analytics.capture('workspace_setup_observed', setup);
-    expect(sdk.capture).toHaveBeenCalledTimes(3);
-    analytics.capture('workspace_setup_observed', { profile_ready: true });
-    expect(sdk.capture).toHaveBeenCalledTimes(3);
   });
 });

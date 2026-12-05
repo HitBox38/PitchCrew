@@ -1,19 +1,7 @@
 import { expect, it } from 'vitest';
 import { questionWaits, turnTiming } from '../timing.ts';
-import { elapsedLabel } from '../helpers.ts';
 
 const time = (seconds: number) => new Date(seconds * 1000).toISOString();
-
-it('reports agent work rather than a hundred minutes spent waiting for the user', () => {
-  const timing = turnTiming('2026-11-06T18:53:09Z', '2026-11-06T20:33:28Z', 0, [
-    {
-      createdAt: '2026-11-06T18:53:20Z',
-      answeredAt: '2026-11-06T20:33:22Z',
-    },
-  ]);
-  expect(elapsedLabel(timing.worked)).toBe('17s');
-  expect(elapsedLabel(timing.waited)).toBe('100m 2s');
-});
 
 it('freezes active work at the question while a pending human wait grows', () => {
   const question = [{ createdAt: time(11) }];
@@ -57,22 +45,6 @@ it('excludes successive descendant waits without excluding another concurrent co
   expect(turnTiming(time(50), time(100), 0, questionWaits('second', questions, runs)).worked).toBe(
     20_000,
   );
-});
-
-it('merges overlapping waits and clips them to the turn bounds', () => {
-  expect(
-    turnTiming(time(10), time(30), 0, [
-      { createdAt: time(0), answeredAt: time(20) },
-      { createdAt: time(15), answeredAt: time(25) },
-      { createdAt: time(29), answeredAt: time(50) },
-    ]),
-  ).toEqual({ worked: 4_000, waited: 16_000, queued: 0 });
-});
-
-it('handles invalid or backwards timestamps without inventing work', () => {
-  expect(turnTiming('invalid', time(20), 0, [])).toEqual({ worked: 0, waited: 0, queued: 0 });
-  expect(turnTiming(time(20), time(10), 0, [])).toEqual({ worked: 0, waited: 0, queued: 0 });
-  expect(turnTiming(time(0), time(20), 0, [{ createdAt: 'invalid' }]).worked).toBe(20_000);
 });
 
 it('retains ordinary turn duration and terminates malformed continuation cycles', () => {

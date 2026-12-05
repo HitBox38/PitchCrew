@@ -48,7 +48,7 @@ Sections mount on first visit and remain mounted afterward. Collapsed editors us
 
 The sheet uses Base UI dialog semantics, focus management, tabs and accordions, with the same shared materials and reduced-motion treatment as the rest of the app. Recessed segmented tabs, a paper reading column with hairline sections, a sans job title on the title token, quiet agent pebbles and the raised Now dock preserve the app's material identity within the compact layout. The dock's sentence settles in with the shared `clay-settle-in` motion when the step changes. On phones the tabs fill the width, dock actions stretch to 44px targets and the dock accounts for safe areas; Electron's existing title-bar bounds apply to the sheet and backdrop.
 
-Regression coverage includes initial reading layout, mobile bounds, draft preservation/save/close behavior, live workflow previews, turn-targeted chat navigation, saved turn replay, source-extraction progress and existing deep-review/board flows. Provider calls remain outside automated verification.
+Regression coverage includes mobile bounds, draft preservation/save/close behavior, live workflow previews, turn-targeted chat navigation, saved turn replay, source-extraction progress and existing deep-review/board flows. Provider calls remain outside automated verification.
 
 ## Form requirements before drafting
 

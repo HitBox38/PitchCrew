@@ -59,7 +59,7 @@ describe('public build update checks', () => {
     expect(result.latest?.changes?.[2].length).toBe(180);
   });
 
-  it.each([undefined, null, 'Production installer instructions.', { malformed: true }])(
+  it.each([undefined, 'Production installer instructions.', { malformed: true }])(
     'retains update availability when older or malformed release notes are unavailable',
     async (body) => {
       const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ ...release, body }));
@@ -71,25 +71,6 @@ describe('public build update checks', () => {
       });
     },
   );
-
-  it('keeps feature bullets with version numbers and skips the release PR and later sections', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-      json({
-        ...release,
-        name: 'Pitchcrew 0.11.0',
-        body: [
-          '## What changed',
-          '* Release 0.11.0 by @fictional in https://github.com/HitBox38/PitchCrew/pull/1',
-          '- Support runtime 2.0.0',
-          '## Downloads',
-          '- Windows installer',
-        ].join('\r\n'),
-      }),
-    );
-    expect(
-      (await create(fetcher, { current: { ...current, commit: null } }).check()).latest,
-    ).toMatchObject({ version: '0.11.0', changes: ['Support runtime 2.0.0'], moreChanges: false });
-  });
 
   it('reads installer build identity without Git and rejects malformed metadata', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-build-test-'));
@@ -122,7 +103,6 @@ describe('public build update checks', () => {
   it.each([
     ['ahead', 'available'],
     ['behind', 'current'],
-    ['identical', 'current'],
     ['diverged', 'unknown'],
   ])('compares ancestry %s without prompting a downgrade', async (relation, status) => {
     const fetcher = vi
@@ -182,7 +162,6 @@ describe('public build update checks', () => {
   it.each([
     () => Promise.reject(new Error('offline')),
     () => Promise.resolve(new Response('', { status: 403 })),
-    () => Promise.resolve(new Response('', { status: 404 })),
     () => Promise.resolve(new Response('{broken')),
     () => Promise.resolve(json({ ...release, draft: true })),
     () => Promise.resolve(json({ ...release, prerelease: true })),

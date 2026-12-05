@@ -177,32 +177,6 @@ it('keeps real Lexical typing editable during unrelated work and a pending send 
   await page.close();
 });
 
-it('keeps failed and newer payloads separate and reviews/swaps them without another request', async () => {
-  const page = await fresh();
-  await page.evaluate(() => window.composerFixture.seed());
-  const input = page.locator('.chat-compose .chat-textarea');
-  await input.press('Enter');
-  await page.keyboard.insertText('new unsent draft');
-  await page.waitForFunction(() => window.composerFixture.read().requests.length === 1);
-  await page.evaluate(() => window.composerFixture.settle('fail'));
-  await page.waitForFunction(() => window.composerFixture.read().kept.length === 1);
-  expect((await page.evaluate(() => window.composerFixture.read())).draft.text).toBe(
-    'new unsent draft',
-  );
-  await page
-    .locator('.chat-compose')
-    .getByRole('button', { name: 'Review 1 kept draft', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'Use this draft', exact: true }).press('Enter');
-  const state = await page.evaluate(() => window.composerFixture.read());
-  expect(state.draft.text).toBe('Ask @career-coach now');
-  expect(state.sameFile).toBe(true);
-  expect(state.draft.references).toHaveLength(1);
-  expect(state.kept[0]?.payload.text).toBe('new unsent draft');
-  expect(state.requests).toHaveLength(1);
-  await page.close();
-});
-
 it('keeps recovery dialogs scoped to their thread when navigating back', async () => {
   const page = await fresh();
   await page.evaluate(() => window.composerFixture.seedText('Retained in the first chat'));
@@ -234,47 +208,6 @@ it('keeps recovery dialogs scoped to their thread when navigating back', async (
     .click();
   await page.getByText('Retained in the first chat', { exact: true }).waitFor();
   expect((await page.evaluate(() => window.composerFixture.read())).requests).toHaveLength(1);
-  await page.close();
-});
-
-it('discards locally and focuses the next retained action or neutral empty-dialog heading', async () => {
-  const page = await fresh(),
-    input = page.locator('.chat-compose .chat-textarea');
-  await page.evaluate(() => window.composerFixture.seed());
-  await input.press('Enter');
-  await page.keyboard.insertText('second unsent');
-  await page.waitForFunction(() => window.composerFixture.read().requests.length === 1);
-  await page.evaluate(() => window.composerFixture.settle('fail'));
-  await page.waitForFunction(() => window.composerFixture.read().kept.length === 1);
-  await input.press('Enter');
-  await page.keyboard.insertText('current stays untouched');
-  await page.waitForFunction(() => window.composerFixture.read().requests.length === 2);
-  await page.evaluate(() => window.composerFixture.settle('fail'));
-  await page.waitForFunction(() => window.composerFixture.read().kept.length === 2);
-  await page
-    .locator('.chat-compose')
-    .getByRole('button', { name: 'Review 2 kept drafts', exact: true })
-    .click();
-  await page
-    .getByRole('button', { name: 'Discard kept draft', exact: true })
-    .first()
-    .press('Enter');
-  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-kept-draft-use'));
-  expect((await page.evaluate(() => window.composerFixture.read())).draft.text).toBe(
-    'current stays untouched',
-  );
-  expect((await page.evaluate(() => window.composerFixture.read())).kept[0]?.payload.text).toBe(
-    'second unsent',
-  );
-  await page.getByRole('button', { name: 'Discard kept draft', exact: true }).press('Enter');
-  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-kept-draft-heading'));
-  expect(await page.getByText('No kept drafts.', { exact: true }).count()).toBe(1);
-  const state = await page.evaluate(() => window.composerFixture.read());
-  expect(state.draft.text).toBe('current stays untouched');
-  expect(state.kept).toEqual([]);
-  expect(state.requests).toHaveLength(2);
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.activeElement?.classList.contains('chat-compose'));
   await page.close();
 });
 

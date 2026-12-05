@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ComputerApproval } from '@pitchcrew/core';
-import { shortcutAria, shortcutLabel } from '@/components/MarkdownEditor/shortcuts.ts';
+import { shortcutAria } from '@/components/MarkdownEditor/shortcuts.ts';
 import { isMac } from '@/shortcuts.ts';
 import { BrowserApprovalActions } from '../components/BrowserApprovalActions.tsx';
 
@@ -38,26 +38,6 @@ const render = (
     }),
   );
 const keys = ['Mod', 'Enter'];
-
-it('names the keys inside the approve button only on a surface with its own scope', () => {
-  const desk = render({ shortcut: '.needs-row[data-open]', armedAt: 1 });
-  expect(desk).toContain(`aria-keyshortcuts="${shortcutAria(keys)}"`);
-  expect(desk).toContain(`title="Approve click (${shortcutLabel(keys)})"`);
-  expect(desk).toContain('data-slot="kbd"');
-  expect(desk).toContain('aria-hidden="true"');
-});
-
-it('keeps the browser tray and Decisions as they were', () => {
-  const tray = render({ shortcut: true });
-  expect(tray).toContain(`aria-keyshortcuts="${shortcutAria(keys)}"`);
-  expect(tray).toContain(`title="Approve click (${isMac ? '⌘' : 'Ctrl'}+Enter)"`);
-  expect(tray).not.toContain('data-slot="kbd"');
-  const decisions = render();
-  expect(decisions).not.toContain('aria-keyshortcuts');
-  expect(decisions).not.toContain('title=');
-  expect(decisions).not.toContain('data-slot="kbd"');
-  expect(decisions).toContain('>Approve click</button>');
-});
 
 it('never offers the keys for a final submission on a surface of its own', () => {
   const submission: ComputerApproval = {

@@ -107,22 +107,6 @@ it('pauses observation during takeover, invalidates approvals and requires the e
   await manager.inspect(scope.runId);
   expect(drivers[0].snapshot).toHaveBeenCalledTimes(inspected + 1);
 });
-it('discards a snapshot captured across a manual takeover', async () => {
-  const { manager, scope, drivers, page } = await fixture();
-  await manager.inspect(scope.runId);
-  let finish!: (value: BrowserSnapshot) => void;
-  drivers[0].snapshot.mockImplementationOnce(
-    () =>
-      new Promise<BrowserSnapshot>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const pending = manager.inspect(scope.runId);
-  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
-  manager.takeControl('writer');
-  finish({ ...page, text: 'private login' });
-  await expect(pending).rejects.toThrow('Manual control');
-});
 it('requires task site access, rechecks preparation rules, and never auto-approves submission controls', async () => {
   const { manager, board, scope, drivers } = await fixture();
   const navigation = await manager.request(

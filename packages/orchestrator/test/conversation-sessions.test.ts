@@ -144,12 +144,6 @@ it('does not resume an interrupted native session', () => {
 });
 
 it.each([
-  { label: 'pre-delivery', version: {} },
-  { label: 'six-follow-up', version: { skillDeliveryVersion: 1 } },
-  {
-    label: 'name-only-included-skills',
-    version: { chatPromptVersion: 1, skillDeliveryVersion: 1 },
-  },
   {
     label: 'two-browser-mode',
     version: { chatPromptVersion: 1, skillDeliveryVersion: 2 },

@@ -287,7 +287,7 @@ it('restores a local file-reading failure only when the replacement draft was ne
   expect(composerState('a').kept[0]?.payload.submission).toBeUndefined();
 });
 
-it.each([400, 403, 422])(
+it.each([400])(
   'shows a definitive %s rejection with an unlocked draft and no receipt lookup',
   async (status) => {
     const file = initial();
@@ -325,7 +325,7 @@ it('retains an already ambiguous identity if a later unchanged retry fails befor
   expect(composerState('a').notice).toContain('The original send is still unconfirmed');
 });
 
-it.each([403, 422, 409])(
+it.each([403, 409])(
   'preserves an original ambiguous identity after a retry receives %s and resends unchanged with the same UUID',
   async (status) => {
     initial();

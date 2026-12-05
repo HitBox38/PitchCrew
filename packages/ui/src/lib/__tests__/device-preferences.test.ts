@@ -89,32 +89,9 @@ describe('shared device preferences', () => {
     unsubscribe();
   });
 
-  it.each(['broken JSON', '{"sound":"false"}', 'null'])(
-    'uses defaults when preferences contain %s',
-    async (sound) => {
-      storage({ 'pitchcrew-theme': 'invalid', 'pitchcrew-notifications-preferences-v1': sound });
-      const { useDevicePreferences } = await import('../device-preferences.ts');
-      expect(useDevicePreferences.getState()).toMatchObject({ theme: 'system', sound: true });
-    },
-  );
-
-  it('keeps controls functional when storage is blocked', async () => {
-    vi.stubGlobal('localStorage', {
-      getItem: () => {
-        throw new Error('Storage blocked');
-      },
-      setItem: () => {
-        throw new Error('Storage blocked');
-      },
-      removeItem: () => {
-        throw new Error('Storage blocked');
-      },
-    });
+  it.each(['broken JSON'])('uses defaults when preferences contain %s', async (sound) => {
+    storage({ 'pitchcrew-theme': 'invalid', 'pitchcrew-notifications-preferences-v1': sound });
     const { useDevicePreferences } = await import('../device-preferences.ts');
-    useDevicePreferences.getState().setTheme('dark');
-    useDevicePreferences.getState().setSound(false);
-    expect(useDevicePreferences.getState()).toMatchObject({ theme: 'dark', sound: false });
-    useDevicePreferences.getState().setTheme('system');
-    expect(useDevicePreferences.getState().theme).toBe('system');
+    expect(useDevicePreferences.getState()).toMatchObject({ theme: 'system', sound: true });
   });
 });

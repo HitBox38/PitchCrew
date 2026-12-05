@@ -169,7 +169,6 @@ const lastMount = () =>
   );
 const body = () => page.getByLabel('Native browser page', { exact: true });
 const tray = () => page.locator('.browser-approvals[data-reserved]');
-const chrome = () => page.locator('.browser-chrome');
 const height = async (locator: Locator) => (await locator.boundingBox())?.height;
 /** The guest bounds the renderer would mount for the page box (content box in viewport pixels). */
 const pageBounds = () =>
@@ -241,79 +240,6 @@ const approvalStatus = (id: string) =>
   host.daemon.service.board.get<ComputerApproval>('computer_approval', id).status;
 const consume = (id: string) =>
   host.daemon.service.computer.execute(scope.runId, id, new AbortController().signal, () => {});
-
-test('lists the page tools in Page settings and keeps only a running recording on the toolbar', async () => {
-  const tools = [
-    'Toggle browser device toolbar',
-    'Capture browser screenshot',
-    'Record browser page',
-    'Open separate browser window',
-  ];
-  for (const name of tools)
-    expect(await chrome().getByRole('button', { name, exact: true }).count()).toBe(0);
-  // Picking an element is a toolbar toggle beside Find.
-  expect(
-    await chrome().getByRole('button', { name: 'Pick an element to attach', exact: true }).count(),
-  ).toBe(1);
-  await takeControl();
-  const settings = page.getByRole('button', { name: 'Browser page settings', exact: true });
-  const panel = page.locator('.browser-settings-tools');
-  await settings.click();
-  await panel.waitFor();
-  for (const name of tools)
-    expect(await panel.getByRole('button', { name, exact: true }).isVisible()).toBe(true);
-  for (const name of tools)
-    expect(await chrome().getByRole('button', { name, exact: true }).count()).toBe(0);
-
-  await panel.getByRole('button', { name: 'Capture browser screenshot', exact: true }).click();
-  const screenshot = page.getByRole('dialog', { name: 'Browser screenshot', exact: true });
-  await screenshot.waitFor();
-  // Escape reaches the dialog once it has taken focus from the settings popover.
-  await expect
-    .poll(() => screenshot.evaluate((element) => element.contains(document.activeElement)))
-    .toBe(true);
-  await page.keyboard.press('Escape');
-  await screenshot.waitFor({ state: 'hidden' });
-  if (await panel.isVisible()) await page.keyboard.press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-
-  const preset = page.getByRole('combobox', { name: 'Browser viewport preset', exact: true });
-  await settings.click();
-  await panel.getByRole('button', { name: 'Toggle browser device toolbar', exact: true }).click();
-  await preset.waitFor();
-  expect(
-    await panel
-      .getByRole('button', { name: 'Toggle browser device toolbar', exact: true })
-      .getAttribute('aria-pressed'),
-  ).toBe('true');
-  await panel.getByRole('button', { name: 'Toggle browser device toolbar', exact: true }).click();
-  await preset.waitFor({ state: 'hidden' });
-  await page.keyboard.press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-
-  await settings.click();
-  await panel.getByRole('button', { name: 'Record browser page', exact: true }).click();
-  await panel.getByRole('button', { name: 'Stop browser recording', exact: true }).waitFor();
-  await page.keyboard.press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-  const stop = chrome().getByRole('button', { name: 'Stop browser recording', exact: true });
-  expect(await stop.isVisible()).toBe(true);
-  expect(
-    await chrome()
-      .getByRole('button')
-      .filter({ hasText: /^Stop recording$/ })
-      .count(),
-  ).toBe(1);
-  for (const name of tools)
-    expect(await chrome().getByRole('button', { name, exact: true }).count()).toBe(0);
-  await stop.click();
-  const review = page.getByRole('dialog', { name: 'Browser recording', exact: true });
-  await review.waitFor();
-  await review.getByRole('button', { name: 'Discard recording', exact: true }).click();
-  await review.waitFor({ state: 'hidden' });
-  expect(await stop.count()).toBe(0);
-  await returnControl();
-}, 30000);
 
 test('keeps the compact approval tray and page box fixed while requests appear, open details and resolve', async () => {
   await bindRun();

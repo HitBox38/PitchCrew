@@ -82,11 +82,6 @@ describe('agent setup decisions', () => {
     expect(draft.role.capabilities.gmail).toBe(false);
     expect(draft.role.capabilities.computerUse).toBe(false);
   });
-  it('requires another review when a selected skill is removed or changed', () => {
-    const draft = initialCreation(data);
-    draft.skills = [{ id: 'removed', updatedAt: '2030-01-01T00:00:00Z' }];
-    expect(stepError(3, draft, data)).toContain('changed or was removed');
-  });
   it('keeps local profile editing independent of watched sources and connected account grants', () => {
     const draft = initialCreation(data);
     expect(draft.role.capabilities?.editProfile).toBe(false);

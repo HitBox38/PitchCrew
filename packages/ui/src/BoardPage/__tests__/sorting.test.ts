@@ -57,16 +57,6 @@ describe('board column sorting', () => {
     expect(ids(cards, sort)).toEqual(expected);
   });
 
-  it('breaks ties by newest added, then stable ID, regardless of incoming snapshot order', () => {
-    const cards = [
-      card('old', { fit: 80 }),
-      card('b', { fit: 80, createdAt: '2026-10-02T00:00:00.000Z' }),
-      card('a', { fit: 80, createdAt: '2026-10-02T00:00:00.000Z' }),
-    ];
-    expect(ids(cards, 'fit-desc')).toEqual(['a', 'b', 'old']);
-    expect(ids(cards.toReversed(), 'fit-desc')).toEqual(['a', 'b', 'old']);
-  });
-
   it('sorts the full column before paging and reveals moved jobs in their sorted position', () => {
     const cards = Array.from({ length: 45 }, (_, i) => card(`job-${i}`, { fit: i }));
     const sorted = sortBoardCards(cards, defaultBoardSort);

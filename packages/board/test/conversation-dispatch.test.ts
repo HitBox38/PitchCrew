@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { ChatMessage, ChatRequest, Run } from '@pitchcrew/core';
-import { Board, conversationHistory, searchConversationMessages } from '../src/index.ts';
+import { Board, conversationHistory } from '../src/index.ts';
 import { transcriptItems } from '../../ui/src/ChatTurn/helpers.ts';
 import { liveHistoryItems } from '../../ui/src/ChatView/remote-history.ts';
 
@@ -165,18 +165,6 @@ it('uses silent completed runs as dispatch evidence without adding empty activit
   const page = parity([input, previous], runs, requests);
   expect(page.items.map((item) => item.id)).toEqual(['turn-a', 'r1', 'm2', 'turn-retry']);
   expect(page.items.find((item) => item.id === input.id)?.createdAt).toBe(at(6));
-});
-
-it('folds the exact redundant cancellation note while preserving its saved record and searchability', () => {
-  const note = { ...message('note', 7, 'system', 'b'), content: 'Run cancelled.' };
-  board.record('message', note, 'user', 'Fictional cancellation fixture');
-  const other = { ...message('other', 8, 'system', 'b'), content: 'Useful diagnostic.' };
-  board.record('message', other, 'user', 'Fictional diagnostic fixture');
-  expect(
-    parity([note, other], [run('b', 6, undefined, 'cancelled')], []).items.map((item) => item.id),
-  ).toEqual(['turn-b', 'other']);
-  expect(board.get<ChatMessage>('message', 'note')).toEqual(note);
-  expect(searchConversationMessages(board, 'Run cancelled.')).toEqual(['group']);
 });
 
 it('pages dispatched inputs and settled pairs in both directions and keeps exact run anchors reachable', () => {

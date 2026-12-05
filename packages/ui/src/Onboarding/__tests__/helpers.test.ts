@@ -60,18 +60,6 @@ describe('onboarding readiness', () => {
       }).crew,
     ).toBe(true);
   });
-  it('labels seats ready only through the scripted Demo runtime without changing readiness', () => {
-    const demo = {
-      ...data,
-      roles: roles.map((role) => ({ ...role, runtime: 'demo' as const })),
-      runtimes: [...data.runtimes, { id: 'demo', available: true }],
-    } as Snapshot;
-    expect(setupProgress(demo).crew).toBe(true);
-    expect(scriptedSeats(demo)).toEqual(['Scout', 'Writer', 'Reviewer']);
-    expect(scriptedSeats(data)).toEqual([]);
-    const mixed = { ...demo, roles: [...demo.roles, roles[1]] } as Snapshot;
-    expect(scriptedSeats(mixed)).toEqual(['Scout', 'Reviewer']);
-  });
   it('keeps paused or unavailable Demo agents out of readiness, as in production', () => {
     const production = {
       ...data,

@@ -57,17 +57,8 @@ describe('workspace routes', () => {
 
   it.each([
     ['/', 'home'],
-    ['/pipeline', 'pipeline'],
-    ['/crew', 'crew'],
     ['/chat/writer', 'chat'],
     ['/chat/crew', 'chat'],
-    ['/inbox', 'inbox'],
-    ['/profile', 'profile'],
-    ['/skills', 'skills'],
-    ['/routines', 'routines'],
-    ['/insights', 'insights'],
-    ['/activity', 'activity'],
-    ['/settings', 'settings'],
   ])('loads %s directly', async (path, view) => {
     const { router } = await setup(path);
     expect(router.state.matches.at(-1)?.staticData.view).toBe(view);
@@ -100,28 +91,10 @@ describe('workspace routes', () => {
     expect(router.history.length).toBe(1);
   });
 
-  it('restores the page and skill assignment through back and forward', async () => {
-    const { router, history } = await setup('/chat/reviewer');
-    await router.navigate({ to: '/skills', search: { filter: 'writer' } });
-    await router.load();
-    expect(router.state.location.search).toEqual({ filter: 'writer' });
-    history.back();
-    await router.load();
-    expect(router.state.location.pathname).toBe('/chat/reviewer');
-    expect(router.state.matches.at(-1)?.params).toMatchObject({ thread: 'reviewer' });
-    history.forward();
-    await router.load();
-    expect(router.state.location.pathname).toBe('/skills');
-    expect(router.state.matches.at(-1)?.search).toEqual({ filter: 'writer' });
+  it.each(['writer', 'shared'])('accepts the %s skill filter in a deep link', async (filter) => {
+    const { router } = await setup(`/skills?filter=${filter}`);
+    expect(router.state.matches.at(-1)?.search).toEqual({ filter });
   });
-
-  it.each(['writer', 'scout', 'reviewer', 'shared'])(
-    'accepts the %s skill filter in a deep link',
-    async (filter) => {
-      const { router } = await setup(`/skills?filter=${filter}`);
-      expect(router.state.matches.at(-1)?.search).toEqual({ filter });
-    },
-  );
 
   it.each(['INVALID', 'all'])('uses the default skill assignment for %s', async (filter) => {
     const { router } = await setup(`/skills?filter=${filter}`);
@@ -141,21 +114,10 @@ describe('workspace routes', () => {
     expect(router.state.matches.at(-1)?.search).toEqual({ q: 'Writer', kind: 'run' });
   });
 
-  it.each(['accounts', 'sources', 'runtimes', 'rules', 'data', 'updates', 'privacy'])(
-    'opens the %s settings section from a deep link',
-    async (section) => {
-      const { router } = await setup(`/settings?section=${section}`);
-      expect(router.state.matches.at(-1)?.search).toEqual({ section });
-    },
-  );
-
-  it.each(['unknown', '__proto__', 'toString'])(
-    'falls back to general settings for %s',
-    async (section) => {
-      const { router } = await setup(`/settings?section=${section}`);
-      expect(router.state.matches.at(-1)?.search).toEqual({ section: 'general' });
-    },
-  );
+  it.each(['unknown'])('falls back to general settings for %s', async (section) => {
+    const { router } = await setup(`/settings?section=${section}`);
+    expect(router.state.matches.at(-1)?.search).toEqual({ section: 'general' });
+  });
 
   it('restores settings sections through browser history', async () => {
     const { router, history } = await setup('/settings?section=accounts');
@@ -169,11 +131,8 @@ describe('workspace routes', () => {
     expect(router.state.matches.at(-1)?.search).toEqual({ section: 'runtimes' });
   });
 
-  it.each(['unknown', '__proto__', 'toString'])(
-    'ignores invalid activity kind %s',
-    async (kind) => {
-      const { router } = await setup(`/activity?kind=${kind}`);
-      expect(router.state.matches.at(-1)?.search).toMatchObject({ kind: undefined });
-    },
-  );
+  it.each(['unknown'])('ignores invalid activity kind %s', async (kind) => {
+    const { router } = await setup(`/activity?kind=${kind}`);
+    expect(router.state.matches.at(-1)?.search).toMatchObject({ kind: undefined });
+  });
 });

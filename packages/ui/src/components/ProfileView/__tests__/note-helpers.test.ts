@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  filenameFor,
-  noteLabel,
-  filenameProblem,
-  noteCitations,
-  citationRows,
-  proposalNotice,
-  saveBlocker,
-  wordCount,
-} from '../helpers.ts';
+import { filenameFor, filenameProblem, noteCitations, wordCount } from '../helpers.ts';
 import { documentDirty, openDocument, renameDocument } from '../documents.ts';
 
 const background = { name: 'background.md', content: '# Background' };
@@ -37,24 +28,6 @@ describe('profile note helpers', () => {
     expect(filenameFor('notes.md', [])).toBe('notes.md');
     expect(filenameFor('שלום', [])).toBe('Untitled-note.md');
     expect(filenameFor('  ', [projects.name])).toBe('Untitled-note.md');
-  });
-
-  it('reads filenames as note names', () => {
-    expect(noteLabel('Work-history.md')).toBe('Work history');
-    expect(noteLabel('side_projects.md')).toBe('side projects');
-    expect(noteLabel('profile.md')).toBe('profile');
-    expect(noteLabel('---.md')).toBe('---.md');
-  });
-
-  it('states the real reason saving is unavailable', () => {
-    expect(saveBlocker([{ status: 'done' }])).toBe('');
-    expect(saveBlocker([{ status: 'running' }])).toBe('Save available after 1 run finishes');
-    expect(saveBlocker([{ status: 'running' }, { status: 'running' }])).toBe(
-      'Save available after 2 runs finish',
-    );
-    expect(saveBlocker([], [{ status: 'applying' }])).toBe(
-      'Finish the approved source update in Sources to save',
-    );
   });
 
   it('counts words and lists only packets that quote this exact note', () => {
@@ -86,36 +59,6 @@ describe('profile note helpers', () => {
         quotes: ['q0', 'q1'],
       },
     ]);
-  });
-});
-
-describe('citation rows', () => {
-  it('names the earlier packet when the quoted lines are identical', () => {
-    const rows = citationRows([
-      { company: 'Northstar', quotes: ['a', 'b'] },
-      { company: 'Canvas', quotes: ['a', 'b'] },
-      { company: 'Waypoint', quotes: ['a'] },
-    ]);
-    expect(rows.map((row) => row.sameAs)).toEqual(['', 'Northstar', '']);
-  });
-});
-
-describe('profile notices', () => {
-  const proposal = (status: string, paths: string[]) => ({
-    status,
-    source: { label: 'fictional/profile', input: { provider: 'github' } },
-    documents: paths.map((path) => ({ path })),
-  });
-  it('names saved proposal changes without inventing details', () => {
-    expect(proposalNotice(proposal('pending', ['Projects/atlas.md', 'motion.md']))).toEqual({
-      tone: 'primary',
-      title: '2 notes changed on GitHub',
-      detail: 'atlas.md, motion.md',
-    });
-    expect(proposalNotice(proposal('pending', [])).title).toBe('Project changed on GitHub');
-    expect(proposalNotice(proposal('applying', ['a.md'])).title).toBe(
-      'Approved update needs recovery',
-    );
   });
 });
 

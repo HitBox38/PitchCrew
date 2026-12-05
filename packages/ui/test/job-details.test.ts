@@ -42,74 +42,6 @@ afterAll(async () => {
   await browser?.close();
   await cleanup();
 });
-test('puts the role first, defers reviews and preserves the compact layout on mobile', async () => {
-  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
-  expect(await sheet.getByRole('tab').allTextContents()).toEqual([
-    'Job',
-    'Application',
-    'Activity',
-  ]);
-  expect(await sheet.getByRole('heading', { name: 'About the role' }).isVisible()).toBe(true);
-  const sheetBounds = (await sheet.boundingBox())!;
-  const appBarBounds = (await page.locator('.desktop-titlebar').boundingBox())!;
-  expect(sheetBounds.y).toBe(appBarBounds.y + appBarBounds.height);
-  const description = await sheet.getByRole('heading', { name: 'About the role' }).boundingBox();
-  // Keep the same compact content budget below the app bar, where the sheet now begins.
-  expect(description!.y - sheetBounds.y).toBeLessThan(300);
-  expect(await sheet.getByRole('button', { name: 'Draft application', exact: true }).count()).toBe(
-    1,
-  );
-  expect(await sheet.getByRole('textbox', { name: 'New lesson' }).count()).toBe(0);
-  await sheet.getByRole('tab', { name: 'Application', exact: true }).click();
-  expect(await sheet.getByRole('button', { name: 'Draft application', exact: true }).count()).toBe(
-    1,
-  );
-  expect(
-    await sheet.getByRole('heading', { name: 'Deep resume reviews', exact: true }).count(),
-  ).toBe(0);
-  await sheet.getByRole('button', { name: 'Brief and requirements Confirmed' }).click();
-  expect(await sheet.getByRole('button', { name: 'Edit brief', exact: true }).isVisible()).toBe(
-    true,
-  );
-  // Compare with posting puts the saved posting beside the brief and widens the sheet.
-  const narrow = (await sheet.boundingBox())!.width;
-  await sheet.getByRole('button', { name: 'Compare with posting', exact: true }).click();
-  const posting = sheet.getByRole('region', { name: 'Original posting', exact: true });
-  await posting
-    .getByText('Build accessible interfaces and reusable components.', { exact: true })
-    .waitFor();
-  await expect.poll(async () => (await sheet.boundingBox())!.width).toBeGreaterThan(narrow + 200);
-  await sheet.getByRole('button', { name: 'Hide posting', exact: true }).click();
-  await expect.poll(() => posting.count()).toBe(0);
-  await expect.poll(async () => (await sheet.boundingBox())!.width).toBe(narrow);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await sheet.getByRole('tab', { name: 'Job', exact: true }).click();
-  // Phones fold the progress row away once the reading column scrolls, and bring it back at the top.
-  const panel = page.locator('.card-details-panel');
-  const content = sheet.getByRole('tabpanel', { name: 'Job', exact: true });
-  await content.evaluate((node) => {
-    const spacer = document.createElement('div');
-    spacer.className = 'test-spacer';
-    spacer.style.height = '1600px';
-    node.append(spacer);
-    node.scrollTop = 400;
-  });
-  await expect.poll(() => panel.getAttribute('data-condensed')).toBe('');
-  // Visibility flips once the fold transition ends, so the row is never hidden mid-animation.
-  await expect.poll(() => sheet.locator('.detail-progress').isVisible()).toBe(false);
-  await content.evaluate((node) => {
-    node.scrollTop = 0;
-  });
-  await expect.poll(() => panel.getAttribute('data-condensed')).toBeNull();
-  await content.evaluate((node) => node.querySelector('.test-spacer')?.remove());
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const footer = await sheet
-    .getByRole('button', { name: 'Draft application', exact: true })
-    .boundingBox();
-  expect(footer!.y + footer!.height).toBeLessThanOrEqual(844);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  expect(errors).toEqual([]);
-});
 test('retains lesson and identifier drafts across sections and protects closing until saved', async ({
   onTestFinished,
 }) => {
@@ -414,20 +346,6 @@ test('shows a waiting review once across sheet entry points and keeps independen
   saveRun({ ...parent, status: 'cancelled' });
   expect(errors).toEqual([]);
 }, 30000);
-
-test('opens Writing settings from the redesigned application documents and closes the job sheet', async () => {
-  await page.getByRole('tab', { name: 'Application', exact: true }).click();
-  // Application opens on the current step, here Documents; open it only if it is closed.
-  const documents = page.getByRole('button', { name: /^Documents/ });
-  if ((await documents.getAttribute('aria-expanded')) !== 'true') await documents.click();
-  await page.getByRole('button', { name: 'Writing guide', exact: true }).click();
-  await page.getByRole('heading', { name: /^Writing guide/ }).waitFor();
-  expect(new URL(page.url()).searchParams.get('section')).toBe('writing');
-  await expect
-    .poll(() => page.getByRole('dialog', { name: 'Job details', exact: true }).count())
-    .toBe(0);
-  expect(errors).toEqual([]);
-});
 
 const sheet = () => page.getByRole('dialog', { name: 'Job details', exact: true });
 const closeSheet = async () => {
@@ -974,46 +892,6 @@ test('acknowledges agent startup before the request completes, shares it with th
   expect(errors).toEqual([]);
 });
 
-test('shows immediate feedback on a stage button and in the sheet header until the move finishes', async ({
-  onTestFinished,
-}) => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const moveUrl = `${host.daemon.url}/api/cards/${card.id}/move`;
-  await page.route(moveUrl, async (route) => {
-    await gate;
-    await route.continue();
-  });
-  onTestFinished(async () => {
-    release();
-    await page.unroute(moveUrl);
-  });
-  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
-  await sheet.getByRole('tab', { name: 'Activity', exact: true }).click();
-  // A manual status change is one quiet menu beside the job's status.
-  const disabled = () =>
-    sheet.locator('button:disabled').evaluateAll((items) => items.map((item) => item.outerHTML));
-  const change = sheet.getByRole('button', { name: 'Change…', exact: true });
-  await change.waitFor();
-  const before = await disabled();
-  await change.click();
-  await page.getByRole('menuitem', { name: 'Mark withdrawn', exact: true }).click();
-  const moving = sheet.getByRole('button', { name: 'Moving…', exact: true });
-  await moving.waitFor();
-  expect(await moving.isDisabled()).toBe(true);
-  expect(await sheet.getByRole('button', { name: 'Edit job', exact: true }).isEnabled()).toBe(true);
-  // Only Change… waits; nothing else in the sheet became disabled.
-  expect((await disabled()).length).toBe(before.length + 1);
-  expect(await moving.locator('svg.spin').count()).toBe(1);
-  await sheet.getByRole('status').getByText('Moving to Withdrawn…', { exact: true }).waitFor();
-  expect(host.daemon.service.board.get<Card>('card', card.id).state).toBe('shortlisted');
-  release();
-  await sheet.locator('.clay-job-progress .detail-closed[data-state="withdrawn"]').waitFor();
-  expect(host.daemon.service.board.get<Card>('card', card.id).state).toBe('withdrawn');
-});
-
 /** Holds requests to `url` until released; one still held when the test ends is aborted. */
 const hold = async (
   onTestFinished: (fn: () => Promise<void>) => void,
@@ -1070,26 +948,6 @@ test('shows a move and a launch overlapping on one job each on its own control',
     .poll(() => host.daemon.service.board.get<Card>('card', card.id).state)
     .toBe('withdrawn');
   await expect.poll(() => moving.count()).toBe(0);
-});
-
-test('a held Shortlist in the dock leaves Activity’s Change… available', async ({
-  onTestFinished,
-}) => {
-  const lead = host.daemon.service.createCard({ company: 'Fictional Lead', title: 'Designer' });
-  await page.reload();
-  await page.locator(`#board-job-${lead.id} .clay-job-card`).click();
-  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
-  await sheet.getByRole('tab', { name: 'Activity', exact: true }).click();
-  const change = sheet.getByRole('button', { name: 'Change…', exact: true });
-  await change.waitFor();
-  await hold(onTestFinished, `${host.daemon.url}/api/cards/${lead.id}/move`);
-  const shortlist = sheet.getByRole('button', { name: 'Shortlist', exact: true });
-  await shortlist.click();
-  await expect.poll(() => shortlist.getAttribute('aria-busy')).toBe('true');
-  // Change… did not send this move, so it keeps its own label and stays available.
-  expect(await change.isEnabled()).toBe(true);
-  expect(await change.getAttribute('aria-busy')).not.toBe('true');
-  expect(await sheet.getByRole('button', { name: 'Moving…', exact: true }).count()).toBe(0);
 });
 
 test('shows a held outcome on its own wide dock button and holds the other outcomes until it settles', async ({

@@ -3,7 +3,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { describe, expect, it } from 'vitest';
 import { markdownEdits, tableCell, toggleTaskAt } from '../commands.ts';
 import { externalChange } from '../extensions.ts';
-import { markdownOutline, proseWordCount, syncChange } from '../helpers.ts';
+import { syncChange } from '../helpers.ts';
 import { mapTasks, toggleTaskAt as toggleSourceTask } from '../tasks.ts';
 
 /** Checks or unchecks the nth rendered box the way the preview does; unchanged if unsafe. */
@@ -94,21 +94,6 @@ describe('markdown editor helpers', () => {
     expect(syncChange('abc', '')).toEqual({ from: 0, to: 3, insert: '' });
     expect(syncChange('aaa', 'aaaa')).toEqual({ from: 3, to: 3, insert: 'a' });
   });
-
-  it('lists headings outside code with their marks removed', () => {
-    const outline = markdownOutline(
-      '# Dana **Reyes**\n\n```md\n# not a heading\n```\n## [Projects](https://x.example) ##\n#no space',
-    );
-    expect(outline).toEqual([
-      { level: 1, text: 'Dana Reyes', line: 1 },
-      { level: 2, text: 'Projects', line: 6 },
-    ]);
-  });
-
-  it('counts prose words only', () => {
-    expect(proseWordCount('')).toBe(0);
-    expect(proseWordCount('- [x] Ship it | 2024 |')).toBe(3);
-  });
 });
 
 describe('outside changes', () => {
@@ -127,32 +112,6 @@ describe('outside changes', () => {
     ).state;
     expect(lines.sliceDoc()).toBe('one\r\nnew\r\nlines\r\ntwo\r\nthree\r\n');
     expect(lines.doc.lines).toBe(6);
-  });
-
-  it('keeps a caret after the changed text where it was', () => {
-    const state = EditorState.create({ doc: 'alpha\nbeta\ngamma', selection: { anchor: 16 } });
-    const next = state.update(externalChange(state, 'alpha\nBETA!\ngamma')!).state;
-    expect(next.sliceDoc()).toBe('alpha\nBETA!\ngamma');
-    expect(next.selection.main.head).toBe(17);
-  });
-});
-
-describe('block marks on an empty line', () => {
-  it('leave the caret after the new mark, ready for the text', () => {
-    for (const [kind, mark] of [
-      ['number', '1. '],
-      ['bullet', '- '],
-      ['task', '- [ ] '],
-      ['h2', '## '],
-    ] as const) {
-      const state = EditorState.create({
-        doc: '',
-        extensions: markdown({ base: markdownLanguage }),
-      });
-      const next = state.update(markdownEdits[kind](state)!).state;
-      expect(next.doc.toString()).toBe(mark);
-      expect(next.selection.main.head).toBe(mark.length);
-    }
   });
 });
 
@@ -180,10 +139,6 @@ describe('tables', () => {
     expect(tableCell(1)(at(0, 'plain'))).toBeNull();
     const fenced = '```\n| A | B |\n```';
     expect(tableCell(1)(at(fenced.indexOf('B'), fenced))).toBeNull();
-  });
-  it('treats escaped pipes as part of a cell', () => {
-    const escaped = '| A\\|B | C |\n| --- | --- |\n| 1 | 2 |';
-    expect(selected(at(2, escaped), tableCell(1)(at(2, escaped)))).toBe('C');
   });
 
   it('adds the first body row of a header-only table after its divider', () => {

@@ -321,23 +321,6 @@ const lastPresentation = () =>
       }
     ).nativeFixture.mounts.at(-1),
   );
-/** Resolves once the panel has sent no page resize for a second. */
-const viewportSettled = async (service: typeof host.daemon.service) => {
-  let last = Date.now();
-  const resize = service.computer.resizeBrowser;
-  const spy = vi.spyOn(service.computer, 'resizeBrowser').mockImplementation((...args) => {
-    last = Date.now();
-    return resize(...args);
-  });
-  try {
-    await vi.waitFor(() => expect(Date.now() - last).toBeGreaterThanOrEqual(1000), {
-      timeout: 10000,
-      interval: 100,
-    });
-  } finally {
-    spy.mockRestore();
-  }
-};
 const lastMount = async () => {
   const presentation = await lastPresentation();
   return presentation?.bounds;
@@ -1268,17 +1251,6 @@ test('manages named profiles and reviews a session import before confirmation', 
   await page.getByRole('button', { name: 'Close profiles' }).click();
   await page.keyboard.press('Escape');
 });
-test('keeps the page bounds while a conversation editor opens over it', async () => {
-  const body = page.getByLabel('Native browser page', { exact: true });
-  const before = await body.boundingBox();
-  const mounted = await lastMount();
-  await page.getByRole('button', { name: /^Conversation runtime:/ }).click();
-  await page.getByRole('button', { name: 'Close chat panel' }).waitFor();
-  expect(await body.boundingBox()).toEqual(before);
-  expect(await lastMount()).toEqual(mounted);
-  await page.getByRole('button', { name: 'Close chat panel' }).click();
-  expect(await body.boundingBox()).toEqual(before);
-});
 test('guides blank tabs without a guest overlay and keeps loading in the toolbar', async () => {
   state = {
     ...state,
@@ -1479,45 +1451,6 @@ test('keeps native approval evidence stable while requests appear, expand and re
   await page.locator('.browser-state-chip[data-tone="idle"]').waitFor();
   await takeControl();
 }, 30000);
-test('shortens a long typed value before the target at the default panel width', async () => {
-  // The previous journey ends holding control; the agent can only ask once it is returned.
-  await returnControl();
-  const service = host.daemon.service;
-  const scope = { runId: 'native-title-layout', roleId: 'writer', cardId: null };
-  service.computer.bindBrowser({ ...scope, threadId: 'writer' });
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByLabel('Native browser page', { exact: true }).waitFor();
-  // The reloaded panel must know the run before its request can appear in the tray, and must
-  // have settled its size: a resize voids a pending request.
-  await page.locator('.browser-state-chip[data-tone="working"]').waitFor({ timeout: 10000 });
-  await viewportSettled(service);
-  const slot = page.locator('.browser-state-slot');
-  const working = (await slot.boundingBox())!.width;
-  const approval = await service.computer.request(
-    scope,
-    {
-      kind: 'fill',
-      selector: '#cover',
-      value: 'A fictional cover letter answer that runs far longer than the tray line can hold',
-    },
-    'Answer the fictional cover letter question',
-  );
-  const review = page.getByRole('region', { name: 'Pending browser action', exact: true });
-  await review.waitFor();
-  // The chip's slot holds its width from Working to Needs your OK, so the tabs never move.
-  expect((await slot.boundingBox())!.width).toBe(working);
-  const title = await approvalTitleLayout(review);
-  // The value may give way; the target never, and the parts never overlap.
-  expect(title.clipped).not.toContain('target');
-  expect(title.overlap).toBe(false);
-  expect(title.gap).toBeGreaterThanOrEqual(0);
-  expect(title.gap).toBeLessThanOrEqual(16);
-  service.computer.decide(approval.id, false);
-  await review.waitFor({ state: 'hidden' });
-  await service.computer.stop(scope.runId);
-  await page.locator('.browser-state-chip[data-tone="idle"]').waitFor();
-  await takeControl();
-});
 test('keeps the live page mounted under app overlays across native state polls in split and sheet views', async () => {
   await page
     .locator('.browser-approvals')

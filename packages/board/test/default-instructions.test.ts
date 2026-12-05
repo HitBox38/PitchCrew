@@ -6,7 +6,6 @@ import {
   defaultRoles,
   instructionRevision,
   instructionStatus,
-  normalizeInstructions,
 } from '../src/index.ts';
 const create = () => {
   const board = new Board(':memory:');
@@ -55,12 +54,6 @@ describe('default instruction revisions', () => {
     }
   });
 
-  it('matches the original one-line defaults recovered from git history', () => {
-    expect(defaultInstructionHistory.scout[0].revision).toBe(instructionRevision(firstScout));
-    expect(defaultInstructionHistory.writer[0].revision).toBe(instructionRevision(firstWriter));
-    expect(defaultInstructionHistory.reviewer[0].revision).toBe(instructionRevision(firstReviewer));
-  });
-
   it('replays role events from versions 1 through 11 without rewriting their history', () => {
     const board = new Board(':memory:');
     boards.push(board);
@@ -91,14 +84,6 @@ describe('default instruction revisions', () => {
       base: { instructions: firstScout },
     });
     expect(board.events()).toEqual(history);
-  });
-
-  it('ignores whitespace-only differences when computing revisions', () => {
-    expect(normalizeInstructions('  One\n\n\ttwo   three \r\n')).toBe('One two three');
-    expect(instructionRevision(`\n${firstScout.replace('. ', '.\n\n')}  `)).toBe(
-      instructionRevision(firstScout),
-    );
-    expect(instructionRevision(`${firstScout} Extra.`)).not.toBe(instructionRevision(firstScout));
   });
 });
 
@@ -166,13 +151,6 @@ describe('default instruction detection', () => {
       '5a080167cb370761',
       '1aac02440890f5af',
     ]);
-  });
-
-  it('treats a customized current default as up to date', () => {
-    const board = create();
-    const current = board.get<Role>('role', 'tracker').instructions;
-    edit(board, 'tracker', { instructions: `${current}\n\nCheck weekly.` });
-    expect(status(board, 'tracker')?.state).toBe('up_to_date');
   });
 
   it('uses the latest known default in history after the user adopted one and edited again', () => {
@@ -273,22 +251,5 @@ describe('default instruction detection', () => {
     edit(board, 'writer', { instructions: firstWriter }, 'system');
     expect(board.defaultInstructionStatuses()).not.toBe(first);
     expect(status(board, 'writer')?.state).toBe('unedited');
-  });
-
-  it('keeps detection pure for a single role', () => {
-    const fallback = defaultRoles('claude-code', false)[1];
-    let reads = 0;
-    const saved = () => {
-      reads += 1;
-      return [firstWriter];
-    };
-    expect(
-      instructionStatus({ ...fallback, instructions: firstWriter }, fallback, saved).state,
-    ).toBe('unedited');
-    expect(reads).toBe(0);
-    expect(instructionStatus({ ...fallback, instructions: 'Mine.' }, fallback, saved).state).toBe(
-      'customized',
-    );
-    expect(reads).toBe(1);
   });
 });

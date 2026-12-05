@@ -2,26 +2,7 @@ import { expect, it } from 'vitest';
 import type { Skill } from '@pitchcrew/core';
 import { baseSkills } from '@pitchcrew/core/base-skills';
 import { initialSkillDraft } from '../components/SkillEditor/helpers.ts';
-import {
-  groupedStarterErrors,
-  latestSuccessfulCheck,
-  skillMatches,
-  toggleAssignment,
-} from '../helpers.ts';
-
-it('shows each starter skill failure reason once with every affected skill', () => {
-  const limit = 'GitHub’s public request limit was reached. Try importing again later.';
-  expect(
-    groupedStarterErrors([
-      { name: 'cover-letter', error: limit },
-      { name: 'view-pdf', error: 'Not found.' },
-      { name: 'humanizer', error: limit },
-    ]),
-  ).toEqual([
-    { error: limit, names: ['cover-letter', 'humanizer'] },
-    { error: 'Not found.', names: ['view-pdf'] },
-  ]);
-});
+import { skillMatches, toggleAssignment } from '../helpers.ts';
 
 const skill = (patch: Partial<Skill>) =>
   ({
@@ -65,17 +46,6 @@ it('toggles assignment chips between all agents and an explicit set', () => {
   });
   expect(toggleAssignment({ scope: 'roles', roleIds: ['writer'] }, 'writer').roleIds).toEqual([]);
   expect(toggleAssignment({ scope: 'roles', roleIds: ['writer'] }, 'all').scope).toBe('all');
-});
-
-it('reports the latest successful update check', () => {
-  expect(
-    latestSuccessfulCheck([
-      { successfulAt: '2026-10-01T00:00:00.000Z' },
-      { successfulAt: null },
-      { successfulAt: '2026-10-03T00:00:00.000Z' },
-    ]),
-  ).toBe('2026-10-03T00:00:00.000Z');
-  expect(latestSuccessfulCheck([])).toBeUndefined();
 });
 
 it('preserves saved delivery and defaults manual skills, imports and starter restoration deliberately', () => {

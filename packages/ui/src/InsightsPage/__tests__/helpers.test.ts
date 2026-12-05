@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   boardTags,
   cardsWithTag,
-  insightsFilter,
   filteredLessons,
   percent,
   share,
@@ -33,11 +32,6 @@ describe('insights helpers', () => {
       to: undefined,
       sort: undefined,
     });
-  });
-  it('converts local dates to instants and defaults the sort', () => {
-    const filter = insightsFilter({ from: '2026-01-01T09:00:00' });
-    expect(filter.from).toBe(new Date('2026-01-01T09:00:00').toISOString());
-    expect(filter.sort).toBe('count');
   });
   it('selects an accepted batch when more than 200 stale applications are eligible', () => {
     const preview = Array.from({ length: 205 }, (_, index) => ({

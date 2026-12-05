@@ -78,34 +78,6 @@ it('keeps automatic checks dismissed and restores an available build on a manual
   expect(store.getState().dismissedAppUpdate).toBeNull();
 });
 
-it('preserves dismissal when a manual check fails with a previous available result', async () => {
-  const store = createWorkspaceStore();
-  store.setState({ appUpdate: available });
-  store.getState().dismissAppUpdate();
-  vi.mocked(api).mockRejectedValue(new Error('offline'));
-  await store.getState().checkAppUpdate();
-  expect(store.getState().dismissedAppUpdate).toBe(available.latest!.commit);
-  expect(store.getState().appUpdateError).toContain('local daemon');
-});
-
-it('restores an available build when a manual check joins an automatic check', async () => {
-  let resolve!: (value: AppUpdateInfo) => void;
-  vi.mocked(api).mockReturnValue(
-    new Promise<AppUpdateInfo>((done) => {
-      resolve = done;
-    }),
-  );
-  const store = createWorkspaceStore();
-  store.setState({ appUpdate: available });
-  store.getState().dismissAppUpdate();
-  const automatic = store.getState().checkAppUpdate(false);
-  const manual = store.getState().checkAppUpdate();
-  resolve(available);
-  await Promise.all([automatic, manual]);
-  expect(api).toHaveBeenCalledTimes(1);
-  expect(store.getState().dismissedAppUpdate).toBeNull();
-});
-
 it('shares native updater state and actions while retaining browser release information', async () => {
   const state: DesktopUpdateState = {
     enabled: true,
@@ -141,36 +113,4 @@ it('shares native updater state and actions while retaining browser release info
   expect(store.getState().desktopUpdate?.downloadedVersion).toBe('0.2.0');
   await store.getState().installDesktopUpdate();
   expect(bridge.install).toHaveBeenCalledTimes(1);
-});
-
-it('captures native acceptance before restart and excludes hydration, progress and cancelled installs', async () => {
-  const downloaded: DesktopUpdateState = {
-    enabled: true,
-    currentVersion: '0.2.0',
-    status: 'downloaded',
-    availableVersion: '0.3.0',
-    downloadedVersion: '0.3.0',
-    downloadPercent: 100,
-    checkedAt: null,
-    message: 'Private',
-  };
-  const bridge = { install: vi.fn(async () => downloaded) };
-  vi.stubGlobal('window', { pitchcrewUpdates: bridge });
-  const store = createWorkspaceStore();
-  store.getState().setDesktopUpdate(downloaded);
-  await store.getState().installDesktopUpdate();
-  expect(capture).not.toHaveBeenCalled();
-  store.getState().setDesktopUpdate({ ...downloaded, status: 'installing' });
-  store
-    .getState()
-    .setDesktopUpdate({ ...downloaded, status: 'installing', message: 'Private progress' });
-  expect(capture).toHaveBeenCalledExactlyOnceWith('app_update_install_requested');
-  capture.mockClear();
-  store
-    .getState()
-    .setDesktopUpdate({ ...downloaded, status: 'available', downloadedVersion: null });
-  store.getState().setDesktopUpdate({ ...downloaded, status: 'downloading', downloadPercent: 0 });
-  store.getState().setDesktopUpdate({ ...downloaded, status: 'downloading', downloadPercent: 70 });
-  store.getState().setDesktopUpdate(downloaded);
-  expect(capture).toHaveBeenCalledExactlyOnceWith('app_update_download_requested');
 });

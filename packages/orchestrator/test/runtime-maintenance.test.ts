@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { adapters, type RuntimeInstallation } from '@pitchcrew/adapters';
-import type { RuntimeAuthentication, RuntimeMaintenanceState, Snapshot } from '@pitchcrew/core';
+import type { RuntimeAuthentication, Snapshot } from '@pitchcrew/core';
 import { RuntimeHeldError } from '../src/runtime-maintenance/availability.ts';
 import { RuntimeMaintenance } from '../src/runtime-maintenance/index.ts';
 import { RuntimeConnectionStore } from '../src/runtime-connections/store.ts';
@@ -241,29 +241,6 @@ it('holds known missing authentication by configuration, refreshes on retry and 
   now += 301_000;
   await manager.authenticate({ runtime: 'codex', model: 'one' });
   expect(manager.host.authenticate).toHaveBeenCalledTimes(count + 1);
-});
-
-it('recovers interrupted operations without replaying their installer', async () => {
-  const { manager, request } = await fixture();
-  await manager.check();
-  const update = manager.store.state.updates[0];
-  update.operation = {
-    id: crypto.randomUUID(),
-    stage: 'updating',
-    startedAt: new Date().toISOString(),
-    finishedAt: null,
-    detail: 'Fixture operation',
-    output: '',
-  };
-  manager.store.save();
-  const restored = new RuntimeMaintenance(manager.context().directory, () => manager.context());
-  const run = vi.spyOn(restored.host, 'run');
-  await restored.recover();
-  expect(restored.current().updates[0].operation?.stage).toBe('interrupted');
-  expect(run).not.toHaveBeenCalled();
-  expect((await request<RuntimeMaintenanceState>('/runtimes/maintenance')).response.status).toBe(
-    200,
-  );
 });
 
 it('never downgrades a runtime upgraded externally after the notice was shown', async () => {

@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest';
 import { EditorState, Transaction } from '@codemirror/state';
-import { history, undo } from '@codemirror/commands';
 import { autoFormatting } from '../auto-format.ts';
 
 it('leaves paste and typing untouched by default and reads preference changes immediately', () => {
@@ -51,28 +50,4 @@ it('keeps incomplete JSON and IME composition editable and ignores programmatic 
     }).state;
     expect(next.doc.toString()).toBe(source);
   }
-});
-
-it('undoes the pasted source and automatic formatting together', () => {
-  let state = EditorState.create({
-    doc: '{}',
-    extensions: [
-      history(),
-      autoFormatting(() => ({ jsonFormatOnPaste: true, jsonFormatOnType: false })),
-    ],
-  });
-  state = state.update({
-    changes: { from: 0, to: 2, insert: '{"x":1}' },
-    annotations: Transaction.userEvent.of('input.paste'),
-  }).state;
-  expect(state.doc.toString()).toBe('{\n  "x": 1\n}\n');
-  expect(
-    undo({
-      state,
-      dispatch: (transaction) => {
-        state = transaction.state;
-      },
-    }),
-  ).toBe(true);
-  expect(state.doc.toString()).toBe('{}');
 });

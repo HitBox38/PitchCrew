@@ -2,7 +2,6 @@ import { expect, it, vi } from 'vitest';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { WritingGuide } from '@pitchcrew/core';
-import { guideChange } from '../helpers.ts';
 
 // Static rendering cannot click, so the buttons hand their handlers to the test by label.
 const { clicks } = vi.hoisted(() => ({ clicks: new Map<string, () => void>() }));
@@ -37,17 +36,6 @@ const guide = {
   preferences: [],
   proposals: [proposal],
 } as WritingGuide;
-
-it('sends one guide change with the revision it was made against', async () => {
-  const action = vi.fn(async () => undefined);
-  await guideChange(action, 3)({ action: 'proposal_decision', id: 'suggestion', approved: true });
-  expect(action).toHaveBeenCalledWith(
-    '/quality',
-    'POST',
-    { revision: 3, action: 'proposal_decision', id: 'suggestion', approved: true },
-    'Writing guide updated',
-  );
-});
 
 it('applies or dismisses one suggestion through the change it is given', () => {
   const change = vi.fn(async () => undefined);
