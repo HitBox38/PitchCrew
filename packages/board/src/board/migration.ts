@@ -182,7 +182,14 @@ const holdsInlineBoard = (path: string) => {
     const db = new Database(path, { readonly: true, fileMustExist: true });
     try {
       const board = classifyBoard(db, path);
-      return board.kind === 'board' && board.format === 0;
+      if (board.kind !== 'board' || board.format !== 0) return false;
+      // The core reads, and the projection write `record` prepares, must work on its schema.
+      db.prepare('SELECT id, json FROM events ORDER BY id DESC LIMIT 1').get();
+      db.prepare('SELECT json FROM entities WHERE kind = ? AND id = ? ORDER BY rowid').get('', '');
+      db.prepare(
+        'INSERT INTO entities(kind,id,json) VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET json=excluded.json',
+      );
+      return true;
     } finally {
       db.close();
     }
