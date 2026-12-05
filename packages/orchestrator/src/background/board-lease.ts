@@ -16,6 +16,9 @@ export interface BoardLeaseOptions {
   interval?: number;
 }
 
+/** Held leases stay reachable: a collected connection would release its lock silently. */
+const held = new Set<Database.Database>();
+
 /**
  * The process-lifetime claim on the board files, taken before any board file is read and held
  * until the board closes. It is the write lock of a separate, empty SQLite file (the
@@ -45,8 +48,10 @@ export const acquireBoardLease = async (directory: string, options: BoardLeaseOp
     database.close();
     throw error;
   }
+  held.add(database);
   return {
     release: () => {
+      held.delete(database);
       if (!database.open) return;
       if (database.inTransaction) database.exec('ROLLBACK');
       database.close();
