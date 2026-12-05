@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { existsSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { blobRefSql, eventBlobPaths } from './blobs.ts';
 
 export const boardFile = 'pitchcrew.db';
 export const candidateFile = 'pitchcrew.db.migrating';
@@ -95,18 +96,34 @@ export const compactedDetail = (notice: Omit<StorageNotice, 'migrationId'>) =>
 
 export type RetentionResult = 'deleted' | 'kept' | 'none';
 
+const scanRows = 2000;
+const firstEvents = `SELECT id, json FROM events ORDER BY id LIMIT ${scanRows}`;
+const nextEvents = `SELECT id, json FROM events WHERE id > ? ORDER BY id LIMIT ${scanRows}`;
+/** The first event in a page whose marker has no stored data, and the page's last id. */
+const missingReference = (page: string) => `WITH page AS (${page})
+  SELECT (SELECT max(id) FROM page) AS last, (SELECT ref.id FROM (${eventBlobPaths
+    .map(
+      ({ kind, path }) =>
+        `SELECT p.id, json_extract(p.json,'${path}.blob') AS digest FROM page p
+          WHERE json_extract(p.json,'$.kind') = '${kind}' AND ${blobRefSql('p.json', path)}`,
+    )
+    .join(' UNION ALL ')}) ref LEFT JOIN blobs ON blobs.digest = ref.digest
+    WHERE blobs.digest IS NULL LIMIT 1) AS missing`;
+
 /**
- * Deletes the pre-migration backup only when the open board is the migration that made it, it
- * was adopted at least 14 days ago, and the file is still that migration's source: same size and
- * modification time, and the same last event id and event count. Anything else keeps the file.
- * Files moved aside by a later attempt are never deleted.
+ * Deletes the pre-migration backup only when the open board is the verified, adopted migration
+ * that made it, adopted at least 14 days ago, and the file is still that migration's source: same
+ * size and modification time, and the same last event id and event count. The primary must also
+ * still be the open file, pass `quick_check`, and hold the stored data of every event's marker,
+ * scanned in batches that yield. Anything else keeps the file and logs why once. Files moved
+ * aside by a later attempt are never deleted.
  */
-export const retainMigrationBackup = (
+export const retainMigrationBackup = async (
   directory: string,
-  board: { db: Database.Database; format: number },
+  board: { db: Database.Database; format: number; opened?: { dev: bigint; ino: bigint } },
   now = Date.now(),
   log: (line: string) => void = () => {},
-): RetentionResult => {
+): Promise<RetentionResult> => {
   const backup = join(directory, backupFile);
   if (!existsSync(backup)) return 'none';
   const keep = (reason: string): RetentionResult => {
@@ -115,7 +132,8 @@ export const retainMigrationBackup = (
   };
   if (board.format !== 1) return keep('the open board is not migrated');
   const record = readMigrationRecord(board.db);
-  if (!record?.adoptedAt) return keep('the open board has no adopted migration record');
+  if (!record?.adoptedAt || !record.verifiedAt)
+    return keep('the open board has no verified and adopted migration record');
   if (record.backupDeletedAt) return keep('the record says it was already deleted');
   if (now - Date.parse(record.adoptedAt) < backupRetentionMs) return 'kept';
   const stats = statSync(backup);
@@ -136,6 +154,31 @@ export const retainMigrationBackup = (
     events.events !== record.source.events
   )
     return keep('its events differ from the migration record');
+  const primary = (() => {
+    try {
+      return statSync(join(directory, boardFile), { bigint: true });
+    } catch {
+      return undefined;
+    }
+  })();
+  if (!board.opened || primary?.dev !== board.opened.dev || primary.ino !== board.opened.ino)
+    return keep('the open board is no longer the file at pitchcrew.db');
+  if (board.db.pragma('quick_check', { simple: true }) !== 'ok')
+    return keep('the board failed its integrity check');
+  const first = board.db.prepare(missingReference(firstEvents));
+  const next = board.db.prepare(missingReference(nextEvents));
+  for (let after: number | undefined; ;) {
+    const page = (after === undefined ? first.get() : next.get(after)) as {
+      last: number | null;
+      missing: number | null;
+    };
+    if (page.missing !== null)
+      return keep(`the board is missing stored data for event ${page.missing}`);
+    if (page.last === null) break;
+    after = page.last;
+    await new Promise((resolve) => setImmediate(resolve));
+    if (!board.db.open) return keep('the board closed before its check finished');
+  }
   // Unlink first: an interruption leaves a record that still names a backup, never the reverse.
   unlinkSync(backup);
   updateMigrationRecord(board.db, { backupDeletedAt: new Date(now).toISOString() });

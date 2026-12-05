@@ -215,6 +215,7 @@ export {
 } from './board/workspace-messages.ts';
 export { fixedRead } from './board/fixed-read.ts';
 export {
+  blobRefSql,
   decodeStoredEvent,
   isBlobRef,
   resolveStoredValue,

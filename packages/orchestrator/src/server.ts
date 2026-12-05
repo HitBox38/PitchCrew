@@ -205,15 +205,14 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   const chatStreams = new Set<ServerResponse>();
   const seedSkills = options.seedSkills ?? true;
   const afterReady = () => {
-    try {
-      retainMigrationBackup(options.directory, service.board, Date.now(), (line) =>
-        console.log(line),
-      );
-    } catch (error) {
+    // Its integrity and stored-data checks yield between batches while the app serves.
+    void retainMigrationBackup(options.directory, service.board, Date.now(), (line) =>
+      console.log(line),
+    ).catch((error: unknown) =>
       console.log(
         `Could not check the pre-migration board: ${error instanceof Error ? error.message : error}`,
-      );
-    }
+      ),
+    );
     // The bundled defaults are ready. Missing public sources can take multiple network requests.
     if (seedSkills) void service.seedStarterSkills().catch(() => {});
     // Work starts after the first runtime check. Account probes can take seconds and are not

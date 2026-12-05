@@ -48,7 +48,8 @@ export const get = <T>(context: BoardContext, kind: BoardEvent['kind'], id: stri
 /**
  * Appends one event and updates its projection in one transaction. A blob-format board stores
  * the event's sub-documents once by digest (v45) and stamps every card with its posting's
- * `sourceRevision`; an inline board writes v44 as before. Returns the saved data in full.
+ * `sourceRevision`; an inline board writes v44 as before, without one. Markers passed in are
+ * resolved: only the event and a run projection's skills keep them. Returns the saved data in full.
  */
 export const record = (
   context: BoardContext,
@@ -59,11 +60,15 @@ export const record = (
 ): BoardEvent => {
   return context.db.transaction(() => {
     guardLifecycle(context, kind, data);
-    // A spread of an older card must never keep its stale revision.
+    // A board-read run written again may carry markers: projections and the caller get the data.
+    const full = context.format ? resolveBlobs(context, kind, data, `${kind} ${data.id}`) : data;
+    // A spread of an older card must never keep its stale revision; inline cards carry none.
     const saved =
-      context.format && kind === 'card'
-        ? { ...data, sourceRevision: jobSourceRevision(data as Card) }
-        : data;
+      kind !== 'card'
+        ? full
+        : context.format
+          ? { ...full, sourceRevision: jobSourceRevision(full as Card) }
+          : withoutRevision(full as Card);
     if (!context.format) assertInline(kind, saved);
     const stored = context.format ? encodeBlobs(context, kind, saved) : saved;
     const event: BoardEvent = {
@@ -83,6 +88,7 @@ export const record = (
     return { ...event, id: Number(row.lastInsertRowid), data: saved };
   })();
 };
+const withoutRevision = ({ sourceRevision: _stale, ...card }: Card) => card;
 export const events = (context: BoardContext, limit: number = 100): BoardEvent[] => {
   const cache: BlobCache = new Map();
   return (

@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import {
   Board,
   BoardStorageError,
+  blobRefSql,
   decodeStoredEvent,
   isBlobRef,
   jobSourceRevision,
@@ -129,6 +130,63 @@ it('keeps an existing marker, refuses an unknown one and never mutates the calle
   };
   expect(() => board.record('run', unknown, 'system', 'Broken')).toThrow(BoardStorageError);
   expect(blobCount(board)).toBe(before);
+});
+
+it('resolves markers passed back in at every path; only the event and run skills keep them', () => {
+  const board = open();
+  const card = board.createCard(cardInput.parse({ company: 'Marker Fixture', title: 'Engineer' }));
+  const assessments = [formAssessment(card.id)];
+  board.updateCard(card.id, { packet, formAssessments: assessments }, 'writer', 'Drafted');
+  const markers = stored(board).data as Card;
+  const again = board.record(
+    'card',
+    { ...board.get<Card>('card', card.id), ...markers },
+    'writer',
+    'Recorded again',
+  );
+  expect(again.data).toMatchObject({ packet, formAssessments: assessments });
+  expect(board.get<Card>('card', card.id)).toMatchObject({ packet, formAssessments: assessments });
+  expect(stored(board).data).toMatchObject({
+    packet: markers.packet,
+    formAssessments: markers.formAssessments,
+  });
+
+  board.record('run', run({ status: 'running' }), 'writer', 'Started');
+  const configuration = stored(board).data.configuration as Run['configuration'];
+  expect(isBlobRef(configuration?.role)).toBe(true);
+  const recovered = board.record(
+    'run',
+    run({ status: 'failed', configuration }),
+    'system',
+    'Recovered',
+  );
+  expect((recovered.data as Run).configuration).toMatchObject({ role, skills });
+  const projected = board.get<Run>('run', 'run-1');
+  expect(projected.configuration?.role).toEqual(role);
+  expect(projected.configuration?.skills).toEqual(configuration?.skills);
+  expect(stored(board).data.configuration).toEqual(configuration);
+});
+
+it('matches isBlobRef in SQL for every shape', () => {
+  const board = open();
+  const hex = 'a'.repeat(64);
+  for (const value of [
+    { blob: hex },
+    { blob: hex, model: 'extra' },
+    { blob: 'A'.repeat(64) },
+    { blob: hex.slice(1) },
+    { blob: 7 },
+    { other: hex },
+    [hex],
+    hex,
+    null,
+  ])
+    expect(
+      board.db
+        .prepare(`SELECT ${blobRefSql('@doc', '$.value')} AS ref`)
+        .pluck()
+        .get({ doc: JSON.stringify({ value }) }),
+    ).toBe(isBlobRef(value) ? 1 : 0);
 });
 
 it('returns full data from events and history and resolves single values', () => {

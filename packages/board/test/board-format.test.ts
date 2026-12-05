@@ -74,9 +74,16 @@ it.each([0, 44])(
     const card = board.createCard(
       cardInput.parse({ company: 'Inline Fixture', title: 'Engineer' }),
     );
-    board.updateCard(card.id, { packet }, 'writer', 'Drafted');
+    // A spread of a card read from a blob-format board carries a revision this format never updates.
+    board.record(
+      'card',
+      { ...board.get<Card>('card', card.id), packet, sourceRevision: 'f'.repeat(64) },
+      'writer',
+      'Drafted',
+    );
     board.record('run', run(configuration), 'writer', 'Started');
     expect(board.get<Card>('card', card.id)).not.toHaveProperty('sourceRevision');
+    expect(raw(filename, "SELECT json FROM events WHERE json LIKE '%sourceRevision%'")).toEqual([]);
     expect(board.get<Run>('run', 'run-1').configuration?.skills).toEqual(configuration.skills);
     board.close();
     // Reopened twice after a skipped migration: still 44, so a build before blobs opens it.

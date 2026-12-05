@@ -29,6 +29,20 @@ export const isBlobRef = (value: unknown): value is BlobRef =>
   typeof (value as { blob?: unknown }).blob === 'string' &&
   digestPattern.test((value as BlobRef).blob);
 
+/**
+ * SQL for `isBlobRef` of the value at `path` in `json` (1 or 0): only a 64-hex `blob` key. Pass a
+ * qualified column or a parameter: a bare `json` names json_each's own column.
+ */
+export const blobRefSql = (json: string, path: string) =>
+  `coalesce(json_type(${json},'${path}') = 'object' AND (SELECT count(*) FROM json_each(${json},'${path}')) = 1
+    AND json_type(${json},'${path}.blob') = 'text' AND length(json_extract(${json},'${path}.blob')) = 64
+    AND json_extract(${json},'${path}.blob') NOT GLOB '*[^0-9a-f]*', 0)`;
+
+/** Every kind's marker paths as JSON paths into a stored event. */
+export const eventBlobPaths = Object.entries(blobPaths).flatMap(([kind, paths]) =>
+  paths.map((path) => ({ kind, path: `$.data.${path.join('.')}` })),
+);
+
 const blobText = fixedRead('SELECT json FROM blobs WHERE digest = ?');
 const storeBlob = fixedRead('INSERT OR IGNORE INTO blobs(digest, json) VALUES (?, ?)');
 

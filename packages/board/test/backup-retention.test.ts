@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   acknowledgeStorageNotice,
   Board,
@@ -18,6 +18,7 @@ const day = 24 * 60 * 60 * 1000;
 const directories: string[] = [];
 const boards: Board[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const board of boards.splice(0)) board.close();
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
@@ -48,12 +49,12 @@ const migrated = async () => {
 
 it('keeps the backup for 13 days and deletes it after 15, marking the record', async () => {
   const { directory, board, backup, adoptedAt } = await migrated();
-  expect(retainMigrationBackup(directory, board, adoptedAt + 13 * day)).toBe('kept');
+  expect(await retainMigrationBackup(directory, board, adoptedAt + 13 * day)).toBe('kept');
   expect(existsSync(backup)).toBe(true);
-  expect(retainMigrationBackup(directory, board, adoptedAt + 15 * day)).toBe('deleted');
+  expect(await retainMigrationBackup(directory, board, adoptedAt + 15 * day)).toBe('deleted');
   expect(existsSync(backup)).toBe(false);
   expect(readMigrationRecord(board.db)?.backupDeletedAt).toEqual(expect.any(String));
-  expect(retainMigrationBackup(directory, board, adoptedAt + 16 * day)).toBe('none');
+  expect(await retainMigrationBackup(directory, board, adoptedAt + 16 * day)).toBe('none');
 });
 
 it('keeps a backup that is not the migrated source, logging why', async () => {
@@ -61,7 +62,7 @@ it('keeps a backup that is not the migrated source, logging why', async () => {
   writeFileSync(backup, 'a different file');
   const lines: string[] = [];
   expect(
-    retainMigrationBackup(directory, board, adoptedAt + 15 * day, (line) => lines.push(line)),
+    await retainMigrationBackup(directory, board, adoptedAt + 15 * day, (line) => lines.push(line)),
   ).toBe('kept');
   expect(lines).toHaveLength(1);
   expect(existsSync(backup)).toBe(true);
@@ -81,23 +82,82 @@ it('keeps a backup whose events differ from the record even when size and time m
       source: { ...record.source, bytes: stats.size, mtimeMs: stats.mtimeMs },
     }),
   );
-  expect(retainMigrationBackup(directory, board, adoptedAt + 15 * day)).toBe('kept');
+  expect(await retainMigrationBackup(directory, board, adoptedAt + 15 * day)).toBe('kept');
   expect(existsSync(backup)).toBe(true);
 });
 
-it('keeps a backup beside an inline board or a board with no migration record', () => {
+it('keeps a backup beside an inline board or a board with no migration record', async () => {
   const inline = folder();
   writeInlineBoard(inline.board);
   writeFileSync(inline.backup, 'backup');
-  expect(retainMigrationBackup(inline.directory, open(inline.board), Date.now() + 30 * day)).toBe(
-    'kept',
-  );
+  expect(
+    await retainMigrationBackup(inline.directory, open(inline.board), Date.now() + 30 * day),
+  ).toBe('kept');
   const fresh = folder();
   writeFileSync(fresh.backup, 'backup');
-  expect(retainMigrationBackup(fresh.directory, open(fresh.board), Date.now() + 30 * day)).toBe(
-    'kept',
-  );
+  expect(
+    await retainMigrationBackup(fresh.directory, open(fresh.board), Date.now() + 30 * day),
+  ).toBe('kept');
   expect(existsSync(inline.backup) && existsSync(fresh.backup)).toBe(true);
+});
+
+describe('the primary is checked before the backup goes', () => {
+  const kept = async (
+    board: Parameters<typeof retainMigrationBackup>[1],
+    directory: string,
+    adoptedAt: number,
+  ) => {
+    const lines: string[] = [];
+    const result = await retainMigrationBackup(directory, board, adoptedAt + 15 * day, (line) =>
+      lines.push(line),
+    );
+    expect(lines).toHaveLength(1);
+    return { result, line: lines[0] };
+  };
+
+  it('keeps the backup when a migrated event refers to stored data the primary lost', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    board.db.exec('DROP TRIGGER blobs_no_delete');
+    board.db.exec(
+      "DELETE FROM blobs WHERE digest = (SELECT json_extract(json,'$.data.packet.blob') FROM events WHERE json_extract(json,'$.data.packet.blob') IS NOT NULL LIMIT 1)",
+    );
+    expect(await kept(board, directory, adoptedAt)).toMatchObject({
+      result: 'kept',
+      line: expect.stringContaining('missing stored data for event'),
+    });
+    expect(existsSync(backup)).toBe(true);
+    expect(readMigrationRecord(board.db)?.backupDeletedAt).toBeNull();
+  });
+
+  it('keeps the backup when the primary fails its integrity check', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    const pragma = board.db.pragma.bind(board.db);
+    vi.spyOn(board.db, 'pragma').mockImplementation((source, options) =>
+      source === 'quick_check' ? 'row 1 missing from index' : pragma(source, options),
+    );
+    expect(await kept(board, directory, adoptedAt)).toMatchObject({
+      result: 'kept',
+      line: expect.stringContaining('integrity check'),
+    });
+    expect(existsSync(backup)).toBe(true);
+  });
+
+  it('keeps the backup when the open board is not the file at the board path', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    const other = { db: board.db, format: board.format, opened: { dev: 0n, ino: 1n } };
+    expect(await kept(other, directory, adoptedAt)).toMatchObject({ result: 'kept' });
+    expect(existsSync(backup)).toBe(true);
+  });
+
+  it('keeps the backup when the record was never verified', async () => {
+    const { directory, board, backup, adoptedAt } = await migrated();
+    const record = readMigrationRecord(board.db)!;
+    board.db
+      .prepare('UPDATE board_migration SET json = ? WHERE id = 1')
+      .run(JSON.stringify({ ...record, verifiedAt: null }));
+    expect(await kept(board, directory, adoptedAt)).toMatchObject({ result: 'kept' });
+    expect(existsSync(backup)).toBe(true);
+  });
 });
 
 it('never deletes a backup moved aside, and a fresh install has none', async () => {
@@ -107,12 +167,12 @@ it('never deletes a backup moved aside, and a fresh install has none', async () 
   await prepareBoard(paths.directory, { build: () => 'build-a' });
   const board = open(paths.board);
   const adoptedAt = Date.parse(readMigrationRecord(board.db)!.adoptedAt!);
-  expect(retainMigrationBackup(paths.directory, board, adoptedAt + 15 * day)).toBe('deleted');
+  expect(await retainMigrationBackup(paths.directory, board, adoptedAt + 15 * day)).toBe('deleted');
   expect(
     readdirSync(paths.directory).filter((name) => name.startsWith('pitchcrew.pre-migration.')),
   ).toHaveLength(1);
   const fresh = folder();
-  expect(retainMigrationBackup(fresh.directory, open(fresh.board))).toBe('none');
+  expect(await retainMigrationBackup(fresh.directory, open(fresh.board))).toBe('none');
 });
 
 it('shows the storage notice once, until acknowledged, and drops the path once deleted', async () => {
