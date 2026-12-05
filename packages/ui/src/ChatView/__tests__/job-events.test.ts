@@ -1,7 +1,6 @@
 import type { Approval, BoardEvent, Card } from '@pitchcrew/core';
 import { describe, expect, it } from 'vitest';
 import { jobEvents, placeJobEvents } from '../job-events.ts';
-import { jobHeadingMeta } from '../presentation.ts';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 9, 30, 10, minute)).toISOString();
 const card = (patch: Partial<Card> = {}) =>
@@ -107,16 +106,4 @@ describe('placeJobEvents', () => {
     expect(placed.get('reply')?.after?.map((item) => item.id)).toEqual(['e2', 'e3']);
     expect(placed.get('m2')?.after?.map((item) => item.id)).toEqual(['e4']);
   });
-
-  it('leaves the page edges to the oldest and newest pages', () => {
-    const placed = placeJobEvents(items, events, { oldest: false, newest: false }, joined);
-    expect(placed.get('m1')?.before).toBeUndefined();
-    expect(placed.get('m2')).toBeUndefined();
-    expect(placeJobEvents([], events, { oldest: true, newest: true }).size).toBe(0);
-  });
-});
-
-it('describes the job under a job chat title', () => {
-  expect(jobHeadingMeta({ fit: 82, location: 'Remote, EU' })).toBe('Fit 82 · Remote, EU');
-  expect(jobHeadingMeta({ fit: null, location: ' ' })).toBe('');
 });

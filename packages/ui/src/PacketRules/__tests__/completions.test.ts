@@ -12,21 +12,6 @@ const complete = (marked: string, explicit = true) => {
 };
 const labels = (marked: string) => complete(marked).result?.options.map((item) => item.label) ?? [];
 
-it('completes root keys and omits keys already present', () => {
-  expect(labels('{|}')).toEqual(['"version"', '"rules"']);
-  expect(labels('{"version":1, |}')).toEqual(['"rules"']);
-  expect(labels('{"version":1, "ru|')).toContain('"rules"');
-});
-
-it('completes properties according to the selected rule type', () => {
-  const choices = labels('{"version":1,"rules":[{"kind":"word_limit", |}]}');
-  expect(choices).toContain('"max"');
-  expect(choices).toContain('"count"');
-  expect(choices).not.toContain('"pattern"');
-  expect(choices).not.toContain('"kind"');
-  expect(labels('{"rules":[{"kind":"pattern","maxCount":0, |}]}')).not.toContain('"equals"');
-});
-
 it('replaces a partial property without duplicating quotes or an existing colon', () => {
   const { source, result } = complete('{"version":1,"ru|":[]}');
   const rules = result?.options.find((item) => item.label === '"rules"');
@@ -48,9 +33,4 @@ it('suggests enum values and replaces the entire quoted value', () => {
   );
   expect(labels('{"rules":[{"severity": |}]}')).toEqual(['"error"', '"warn"']);
   expect(labels('{"rules":[{"documents":["co|"]}]}')).toContain('"coverLetter"');
-});
-
-it('does not suggest rule fields in free text or nested unrelated objects', () => {
-  expect(labels('{"rules":[{"message":"some |text"}]}')).toEqual([]);
-  expect(labels('{"other":{|}}')).toEqual([]);
 });

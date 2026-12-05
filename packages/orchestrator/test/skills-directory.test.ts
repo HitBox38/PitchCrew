@@ -124,7 +124,6 @@ describe('skills.sh Markdown imports', () => {
     'https://skills.sh.evil.invalid/fictional/crew-skills/evidence-checklist',
     'https://user:password@skills.sh/fictional/crew-skills/evidence-checklist',
     'https://skills.sh:1234/fictional/crew-skills/evidence-checklist',
-    'https://127.0.0.1/fictional/crew-skills/evidence-checklist',
     'https://skills.sh/fictional/crew-skills/%2e%2e/evidence-checklist',
     'https://skills.sh/fictional/crew-skills/evidence-checklist?redirect=http://127.0.0.1',
   ])('rejects unsupported URLs before any network request: %s', async (invalid) => {

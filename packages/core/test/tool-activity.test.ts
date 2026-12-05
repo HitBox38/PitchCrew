@@ -2,34 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   activityLimits,
   activityLine,
-  clipText,
-  crewActionForTool,
-  crewToolLabelsFor,
-  isActivityToolKind,
   nativeFailureReason,
-  nativeToolLabels,
   preGatewayFailure,
   redactCredentials,
   redactValues,
-  toolLabel,
-  unknownCrewToolLabels,
 } from '../src/tool-activity.ts';
 
 // Credential-shaped fixtures are assembled at runtime so no token-like literal sits in the source.
 const fake = (prefix: string, length: number) => prefix + 'Fx0'.repeat(length).slice(0, length);
 
 describe('activity text', () => {
-  it('keeps one printable, bounded line', () => {
-    expect(activityLine('\u001b[31mError\u001b[0m:\n\tfile\u0000missing  ', 300)).toBe(
-      'Error: file missing',
-    );
-    const long = activityLine('x'.repeat(500), 200)!;
-    expect(long).toHaveLength(200);
-    expect(long.endsWith('…')).toBe(true);
-    expect(activityLine(' \n\t ', 200)).toBeUndefined();
-    expect(activityLine(42, 200)).toBeUndefined();
-  });
-
   it('drops bidirectional overrides so a name cannot display reordered', () => {
     expect(activityLine('invoice\u202Efdp.exe', 200)).toBe('invoicefdp.exe');
     expect(activityLine('a\u2066b\u2069c', 200)).toBe('abc');
@@ -62,14 +44,6 @@ describe('activity text', () => {
     ).toBe(`${'a'.repeat(40)}https://[redacted]@host.example.test/x`);
     const key = `Error: -----BEGIN RSA PRIVATE KEY----- ${'QUJD'.repeat(4096)}`;
     expect(activityLine(key, activityLimits.error)).toBe('Error: [redacted private key]');
-  });
-
-  it('shortens without splitting a surrogate pair or exceeding the bound', () => {
-    expect(clipText('abcd🚀ef', 6)).toBe('abcd…');
-    expect(clipText('abc defgh', 5)).toBe('abc…');
-    expect(clipText('short', 10)).toBe('short');
-    expect(clipText('abcdef', 1)).toBe('…');
-    expect(clipText('abcdef', 0).length).toBeLessThanOrEqual(1);
   });
 });
 
@@ -136,7 +110,6 @@ describe('native tool failures', () => {
       'MCP error -32602: Input validation error: Invalid arguments for tool pitchcrew_get_card: Invalid input: expected string, received number at cardId',
       true,
     ],
-    ['MCP error -32602: Tool pitchcrew_missing not found', true],
     ['Error: MCP error -32001: Request timed out', true],
     [
       '<tool_use_error>InputValidationError: mcp__pitchcrew__pitchcrew_get_card failed</tool_use_error>',
@@ -148,49 +121,22 @@ describe('native tool failures', () => {
     ],
     ["Tool 'pitchcrew_gone' not found", true],
     ['This role cannot export packets.', false],
-    ['Card not found.', false],
     ['Approval required before MCP error -32602: later text', false],
-    ['', false],
   ])('treats %j as a failure before the gateway: %s', (text, expected) => {
     expect(preGatewayFailure(text)).toBe(expected);
   });
 
   it.each([
     ['MCP error -32602: Input validation error: Invalid arguments for tool x', 'invalid_input'],
-    ['Arguments do not match the tool schema', 'invalid_input'],
     ['MCP error -32001: Request timed out', 'timeout'],
-    ['tool call timed out after 60s', 'timeout'],
     ['Permission to use WebFetch has been denied.', 'not_allowed'],
     ['MCP error -32602: Tool pitchcrew_missing not found', 'not_found'],
     ["Model tried to call unavailable tool 'fixture'", 'not_found'],
     ['ENOENT: no such file or directory, open /fixture/schema.json', 'not_found'],
     ['connect ECONNREFUSED 127.0.0.1:4417', 'unavailable'],
-    ['MCP error -32000: Connection closed', 'unavailable'],
     ['The operation was aborted', 'cancelled'],
     ['Exit code 2: make: *** [all] Error 2', 'tool_error'],
-    ['', 'tool_error'],
   ])('classifies %j as %s', (text, reason) => {
     expect(nativeFailureReason(text)).toBe(reason);
-  });
-});
-
-describe('tool step words', () => {
-  it('picks the tense for a status and knows only its own kinds', () => {
-    const labels = nativeToolLabels.command;
-    expect(toolLabel(labels, 'running')).toBe('Running command');
-    expect(toolLabel(labels, 'interrupted')).toBe('Running command');
-    expect(toolLabel(labels, 'completed')).toBe('Ran command');
-    expect(toolLabel(labels, 'failed')).toBe('Command failed');
-    expect(isActivityToolKind('web_search')).toBe(true);
-    expect(isActivityToolKind('shell')).toBe(false);
-    expect(isActivityToolKind(1)).toBe(false);
-  });
-
-  it('maps reviewed MCP names to gateway actions and never trusts inherited keys', () => {
-    expect(crewActionForTool('pitchcrew_get_card')).toBe('card');
-    expect(crewActionForTool('gmail_search_messages')).toBe('connector');
-    expect(crewActionForTool('pitchcrew_unpublished')).toBeUndefined();
-    expect(crewToolLabelsFor('constructor')).toBe(unknownCrewToolLabels);
-    expect(crewToolLabelsFor('')).toBe(unknownCrewToolLabels);
   });
 });

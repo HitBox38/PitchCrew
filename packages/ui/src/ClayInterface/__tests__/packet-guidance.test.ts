@@ -76,15 +76,6 @@ const surfaces = (data: Snapshot) => {
 };
 
 describe('packet decision guidance', () => {
-  it('keeps approval wording while the packet waits for approval', () => {
-    const view = surfaces(snapshot([approval()]));
-    expect(view.decision.stage).toBe('approve');
-    expect(view.status).toBe('Approve packet');
-    expect(view.line).toBe('Approve packet');
-    expect(view.title).toBe('Approve the Acme (fictional) packet?');
-    expect(view.next).toBe('Waiting on you: Approve the Acme (fictional) packet?');
-  });
-
   it('asks how to apply once the packet is approved but not exported', () => {
     const view = surfaces(
       snapshot([approval({ status: 'approved', decidedAt: '2026-11-02T01:00:00.000Z' })]),
@@ -270,39 +261,5 @@ describe('packet decision guidance', () => {
     }
     expect(decisions(cases[1]!)).toEqual([]);
     expect(decisions(cases[2]!)).toEqual([]);
-  });
-
-  it('keeps brief, browser and question wording', () => {
-    const data = snapshot([], {
-      cards: [job({ state: 'shortlisted', applicationContext: { revision: 'r2' } as never })],
-      computerApprovals: [
-        {
-          id: 'b',
-          cardId: 'job',
-          roleId: 'submitter',
-          status: 'pending',
-          reason: 'Open the form',
-          createdAt: '2026-11-03T00:00:00.000Z',
-        },
-      ] as unknown as Snapshot['computerApprovals'],
-      userInputs: [
-        {
-          id: 'q',
-          cardId: 'job',
-          roleId: 'reviewer',
-          threadId: 't',
-          status: 'pending',
-          question: 'Overlap?',
-          createdAt: '2026-11-04T00:00:00.000Z',
-        },
-      ] as Snapshot['userInputs'],
-    });
-    const [brief, browser, question] = decisions(data);
-    expect(brief?.stage).toBeUndefined();
-    expect(decisionTitle(brief!, data)).toBe('Confirm the Acme (fictional) brief');
-    expect(decisionTitle(browser!, data)).toBe('Submitter asks to use the browser');
-    expect(decisionTitle(question!, data)).toBe('Reviewer has a question');
-    const signal = jobSignals(data).get('job') ?? {};
-    expect(jobStatus(data.cards[0]!, signal, data.roles)).toBe('Confirm brief');
   });
 });

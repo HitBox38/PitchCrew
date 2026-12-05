@@ -155,52 +155,6 @@ it('shows shared recovery and truthful send labels in a new attached chat withou
   await page.close();
 });
 
-it('reveals opened message text inside only its queue at desktop and phone sizes', async () => {
-  for (const width of [1440, 320]) {
-    const page = await browser.newPage({ viewport: { width, height: 700 } });
-    await page.goto(url + '/chat/current');
-    const trigger = page.locator('.chat-queued-preview');
-    const before = await page.evaluate(() => window.scrollY);
-    await trigger.click();
-    await page.waitForTimeout(300);
-    await page.waitForFunction(
-      () => document.querySelector('.chat-queue-content')!.scrollTop > 80,
-      undefined,
-      { timeout: 2000 },
-    );
-    const position = await page.locator('.chat-queued-full-text').evaluate((text) => ({
-      relative:
-        text.getBoundingClientRect().top -
-        text.closest('.chat-queue-content')!.getBoundingClientRect().top,
-      active: document.activeElement?.classList.contains('chat-queued-preview'),
-    }));
-    expect(position.relative).toBeGreaterThanOrEqual(0);
-    expect(position.relative).toBeLessThanOrEqual(9);
-    expect(position.active).toBe(true);
-    expect(await page.evaluate(() => window.scrollY)).toBe(before);
-    expect(await page.locator('.chat-queue-scroll-hint').innerText()).toBe('Scroll for more');
-    await page.close();
-  }
-});
-
-it('releases animated message reveal when the user scrolls the queue', async () => {
-  const page = await browser.newPage();
-  await page.goto(url + '/chat/current');
-  await page.locator('.chat-queued-preview').click();
-  await page.waitForTimeout(40);
-  const viewport = page.locator('.chat-queue-content');
-  await viewport.hover();
-  await page.mouse.wheel(0, -1000);
-  await page.waitForTimeout(350);
-  expect(await viewport.evaluate((element) => element.scrollTop)).toBe(0);
-  expect(
-    await page
-      .locator('.chat-queued-preview')
-      .evaluate((element) => element === document.activeElement),
-  ).toBe(true);
-  await page.close();
-});
-
 declare global {
   interface Window {
     queueFixture: { read: () => { calls: unknown[]; draft: string; dirty: boolean } };

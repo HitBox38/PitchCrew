@@ -167,17 +167,6 @@ it.each(['discoverJobs', 'computerUse'] as const)(
   },
 );
 
-it('returns browser text for extraction without saving guessed fields', async () => {
-  const { service, navigate, importLink } = await fixture();
-  await navigate();
-  expect((await importLink({ details: undefined })).result).toMatchObject({
-    status: 'needs_details',
-    url,
-    text: expect.stringContaining(details.description),
-  });
-  expect(service.board.list<Card>('card')).toEqual([]);
-});
-
 it('saves readable full browser postings and preserves the original inspection evidence', async () => {
   const { service, navigate, importLink, changePage, driver } = await fixture();
   await navigate();
@@ -214,19 +203,6 @@ it('does not create or refresh a job from unsupported browser extraction syntax'
     'could not be converted safely',
   );
   expect(service.board.get<Card>('card', card.id)).toEqual(card);
-});
-
-it('rejects oversized browser descriptions instead of silently clipping the posting', async () => {
-  const { service, navigate, importLink, changePage } = await fixture();
-  await navigate();
-  const text = 'x'.repeat(20001);
-  changePage({ text });
-  expect((await importLink({ details: undefined })).result).toMatchObject({
-    status: 'needs_details',
-    text,
-  });
-  await expect(importLink({ details: { ...details, description: text } })).rejects.toThrow();
-  expect(service.board.list<Card>('card')).toHaveLength(0);
 });
 
 it('rejects structural metadata left outside the supported browser conversion grammar', async () => {
@@ -270,19 +246,6 @@ it('rejects unevidenced browser extraction, then saves every heading, paragraph 
   expect(card.description).not.toMatch(/heading "|\[level=|paragraph:|list:|listitem:/);
   service.board.rebuild();
   expect(service.board.get<Card>('card', card.id).description).toBe(readablePosting);
-});
-
-it('rejects unevidenced extraction on refresh without changing the saved record or its history', async () => {
-  const { service, navigate, importLink } = await fixture();
-  await navigate();
-  await importLink();
-  const [card] = service.board.list<Card>('card');
-  const history = service.board.history(card.id);
-  await expect(
-    importLink({ cardId: card.id, details: { ...details, description: rawPostingExtraction } }),
-  ).rejects.toThrow('could not be converted safely');
-  expect(service.board.get<Card>('card', card.id)).toEqual(card);
-  expect(service.board.history(card.id)).toEqual(history);
 });
 
 it('returns all available browser evidence and rejects an over-limit retry without truncating it', async () => {

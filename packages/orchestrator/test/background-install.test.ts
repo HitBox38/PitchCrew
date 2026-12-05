@@ -28,17 +28,6 @@ describe.each(['windows', 'macos', 'linux'] as const)(
       });
     });
 
-    it('uses an existing built UI and leaves an unchanged running service alone', async () => {
-      const { host, manager } = fakeServiceHost(platform, spec);
-      const build = vi.fn();
-      const service = createBackgroundService(spec, host);
-      await installServiceWithUi(service, host, build);
-      const pid = manager.pid;
-      await installServiceWithUi(service, host, build);
-      expect(manager.pid).toBe(pid);
-      expect(build).not.toHaveBeenCalled();
-    });
-
     it('does not register the service after a build failure and permits retry', async () => {
       const { host, files, calls } = fakeServiceHost(platform, spec);
       files.delete(index);

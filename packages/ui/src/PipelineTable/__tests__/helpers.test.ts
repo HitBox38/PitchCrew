@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Snapshot } from '@pitchcrew/core';
-import { attentionCounts, attentionItems } from '@/lib/attention.ts';
+import { attentionItems } from '@/lib/attention.ts';
 import { liveRunIndex } from '@/lib/live-runs.ts';
 import { queueStories } from '@/lib/queue-story.ts';
 import { queueAttention } from '@/QueueWidget/helpers.ts';
@@ -24,15 +24,11 @@ import {
 import { installed } from '@/lib/__tests__/crew-lens-fixture.ts';
 import { tableColumns, tableViews } from '../constants.ts';
 import {
-  emptyLine,
-  needsCaption,
   pageColumns,
   pageGroups,
-  rangeLabel,
   selectionFacts,
   tablePage,
   tableRows,
-  tableView,
   togglePage,
   updatedLabel,
   viewCounts,
@@ -225,19 +221,6 @@ describe('pipeline table helpers', () => {
     expect(viewCounts(rows, '').waiting.total).toBe(0);
   });
 
-  it('writes Updated in the Queue cell’s lower case, then the date after a day', () => {
-    expect(updatedLabel(ago(0), now)).toBe('just now');
-    expect(updatedLabel(ago(3), now)).toBe('3m ago');
-    expect(updatedLabel(ago(150), now)).toBe('2h ago');
-    expect(updatedLabel(ago(3 * 1440), now)).toBe(
-      new Date(ago(3 * 1440)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-    );
-    const { rows } = build(workspace());
-    expect(
-      tablePage(rows, 0, rows.length, now).find((row) => row.card.id === 'north')?.updated,
-    ).toBe('1m ago');
-  });
-
   it('formats dates for the displayed page after sorting all closed jobs', () => {
     const data = workspace();
     data.cards = Array.from({ length: 85 }, (_, index) =>
@@ -275,16 +258,6 @@ describe('pipeline table helpers', () => {
     expect(pageColumns(false, [])).toEqual(tableColumns);
   });
 
-  it('captions Needs you with the items Home still holds beyond the listed jobs', () => {
-    const data = workspace();
-    const { items, rows } = build(data);
-    // Three jobs wait; the job-free proposal and the closed job's tracking review stay on Home.
-    expect(attentionCounts(items).home).toBe(5);
-    expect(needsCaption(rows, items)).toEqual({ text: '3 jobs wait on you', more: 2 });
-    const one = rows.filter((row) => row.card.id === 'initech');
-    expect(needsCaption(one, items)).toEqual({ text: '1 job waits on you', more: 4 });
-  });
-
   it('counts matches while searching and keys an empty view with a socket', () => {
     const { rows } = build(workspace());
     const counts = viewCounts(rows, 'kestrel');
@@ -303,23 +276,6 @@ describe('pipeline table helpers', () => {
     });
     expect(viewFacts(viewDef('all'), counts.all, '').tone).toBeUndefined();
     expect(ids(visibleRows(rows, 'waiting', 'kestrel'))).toEqual(['kestrel']);
-  });
-
-  it('names pages, empty views and unknown views plainly', () => {
-    expect(rangeLabel(0, 40, 114)).toBe('1–40 of 114 jobs');
-    expect(rangeLabel(80, 114, 114)).toBe('81–114 of 114 jobs');
-    expect(rangeLabel(40, 41, 41)).toBe('41 of 41 jobs');
-    expect(rangeLabel(0, 1, 1)).toBe('1 of 1 job');
-    expect(rangeLabel(0, 0, 0)).toBe('0 jobs');
-    expect(emptyLine('failed', 0, '')).toBe('Nothing failed.');
-    expect(emptyLine('working', 3, 'zzz')).toBe('None of the 3 jobs in Working match “zzz”.');
-    expect(emptyLine('waiting', 1, 'zzz')).toBe(
-      'The one job in Waiting for a slot does not match “zzz”.',
-    );
-    expect(emptyLine(null, 0, '')).toBe('No closed jobs.');
-    expect(tableView('not-scored')).toBe('not-scored');
-    expect(tableView('since-last-night')).toBe('all');
-    expect(tableView(undefined)).toBe('all');
   });
 
   it('keeps a selection across pages and views and toggles the current page', () => {

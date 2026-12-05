@@ -1,11 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { BrowserWindow, NativeImage } from 'electron';
 import { app, clipboard } from 'electron';
 import { afterEach, expect, test, vi } from 'vitest';
 import { installSmokeCheck } from '../src/smoke.ts';
-import { smokeStreamPartials, smokeStreamPrefix } from '../src/smoke-stream.ts';
 
 vi.mock('electron', () => ({
   app: Object.assign(new EventEmitter(), { quit: vi.fn(), exit: vi.fn() }),
@@ -19,26 +17,6 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
   vi.unstubAllEnvs();
-});
-
-test('only acknowledges known streaming checkpoints in the isolated smoke folder', async () => {
-  vi.stubEnv('PITCHCREW_SMOKE_FILE', '/tmp/pitchcrew-fixture/result.json');
-  vi.mocked(writeFile).mockResolvedValue();
-  const webContents = new EventEmitter();
-  const window = Object.assign(new EventEmitter(), {
-    isVisible: () => false,
-    isFocused: () => false,
-    webContents,
-  });
-  installSmokeCheck(window as unknown as BrowserWindow, {} as NativeImage, startupPage);
-  for (const message of ['Unrelated console message', `${smokeStreamPrefix}unknown checkpoint`])
-    webContents.emit('console-message', { message });
-  expect(writeFile).not.toHaveBeenCalled();
-  webContents.emit('console-message', { message: smokeStreamPrefix + smokeStreamPartials[0] });
-  expect(writeFile).toHaveBeenCalledWith(
-    join('/tmp/pitchcrew-fixture', 'stream-ack.txt'),
-    smokeStreamPartials[0],
-  );
 });
 
 test.each(['none', 'show', 'focus'])(

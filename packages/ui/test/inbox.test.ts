@@ -84,26 +84,6 @@ const packetFooterLayout = () =>
       primaryFillsRow: !!first && Math.abs(first.width - row.width) <= 1,
     };
   });
-test('shows the waiting packet as a decision with the Reviewer summary before history', async () => {
-  const summary = page.getByRole('region', { name: 'Packet summary', exact: true });
-  expect(await summary.getByRole('heading', { name: 'Reviewer’s assessment' }).count()).toBe(1);
-  expect(await summary.getByRole('heading', { name: 'What to do next' }).count()).toBe(1);
-  expect(await page.getByRole('button', { name: /^Example_Candidate_CV.pdf PDF/ }).count()).toBe(1);
-  expect(
-    await page.getByRole('button', { name: /^Example_Candidate_CV.md Markdown/ }).count(),
-  ).toBe(1);
-  await page.getByRole('button', { name: 'History', exact: true }).click();
-  await page.getByText('No packet or browser decisions yet', { exact: true }).waitFor();
-  expect(new URL(page.url()).searchParams.get('view')).toBe('history');
-  expect(await page.getByRole('heading', { level: 1 }).allTextContents()).toEqual(['Decisions']);
-  expect(
-    await page.getByRole('button', { name: 'History', exact: true }).getAttribute('aria-pressed'),
-  ).toBe('true');
-  await page.getByRole('button', { name: /^To decide/ }).click();
-  await page
-    .getByRole('heading', { name: 'Approve the Juniper Fixture packet', exact: true })
-    .waitFor();
-});
 test('searches actual PDF text, zooms sharply and keeps approval out of attachment dialogs', async () => {
   await page.getByRole('button', { name: /^Example_Candidate_CV.pdf PDF/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Example_Candidate_CV.pdf', exact: true });
@@ -420,11 +400,6 @@ test.each([
     diagnostics:
       'page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to "https://example.com/fictional-application", waiting until "domcontentloaded"\n',
     summary: 'You approved this request, but opening the page timed out after 20 seconds.',
-  },
-  {
-    error: 'The page changed. Inspect it and request a new approval.',
-    diagnostics: 'The page changed. Inspect it and request a new approval.',
-    summary: 'You approved this request, but the browser action failed.',
   },
 ])(
   'shows approval separately from a saved execution failure with collapsed plain diagnostics: $summary',

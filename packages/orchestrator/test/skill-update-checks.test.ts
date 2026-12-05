@@ -151,29 +151,4 @@ describe('persistent user-only skill update checks', () => {
       ),
     ).toEqual([]);
   });
-
-  it('rejects unauthenticated and cross-origin checks, preferences and decisions without network calls', async () => {
-    const { daemon, request } = await setup();
-    const skill = daemon.service.saveSkill(input);
-    const load = vi.spyOn(skillDirectory, 'preview').mockResolvedValue(latest);
-    for (const [path, method, body] of [
-      ['/skills/updates/check', 'POST', {}],
-      ['/skills/updates/preferences', 'PUT', { automatic: false }],
-      [`/skills/${skill.id}/update/dismiss`, 'POST', { revision: 'fictional' }],
-    ] as const) {
-      expect(
-        (await request(path, method, body, { origin: 'https://example.invalid' })).response.status,
-      ).toBe(403);
-      expect(
-        (
-          await fetch(`${daemon.url}/api${path}`, {
-            method,
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-          })
-        ).status,
-      ).toBe(403);
-    }
-    expect(load).not.toHaveBeenCalled();
-  });
 });

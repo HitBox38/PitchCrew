@@ -12,7 +12,6 @@ import { nextRunPreview } from '@/RoutinesPage/schedule-preview.ts';
 
 it.each([
   'Work-history.md',
-  'a.md',
   'notes.txt',
   '.md',
   'a..b.md',

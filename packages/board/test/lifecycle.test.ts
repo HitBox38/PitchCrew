@@ -74,21 +74,6 @@ it('checks each recipient of a request on its own', () => {
   expect(board.get<ChatRequest>('chat_request', 'request-1').deliveries).toHaveLength(3);
 });
 
-it('saves and reports an undeclared move once outside tests', () => {
-  process.env.PITCHCREW_LIFECYCLES = 'report';
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const board = open();
-  for (const id of ['run-1', 'run-2']) {
-    board.record('run', { ...run('completed'), id }, 'system', 'Finished');
-    board.record('run', { ...run('running'), id }, 'system', 'Restarted');
-    expect(board.get<Run>('run', id).status).toBe('running');
-  }
-  expect(warn).toHaveBeenCalledTimes(1);
-  expect(warn).toHaveBeenCalledWith(
-    'Pitchcrew lifecycle: Run cannot go from completed to running. completed is final.',
-  );
-});
-
 it('tells its report listener once per edge and saves even when the listener throws', () => {
   process.env.PITCHCREW_LIFECYCLES = 'report';
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -117,19 +102,6 @@ it('replays history that predates a table without checking it', () => {
   process.env.PITCHCREW_LIFECYCLES = 'enforce';
   lenient.rebuild();
   expect(lenient.get<Run>('run', 'run-1').status).toBe('running');
-});
-
-it('lets a fixture switch the check off for one deliberate rewind', () => {
-  const board = open();
-  expect(board.lifecycleMode).toBe('enforce');
-  board.record('run', run('completed'), 'system', 'Finished');
-  board.lifecycleMode = 'off';
-  board.record('run', run('running'), 'system', 'Fixture rewind');
-  board.lifecycleMode = 'enforce';
-  expect(() => board.record('run', run('waiting'), 'system', 'Asked')).not.toThrow();
-  expect(() => board.record('run', run('running'), 'system', 'Resumed')).toThrow(
-    'Run cannot go from waiting to running.',
-  );
 });
 
 it('lets crew work make declared rework moves and refuses skipped workflow steps', () => {

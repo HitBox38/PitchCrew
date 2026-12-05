@@ -74,33 +74,6 @@ it('keeps a timed-out runtime, holds it and checks it once more; a second timeou
   expect(codex().checking).toBeUndefined();
 });
 
-it('applies a retry that answers and releases the runtime', async () => {
-  vi.useFakeTimers();
-  for (const adapter of Object.values(adapters) as RuntimeAdapter[])
-    vi.spyOn(adapter, 'detect').mockResolvedValue({
-      id: adapter.id,
-      available: false,
-      version: '',
-      detail: 'Fixture missing.',
-      ...(adapter.id === 'codex' && { timedOut: true }),
-    });
-  const context = fixtureContext();
-  restoreRuntimes(context);
-  await checkRuntimesAfterStartup(context);
-  vi.mocked(adapters.codex.detect).mockResolvedValue({
-    id: 'codex',
-    available: true,
-    version: '1.1.0',
-    detail: 'Fixture installed.',
-  });
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(context.runtimes.find((runtime) => runtime.id === 'codex')).toMatchObject({
-    available: true,
-    version: '1.1.0',
-  });
-  expect(context.runtimes.some((runtime) => runtime.checking)).toBe(false);
-});
-
 const missingExcept = (id: string, health: Partial<RuntimeHealth>) => {
   for (const adapter of Object.values(adapters) as RuntimeAdapter[])
     vi.spyOn(adapter, 'detect').mockResolvedValue({

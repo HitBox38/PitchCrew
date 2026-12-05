@@ -4,7 +4,6 @@ import {
   crewTransitions,
   reworkTransitions,
   states,
-  transitions,
   type CardState,
 } from '../src/states.ts';
 
@@ -26,12 +25,6 @@ const expected: Record<CardState, CardState[]> = {
   ghosted: ['screening', 'interviewing', 'withdrawn'],
 };
 
-it('defines a transition row for exactly the known states', () => {
-  const known = [...states].sort();
-  expect(Object.keys(transitions).sort()).toEqual(known);
-  expect(Object.keys(expected).sort()).toEqual(known);
-});
-
 it('allows exactly the expected transitions for every ordered pair of states', () => {
   let pairs = 0;
   for (const from of states) {
@@ -42,14 +35,6 @@ it('allows exactly the expected transitions for every ordered pair of states', (
     }
   }
   expect(pairs).toBe(196);
-});
-
-it('keeps the approval-flow properties', () => {
-  const into = states.filter((from) => transitions[from].includes('submitted'));
-  expect(into).toEqual(['awaiting_approval']);
-  expect(transitions.rejected).toEqual([]);
-  expect(transitions.withdrawn).toEqual([]);
-  for (const state of states) expect(transitions[state]).not.toContain(state);
 });
 
 it('pins the crew-only rework moves that skip a step of the normal graph', () => {

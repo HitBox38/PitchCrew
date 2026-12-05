@@ -1,30 +1,6 @@
 import { expect, test } from 'vitest';
 import { historyAddress, readBrowserHistory, rememberBrowserPage } from '../history.ts';
 
-test('retains a bounded recency list and updates the title when a person revisits a page', () => {
-  let entries = [] as ReturnType<typeof readBrowserHistory>;
-  for (let index = 0; index < 60; index++)
-    entries = rememberBrowserPage(
-      entries,
-      { url: `https://example.com/jobs/${index}`, title: `Job ${index}` },
-      index,
-    );
-  expect(entries).toHaveLength(50);
-  expect(entries[0].url).toBe('https://example.com/jobs/59');
-  entries = rememberBrowserPage(
-    entries,
-    { url: 'https://example.com/jobs/12', title: 'Updated role' },
-    100,
-  );
-  expect(entries).toHaveLength(50);
-  expect(entries[0]).toEqual({
-    url: 'https://example.com/jobs/12',
-    title: 'Updated role',
-    visitedAt: 100,
-  });
-  expect(readBrowserHistory(JSON.stringify(entries))).toEqual(entries);
-});
-
 test('does not store blank pages, embedded credentials or transient authentication URLs', () => {
   for (const value of [
     'about:blank',

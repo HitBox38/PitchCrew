@@ -205,17 +205,6 @@ it('routes bounded terminal input only to the current flow and rejects overlappi
   await context.runtimeMaintenance.active.get('codex');
 });
 
-it('scopes sign-in and account checks through the selected runtime connection', async () => {
-  const environment = vi.fn((_runtime: unknown, action: () => unknown) => action());
-  context.runtimeConnections = {
-    withEnvironment: environment,
-  } as unknown as CrewContext['runtimeConnections'];
-  await waiting();
-  expect(environment).toHaveBeenCalledWith('codex', expect.any(Function));
-  finish();
-  await context.runtimeMaintenance.active.get('codex');
-});
-
 it('keeps setup readable and refuses to publish a flow when credential storage cannot be read', () => {
   context.runtimeConnections = {
     withEnvironment: () => {

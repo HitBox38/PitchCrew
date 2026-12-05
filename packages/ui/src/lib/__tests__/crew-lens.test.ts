@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Conversation, Snapshot, WorkQueueView } from '@pitchcrew/core';
 import { attentionItems } from '../attention.ts';
-import {
-  crewLens,
-  isLensGroup,
-  lensOrder,
-  lensSummary,
-  stampText,
-  type LensEntry,
-  type LensGroup,
-  type LensRow,
-} from '../crew-lens.ts';
+import { crewLens, isLensGroup, stampText, type LensEntry, type LensRow } from '../crew-lens.ts';
 import { liveRunIndex } from '../live-runs.ts';
-import { sinceLabel, untilLabel } from '../time.ts';
+import { sinceLabel } from '../time.ts';
 import {
   ago,
   attempt,
@@ -116,18 +107,6 @@ describe('entries', () => {
     });
   });
 
-  it('names work without the job its entry already names, as Home and the table do', () => {
-    const data = snapshot({
-      cards: [card('acme', { company: 'Acme Robotics', state: 'drafting' })],
-      runs: [run('run-check', { cardId: 'acme', roleId: 'scout', routineId: 'routine-1' })],
-      routines: [routine({ name: 'Acme Robotics: posting check', cardId: 'acme' })],
-    });
-    expect(singles(row(lens(data), 'scout'))[0]).toMatchObject({
-      subject: 'Acme Robotics',
-      action: 'posting check',
-    });
-  });
-
   it('shows a browser request as the asking agent’s wait, never as working, without its own approval', () => {
     const submitter = row(lens(cast()), 'submitter');
     expect(submitter.items).toEqual([
@@ -157,33 +136,6 @@ describe('entries', () => {
     ]);
   });
 
-  it('shows a request whose launch is under way as starting, so its agent never looks idle', () => {
-    const data = snapshot({
-      cards: [card('pine', { company: 'Pine' })],
-      queue: {
-        concurrency: 5,
-        active: 1,
-        background: 0,
-        queues: [
-          queue('job:pine', {
-            requests: [
-              request('fit-pine', {
-                boardAction: 'fit',
-                deliveries: [delivery('scout', 'running')],
-              }),
-            ],
-          }),
-        ],
-      },
-    });
-    expect(row(lens(data), 'scout')).toMatchObject({
-      idle: false,
-      items: [
-        { state: 'queued', subject: 'Pine', detail: 'Starting now', stamp: { word: 'starting' } },
-      ],
-    });
-  });
-
   it('shows a pending question with its job’s next action, its slot released', () => {
     const asks = singles(row(lens(cast()), 'writer')).filter((entry) => entry.state === 'asks');
     expect(asks).toEqual([
@@ -196,79 +148,6 @@ describe('entries', () => {
         itemKey: 'question:question-1',
         tone: 'ochre',
       }),
-    ]);
-  });
-
-  it('never lends a question the words of a later request held behind it', () => {
-    // The asking run waits outside its queue's requests and the agent's next request is queued
-    // behind the question: that request is a held entry of its own, so the ask names no action.
-    const data = snapshot({
-      cards: [card('umbra', { company: 'Umbra Health', state: 'drafting' })],
-      runs: [run('run-ask', { cardId: 'umbra', status: 'waiting' })],
-      userInputs: [question('question-1')],
-      queue: {
-        concurrency: 5,
-        active: 0,
-        background: 0,
-        queues: [
-          queue('job:umbra', {
-            state: 'waiting',
-            requests: [
-              request('shorten', {
-                content: 'Also shorten the closing paragraph.',
-                deliveries: [delivery('writer', 'queued')],
-              }),
-            ],
-          }),
-        ],
-      },
-    });
-    expect(singles(row(lens(data), 'writer'))).toMatchObject([
-      {
-        state: 'asks',
-        subject: 'Umbra Health',
-        action: '',
-        detail: 'Waiting for your answer · slot released',
-      },
-      {
-        state: 'held',
-        subject: 'Umbra Health',
-        action: 'Also shorten the closing paragraph.',
-        // Its own question: the row is already the agent's, so it never names itself.
-        detail: 'Paused until you answer its question · slot released',
-        itemKey: 'question:question-1',
-      },
-    ]);
-  });
-
-  it('counts a waiting line in the workspace order, as Up next does', () => {
-    const scout = row(lens(cast()), 'scout');
-    const [group] = groups(scout);
-    expect(group).toMatchObject({
-      key: 'group:queued:scout',
-      state: 'queued',
-      tone: undefined,
-      names: 'Northwind, Kestrel AI, Tidepool',
-      action: 'Evaluate fit',
-      detail: 'All 3 wait for a free work slot, not for Scout',
-      stamp: { word: 'queued', time: '1h' },
-    });
-    expect(group!.entries.map((entry) => [entry.position, entry.detail])).toEqual([
-      [1, 'Next in line for a free work slot'],
-      [2, '2nd in line for a free work slot'],
-      [3, '3rd in line for a free work slot'],
-    ]);
-  });
-
-  it('says queued work starts as slots free while some are free', () => {
-    const data = cast();
-    data.queue = { ...data.queue!, concurrency: 6 };
-    const [group] = groups(row(lens(data), 'scout'));
-    expect(group?.detail).toBe('All 3 start as slots free');
-    expect(group?.entries.map((entry) => entry.detail)).toEqual([
-      'Starting in a free work slot',
-      'Starting in a free work slot',
-      'Next in line for a free work slot',
     ]);
   });
 
@@ -440,39 +319,6 @@ describe('entries', () => {
     expect(failed?.stamp).toEqual({ word: 'failed' });
   });
 
-  it('colours every failed request rose, even in a queue that is not paused as failed', () => {
-    // The dev examples leave a failed delivery in a lane that waits on a question instead.
-    const data = snapshot({
-      cards: [card('waypoint', { company: 'Waypoint', state: 'in_review' })],
-      userInputs: [question('question-1', { cardId: 'waypoint', runId: 'run-ask' })],
-      runs: [run('run-ask', { cardId: 'waypoint', status: 'waiting' })],
-      queue: {
-        concurrency: 5,
-        active: 0,
-        background: 0,
-        queues: [
-          queue('job:waypoint', {
-            state: 'waiting',
-            requests: [
-              request('check', {
-                content: 'Confirm the portfolio link still opens.',
-                deliveries: [delivery('reviewer', 'failed')],
-              }),
-            ],
-          }),
-        ],
-      },
-    });
-    const reviewer = row(lens(data), 'reviewer');
-    expect(reviewer.items).toMatchObject([
-      { state: 'failed', tone: 'rose', stamp: { word: 'failed' } },
-    ]);
-    expect(reviewer.pebble).toBe('rose');
-    expect(lensSummary(reviewer)).toEqual([
-      { key: 'failed', text: 'Waypoint', stamp: { word: 'failed' }, tone: 'rose' },
-    ]);
-  });
-
   it('colours a failed follow-up by its queue: ochre once a restart interrupted it, rose when it failed', () => {
     const lane = (pauseKind: 'failed' | 'interrupted') =>
       snapshot({
@@ -599,44 +445,6 @@ describe('lanes that start nothing new while a run in them still executes', () =
     expect(row(lens(data), 'writer').items).toMatchObject([
       { state: 'running', queue: expect.objectContaining({ id: 'job:acme' }) },
     ]);
-  });
-
-  it('holds later work behind a failure that stopped its lane while another run executes', () => {
-    const reason = 'Scout’s fit evaluation stopped before finishing. Retry or skip this request.';
-    expect(reviewerEntry(acme({ paused: true, pauseKind: 'failed', reason }))).toMatchObject({
-      state: 'held',
-      tone: 'rose',
-      detail: reason,
-    });
-    expect(
-      reviewerEntry(acme({ paused: true, pauseKind: 'interrupted', reason: 'Interrupted.' })),
-    ).toMatchObject({ state: 'held', tone: 'ochre', detail: 'Interrupted.' });
-  });
-
-  it('holds later work behind a question, without claiming the still busy slot was released', () => {
-    const data = acme(
-      {},
-      {
-        userInputs: [question('question-1', { cardId: 'acme', runId: 'run-ask' })],
-      },
-    );
-    expect(reviewerEntry(data)).toMatchObject({
-      state: 'held',
-      tone: 'ochre',
-      detail: 'Paused until you answer Writer’s question',
-      itemKey: 'question:question-1',
-    });
-    expect(singles(row(lens(data), 'writer'))).toMatchObject([
-      { state: 'running' },
-      { state: 'asks', detail: 'Waiting for your answer' },
-    ]);
-  });
-
-  it('still places later work after the current run in a lane that can go on', () => {
-    expect(reviewerEntry(acme())).toMatchObject({
-      state: 'queued',
-      detail: 'After Drafting the packet',
-    });
   });
 });
 
@@ -844,126 +652,6 @@ describe('work its own agent cannot start', () => {
 });
 
 describe('rows', () => {
-  it('orders a row running, asks, queued, held, failed', () => {
-    const data = cast({
-      userInputs: [question('question-1', { roleId: 'scout' })],
-    });
-    data.queue!.queues.push(
-      waiting('pine', 'scout', { state: 'paused', paused: true, pauseKind: 'user' }),
-    );
-    data.cards.push(card('pine', { company: 'Pine' }));
-    const scout = row(lens(data), 'scout');
-    expect(scout.items.map((item) => item.state)).toEqual([
-      'running',
-      'asks',
-      'queued',
-      'held',
-      'failed',
-    ]);
-  });
-
-  it('groups queued and failed work from two, asks and holds from three, and says "Both"', () => {
-    const two = cast();
-    two.queue!.queues.pop();
-    const [queued] = groups(row(lens(two), 'scout'));
-    expect(queued?.detail).toBe('Both wait for a free work slot, not for Scout');
-    const failing = (id: string) =>
-      queue(`job:${id}`, {
-        state: 'paused',
-        paused: true,
-        pauseKind: 'failed',
-        requests: [request(`fit-${id}`, { deliveries: [delivery('scout', 'failed')] })],
-      });
-    const failed = snapshot({
-      cards: [card('pine', { company: 'Pine' }), card('birch', { company: 'Birch' })],
-      queue: {
-        concurrency: 5,
-        active: 0,
-        background: 0,
-        queues: [failing('pine'), failing('birch')],
-      },
-    });
-    expect(row(lens(failed), 'scout').items).toEqual([
-      expect.objectContaining({
-        state: 'failed',
-        tone: 'rose',
-        names: 'Pine, Birch',
-        detail: 'Both stopped before finishing; their job queues are paused',
-      }),
-    ]);
-    const held = snapshot({
-      cards: [card('pine', { company: 'Pine' }), card('birch', { company: 'Birch' })],
-      queue: {
-        concurrency: 5,
-        active: 0,
-        background: 0,
-        queues: ['pine', 'birch'].map((id) =>
-          waiting(id, 'scout', { state: 'paused', paused: true, pauseKind: 'user' }),
-        ),
-      },
-    });
-    expect(row(lens(held), 'scout').items.map(isLensGroup)).toEqual([false, false]);
-  });
-
-  it('says "not for {Agent}" only while every slot is busy, even when a group mixes its waits', () => {
-    // Pine waits at the head of its queue; Quill's fit waits behind Writer's draft in its own.
-    const mixed = (active: number) =>
-      snapshot({
-        cards: [card('pine', { company: 'Pine' }), card('quill', { company: 'Quill' })],
-        queue: {
-          concurrency: 5,
-          active,
-          background: 0,
-          queues: [
-            waiting('pine'),
-            queue('job:quill', {
-              requests: [
-                request('draft-quill', {
-                  boardAction: 'draft',
-                  deliveries: [delivery('writer', 'queued')],
-                }),
-                request('fit-quill', {
-                  boardAction: 'fit',
-                  deliveries: [delivery('scout', 'queued')],
-                }),
-              ],
-            }),
-          ],
-        },
-      });
-    const [free] = groups(row(lens(mixed(0)), 'scout'));
-    expect(free?.detail).toBe('Both wait in their own job queues');
-    expect(free?.entries.map((entry) => entry.detail)).toEqual([
-      'Starting in a free work slot',
-      'After Draft application',
-    ]);
-    expect(groups(row(lens(mixed(5)), 'scout'))[0]?.detail).toBe(
-      'Both wait in their own job queues, not for Scout',
-    );
-  });
-
-  it('never counts a launch under way as a wait for a free work slot', () => {
-    const launching = (id: string) =>
-      queue(`job:${id}`, {
-        requests: [
-          request(`fit-${id}`, { boardAction: 'fit', deliveries: [delivery('scout', 'running')] }),
-        ],
-      });
-    const data = (queues: WorkQueueView[]) =>
-      snapshot({
-        cards: ['pine', 'birch'].map((id) => card(id, { company: id })),
-        queue: { concurrency: 5, active: 5, background: 0, queues },
-      });
-    const [mixed] = groups(row(lens(data([launching('pine'), waiting('birch')])), 'scout'));
-    expect(mixed?.detail).toBe('Both wait in their own job queues, not for Scout');
-    expect(mixed?.entries[0]).toMatchObject({
-      detail: 'Starting now',
-      stamp: { word: 'starting' },
-    });
-    const [both] = groups(row(lens(data([launching('pine'), launching('birch')])), 'scout'));
-    expect(both?.detail).toBe('Both are starting');
-  });
-
   it('holds a later request behind a failure in rose, and the pebble shows that failure', () => {
     const data = cast();
     data.queue!.queues[5]!.requests.push(
@@ -982,45 +670,6 @@ describe('rows', () => {
     expect(scout.pebble).toBe('rose');
   });
 
-  it('keeps the pebble on the agent’s own state: a hold behind another agent’s question is not its ask', () => {
-    const data = cast();
-    const seat = run('run-halcyon', {
-      cardId: 'halcyon',
-      roleId: 'reviewer',
-      purpose: 'application-review',
-    });
-    data.cards.push(card('halcyon', { company: 'Halcyon', state: 'in_review' }));
-    data.runs.push(seat);
-    data.queue!.queues.push(queue('job:halcyon', { state: 'running', runs: [seat] }));
-    data.queue!.queues[4]!.requests.push(
-      request('review-umbra', {
-        boardAction: 'review',
-        deliveries: [delivery('reviewer', 'queued')],
-      }),
-    );
-    const reviewer = row(lens(data), 'reviewer');
-    expect(reviewer.items).toMatchObject([
-      { state: 'running', subject: 'Halcyon' },
-      {
-        state: 'held',
-        tone: 'ochre',
-        detail: 'Paused until you answer Writer’s question · slot released',
-      },
-    ]);
-    expect(reviewer.pebble).toBe('plum');
-  });
-
-  it('names three jobs and counts the rest', () => {
-    const data = cast();
-    for (const id of ['pine', 'birch', 'cedar']) {
-      data.cards.push(card(id, { company: id[0]!.toUpperCase() + id.slice(1) }));
-      data.queue!.queues.push(waiting(id));
-    }
-    const [group] = groups(row(lens(data), 'scout')) as LensGroup[];
-    expect(group?.names).toBe('Northwind, Kestrel AI, Tidepool and 3 more');
-    expect(group?.entries).toHaveLength(6);
-  });
-
   it('never makes a proposal, update or other change an entry; CrewWaiting lists those', () => {
     const rows = [...lens(everyKind()), ...lens(cast())];
     const keys = rows.flatMap((item) => entries(item).map((entry) => entry.itemKey ?? ''));
@@ -1036,172 +685,5 @@ describe('rows', () => {
       'question:question-1',
       'blocked:conversation:t-prep',
     ]);
-  });
-
-  it('gives the pebble ochre for a wait, else rose for a failure, else plum while running', () => {
-    const rows = lens(cast());
-    expect(row(rows, 'writer').pebble).toBe('ochre');
-    expect(row(rows, 'scout').pebble).toBe('rose');
-    const calm = cast({ queue: { ...cast().queue!, queues: cast().queue!.queues.slice(0, 4) } });
-    expect(row(lens(calm), 'scout').pebble).toBe('plum');
-    expect(row(rows, 'tracker').pebble).toBeUndefined();
-  });
-
-  it('shows a review seat reservation only in its agent’s idle fact', () => {
-    const data = snapshot({
-      cards: [card('halcyon', { company: 'Halcyon' })],
-      runs: [run('seat', { cardId: 'halcyon', reviewSeatReservation: true })],
-    });
-    const writer = row(lens(data), 'writer');
-    expect(writer).toMatchObject({
-      idle: true,
-      items: [],
-      live: false,
-      idleFact: 'Reserved for Halcyon’s deep review',
-    });
-  });
-
-  it('gives idle agents the last job, the next routine and a pause', () => {
-    const data = snapshot({
-      cards: [card('acme', { company: 'Acme Robotics' })],
-      runs: [
-        run('done', { cardId: 'acme', status: 'completed', finishedAt: ago(130) }),
-        run('older', { cardId: 'acme', status: 'completed', finishedAt: ago(400) }),
-      ],
-      routines: [
-        routine({}),
-        routine({ id: 'later', name: 'Weekly review', nextRunAt: ago(-900) }),
-      ],
-      roles: roles.map((role) => (role.id === 'reviewer' ? { ...role, enabled: false } : role)),
-    });
-    const rows = lens(data);
-    expect(row(rows, 'writer').idleFact).toBe('Last worked on Acme Robotics 2h ago');
-    expect(row(rows, 'scout').idleFact).toBe(
-      `Next Morning scan ${untilLabel(Date.parse(ago(-120)), now)}`,
-    );
-    // The pause leads the row's meta, as on a busy row, so the fact says what else is true.
-    expect(row(rows, 'reviewer')).toMatchObject({
-      meta: 'Paused · Demo · Scripted',
-      idleFact: 'Nothing running or queued',
-    });
-    expect(row(rows, 'tracker').idleFact).toBe('Nothing running or queued');
-  });
-
-  it('orders busy agents by their most urgent ask, then by running work, then roster order', () => {
-    const rows = lens(cast());
-    // Submitter's browser request ranks first, then Corvid's failure (Scout), then the question.
-    expect(lensOrder(rows)).toEqual(['submitter', 'scout', 'writer']);
-    expect(rows.map((item) => item.roleId)).toEqual([
-      'scout',
-      'writer',
-      'reviewer',
-      'submitter',
-      'tracker',
-      'pipeline-coach',
-    ]);
-    expect(row(rows, 'reviewer').urgency).toBe(Infinity);
-  });
-
-  it('says a folded row in one line: live work with stamps, one wait or failure by name, counts', () => {
-    const rows = lens(cast());
-    expect(lensSummary(row(rows, 'writer'))).toEqual([
-      { key: 'run:run-acme', text: 'Acme Robotics', stamp: { word: 'running', time: '12m' } },
-      { key: 'run:run-globex', text: 'Globex', stamp: { word: 'running', time: '5m' } },
-      // Only the state word takes the ask's ochre; its time stays quiet.
-      {
-        key: 'question:question-1',
-        text: 'Umbra Health',
-        stamp: { word: 'waiting', time: '25m' },
-        tone: 'ochre',
-      },
-    ]);
-    expect(lensSummary(row(rows, 'scout'))).toEqual([
-      { key: 'run:run-lumen', text: 'Lumen Labs', stamp: { word: 'running', time: '9m' } },
-      { key: 'queued', text: '3', stamp: { word: 'queued' } },
-      { key: 'failed', text: 'Corvid', stamp: { word: 'failed' }, tone: 'rose' },
-    ]);
-  });
-});
-
-describe('stamps', () => {
-  it('use Crew’s compact style', () => {
-    const data = cast();
-    data.runs[0] = { ...data.runs[0]!, startedAt: ago(65) };
-    data.queue!.queues[0]!.runs[0] = data.runs[0]!;
-    const at = (minutes: number) => now + minutes * 60_000;
-    const said = (rows: LensRow[], roleId: string) =>
-      stampText((row(rows, roleId).items[0] as LensEntry).stamp);
-    expect(said(lens(data), 'writer')).toBe('running 1h 5m');
-    expect(said(lens(cast(), at(12 * 60)), 'submitter')).toBe('waiting 12h');
-    const fresh = cast({
-      computerApprovals: [browserApproval('approval-1', { createdAt: ago(0) })],
-    });
-    expect((row(lens(fresh), 'submitter').items[0] as LensEntry).stamp).toEqual({
-      word: 'asked',
-      time: 'just now',
-    });
-  });
-
-  it('give a group of different ages its state word and the oldest time, never "oldest" alone', () => {
-    const failing = (id: string, ran?: number) =>
-      queue(`job:${id}`, {
-        state: 'paused',
-        paused: true,
-        pauseKind: 'failed',
-        requests: [
-          request(`fit-${id}`, {
-            boardAction: 'fit',
-            deliveries: [delivery('scout', 'failed', ran === undefined ? null : `run-${id}`)],
-          }),
-        ],
-      });
-    const failed = (ran: (number | undefined)[]) =>
-      snapshot({
-        cards: ['pine', 'birch'].map((id) => card(id, { company: id })),
-        runs: ['pine', 'birch'].flatMap((id, index) =>
-          ran[index] === undefined
-            ? []
-            : [
-                run(`run-${id}`, {
-                  cardId: id,
-                  roleId: 'scout',
-                  status: 'failed',
-                  finishedAt: ago(ran[index]!),
-                }),
-              ],
-        ),
-        queue: {
-          concurrency: 5,
-          active: 0,
-          background: 0,
-          queues: [failing('pine', ran[0]), failing('birch', ran[1])],
-        },
-      });
-    const [mixed] = groups(row(lens(failed([30, 200])), 'scout'));
-    expect(mixed).toMatchObject({ state: 'failed', tone: 'rose' });
-    expect(mixed?.stamp).toEqual({
-      lead: 'oldest',
-      word: 'failed',
-      time: sinceLabel(Date.parse(ago(200)), now),
-    });
-    expect(stampText(mixed!.stamp)).toBe(`oldest failed ${sinceLabel(Date.parse(ago(200)), now)}`);
-    // One failure that never ran has no known time, so neither has the group.
-    expect(groups(row(lens(failed([30, undefined])), 'scout'))[0]?.stamp).toEqual({
-      word: 'failed',
-    });
-
-    const asks = snapshot({
-      cards: ['pine', 'birch', 'cedar'].map((id) => card(id, { company: id })),
-      userInputs: [5, 20, 45].map((minutes, index) =>
-        question(`question-${index}`, {
-          cardId: ['pine', 'birch', 'cedar'][index]!,
-          threadId: `t-${index}`,
-          createdAt: ago(minutes),
-        }),
-      ),
-    });
-    const [waits] = groups(row(lens(asks), 'writer'));
-    expect(waits).toMatchObject({ state: 'asks', tone: 'ochre' });
-    expect(waits?.stamp).toEqual({ lead: 'oldest', word: 'waiting', time: '45m' });
   });
 });

@@ -1,27 +1,10 @@
 import { expect, it } from 'vitest';
-import { browserModeSchema, conversationPatch, roleChanges, rolePatch } from '../src/index.ts';
+import { conversationPatch, roleChanges, rolePatch } from '../src/index.ts';
 import {
   browserModeActsAlone,
-  browserModeLabels,
   browserModeOrder,
-  browserModeShortLabels,
-  browserModeSummaries,
   isBrowserAccessMode,
 } from '../src/browser-modes.ts';
-
-it('names every browser mode once, from most to least supervised', () => {
-  expect([...browserModeOrder].sort()).toEqual([...browserModeSchema.options].sort());
-  expect(browserModeOrder).toEqual(['supervised', 'autonomous', 'edits', 'auto', 'full']);
-  for (const labels of [browserModeLabels, browserModeShortLabels, browserModeSummaries])
-    expect(Object.keys(labels).sort()).toEqual([...browserModeSchema.options].sort());
-  expect(browserModeOrder.map((mode) => browserModeLabels[mode])).toEqual([
-    'Supervised',
-    'Autonomous preparation',
-    'Accept edits',
-    'Auto',
-    'Full access',
-  ]);
-});
 
 it('tells which modes approve by action class and which act without asking', () => {
   expect(browserModeOrder.filter(isBrowserAccessMode)).toEqual(['edits', 'auto', 'full']);

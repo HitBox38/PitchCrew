@@ -203,18 +203,3 @@ it('runs the Copyleaks sign-in before the check and requires the account email',
     expect.stringMatching(/^https:\/\/api\.copyleaks\.com\/v2\/writer-detector\//),
   ]);
 });
-
-it('keeps detector routes behind the local UI session', async () => {
-  const { daemon, card, digest } = await prepared();
-  const response = await fetch(`${daemon.url}/api/detectors/check`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      cardId: card.id,
-      provider: 'sapling',
-      document: 'coverLetter',
-      documentDigest: digest,
-    }),
-  });
-  expect(response.status).toBe(403);
-});

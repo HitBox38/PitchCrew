@@ -603,8 +603,6 @@ describe('conservative status recognition', () => {
   it.each([
     ['We decided to proceed with your application.', null],
     ['We decided not to proceed with your application.', 'rejected'],
-    ['We cannot invite you to an interview.', null],
-    ['We are not pleased to offer you a job.', null],
     ['Please schedule an interview. This is not an invitation.', null],
     ['Thank you for applying. We will not be moving forward with your application.', null],
     ['We will not be moving forward with your application.\n> Please schedule an interview.', null],

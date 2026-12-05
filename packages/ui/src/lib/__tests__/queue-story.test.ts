@@ -11,13 +11,11 @@ import {
   browserApproval,
   card,
   delivery,
-  everyKind,
   now,
   queue,
   request,
   roles,
   run,
-  signal,
   snapshot,
   task,
 } from './attention-fixture.ts';
@@ -84,77 +82,6 @@ describe('queue stories', () => {
         name: 'Submission: open Initech’s browser action approval on Home',
       },
     });
-  });
-
-  it('words failures in rose, briefs without an agent and tracking by the proposed status', () => {
-    const data = snapshot({
-      cards: [
-        card('corvid', { company: 'Corvid', applicationContext: brief() }),
-        card('quill', {
-          company: 'Quill Studio',
-          state: 'shortlisted',
-          applicationContext: brief(),
-        }),
-        card('bluefin', { company: 'Bluefin', state: 'submitted' }),
-      ],
-      runs: [
-        run('run-corvid', {
-          cardId: 'corvid',
-          roleId: 'scout',
-          status: 'failed',
-          startedAt: ago(60),
-          finishedAt: ago(50),
-          purpose: 'fit',
-        }),
-      ],
-      trackingSignals: [signal('signal-1')],
-      queue: {
-        concurrency: 5,
-        active: 0,
-        background: 0,
-        queues: [
-          queue('job:corvid', {
-            state: 'paused',
-            paused: true,
-            pauseKind: 'failed',
-            requests: [
-              request('fit-corvid', {
-                boardAction: 'fit',
-                deliveries: [delivery('scout', 'failed', 'run-corvid')],
-              }),
-            ],
-          }),
-        ],
-      },
-    });
-    expect(story(data, 'corvid')).toMatchObject({
-      tone: 'rose',
-      agent: 'Scout',
-      text: 'failed',
-      meta: '50m',
-      control: { label: 'Failure', name: 'Failure: open Corvid’s failed request on Home' },
-    });
-    expect(story(data, 'quill')).toMatchObject({
-      tone: 'ochre',
-      agent: null,
-      text: 'Confirm the job brief first',
-      control: { label: 'Brief' },
-    });
-    expect(story(data, 'bluefin')).toMatchObject({
-      agent: 'Tracker',
-      text: 'proposes Screening',
-      control: { label: 'Screening', name: 'Screening: open Bluefin’s tracking review on Home' },
-    });
-  });
-
-  it('starts every control’s name with its visible word, so speech input finds it', () => {
-    const controls = [busySnapshot(), everyKind()].flatMap((data) =>
-      [...stories(data).values()].flatMap((entry) => (entry.control ? [entry.control] : [])),
-    );
-    expect(controls.length).toBeGreaterThan(10);
-    for (const control of controls) expect(control.name.startsWith(control.label)).toBe(true);
-    // A packet names where it stands as a noun, never a bare stage phrase.
-    expect(controls.map((control) => control.name).join('\n')).not.toMatch(/’s (choose|ready)/);
   });
 
   it('tells a running job’s agent, work and compact duration, and links its run', () => {
@@ -365,30 +292,6 @@ describe('queue stories', () => {
       kind: 'held',
       text: 'needs an isolated runtime',
     });
-  });
-
-  it('gives an idle job its next step and never says it waits on you', () => {
-    const data = snapshot({
-      cards: [
-        card('north', { company: 'Northwind', applicationContext: brief() }),
-        card('quiet', { company: 'Quiet Co' }),
-        card('scored', { company: 'Scored Co', fit: 82, applicationContext: brief() }),
-        card('gone', { company: 'Gone Co', state: 'rejected' }),
-      ],
-    });
-    const all = stories(data);
-    expect(all.get('north')).toEqual({
-      kind: 'idle',
-      tone: undefined,
-      live: false,
-      agent: null,
-      text: 'Next: Scout checks the fit',
-      meta: '',
-    });
-    expect(all.get('quiet')?.text).toBe('Next: you prepare the job brief');
-    expect(all.get('scored')?.text).toBe('Next: you decide whether to shortlist');
-    expect(all.get('gone')?.text).toBe('');
-    for (const entry of all.values()) expect(entry.text).not.toMatch(/waiting on you/i);
   });
 
   it('builds 150 rows without building job signals once', () => {

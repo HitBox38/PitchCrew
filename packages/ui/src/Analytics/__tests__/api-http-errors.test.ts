@@ -20,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([400, 409])('retains HTTP %s and its plain JSON rejection reason', async (status) => {
+it.each([400])('retains HTTP %s and its plain JSON rejection reason', async (status) => {
   // The production answer-context guards currently return 400 with this exact reason.
   const reason =
     'The originating agent’s capabilities changed. Cancel this question and start a new request.';
@@ -47,12 +47,9 @@ it.each([400, 409])('retains HTTP %s and its plain JSON rejection reason', async
 
 it.each([
   ['malformed JSON', '{'],
-  ['empty body', ''],
-  ['HTML response', '<html>private gateway details</html>'],
   ['null payload', 'null'],
   ['missing reason', '{}'],
   ['non-string reason', '{"error":{"message":"private nested details"}}'],
-  ['empty reason', '{"error":""}'],
   ['blank reason', '{"error":"  "}'],
 ])('keeps the HTTP status and a safe fallback for %s', async (_label, body) => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 409 })));

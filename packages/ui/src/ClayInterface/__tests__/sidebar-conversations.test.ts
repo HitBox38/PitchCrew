@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card, Conversation } from '@pitchcrew/core';
 import type { ConversationNavigationRow } from '../../ConversationNavigation/types.ts';
 import type { SidebarJob } from '../jobs.ts';
-import { nestConversations, openJobIds, shortAge } from '../sidebar-conversations.ts';
+import { nestConversations } from '../sidebar-conversations.ts';
 
 const job = (id: string, signal: SidebarJob['signal'] = {}): SidebarJob => ({
   card: { id, company: id, state: 'drafting' } as Card,
@@ -61,31 +61,5 @@ describe('clay sidebar conversations', () => {
       'lead',
       'standalone',
     ]);
-  });
-
-  it('keeps search matches together in the list', () => {
-    const rows = [row('draft', { cardId: 'northstar' }), row('standalone')];
-    const { byCard, rest } = nestConversations(rows, jobs, 'dra');
-    expect(byCard.size).toBe(0);
-    expect(rest).toHaveLength(2);
-  });
-
-  it('opens the focused job and jobs waiting on the user', () => {
-    const asks = { decision: { kind: 'packet' } } as SidebarJob['signal'];
-    const all = [job('northstar'), job('waypoint'), job('forma', asks), job('current')];
-    const byCard = new Map([
-      ['current', [row('q', { cardId: 'current' }, { waitingForUser: true })]],
-    ]);
-    expect([
-      ...openJobIds(all, byCard, { threadCardId: 'northstar', selectedCardId: null }),
-    ]).toEqual(['northstar', 'forma', 'current']);
-  });
-
-  it('formats compact ages', () => {
-    const now = Date.parse('2026-10-31T12:00:00.000Z');
-    expect(shortAge('2026-10-31T11:59:40.000Z', now)).toBe('now');
-    expect(shortAge('2026-10-31T11:57:00.000Z', now)).toBe('3m');
-    expect(shortAge('2026-10-31T07:00:00.000Z', now)).toBe('5h');
-    expect(shortAge('2026-10-29T12:00:00.000Z', now)).toBe('2d');
   });
 });

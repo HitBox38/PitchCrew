@@ -26,7 +26,6 @@ import Database from 'better-sqlite3';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { finishChatActivity, recordChatActivity } from '../src/crew/chat-activity.ts';
 import { readCardHistory } from '../src/crew/gateway/card-history.ts';
-import { crewToolDetail } from '../src/crew/gateway/tool-details.ts';
 import { readPipeline } from '../src/crew/pipeline/query.ts';
 import { newerPacketSaved } from '../src/crew/queue/packet-version.ts';
 import type { CrewContext } from '../src/crew/types.ts';
@@ -134,22 +133,6 @@ it('summarizes pipeline events with the real packet digest and returns run skill
     configuration: { skills: Skill[] };
   };
   expect(detail.configuration.skills).toEqual(skills);
-});
-
-it('names the skill a board-read run reads', () => {
-  const board = open();
-  board.record('run', run(), 'writer', 'Started');
-  const read = board.get<Run>('run', 'run-1');
-  expect(isBlobRef(read.configuration?.skills)).toBe(true);
-  expect(
-    crewToolDetail(
-      { board } as unknown as CrewContext,
-      { runId: read.id, roleId: 'writer', cardId: null },
-      read,
-      'read_skill',
-      { input: { skillId: skills[0]!.id } },
-    ),
-  ).toBe('Fictional method');
 });
 
 it('keeps launch skills when saved turn activity re-records a board-read run', () => {

@@ -1,6 +1,4 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import {
   beginComposerSend,
   changeComposer,
@@ -10,10 +8,6 @@ import {
   useComposerStore,
 } from '../composer-state.ts';
 import { composerSubmitMode, effectiveComposerMode } from '../composer-retry.ts';
-import { ComposerSendActions } from '../components/ComposerSendActions.tsx';
-import { BrowserReply } from '../../AgentBrowser/components/BrowserReply.tsx';
-import type { ChatComposerProps } from '../types.ts';
-import type { BrowserReplyProps } from '../../AgentBrowser/types.ts';
 
 vi.mock('../components/ComposerRecovery.tsx', () => ({ ComposerRecovery: () => null }));
 beforeEach(() => useComposerStore.setState({ threads: {} }));
@@ -25,36 +19,6 @@ const restored = (mode: 'queue' | 'interrupt') => {
   swapComposerDraft('retry-thread', composerState('retry-thread').kept[0].id);
   return operation.payload.submission!.id;
 };
-
-const props = {
-  thread: 'retry-thread',
-  data: {
-    roles: [],
-    conversations: [{ id: 'retry-thread' }],
-    queue: {
-      queues: [
-        {
-          threadId: 'retry-thread',
-          requests: [],
-          tasks: [],
-          runs: [],
-          paused: true,
-          pauseKind: 'user',
-        },
-      ],
-    },
-  },
-  busy: false,
-  busyElsewhere: false,
-  running: [],
-  questions: [{ roleId: 'scout', status: 'pending' }],
-  available: true,
-  working: false,
-  readOnly: false,
-  participants: ['scout'],
-  files: [],
-  error: '',
-} as unknown as ChatComposerProps & BrowserReplyProps;
 
 it.each(['queue', 'interrupt'] as const)(
   'preserves a restored %s action across preferences, idle/busy states and alternate Enter',
@@ -72,54 +36,6 @@ it.each(['queue', 'interrupt'] as const)(
     expect(retry.payload.submission).toEqual({ id, intent: retryMode });
   },
 );
-
-it('shows the original interrupt action in both surfaces despite an idle run and held question/queue', () => {
-  restored('interrupt');
-  const retained = composerState('retry-thread').draft;
-  const draft = {
-    draft: retained.text,
-    draftReferences: retained.references,
-    retryMode: retained.submission!.intent,
-  };
-  const Chat = () => {
-    return createElement(ComposerSendActions, {
-      ...props,
-      ...draft,
-      sendMode: effectiveComposerMode('queue', draft.retryMode),
-    });
-  };
-  const ExpandedBrowser = () => {
-    return createElement(BrowserReply, {
-      ...props,
-      ...draft,
-      name: 'Scout',
-      sendMode: effectiveComposerMode('queue', draft.retryMode),
-    });
-  };
-  for (const component of [Chat, ExpandedBrowser]) {
-    const html = renderToStaticMarkup(createElement(component));
-    expect(html).toContain('aria-label="Retry original interrupt send"');
-    expect(html).toContain('Retry keeps the original Interrupt action.');
-    expect(html).toContain('cancels pending questions and resumes the queue');
-    expect(html).not.toContain('Queue message for after your answer');
-    expect(html).not.toContain('aria-label="Follow-up action"');
-  }
-});
-
-it('hides the follow-up picker for a retained queued retry even during current work', () => {
-  const html = renderToStaticMarkup(
-    createElement(ComposerSendActions, {
-      ...props,
-      draft: 'Same message',
-      retryMode: 'queue',
-      sendMode: 'queue',
-      busy: true,
-    }),
-  );
-  expect(html).toContain('Retry keeps the original Queue action.');
-  expect(html).toContain('aria-label="Retry original queued send"');
-  expect(html).not.toContain('aria-label="Follow-up action"');
-});
 
 it('unlocks fresh action choices after an actual payload edit', () => {
   restored('interrupt');

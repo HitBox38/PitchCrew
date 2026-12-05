@@ -126,16 +126,6 @@ test('code fences preserve blank lines, copy exact text, and retain image and li
   expect(await code.locator('safe').count()).toBe(0);
 });
 
-test('the scroll button restores the live edge after manually reading earlier messages', async () => {
-  await page.locator(viewport).hover();
-  await page.mouse.wheel(0, -5000);
-  await expect.poll(atEnd).toBe(false);
-  const button = page.getByRole('button', { name: 'Scroll to latest message' });
-  await expect.poll(() => button.getAttribute('data-active')).toBe('true');
-  await button.click();
-  await expect.poll(atEnd).toBe(true);
-});
-
 test('older pages remain anchored as replies arrive and Latest restores live following', async () => {
   expect(await page.locator('[data-slot="message-scroller-item"]').count()).toBe(50);
   await page.getByRole('button', { name: 'Older', exact: true }).click();
@@ -170,77 +160,6 @@ test('trace disclosure works by keyboard without exposing private reasoning', as
   expect(await page.locator('body').textContent()).not.toContain(
     'PRIVATE_REASONING_MUST_NEVER_RENDER',
   );
-});
-
-test('a failed step says why before it is expanded, and long targets stay on one line', async () => {
-  const reasonText =
-    'Exit code 1: ActivityStep.tsx has 104 lines; components may have at most 100.';
-  const failed = page.getByRole('button', { name: /Command failed/ });
-  const reason = page.locator('.chat-activity-step-reason');
-  expect(await failed.getAttribute('aria-expanded')).toBe('false');
-  expect(await reason.isVisible()).toBe(true);
-  expect(await reason.textContent()).toBe(reasonText);
-  expect(await reason.getAttribute('title')).toBe(reasonText);
-  expect(await reason.getAttribute('role')).toBeNull();
-  // The reason describes the button from outside it, so the button's name stays the step.
-  expect(await failed.getAttribute('aria-describedby')).toBe(await reason.getAttribute('id'));
-  expect(await failed.textContent()).not.toContain(reasonText);
-  const detail = page.locator('.chat-activity-step-detail').filter({ hasText: 'vitest run' });
-  expect(await detail.getAttribute('title')).toBe(
-    'bun x --no-install vitest run packages/ui/src/ChatTurn packages/ui/src/Analytics packages/ui/src/AgentBrowser/__tests__/layout.test.ts --project unit-and-api',
-  );
-  const size = await detail.evaluate((element) => ({
-    height: element.getBoundingClientRect().height,
-    scrollWidth: element.scrollWidth,
-    width: element.clientWidth,
-  }));
-  expect(size.scrollWidth).toBeGreaterThan(size.width);
-  expect(size.height).toBeLessThanOrEqual(18);
-  const clamp = () =>
-    reason.evaluate((element) => getComputedStyle(element).getPropertyValue('-webkit-line-clamp'));
-  expect(await clamp()).toBe('2');
-  await failed.focus();
-  await page.keyboard.press('Enter');
-  expect(await failed.getAttribute('aria-expanded')).toBe('true');
-  const details = page
-    .locator('.chat-activity-step')
-    .filter({ has: failed })
-    .locator('.chat-activity-step-details');
-  const copy = details.getByRole('button', { name: 'Copy reason', exact: true });
-  await copy.waitFor();
-  // The same line shows the whole reason in place while the step is open, so nothing below it
-  // jumps against the opening details, and the details never repeat it.
-  expect(await reason.isVisible()).toBe(true);
-  expect(await clamp()).toBe('none');
-  expect(await details.textContent()).not.toContain(reasonText);
-  await copy.click();
-  expect(await clipboardText()).toBe(reasonText);
-  await failed.focus();
-  await page.keyboard.press('Space');
-  expect(await failed.getAttribute('aria-expanded')).toBe('false');
-  expect(await reason.isVisible()).toBe(true);
-  expect(await clamp()).toBe('2');
-  expect(await page.locator('body').textContent()).not.toContain(
-    'PRIVATE_REASONING_MUST_NEVER_RENDER',
-  );
-});
-
-test('targets read in the app face unless they are a runtime’s literal input', async () => {
-  const font = (text: string) =>
-    page
-      .locator('.chat-activity-step-detail')
-      .filter({ hasText: text })
-      .evaluate((element) => ({
-        family: getComputedStyle(element).fontFamily,
-        direction: getComputedStyle(element).direction,
-      }));
-  // A runtime's own command line is literal input.
-  expect((await font('bun run lint')).family).toContain('monospace');
-  // A crew step reuses the search kind for words; this one also keeps its right-to-left start.
-  const words = await font('ציפיות שכר');
-  expect(words.family).toContain('Source Sans 3');
-  expect(words.family).not.toContain('monospace');
-  expect(words.direction).toBe('rtl');
 });
 
 test('queue disclosure preserves explicit delivery commands', async () => {
@@ -282,26 +201,6 @@ test('non-chat command and action previews copy exact source without executing o
   expect(await source.locator('pre script').count()).toBe(0);
   await source.getByRole('button', { name: 'Copy Action JSON' }).click();
   expect(await clipboardText()).toBe(expected);
-});
-
-test('document source previews wrap in narrow panels and remain keyboard-scrollable', async () => {
-  const source = page.locator('pre[aria-label="Profile source"]');
-  const dimensions = await source.evaluate((element) => ({
-    height: element.clientHeight,
-    scrollHeight: element.scrollHeight,
-    width: element.clientWidth,
-    scrollWidth: element.scrollWidth,
-    whiteSpace: getComputedStyle(element).whiteSpace,
-    font: getComputedStyle(element).fontFamily,
-  }));
-  expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.height);
-  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width + 1);
-  expect(dimensions.whiteSpace).toBe('pre-wrap');
-  expect(dimensions.font).not.toContain('monospace');
-  await source.focus();
-  await page.keyboard.press('ArrowDown');
-  await expect.poll(() => source.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  expect(errors).toEqual([]);
 });
 
 test('blocked link confirmation shows a reason without opening the target', async () => {

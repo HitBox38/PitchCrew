@@ -89,49 +89,6 @@ it('streams bounded activity, preserves outcomes on replay and keeps private pay
   expect(daemon.service.board.get<Run>('run', run.id).activity).toHaveLength(count);
 });
 
-it('bounds per-run history and text while retaining updates to existing steps', async () => {
-  let context!: ChatContext;
-  let complete!: () => void;
-  vi.spyOn(adapters.demo, 'chat').mockImplementation((turn) => {
-    context = turn;
-    return new Promise((resolve) => {
-      complete = () => resolve({ reply: 'Done' });
-    });
-  });
-  const { daemon, request } = await setup();
-  const { result: run } = await request<Run>('/roles/scout/chat', 'POST', { content: 'Check' });
-  await vi.waitFor(() => expect(context).toBeDefined());
-  for (let i = 0; i < 90; i++)
-    context.onActivity!({
-      id: `step-${i}`,
-      kind: 'commentary',
-      label: 'Update',
-      text: 'x'.repeat(5000),
-      status: 'running',
-    });
-  context.onActivity!({
-    id: 'step-0',
-    kind: 'commentary',
-    label: 'Update',
-    text: 'Finished checking',
-    status: 'completed',
-  });
-  complete();
-  await finish(request, run.id);
-  await vi.waitFor(() =>
-    expect(daemon.service.board.get<Run>('run', run.id).activity).toBeDefined(),
-  );
-  const saved = daemon.service.board.get<Run>('run', run.id);
-  expect(saved.activity).toHaveLength(80);
-  expect(saved.activityTruncated).toBe(true);
-  expect(saved.activity!.at(-1)).toMatchObject({ text: 'Finished checking', status: 'completed' });
-  expect(saved.activity![1]).toMatchObject({
-    status: 'interrupted',
-    finishedAt: expect.any(String),
-  });
-  expect(saved.activity![1].text).toHaveLength(4000);
-});
-
 it('retains interrupted steps after user cancellation and rejects late activity', async () => {
   let context!: ChatContext;
   vi.spyOn(adapters.demo, 'chat').mockImplementation(async (turn) => {

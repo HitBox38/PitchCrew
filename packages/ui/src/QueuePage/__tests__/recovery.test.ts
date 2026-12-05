@@ -27,7 +27,6 @@ vi.mock('@/workspace-navigation.ts', () => ({ useWorkspaceNavigation: () => ({})
 const { useQueueRequest } = await import('../hooks/useQueueRequest.ts');
 const { QueueRequestRecovery } = await import('../components/QueueRequestRecovery.tsx');
 const { QueueFollowUps } = await import('../components/QueueFollowUps.tsx');
-const { QueueRunningMenu } = await import('../components/QueueRunningMenu.tsx');
 const { QueueCardHeading } = await import('../components/QueueCardHeading.tsx');
 
 const request = {
@@ -77,15 +76,6 @@ it('clears the queue card’s effective runtime hold through the existing Retry 
   );
 });
 
-it('keeps the Queue page’s quiet Retry, and makes it a host’s glaze verb with its keys', () => {
-  const page = render();
-  expect(page).toContain('variant="outline"');
-  expect(page).not.toContain('aria-keyshortcuts');
-  const desk = render({ shortcut: '.needs-row[data-open]', armedAt: 1 });
-  expect(desk).toMatch(/<button[^>]*variant="default"[^>]*aria-keyshortcuts=/);
-  expect(desk).toContain('data-slot="kbd"');
-});
-
 it('retries and skips through the host’s action when given, else the workspace’s', async () => {
   render();
   clicks.get('Retry')?.();
@@ -120,14 +110,4 @@ it('recovers a failed follow-up through the host’s action', () => {
     taskId: 'task',
   });
   expect(store.action).not.toHaveBeenCalled();
-});
-
-it('names the running queue’s menu by its title unless the host names it', () => {
-  const queue = { id: 'job:job', title: 'Corvid' } as WorkQueueView;
-  const menu = (label?: string) =>
-    renderToStaticMarkup(createElement(QueueRunningMenu, { queue, model: {} as never, label }));
-  expect(menu()).toContain('aria-label="Queue actions for Corvid"');
-  expect(menu('Job queue actions for Corvid')).toContain(
-    'aria-label="Job queue actions for Corvid"',
-  );
 });

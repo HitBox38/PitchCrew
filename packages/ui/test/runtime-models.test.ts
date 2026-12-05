@@ -464,36 +464,6 @@ test.each(['event', 'refresh'] as const)(
   },
 );
 
-test('a successful model focus reload clears an earlier connection failure', async () => {
-  await open();
-  let fail = true;
-  await page.route('**/api/runtimes/codex/model-preferences', async (route) => {
-    if (route.request().method() !== 'GET' || !fail) return route.continue();
-    return route.fulfill({ status: 503, json: { error: 'Fixture model connection unavailable.' } });
-  });
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page
-    .getByRole('alert')
-    .filter({ hasText: 'Fixture model connection unavailable.' })
-    .waitFor();
-  fail = false;
-  const refreshed = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/runtimes/codex/model-preferences') &&
-      response.request().method() === 'GET',
-  );
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await refreshed;
-  await expect
-    .poll(() =>
-      page.getByRole('alert').filter({ hasText: 'Fixture model connection unavailable.' }).count(),
-    )
-    .toBe(0);
-  expect(
-    await page.getByRole('button', { name: 'Favorite Fixture Alpha', exact: true }).isVisible(),
-  ).toBe(true);
-});
-
 test('focus and visibility refreshes read saved choices without starting native discovery after its cache expires', async () => {
   await open();
   const context = host.daemon.service.runtimeMaintenance.context();

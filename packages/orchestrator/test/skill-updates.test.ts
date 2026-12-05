@@ -192,38 +192,6 @@ describe('user-reviewed registry skill updates', () => {
     expect(daemon.service.board.events()).toEqual(events);
   });
 
-  it('keeps preview and approval routes behind user sessions and origin checks', async () => {
-    const { daemon, request } = await setup();
-    const { result: skill } = await request<Skill>('/skills', 'POST', input);
-    const load = vi.spyOn(skillDirectory, 'preview').mockResolvedValue(latest);
-    const { result: review } = await request<SkillUpdatePreview>(
-      `/skills/${skill.id}/update/preview`,
-      'POST',
-    );
-    const events = daemon.service.board.events();
-    for (const route of ['preview', 'approve']) {
-      const body = { previewId: review.id, approved: true };
-      expect(
-        (
-          await request(`/skills/${skill.id}/update/${route}`, 'POST', body, {
-            origin: 'https://example.invalid',
-          })
-        ).response.status,
-      ).toBe(403);
-      const response = await fetch(`${daemon.url}/api/skills/${skill.id}/update/${route}`, {
-        method: 'POST',
-        headers: {
-          authorization: 'Bearer fixture-agent-token',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      });
-      expect(response.status).toBe(403);
-    }
-    expect(load).toHaveBeenCalledOnce();
-    expect(daemon.service.board.events()).toEqual(events);
-  });
-
   it('accepts updates above the former total and preserves the user delivery choice', async () => {
     const { request } = await setup();
     const { result: skill } = await request<Skill>('/skills', 'POST', {

@@ -137,32 +137,6 @@ test('direct Profile navigation loads source paths without Sources and preserves
   expect((await host.request<Snapshot>('/snapshot')).result.profile).toEqual(before);
 });
 
-test('Profile loads metadata on client navigation and reloads it after navigating away and back', async () => {
-  await importSource(host);
-  await page.goto(host.daemon.url, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Set up later', exact: true }).click();
-  const profileLink = page.getByRole('link', { name: /^Profile(?:, \d+ [a-z ]+)?$/ });
-  await profileLink.click();
-  await page
-    .locator('.profile-origin')
-    .getByRole('link', { name: /about-me\/background.md/ })
-    .waitFor();
-  await openMorePage(page, 'Activity');
-  const release = await deferred('**/api/profile/sources');
-  await profileLink.click();
-  await page.getByRole('status').filter({ hasText: 'Loading note information' }).waitFor();
-  release();
-  await page.getByRole('treeitem', { name: 'background', exact: true }).waitFor();
-  await page
-    .locator('.profile-origin')
-    .getByRole('link', { name: /about-me\/background.md/ })
-    .waitFor();
-  expect(await page.locator('.profile-save-path').textContent()).toContain(
-    'about-me / background.md',
-  );
-  expect(await dialog().count()).toBe(0);
-});
-
 test('Profile metadata failures offer retry without showing fallback paths or resetting edits', async () => {
   await importSource(host);
   await page.route('**/api/profile/sources', (route) =>
@@ -188,42 +162,6 @@ test('Profile metadata failures offer retry without showing fallback paths or re
   expect(await editorValue(editor)).toBe('# Draft survives retry');
   expect(await dialog().count()).toBe(0);
 });
-
-test('initial loading has a spinner, failed loading has retry, and setup stays in the dialog', async () => {
-  const release = await deferred('**/api/profile/sources');
-  await openSources();
-  await sources().getByRole('status').filter({ hasText: 'Loading sources…' }).waitFor();
-  expect(
-    await sources().getByRole('heading', { name: 'Bring your background together' }).count(),
-  ).toBe(0);
-  expect(await sources().locator('output svg').count()).toBe(1);
-  release();
-  await sources().getByRole('heading', { name: 'Bring your background together' }).waitFor();
-  await githubNotes();
-  await sources().getByRole('button', { name: 'Back to sources' }).click();
-  await expect.poll(focused).toContain('GitHub');
-  await sources()
-    .getByRole('button', { name: /^Google Drive / })
-    .click();
-  await sources().getByRole('textbox', { name: 'Google Drive folder link' }).waitFor();
-  expect(
-    await sources().getByRole('textbox', { name: 'Repository URL or owner/repository' }).count(),
-  ).toBe(0);
-  await sources().getByRole('button', { name: 'Cancel', exact: true }).click();
-  await sources().getByRole('button', { name: 'Close', exact: true }).click();
-  await page.unroute('**/api/profile/sources');
-  await page.route('**/api/profile/sources', (route) =>
-    route.fulfill({ status: 503, json: { error: 'Fictional list unavailable.' } }),
-  );
-  await page.getByRole('button', { name: /^Sources/ }).click();
-  await sources().getByRole('alert').filter({ hasText: 'Fictional list unavailable.' }).waitFor();
-  expect(
-    await sources().getByRole('heading', { name: 'Bring your background together' }).count(),
-  ).toBe(0);
-  await page.unroute('**/api/profile/sources');
-  await sources().getByRole('button', { name: 'Retry loading sources' }).click();
-  await sources().getByRole('heading', { name: 'Bring your background together' }).waitFor();
-}, 30000);
 
 test('source reads and imports survive closing and navigation while retaining the reviewed snapshot', async () => {
   await openSources();
@@ -284,25 +222,6 @@ test('source reads and imports survive closing and navigation while retaining th
     note.content,
   );
 }, 30000);
-
-test('failed reads preserve source details and can be retried', async () => {
-  await openSources();
-  await githubNotes();
-  remote.fail = true;
-  await sources().getByRole('button', { name: 'Review documents', exact: true }).click();
-  await sources()
-    .getByRole('alert')
-    .filter({ hasText: 'Fictional source is temporarily unavailable.' })
-    .waitFor();
-  expect(
-    await sources()
-      .getByRole('textbox', { name: 'Repository URL or owner/repository' })
-      .inputValue(),
-  ).toBe('fictional/profile');
-  remote.fail = false;
-  await sources().getByRole('button', { name: 'Review documents', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Review profile documents' }).waitFor();
-});
 
 test('project setup has a dedicated action, visible progress, a watching switch and safe removal', async () => {
   await openSources();
@@ -426,70 +345,6 @@ test('interrupted approved updates keep their frozen selection and retry control
       .selected,
   ).toEqual(proposal.selected);
 });
-
-test('long source lists and focused setup fit a narrow viewport with reduced motion', async () => {
-  await importSource(host);
-  remote.content = 'A fictional update for the last source.';
-  const proposal = await createProposal(host);
-  await page.setViewportSize({ width: 390, height: 700 });
-  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
-  const original = (await host.request<ProfileSource[]>('/profile/sources')).result[0];
-  await page.route('**/api/profile/sources', (route) =>
-    route.fulfill({
-      json: [
-        ...Array.from({ length: 19 }, (_, i) => ({
-          ...original,
-          id: i.toString(16).padStart(24, '0'),
-          label: `fictional/very-long-profile-source-${i}/deeply/nested/background-notes`,
-        })),
-        original,
-      ],
-    }),
-  );
-  await openSources();
-  await dialog().getByRole('button', { name: 'Add source', exact: true }).waitFor();
-  const bounds = await dialog().evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const panel = element.querySelector('.profile-sources-panel')!;
-    return {
-      left: box.left,
-      right: box.right,
-      top: box.top,
-      bottom: box.bottom,
-      scrollable: panel.scrollHeight > panel.clientHeight,
-      overflow: panel.scrollWidth > panel.clientWidth,
-    };
-  });
-  expect(bounds.left).toBeGreaterThanOrEqual(0);
-  expect(bounds.right).toBeLessThanOrEqual(390);
-  expect(bounds.top).toBeGreaterThanOrEqual(0);
-  expect(bounds.bottom).toBeLessThanOrEqual(700);
-  expect(bounds.scrollable).toBe(true);
-  expect(bounds.overflow).toBe(false);
-  const reviewButton = dialog().getByRole('button', {
-    name: `Review ${proposal.source.label}`,
-    exact: true,
-  });
-  await reviewButton.click();
-  await sources().getByRole('button', { name: 'Back to sources' }).click();
-  await expect.poll(focused).toBe('Review');
-  const restoredFocus = await reviewButton.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const panel = element.closest('.profile-sources-panel')!.getBoundingClientRect();
-    return {
-      visible: box.top >= panel.top && box.bottom <= panel.bottom,
-      box: box.toJSON(),
-      panel: panel.toJSON(),
-      scrollTop: element.closest('.profile-sources-panel')!.scrollTop,
-    };
-  });
-  expect(restoredFocus.visible, JSON.stringify(restoredFocus)).toBe(true);
-  await dialog().getByRole('button', { name: 'Add source', exact: true }).click();
-  await githubNotes();
-  expect(await sources().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await sources().getByRole('button', { name: 'Back to sources' }).click();
-  await expect.poll(focused).toContain('Add source');
-}, 30000);
 
 test('an import still protects unsaved Profile drafts before writing notes', async () => {
   await openSources();

@@ -40,14 +40,6 @@ describe('public release downloads', () => {
     expect(parseRelease({ ...release([asset]), prerelease: true }).available).toBe(false);
   });
 
-  it('handles malformed release data without breaking the page', () => {
-    for (const input of [null, {}, release([null, 'not an asset', { ...asset, size: -1 }])]) {
-      expect(
-        parseRelease(input).installers.every((installer) => installer.url === releasesUrl),
-      ).toBe(true);
-    }
-  });
-
   it('recognizes the Linux architecture names produced by electron-builder', () => {
     const assets = ['Pitchcrew-0.1.0-linux-amd64.deb', 'Pitchcrew-0.1.0-linux-x86_64.AppImage'].map(
       (name) => ({

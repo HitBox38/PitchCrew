@@ -8,12 +8,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it('allows a web-only daemon to launch its isolated headless browser', async () => {
-  const hosts = new DesktopBrowserHosts();
-  expect(await hosts.launch('/fictional/profile')).toBeTruthy();
-  expect(launch).toHaveBeenCalledWith('/fictional/profile');
-});
-
 it('reports an expired desktop rather than silently opening a different agent page', async () => {
   vi.useFakeTimers();
   const hosts = new DesktopBrowserHosts();

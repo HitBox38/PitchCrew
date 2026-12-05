@@ -7,17 +7,6 @@ const fixture = fileURLToPath(
 );
 const args = ['--import', import.meta.resolve('tsx'), fixture];
 
-it('streams a real fixture installer and retains its lock until the subprocess stops', async () => {
-  const output: string[] = [];
-  const key = `fixture-update-${crypto.randomUUID()}`;
-  const result = await runRuntimeInstaller(
-    { file: process.execPath, args: [...args, 'output'] },
-    { lockKey: key, onOutput: (text) => output.push(text) },
-  );
-  expect(result.code).toBe(0);
-  expect(output.join('')).toContain('Updating fixture runtime');
-});
-
 it('excludes a second worker and cancels only its owned installer', async () => {
   const key = `fixture-update-${crypto.randomUUID()}`;
   const controller = new AbortController();

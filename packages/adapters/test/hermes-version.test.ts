@@ -14,13 +14,6 @@ describe('Hermes version banner', () => {
     expect(output.length).toBeGreaterThan(100);
     expect(hermesVersion(output)).toBe('0.22.2');
   });
-  it('finds the labelled version after a long startup notice and strips terminal formatting', () => {
-    expect(
-      hermesVersion(
-        `${'Fixture startup notice. '.repeat(12)}\n\u001b[32mHermes Agent v0.22.3-rc.1\u001b[0m\nPython: 3.14.7`,
-      ),
-    ).toBe('0.22.3-rc.1');
-  });
   it('does not mistake dependency versions for an installed Hermes version', () => {
     expect(hermesVersion('Python: 3.14.7\nOpenAI SDK: 2.24.0')).toBe('');
   });

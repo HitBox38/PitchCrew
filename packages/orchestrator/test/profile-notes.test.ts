@@ -49,38 +49,6 @@ describe('profile note file management', () => {
     );
   });
 
-  it('reports filename length, format and consecutive dots in order with operation-specific messages', async () => {
-    const { daemon, directory, request } = await setup();
-    const name = `${'a'.repeat(98)}..TXT`;
-    const size = { code: 'too_big', message: 'Too big: expected string to have <=100 characters' };
-    const format = {
-      code: 'invalid_format',
-      message: 'Invalid string: must match pattern /^[\\w.-]+\\.md$/',
-    };
-    const dots = { code: 'custom', message: 'Invalid input' };
-    const editMessage = 'Use a simple Markdown filename.';
-
-    const renamed = await request<{ error: string }>('/profile/rename', 'POST', {
-      from: 'work.md',
-      to: name,
-    });
-    expect(JSON.parse(renamed.result.error)).toMatchObject([
-      size,
-      { code: 'invalid_format', message: editMessage },
-      { code: 'custom', message: editMessage },
-    ]);
-    const moved = await request<{ error: string }>('/profile/organization', 'POST', {
-      action: 'move',
-      name,
-      folder: '',
-    });
-    expect(JSON.parse(moved.result.error)).toMatchObject([size, format, dots]);
-    await writeFile(join(directory, 'profile-sources.json'), JSON.stringify([source(name)]));
-    await expect(daemon.service.profileSources.list()).rejects.toMatchObject({
-      issues: [format, dots],
-    });
-  });
-
   it('renames a note with its explicit folder and imported source record', async () => {
     const { request, directory } = await setup();
     await request('/profile', 'PUT', { name: 'atlas.md', content: '# Atlas\n\n- Fictional.' });

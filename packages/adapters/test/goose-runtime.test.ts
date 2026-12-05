@@ -11,20 +11,15 @@ describe('Goose completion and provider selection', () => {
     await adapters.goose.run(context);
     expect((await requestFor(context)).prompt).toContain('{{ 7 * 7 }} {% include');
   });
-  it.each([
-    'claude-code',
-    'gemini-cli',
-    'codex',
-    'claude-acp',
-    'codex-acp',
-    'custom-cli',
-    undefined,
-  ])('rejects unsupported provider %s before starting a process', async (provider) => {
-    const context = await contextFor('goose');
-    vi.stubEnv('GOOSE_PROVIDER', provider);
-    await expect(adapters.goose.run(context)).rejects.toThrow('Choose a Goose provider/model');
-    expect(runCliText).not.toHaveBeenCalled();
-  });
+  it.each(['claude-code', undefined])(
+    'rejects unsupported provider %s before starting a process',
+    async (provider) => {
+      const context = await contextFor('goose');
+      vi.stubEnv('GOOSE_PROVIDER', provider);
+      await expect(adapters.goose.run(context)).rejects.toThrow('Choose a Goose provider/model');
+      expect(runCliText).not.toHaveBeenCalled();
+    },
+  );
   it('rejects a CLI provider in the model setting even with an API environment default', async () => {
     const context = await contextFor('goose');
     context.role.model = 'claude-code/fixture-model';

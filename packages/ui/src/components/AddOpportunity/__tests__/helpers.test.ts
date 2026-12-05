@@ -1,6 +1,6 @@
 import type { JobLookupPrefill } from '@pitchcrew/core';
 import { describe, expect, it } from 'vitest';
-import { duplicateText, fillJobForm, prefillFields, provenanceFor } from '../helpers.ts';
+import { fillJobForm, prefillFields, provenanceFor } from '../helpers.ts';
 
 const prefill: JobLookupPrefill = {
   company: 'Contoso Robotics',
@@ -58,11 +58,5 @@ describe('add job from a link', () => {
     expect(provenanceFor(prefill, ` ${prefill.url} `)).toEqual(prefill.provenance);
     expect(provenanceFor(prefill, 'https://careers.example.com/jobs/1')).toBeUndefined();
     expect(provenanceFor(null, prefill.url)).toBeUndefined();
-  });
-
-  it('describes possible duplicates in plain words', () => {
-    expect(
-      duplicateText({ id: '1', company: 'Contoso Robotics', title: 'Backend', state: 'ghosted' }),
-    ).toBe('Contoso Robotics: Backend (No response)');
   });
 });

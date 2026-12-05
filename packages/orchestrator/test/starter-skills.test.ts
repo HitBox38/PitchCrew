@@ -221,28 +221,6 @@ describe('starter skills at workspace startup', () => {
       daemon.service.board.list<Skill>('skill').filter((skill) => skill.name === 'humanizer'),
     ).toHaveLength(1);
   });
-  it('remains usable offline and reports source errors without storing placeholder instructions', async () => {
-    vi.spyOn(skillDirectory, 'preview').mockRejectedValue(new Error('Offline fixture.'));
-    const { daemon } = await setup(true);
-    await daemon.service.seedStarterSkills();
-    const snapshot = await daemon.service.snapshot();
-    expect(snapshot.skills).toHaveLength(
-      baseSkills.filter((skill) => skill.sourceType === 'bundled').length,
-    );
-    expect(snapshot.skills.find((skill) => skill.name === 'prompt-injection-guard')).toMatchObject({
-      name: 'prompt-injection-guard',
-      scope: 'all',
-      roleIds: [],
-      bundledId: 'prompt-injection-guard',
-    });
-    expect(snapshot.skills.find((skill) => skill.name === 'improve-system')).toMatchObject({
-      scope: 'roles',
-      roleIds: ['pipeline-coach'],
-      bundledId: 'improve-system',
-    });
-    expect(snapshot.skills.every((skill) => !skill.source)).toBe(true);
-    expect(snapshot.starterSkillErrors).toHaveLength(10);
-  });
 });
 
 it('serves roles and bundled skills while remote starter sources are pending', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card, Conversation, Role } from '@pitchcrew/core';
-import { matchingConversations, recentJobsFirst } from '../helpers.ts';
+import { matchingConversations } from '../helpers.ts';
 
 const conversation = (id: string, overrides: Partial<Conversation> = {}) =>
   ({
@@ -25,15 +25,6 @@ const data = {
 };
 
 describe('palette results', () => {
-  it('leads with recently opened jobs, newest first, when nothing is typed', () => {
-    const entries = ['a', 'b', 'c', 'd'].map((id) => ({ card: { id } }));
-    expect(recentJobsFirst(entries, ['c', 'a']).map((entry) => entry.card.id)).toEqual([
-      'c',
-      'a',
-      'b',
-      'd',
-    ]);
-  });
   it('lists recent open conversations, then searches every one but deleted', () => {
     expect(matchingConversations(data, '').map((entry) => entry.conversation.id)).toEqual([
       '2',

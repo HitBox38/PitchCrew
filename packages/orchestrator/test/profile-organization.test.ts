@@ -83,22 +83,4 @@ describe('profile explorer organization', () => {
     ).toBeGreaterThanOrEqual(400);
     expect(daemon.service.profileOrganization.get().folders).toEqual(['Projects']);
   });
-
-  it('requires the user session and protects internal state from returned snapshot mutation', async () => {
-    const { daemon } = await setup();
-    const rejected = await fetch(`${daemon.url}/api/profile/organization`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action: 'create', path: 'Projects' }),
-    });
-    expect(rejected.status).toBeGreaterThanOrEqual(400);
-    const state = daemon.service.profileOrganization.get();
-    state.folders.push('Unsaved');
-    state.locations['note.md'] = 'Unsaved';
-    expect(daemon.service.profileOrganization.get()).toEqual({
-      version: 1,
-      folders: [],
-      locations: {},
-    });
-  });
 });

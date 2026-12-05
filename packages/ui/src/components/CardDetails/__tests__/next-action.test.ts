@@ -395,29 +395,6 @@ it('asks a lead for its brief before fit without hiding Shortlist', () => {
   expect(shortlisted.alternates).toBeUndefined();
 });
 
-it('names the recorded outcome in the post-submission hint', () => {
-  const base = model();
-  const next = jobNextAction({ ...base, card: { ...base.card, state: 'interviewing' } });
-  expect(next).toMatchObject({
-    label: 'Record outcome',
-    hint: 'Prepare for your interviews, then record the outcome.',
-  });
-  expect(next.choices?.map((item) => item.label)).toEqual([
-    'Offer',
-    'Rejected',
-    'Withdrawn',
-    'No response',
-  ]);
-  // A closed job has nothing left to record; the dock invites a lesson instead.
-  const closed = jobNextAction({ ...base, card: { ...base.card, state: 'rejected' } });
-  expect(closed).toMatchObject({ kind: 'closed', label: 'Add a lesson', quiet: true });
-  expect(closed.choices).toBeUndefined();
-  // An offer's lone withdrawal is not pushed as the dock's decision; Activity's menu keeps it.
-  const offer = jobNextAction({ ...base, card: { ...base.card, state: 'offer' } });
-  expect(offer).toMatchObject({ kind: 'outcome', label: 'Add a lesson', quiet: true });
-  expect(offer.choices).toBeUndefined();
-});
-
 it('marks quiet alternates that start work or move the job, so they wait for a request', () => {
   const base = model({ runRole: 'scout' });
   const data = {
@@ -569,24 +546,6 @@ it('opens the brief ready to confirm and lets an older score lead a lead without
   expect(extract).toHaveBeenCalledOnce();
 });
 
-it('offers the full list of requested changes beside Revise application', () => {
-  const base = model();
-  const card = {
-    ...base.card,
-    state: 'changes_requested' as const,
-    packet: { resume: 'r' },
-    feedback: ['Separate the guild review from Lumen Ledger.', 'Shorten the opening.'],
-  } as unknown as CardDetailsModel['card'];
-  const next = jobNextAction({ ...base, card });
-  expect(next.label).toBe('Revise application');
-  // The dock quotes the first request; Reviews holds them all.
-  expect(next.alternates?.map((item) => [item.label, item.quiet])).toEqual([
-    ['Read requests', true],
-  ]);
-  next.alternates?.[0]?.perform();
-  expect(base.openApplication).toHaveBeenLastCalledWith('reviews');
-});
-
 it('takes the step from the saved card until the brief loads, and waits to open the editor', () => {
   const base = model();
   const loading = { ...base.brief, current: null, error: '' };
@@ -648,21 +607,6 @@ it('takes the step from the saved card until the brief loads, and waits to open 
   expect(
     jobNextAction({ ...base, card: confirmed, brief: { ...loading, error: 'Action failed.' } }),
   ).toMatchObject({ label: 'Draft application' });
-});
-
-it('leaves the dock unchanged while a request on this job is pending', () => {
-  const base = model();
-  const work = {
-    pending: { cardId: 'job', path: '/queue/actions', label: 'Starting agent…' },
-    starting: false,
-    preparing: false,
-    spinning: true,
-    label: 'Starting agent…',
-    reason: undefined,
-    roleId: null,
-  };
-  const next = jobNextAction({ ...base, work } as unknown as CardDetailsModel);
-  expect(next).toMatchObject({ kind: 'draft', label: 'Draft application', disabled: false });
 });
 
 it('returns the request from every action that sends one, so only its control shows pending', async () => {

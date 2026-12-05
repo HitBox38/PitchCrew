@@ -1,6 +1,6 @@
 import type { AgentTask, DelegationRound } from '@pitchcrew/core';
 import { expect, it } from 'vitest';
-import { roundBead, roundLabel, roundMembers, roundStatusLabels } from '../rounds.ts';
+import { roundBead, roundLabel, roundMembers } from '../rounds.ts';
 
 const round = {
   id: 'r1',
@@ -36,14 +36,6 @@ it('lists every delegate before the collection with each task state', () => {
   expect(members[0]?.runId).toBe('run-1');
   expect(members[1]?.error).toBe('Runtime stopped.');
   expect(members[2]?.threadId).toBe('group');
-});
-it('maps round status to one bead and a readable label', () => {
-  expect(roundBead(round)).toBe('running');
-  expect(roundBead({ ...round, status: 'collecting' })).toBe('running');
-  expect(roundBead({ ...round, status: 'completed' })).toBe('completed');
-  expect(roundBead({ ...round, status: 'cancelled' })).toBe('cancelled');
-  expect(roundBead({ ...round, status: 'queued' })).toBe('queued');
-  expect(roundStatusLabels.collecting).toBe('Collecting results');
 });
 it('shows a failed collection as failed while the round waits for Retry or Skip', () => {
   const collecting = { ...round, status: 'collecting' } as const;

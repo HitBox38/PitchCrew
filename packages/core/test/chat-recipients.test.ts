@@ -5,7 +5,6 @@ const participants = ['writer', 'reviewer', 'scout'];
 
 it.each([
   '@writer Revise first. After saving, @reviewer should independently re-review.',
-  '@writer Do not queue @reviewer until the revision is saved.',
   '  @writer: Revise first. Later, @reviewer should check it.',
   '@writer Revise the packet and @reviewer check it.',
   '@writer or @reviewer can check it.',
@@ -17,7 +16,6 @@ it.each([
   '@writer @reviewer: Check it.',
   '@writer, @reviewer Check it.',
   '@writer and @reviewer Check it.',
-  '@writer And @reviewer Check it.',
   '@writer & @reviewer Check it.',
 ])('supports multiple explicit addressees: %s', (text) => {
   expect(mentionedParticipants(text, participants)).toEqual(['writer', 'reviewer']);

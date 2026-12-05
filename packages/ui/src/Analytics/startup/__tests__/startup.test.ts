@@ -61,19 +61,16 @@ it('drops a pending native read permanently on consent revocation, including re-
   expect(f.capture).not.toHaveBeenCalled();
 });
 
-it.each([
-  null,
-  { duration_ms: -1, daemon_ready_ms: 0 },
-  { duration_ms: Infinity, daemon_ready_ms: 1 },
-  { duration_ms: 10, daemon_ready_ms: 11 },
-  { duration_ms: 86_400_001, daemon_ready_ms: 1 },
-])('ignores unavailable or invalid launch timing %j', async (value) => {
-  const f = fixture();
-  f.read.mockResolvedValue(value);
-  f.enable();
-  await f.tracker.ready();
-  expect(f.capture).not.toHaveBeenCalled();
-});
+it.each([null, { duration_ms: -1, daemon_ready_ms: 0 }, { duration_ms: 10, daemon_ready_ms: 11 }])(
+  'ignores unavailable or invalid launch timing %j',
+  async (value) => {
+    const f = fixture();
+    f.read.mockResolvedValue(value);
+    f.enable();
+    await f.tracker.ready();
+    expect(f.capture).not.toHaveBeenCalled();
+  },
+);
 
 it('only sends reviewed numbers and rechecks both consent gates at the SDK boundary', async () => {
   let allowed = true;

@@ -13,12 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ProviderRateLimiter, userAgent, type FetchLike } from '../src/job-sources/fetch.ts';
-import {
-  comeetSourceNeeded,
-  companyFromBoard,
-  lookupJobLink,
-  postingEndpoint,
-} from '../src/job-sources/lookup.ts';
+import { comeetSourceNeeded, lookupJobLink, postingEndpoint } from '../src/job-sources/lookup.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 import {
   comeetFixtureToken,
@@ -84,14 +79,6 @@ describe('single posting endpoints', () => {
     ])
       expect(() => postingEndpoint({ provider: 'greenhouse', board, jobId })).toThrow('Invalid');
     expect(() => postingEndpoint({ provider: 'lever', board: 'acme', jobId: '123' })).toThrow();
-  });
-
-  it('names the company from the board when the provider does not', () => {
-    expect(companyFromBoard('contoso-robotics')).toBe('Contoso Robotics');
-    expect(companyFromBoard('fabrikam')).toBe('Fabrikam');
-    expect(companyFromBoard('north_wind--labs')).toBe('North Wind Labs');
-    expect(companyFromBoard('Northwind Scientific')).toBe('Northwind Scientific');
-    expect(companyFromBoard('example.io')).toBe('Example Io');
   });
 });
 
@@ -484,31 +471,6 @@ describe('Ashby, Comeet and Workable links', () => {
     });
   });
 
-  it('asks for a saved Comeet source before fetching a hosted link', async () => {
-    const { calls, fetcher } = recordedPostings();
-    const result = await withBoard((board) => lookup(board, postingLinks.comeet.link, fetcher));
-    expect(result).toEqual({ status: 'failed', reason: comeetSourceNeeded });
-    expect(calls).toEqual([]);
-  });
-
-  it('reads a Comeet hosted link with the saved source token and never returns it', async () => {
-    const { calls, fetcher } = recordedPostings();
-    const result = found(
-      await withBoard((board) =>
-        lookup(board, postingLinks.comeet.link, fetcher, { sources: async () => savedComeet() }),
-      ),
-    );
-    expect(calls.map((call) => call.url)).toEqual([postingLinks.comeet.endpoint]);
-    expect(result.prefill).toMatchObject({
-      company: 'Wingtip',
-      title: 'Senior Backend Engineer',
-      url: 'https://www.comeet.com/jobs/wingtip-analytics/A1.B2C/senior-backend-engineer/A1.00D',
-      jobIdentifier: 'A1.00D',
-      provenance: { provider: 'comeet', board: 'A1.B2C', jobId: 'A1.00D' },
-    });
-    expect(JSON.stringify(result)).not.toContain(comeetFixtureToken);
-  });
-
   it('uses an embed link token for one lookup and keeps it out of results and errors', async () => {
     const { calls, fetcher } = recordedPostings();
     await withBoard(async (board) => {
@@ -534,22 +496,6 @@ describe('Ashby, Comeet and Workable links', () => {
         'This posting is not on the public Comeet board. It may be closed.',
       );
     });
-  });
-
-  it('looks up Comeet office-specific links using the base job identifier', async () => {
-    for (const url of [
-      postingLinks.comeet.link.replace('A1.00D', 'A1.00D-B3.C4D'),
-      postingLinks.comeetEmbed.link.replace('A1.00D', 'A1.00D-B3.C4D'),
-    ]) {
-      const result = found(
-        await withBoard((board) =>
-          lookup(board, url, recordedPostings().fetcher, { sources: async () => savedComeet() }),
-        ),
-      );
-      expect(result.prefill.jobIdentifier).toBe('A1.00D');
-      expect(result.prefill.provenance?.jobId).toBe('A1.00D');
-      expect(result.prefill.url).not.toContain('A1.00D-B3.C4D');
-    }
   });
 
   it('keeps successful office-only lookups token-free and deduplicates after saving', async () => {

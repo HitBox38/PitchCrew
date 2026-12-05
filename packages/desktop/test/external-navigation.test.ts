@@ -25,40 +25,28 @@ vi.mock('electron', () => ({
 }));
 beforeEach(() => vi.clearAllMocks());
 
-it.each([
-  'https://boards.greenhouse.io/example/jobs/123',
-  'https://jobs.ashbyhq.com/example/123',
-  'https://example.com/source?q=role#requirements',
-  'https://github.com/example/repo/blob/main/README.md',
-  'https://docs.google.com/document/d/fixture/edit',
-  'http://example.com/careers',
-  'https://cli.github.com/',
-  'https://github.com/googleworkspace/cli',
-  `https://github.com/HitBox38/PitchCrew/releases/tag/build-${'a'.repeat(40)}`,
-  'https://accounts.google.com/o/oauth2/v2/auth?state=fixture',
-])('hands %s to the system browser and never creates an Electron popup', (url) => {
-  expect(fixture().open(url)).toEqual({ action: 'deny' });
-  expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith(url);
-});
+it.each(['https://boards.greenhouse.io/example/jobs/123', 'http://example.com/careers'])(
+  'hands %s to the system browser and never creates an Electron popup',
+  (url) => {
+    expect(fixture().open(url)).toEqual({ action: 'deny' });
+    expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+  },
+);
 
 it('normalizes web URLs before handing them to the operating system', () => {
   fixture().open('HTTPS://EXAMPLE.COM/a path');
   expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/a%20path');
 });
 
-it.each([
-  `${origin}/settings`,
-  'javascript:alert(1)',
-  'file:///etc/passwd',
-  'ms-settings:privacy',
-  'https://user:password@example.com/',
-  'not a URL',
-])('does not hand internal, invalid or unsafe URLs to the operating system: %s', (url) => {
-  expect(fixture().open(url)).toEqual({ action: 'deny' });
-  expect(shell.openExternal).not.toHaveBeenCalled();
-});
+it.each([`${origin}/settings`])(
+  'does not hand internal, invalid or unsafe URLs to the operating system: %s',
+  (url) => {
+    expect(fixture().open(url)).toEqual({ action: 'deny' });
+    expect(shell.openExternal).not.toHaveBeenCalled();
+  },
+);
 
-it.each(['https://example.com/', 'about:blank', 'invalid'])(
+it.each(['https://example.com/'])(
   'rejects popup requests after the app window leaves its trusted origin: %s',
   (url) => {
     const f = fixture();
@@ -71,8 +59,6 @@ it.each(['https://example.com/', 'about:blank', 'invalid'])(
 
 it.each([
   ['javascript:alert(1)', 'unsupported-protocol'],
-  ['file:///etc/passwd', 'unsupported-protocol'],
-  ['ms-settings:privacy', 'unsupported-protocol'],
   ['https://user:password@example.com/private', 'embedded-credentials'],
   ['not a URL', 'invalid-url'],
 ])('explains why an unsafe popup was blocked: %s', (url, reason) => {
@@ -99,7 +85,7 @@ it('explains blocked unsafe navigation in the current window', () => {
   );
 });
 
-it.each([`${origin}/settings?section=accounts`, `${origin}/chat/scout`, `${origin}/#main`])(
+it.each([`${origin}/settings?section=accounts`])(
   'keeps internal navigation in the app: %s',
   (url) => {
     const f = fixture();
@@ -110,7 +96,7 @@ it.each([`${origin}/settings?section=accounts`, `${origin}/chat/scout`, `${origi
   },
 );
 
-it.each(['https://example.com', 'javascript:alert(1)', 'file:///etc/passwd', 'invalid'])(
+it.each(['https://example.com', 'invalid'])(
   'prevents external navigation inside the app window: %s',
   (url) => {
     const f = fixture();

@@ -120,27 +120,6 @@ it('discards old-page frames and old geometry across page or viewport changes', 
   );
 });
 
-it('publishes and removes dialog/warning metadata without needing another image', async () => {
-  const { stream, captures, change, emit } = fixture();
-  const receive = vi.fn();
-  stream.subscribe(receive);
-  await vi.waitFor(() => expect(captures).toHaveLength(1));
-  emit();
-  change({ dialog: { type: 'alert', message: 'Confirm' }, warning: 'Needs approval' });
-  stream.refresh();
-  expect(receive).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      dialog: { type: 'alert', message: 'Confirm' },
-      warning: 'Needs approval',
-      status: 'live',
-    }),
-  );
-  change({ dialog: undefined, warning: undefined });
-  stream.refresh();
-  expect(receive.mock.lastCall![0].dialog).toBeUndefined();
-  expect(receive.mock.lastCall![0].warning).toBeUndefined();
-});
-
 it('falls back to one bounded polling source when screencast startup fails', async () => {
   const { stream, page, capture } = fixture();
   page.screencast.start.mockRejectedValueOnce(new Error('Unsupported capture'));

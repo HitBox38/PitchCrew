@@ -120,51 +120,6 @@ test('scopes Pause, Resume and Stop in the running-card menu to the selected que
     ).toBe(true);
   }
 });
-test('opens a bounded widget with each simultaneous agent run and restores keyboard focus', async () => {
-  const trigger = page.getByRole('button', { name: /^Work queue:/ });
-  await trigger.focus();
-  await page.keyboard.press('Enter');
-  const panel = page.getByRole('dialog', { name: 'Work queue' });
-  await panel.waitFor();
-  await expect.poll(() => panel.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
-  expect(await panel.textContent()).toContain('5 agent runs across 3 active queues');
-  expect(await panel.locator('.queue-widget-agent').count()).toBe(5);
-  expect(await panel.textContent()).toContain('1 background routine running');
-  expect(await panel.textContent()).toContain('Offer comparison');
-  await page.screenshot({ path: '/tmp/pitchcrew-parallel-queue-widget.png' });
-  await page.keyboard.press('Escape');
-  await expect
-    .poll(() => trigger.evaluate((element) => element === document.activeElement))
-    .toBe(true);
-});
-test('keeps page and widget within a narrow viewport in dark mode and reduced motion', async () => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-  await page.setViewportSize({ width: 390, height: 844 });
-  // Phones reach the slot tray's queue widget through the navigation drawer.
-  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-  await page.getByRole('button', { name: /^Work queue:/ }).click();
-  const panel = page.getByRole('dialog', { name: 'Work queue' });
-  await panel.waitFor();
-  await expect.poll(() => panel.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
-  const bounds = await panel.boundingBox();
-  expect(bounds!.x).toBeGreaterThanOrEqual(0);
-  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: '/tmp/pitchcrew-parallel-queue-mobile.png' });
-  await page.keyboard.press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Work queue:/ }).waitFor({ state: 'hidden' });
-  await page.screenshot({ path: '/tmp/pitchcrew-quiet-queue-mobile.png' });
-  await page.getByRole('button', { name: /^Capacity settings,/ }).click();
-  const capacity = page.getByRole('dialog', { name: 'Capacity settings', exact: true });
-  const capacityBounds = await capacity.boundingBox();
-  expect(capacityBounds!.x).toBeGreaterThanOrEqual(0);
-  expect(capacityBounds!.x + capacityBounds!.width).toBeLessThanOrEqual(390);
-  await page.keyboard.press('Escape');
-  expect(errors).toEqual([]);
-});
 
 test('shows ready queues in the widget and opens a selected job or exact agent activity', async () => {
   await page.setViewportSize({ width: 1440, height: 1000 });

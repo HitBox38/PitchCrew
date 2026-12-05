@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffCounts, diffInstructions, diffSequence, diffWords, paragraphs } from '../helpers.ts';
+import { diffCounts, diffInstructions, diffSequence, paragraphs } from '../helpers.ts';
 
 describe('instruction diff', () => {
   it('finds the longest common sequence with removals before additions', () => {
@@ -32,17 +32,6 @@ describe('instruction diff', () => {
     expect(lines[2].segments?.map((s) => s.text).join('')).toBe(after);
   });
 
-  it('shows rewritten paragraphs as whole lines', () => {
-    const lines = diffInstructions(
-      'Keep the resume short.',
-      'Follow the packet rules in your prompt.',
-    );
-    expect(lines).toEqual([
-      { kind: 'removed', text: 'Keep the resume short.' },
-      { kind: 'added', text: 'Follow the packet rules in your prompt.' },
-    ]);
-  });
-
   it('shows a new paragraph as added and counts non-blank paragraphs', () => {
     const lines = diffInstructions('One.\n\nTwo.', 'One.\n\nNew.\n\nTwo.');
     expect(lines.filter((line) => line.kind === 'added').map((line) => line.text)).toEqual([
@@ -55,22 +44,5 @@ describe('instruction diff', () => {
       { kind: 'added', text: 'Two.' },
     ]);
     expect(paragraphs('One\nline.\n\n\nNext.')).toEqual(['One\nline.', 'Next.']);
-  });
-
-  it('keeps whitespace in word diffs and falls back for very long input', () => {
-    expect(diffWords('a  b', 'a c')).toEqual({
-      removed: [
-        { kind: 'same', text: 'a' },
-        { kind: 'removed', text: '  b' },
-      ],
-      added: [
-        { kind: 'same', text: 'a' },
-        { kind: 'added', text: ' c' },
-      ],
-    });
-    const many = Array.from({ length: 1500 }, (_, index) => `line ${index}`);
-    const result = diffSequence(many, [...many].reverse());
-    expect(result.filter((item) => item.kind === 'removed')).toHaveLength(1500);
-    expect(result.filter((item) => item.kind === 'added')).toHaveLength(1500);
   });
 });

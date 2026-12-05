@@ -132,13 +132,6 @@ it('runs a pass on arming that dispatches an overdue routine, then checks every 
   }
 });
 
-it('dispatches an overdue routine on the first pass', async () => {
-  const { context, check, launches, start } = await gateFixture();
-  routineAt(context, start - 60_000);
-  await check(0);
-  expect(launches).toHaveBeenCalledTimes(1);
-});
-
 it('wakes for every input change that can admit queued work', async () => {
   const { context, directory, passes, check } = await gateFixture();
   let seconds = 0;

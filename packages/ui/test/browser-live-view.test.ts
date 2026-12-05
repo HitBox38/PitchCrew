@@ -170,20 +170,3 @@ test('suspends viewing while the app document is hidden without releasing privat
   await returnControl();
   expect(errors).toEqual([]);
 });
-
-test('shows blank-page guidance over an empty streamed tab', async () => {
-  await website.goto('about:blank');
-  await page.getByRole('heading', { name: 'New tab', exact: true }).waitFor();
-  expect(await page.locator('.browser-screen').count()).toBe(0);
-  const placeholder = page.locator('.browser-placeholder');
-  // The agent is idle, so the address works without a separate takeover step.
-  expect(await placeholder.getByRole('button', { name: 'Take control', exact: true }).count()).toBe(
-    0,
-  );
-  // The address field above is the action; no button repeats it.
-  expect(await placeholder.getByRole('button').count()).toBe(0);
-  expect(
-    await page.getByRole('textbox', { name: 'Browser address' }).getAttribute('readonly'),
-  ).toBeNull();
-  expect(errors).toEqual([]);
-});

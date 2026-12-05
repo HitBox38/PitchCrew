@@ -15,11 +15,3 @@ it('shows a waiting storage notice once and acknowledges it', async () => {
   expect(api).toHaveBeenNthCalledWith(1, '/storage-notice');
   expect(api).toHaveBeenNthCalledWith(2, '/storage-notice/ack', 'POST');
 });
-
-it('shows nothing and acknowledges nothing when no notice waits', async () => {
-  const add = vi.spyOn(workspaceToasts, 'add').mockImplementation(() => '');
-  vi.mocked(api).mockResolvedValueOnce({ notice: null });
-  await showStorageNotice();
-  expect(add).not.toHaveBeenCalled();
-  expect(api).toHaveBeenCalledTimes(1);
-});

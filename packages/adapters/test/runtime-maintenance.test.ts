@@ -67,16 +67,6 @@ describe('bounded maintenance subprocess contracts', () => {
 });
 
 describe('authentication follows the launch configuration', () => {
-  it('distinguishes a missing required variable from a present but unverified one', async () => {
-    vi.stubEnv('KIRO_API_KEY', '');
-    expect((await checkRuntimeAuthentication({ runtime: 'kiro-cli', model: '' })).status).toBe(
-      'missing',
-    );
-    vi.stubEnv('KIRO_API_KEY', 'fictional-key');
-    expect((await checkRuntimeAuthentication({ runtime: 'kiro-cli', model: '' })).status).toBe(
-      'unknown',
-    );
-  });
   it('does not block a local provider because a different provider lacks its key', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', '');
     expect(

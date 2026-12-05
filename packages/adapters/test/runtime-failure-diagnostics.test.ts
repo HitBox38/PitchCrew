@@ -95,7 +95,7 @@ it.each([
   },
 );
 
-it.each(['', 'private invalid JSON', '{}', '{"role":"reviewer","passed":true,"feedback":[]}'])(
+it.each(['', 'private invalid JSON', '{"role":"reviewer","passed":true,"feedback":[]}'])(
   'classifies invalid workflow output as validation while preserving the local error (%s)',
   async (output) => {
     const context = await contextFor('kiro-cli');

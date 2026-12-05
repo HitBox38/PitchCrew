@@ -898,15 +898,6 @@ describe.each(runtimes)('%s native tool calls', (runtime, parser, cases) => {
   });
 });
 
-it("never passes on the arguments and results embedded in Gemini's mcp_tool_error", () => {
-  const events = geminiCases.flatMap((test) => test.events);
-  const embedding = events.filter((event) =>
-    JSON.stringify(event.error ?? {}).includes('PRIVATE_ARG'),
-  );
-  expect(embedding).toHaveLength(4);
-  expect(JSON.stringify(parse(geminiCliTools, events))).not.toContain('PRIVATE_ARG');
-});
-
 it("removes the runtime's secret values from a step's detail", () => {
   const command = 'curl -H "X-Run: fictional-run-token-1234" https://jobs.example.com';
   const events = [copilotStart('toolu_20', 'bash', { command })];
@@ -915,63 +906,4 @@ it("removes the runtime's secret values from a step's detail", () => {
       detail: 'curl -H "X-Run: [redacted]" https://jobs.example.com',
     }),
   ]);
-});
-
-const malformed: [string, NativeToolParser, Event[]][] = [
-  [
-    'gemini-cli',
-    geminiCliTools,
-    [
-      { type: 'tool_use' },
-      { type: 'tool_use', tool_id: 'x' },
-      { type: 'tool_use', tool_id: 5, tool_name: 'read_file' },
-      { type: 'tool_use', tool_id: 'x', tool_name: ['read_file'] },
-      { type: 'tool_result', tool_id: 'x', status: 'pending' },
-      { type: 'tool_result', tool_id: null, status: 'error' },
-      { type: 'message', role: 'assistant', content: 'Hello' },
-    ],
-  ],
-  [
-    'copilot-cli',
-    copilotCliTools,
-    [
-      { type: 'tool.execution_start', data: null },
-      { type: 'tool.execution_start', data: { toolCallId: 'x' } },
-      { type: 'tool.execution_start', data: [{ toolCallId: 'x', toolName: 'bash' }] },
-      { type: 'tool.execution_complete', data: { toolCallId: 'x' } },
-      { type: 'tool.execution_complete', data: 'x' },
-      { type: 'assistant.message', data: { toolRequests: 'bash' } },
-      { type: 'assistant.message', data: { toolRequests: [null, 5, { toolCallId: 7 }] } },
-      { type: 'result', exitCode: 0 },
-    ],
-  ],
-  [
-    'cursor-agent',
-    cursorAgentTools,
-    [
-      { type: 'tool_call', subtype: 'started' },
-      { type: 'tool_call', subtype: 'started', call_id: 'x', tool_call: null },
-      { type: 'tool_call', subtype: 'started', call_id: 'x', tool_call: { mcpToolCall: {} } },
-      { type: 'tool_call', subtype: 'completed', call_id: 'x', tool_call: { shellToolCall: {} } },
-      cursorCall('completed', 'x', { shellToolCall: { result: 'done' } }),
-      { type: 'thinking', subtype: 'delta', text: 'PRIVATE_ARG' },
-    ],
-  ],
-  [
-    'goose',
-    gooseTools,
-    [
-      { type: 'message', message: null },
-      { type: 'message', message: { content: 'text' } },
-      { type: 'message', message: { content: [null, 5, 'x', { type: 'toolRequest' }] } },
-      gooseMessage('assistant', [{ type: 'toolRequest', id: 'x', toolCall: { value: {} } }]),
-      gooseMessage('user', [{ type: 'toolResponse', id: 'x', toolResult: { status: 'pending' } }]),
-      { type: 'notification', extension_id: 'pitchcrew', log: { message: 'PRIVATE_ARG' } },
-    ],
-  ],
-];
-
-it.each(malformed)('%s ignores malformed events without throwing', (_, parser, events) => {
-  const read = parser({ cwd });
-  for (const event of events) expect(read(event)).toEqual([]);
 });

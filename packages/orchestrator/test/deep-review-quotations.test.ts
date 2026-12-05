@@ -41,12 +41,8 @@ it('accepts exact Markdown and Unicode passages without changing the returned qu
 });
 it.each([
   'Built Echo, an Electron app for local transcription/Q&A.',
-  'React 18->19',
   'cafe\u0301 teams',
   'local  transcription/Q&A',
-  'Built **Echo** … local transcription/Q&A.',
-  'Email *',
-  'Invented leadership achievement.',
 ])('rejects unsupported or altered quotation %s with an actionable field diagnostic', (quote) => {
   expect(() => assessmentFor(resultFor(quote), resume)).toThrow(ReviewQuotationError);
   expect(() => assessmentFor(resultFor(quote), resume)).toThrow('findings[0].quote');

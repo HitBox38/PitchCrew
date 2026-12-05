@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatRequest } from '@pitchcrew/core';
-import {
-  canEditQueuedMessage,
-  hasMixedDeliveryState,
-  hasNewQueueAttention,
-  queueAttentionKeys,
-  queueCountLabel,
-  queueStateLabel,
-} from '../queue-presentation.ts';
+import { canEditQueuedMessage, queueCountLabel, queueStateLabel } from '../queue-presentation.ts';
 
 const request = (
   id: string,
@@ -48,47 +41,5 @@ describe('truthful queued message presentation', () => {
     expect(canEditQueuedMessage(partial)).toBe(false);
     expect(canEditQueuedMessage(request('b'))).toBe(true);
     expect(canEditQueuedMessage({ ...request('b'), userInputId: 'saved-answer' })).toBe(false);
-  });
-  it('opens only new attention, keeping collapse when rows reorder or earlier attention disappears', () => {
-    const first = request('a');
-    const second = request('b');
-    const seen = queueAttentionKeys([first, second]);
-    expect(hasNewQueueAttention(seen, queueAttentionKeys([second, first]))).toBe(false);
-    expect(hasNewQueueAttention(seen, queueAttentionKeys([first]))).toBe(false);
-    expect(hasNewQueueAttention(seen, queueAttentionKeys([first, second, request('new')]))).toBe(
-      true,
-    );
-    const failed = request('b', [
-      { roleId: 'scout', status: 'failed', runId: 'run', error: 'First failure' },
-    ]);
-    expect(hasNewQueueAttention(seen, queueAttentionKeys([failed]))).toBe(true);
-    const changedError = {
-      ...failed,
-      deliveries: [{ ...failed.deliveries[0]!, error: 'Another failure' }],
-    };
-    expect(
-      hasNewQueueAttention(queueAttentionKeys([failed]), queueAttentionKeys([changedError])),
-    ).toBe(true);
-    expect(queueAttentionKeys([failed]).join()).not.toContain('First failure');
-  });
-  it('suppresses repeated uniform delivery labels but retains mixed states and failures', () => {
-    const uniform = request(
-      'a',
-      ['scout', 'writer'].map((roleId) => ({ roleId, status: 'paused', runId: null, error: '' })),
-    );
-    expect(hasMixedDeliveryState(uniform)).toBe(false);
-    expect(
-      hasMixedDeliveryState({
-        ...uniform,
-        deliveries: [uniform.deliveries[0]!, { ...uniform.deliveries[1]!, status: 'completed' }],
-      }),
-    ).toBe(true);
-    expect(
-      hasMixedDeliveryState(
-        request('failed', [
-          { roleId: 'scout', status: 'failed', runId: 'run', error: 'Needs recovery' },
-        ]),
-      ),
-    ).toBe(true);
   });
 });

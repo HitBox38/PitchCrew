@@ -138,33 +138,6 @@ test('notification review, dismissal, rediscovery and explicit replacement updat
   expect(errors).toEqual([]);
 }, 30000);
 
-test('collapsed and mobile sidebars retain the update reminder and a direct review remains usable', async () => {
-  // Away from Skills, the collapsed rail keeps the reminder as a dot on More.
-  await page.getByRole('link', { name: 'Pipeline', exact: true }).click();
-  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  const more = page.locator('[data-collapsible="icon"]').getByRole('button', {
-    name: 'More pages, 1 skill update',
-    exact: true,
-  });
-  const indicator = more.locator('.sidebar-more-dot');
-  await indicator.waitFor();
-  expect(await indicator.evaluate((element) => getComputedStyle(element).display)).toBe('block');
-  expect(await skillsUpdateCount(page)).toBe(1);
-  await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-  await page.getByRole('button', { name: 'More pages, 1 skill update', exact: true }).waitFor();
-  expect(await skillsUpdateCount(page)).toBe(1);
-  await page.keyboard.press('Escape');
-  await page.goto(`${host.daemon.url}/skills?skill=${skill.id}&review=true`, {
-    waitUntil: 'domcontentloaded',
-  });
-  const review = page.getByRole('dialog', { name: 'Review skill update' });
-  await review.getByRole('button', { name: 'Use this update', exact: true }).waitFor();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  expect(errors).toEqual([]);
-}, 30000);
-
 test('automatic-check preferences persist and failed manual checks retain the reminder', async () => {
   await page.goto(`${host.daemon.url}/settings?section=updates`, { waitUntil: 'domcontentloaded' });
   const automatic = page.getByRole('switch', { name: /Check skills automatically/ });

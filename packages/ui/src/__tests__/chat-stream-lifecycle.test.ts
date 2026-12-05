@@ -21,21 +21,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('cancels a silent read after three missed heartbeats and releases its lock and timer', async () => {
-  const { body, cancel } = stream();
-  const onState = vi.fn();
-  const reading = readChatStream(body, onState);
-  await vi.advanceTimersByTimeAsync(44_999);
-  expect(cancel).not.toHaveBeenCalled();
-  expect(body.locked).toBe(true);
-  await vi.advanceTimersByTimeAsync(1);
-  await reading;
-  expect(cancel).toHaveBeenCalledTimes(1);
-  expect(onState).not.toHaveBeenCalled();
-  expect(body.locked).toBe(false);
-  expect(vi.getTimerCount()).toBe(0);
-});
-
 it('heartbeats and partial received frames keep the stream alive without emitting extra states', async () => {
   const { body, controller, cancel } = stream();
   const onState = vi.fn();

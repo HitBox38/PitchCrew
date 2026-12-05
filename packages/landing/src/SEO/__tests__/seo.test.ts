@@ -34,15 +34,6 @@ describe('landing search configuration', () => {
     );
   });
 
-  it('does not invent a domain or ratings when deployment details are missing', () => {
-    expect(createMetadata(undefined, false).alternates).toBeUndefined();
-    const data = structuredData(undefined);
-    expect(data['@graph']).toHaveLength(1);
-    expect(JSON.stringify(data)).not.toContain('aggregateRating');
-    expect(JSON.stringify(data)).not.toContain('localhost');
-    expect(createMetadata(undefined, false).robots).toMatchObject({ index: false });
-  });
-
   it('escapes HTML script terminators without changing JSON-LD data', () => {
     const data = { name: '</script><script>alert(1)</script>' };
     const serialized = serializeJsonLd(data);

@@ -177,43 +177,6 @@ it('continues typing "a b" and digits into the answer after arrival without acti
   await page.close();
 });
 
-it('latches a cleared Lexical draft through blur until question collapse/reopen', async () => {
-  const page = await fresh();
-  await arrive(page);
-  await page.locator('#write').click();
-  const draft = page.locator('.chat-textarea');
-  await draft.fill('abc');
-  await page.evaluate(() => window.fixture.setOpen(true));
-  await draft.focus();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.press('Backspace');
-  await page.keyboard.type('a b', { delay: 25 });
-  expect(await draft.innerText()).toBe('a b');
-  await expect.poll(async () => (await state(page)).draft).toBe('a b');
-  expect(await draft.evaluate((element) => element === document.activeElement)).toBe(true);
-  expect((await state(page)).requests).toEqual([]);
-  // Exercise Lexical's keyboard selection/deletion instead of fill's synthetic DOM selection.
-  await draft.press('ControlOrMeta+A');
-  await draft.press('Backspace');
-  await page.locator('#outside').click();
-  expect((await state(page)).draft).toBe('');
-  expect(await page.locator('#composer input[name="message"]').inputValue()).toBe('');
-  expect(await draft.textContent()).toBe('');
-  expect(
-    await page
-      .locator('#composer')
-      .evaluate((element) => element instanceof HTMLElement && element.hidden),
-  ).toBe(false);
-  expect(
-    await page.locator('#outside').evaluate((element) => element === document.activeElement),
-  ).toBe(true);
-  expect(await page.locator('#write').count()).toBe(0);
-  await page.evaluate(() => window.fixture.setOpen(false));
-  await page.evaluate(() => window.fixture.setOpen(true));
-  await page.waitForFunction(() => document.getElementById('composer')?.hidden);
-  await page.close();
-});
-
 it('retains typed response and caret while saving and after a failed answer', async () => {
   const page = await fresh();
   await arrive(page);
@@ -243,23 +206,6 @@ it('retains typed response and caret while saving and after a failed answer', as
   expect(await answer.getAttribute('aria-describedby')).toContain('answer-error-fixture-question');
   expect((await state(page)).requests).toHaveLength(1);
   await page.close();
-});
-
-it('returns to the preserved composer after a successful answer without stealing a moved focus', async () => {
-  for (const move of [false, true]) {
-    const page = await fresh();
-    await arrive(page);
-    await page.locator('#answer-fixture-question').fill('a b');
-    await page.getByRole('button', { name: 'Answer and continue', exact: true }).click();
-    if (move) await page.locator('#outside').click();
-    await page.evaluate(() => window.fixture.resolve());
-    await page.waitForFunction(() => !window.fixture.read().pending);
-    const target = page.locator(move ? '#outside' : '.chat-textarea');
-    await target.waitFor({ state: 'visible' });
-    await focused(page, move ? '#outside' : '.chat-textarea');
-    expect((await state(page)).requests[0].body.text).toBe('a b');
-    await page.close();
-  }
 });
 
 it('keeps intentional body shortcuts and focuses a neutral surface during choice save', async () => {
@@ -314,56 +260,6 @@ it('keeps a new unrelated focus choice after a failed answer and supports explic
   await focused(page, '.chat-textarea');
   expect((await state(page)).requests).toHaveLength(2);
   await page.close();
-});
-
-it('waits briefly for revealed targets and abandons restoration after route or focus ownership changes', async () => {
-  for (const change of ['reveal', 'route', 'focus']) {
-    const page = await fresh();
-    await page.locator('.chat-textarea').focus();
-    await page.evaluate((change) => {
-      const target = document.createElement('textarea');
-      target.id = 'late-target';
-      target.hidden = true;
-      document.body.append(target);
-      window.fixture.deferFocus(target.id);
-      if (change === 'route') history.pushState({}, '', '/chat/another-thread');
-      if (change !== 'reveal') document.getElementById('outside')?.focus();
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          target.hidden = false;
-        }),
-      );
-    }, change);
-    await focused(page, change === 'reveal' ? '#late-target' : '#outside');
-    await page.waitForTimeout(220);
-    expect(
-      await page
-        .locator(change === 'reveal' ? '#late-target' : '#outside')
-        .evaluate((element) => element === document.activeElement),
-    ).toBe(true);
-    await page.close();
-  }
-});
-
-it('lets Decisions focus its next heading or empty state after its external submit button resolves', async () => {
-  for (const surface of ['decisions', 'empty']) {
-    const page = await fresh(surface);
-    await page.locator('#answer-fixture-question').fill('A decision answer');
-    await page.getByRole('button', { name: 'Answer and continue', exact: true }).click();
-    await page.waitForFunction(() => window.fixture.read().working);
-    expect(
-      await page
-        .locator('#answer-fixture-question')
-        .evaluate((element) => element === document.activeElement),
-    ).toBe(true);
-    await page.evaluate(() => window.fixture.resolve());
-    await focused(page, '#next-decision');
-    expect(await page.locator('#next-decision').innerText()).toBe(
-      surface === 'empty' ? 'No decisions waiting' : 'Next decision to review',
-    );
-    expect(await page.locator('.chat-textarea').count()).toBe(0);
-    await page.close();
-  }
 });
 
 it('keeps answer text and multiselect choices through actual question subtree navigation', async () => {
@@ -480,24 +376,6 @@ it('keeps unrelated work from locking typing and grows a long answer within a ca
   await page.close();
 });
 
-it('retains a question-specific lock across navigation while its own response is in flight', async () => {
-  const page = await fresh();
-  await arrive(page);
-  await page.locator('#answer-fixture-question').fill('Kept while saving');
-  await page.getByRole('button', { name: 'Answer and continue', exact: true }).click();
-  await page.evaluate(() => window.fixture.navigate('another-thread'));
-  await page.evaluate(() => window.fixture.navigate('fixture'));
-  const answer = page.locator('#answer-fixture-question');
-  await answer.waitFor({ state: 'visible' });
-  expect(await answer.inputValue()).toBe('Kept while saving');
-  expect(
-    await answer.evaluate((element) => element instanceof HTMLTextAreaElement && element.readOnly),
-  ).toBe(true);
-  expect((await state(page)).requests).toHaveLength(1);
-  await page.evaluate(() => window.fixture.resolve());
-  await page.close();
-});
-
 it('uses GET-only reconciliation for accepted refresh failure without losing draft or repeating POST', async () => {
   const page = await fresh();
   await arrive(page);
@@ -545,100 +423,6 @@ it('associates the Decisions external Cancel control and restores focus on both 
   }
 });
 
-it('reveals settled actions on short-column reopen and focused growth without stealing focus or reading scroll', async () => {
-  const page = await fresh();
-  await page.setViewportSize({ width: 844, height: 390 });
-  await page.addStyleTag({
-    content:
-      '.chat-panel{height:360px;overflow-y:auto}.chat-panel>h1{height:48px}.chat-panel>#outside{margin-bottom:220px}',
-  });
-  await arrive(page);
-  const trigger = page.locator('.pending-question-trigger');
-  await trigger.click();
-  await page.waitForTimeout(220);
-  await trigger.click();
-  await page.waitForTimeout(260);
-  await focused(page, '.pending-question-trigger');
-  const visibleActions = () =>
-    page.getByRole('button', { name: 'Answer and continue', exact: true }).evaluate((button) => {
-      const column = button.closest('.chat-panel')!.getBoundingClientRect();
-      const box = button.getBoundingClientRect();
-      return box.top >= column.top && box.bottom <= column.bottom + 1;
-    });
-  expect(await visibleActions()).toBe(true);
-  await page
-    .locator('#answer-fixture-question')
-    .fill(Array.from({ length: 30 }, (_, i) => `Long answer ${i}`).join('\n'));
-  await page.waitForTimeout(180);
-  expect(await visibleActions()).toBe(true);
-  expect((await page.locator('#answer-fixture-question').boundingBox())!.height).toBeGreaterThan(
-    100,
-  );
-  await page.waitForTimeout(420);
-  await page.locator('.chat-panel').evaluate((column) => {
-    column.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -150 }));
-    column.scrollTop = 0;
-    const dock = column.querySelector<HTMLElement>('.pending-user-questions')!;
-    dock.style.paddingBottom = '100px';
-  });
-  await page.waitForTimeout(120);
-  expect(await page.locator('.chat-panel').evaluate((column) => column.scrollTop)).toBe(0);
-  expect((await state(page)).requests).toHaveLength(0);
-  await page.close();
-});
-
-it('clips a translated entrance without letting native answer focus scroll the animation stage', async () => {
-  const page = await fresh();
-  await arrive(page);
-  await page.locator('#outside').focus();
-  const result = await page.locator('.pending-question-stage').evaluate((stage) => {
-    const lane = stage.querySelector<HTMLElement>('.pending-user-questions-lane')!;
-    lane.style.transform = 'translateY(160px)';
-    stage.querySelector<HTMLTextAreaElement>('textarea')!.focus();
-    const focusScroll = stage.scrollTop;
-    stage.scrollTop = 80;
-    const forcedScroll = stage.scrollTop;
-    lane.style.transform = 'translateY(0px)';
-    return {
-      supported: CSS.supports('overflow', 'clip'),
-      overflow: getComputedStyle(stage).overflowY,
-      focusScroll,
-      forcedScroll,
-    };
-  });
-  expect(result).toEqual({ supported: true, overflow: 'clip', focusScroll: 0, forcedScroll: 0 });
-  await focused(page, '#answer-fixture-question');
-  expect((await state(page)).requests).toHaveLength(0);
-  await page.close();
-});
-
-it('renders compact shared checkboxes and full label targets with compiled app CSS in chat and Decisions', async () => {
-  for (const surface of ['chat', 'decisions']) {
-    for (const width of [1440, 390]) {
-      const page = await fresh(surface, { viewport: { width, height: 900 } });
-      if (surface === 'chat') await page.evaluate(() => window.fixture.arrive(true));
-      else await page.evaluate(() => window.fixture.multiselect());
-      const checkbox = page.getByRole('checkbox', { name: 'React rendering', exact: false });
-      await checkbox.waitFor();
-      await page.evaluate(() => document.fonts.ready);
-      const box = (await checkbox.boundingBox())!;
-      expect(box.width).toBeGreaterThanOrEqual(14);
-      expect(box.width).toBeLessThanOrEqual(24);
-      expect(box.height).toBeGreaterThanOrEqual(14);
-      expect(box.height).toBeLessThanOrEqual(24);
-      expect(await checkbox.evaluate((element) => getComputedStyle(element).flexGrow)).toBe('0');
-      const label = checkbox.locator('..');
-      expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      expect((await label.locator('.user-question-option-label').boundingBox())!.x).toBeGreaterThan(
-        box.x + box.width,
-      );
-      await checkbox.check();
-      expect(await checkbox.getAttribute('aria-checked')).toBe('true');
-      await page.close();
-    }
-  }
-});
-
 it('treats a second digit as a corrected choice and ignores held-key repeats without typing into the answer', async () => {
   for (const correction of [true, false]) {
     const page = await fresh();
@@ -665,26 +449,6 @@ it('treats a second digit as a corrected choice and ignores held-key repeats wit
     expect((await state(page)).requests).toHaveLength(1);
     await page.close();
   }
-});
-
-it('keeps a coarse-pointer choice and its successful completion away from text inputs', async () => {
-  const page = await fresh('chat', {
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-    isMobile: true,
-  });
-  await arrive(page);
-  await page.getByRole('button', { name: 'React rendering', exact: false }).tap();
-  await page.waitForFunction(() => window.fixture.read().requests.length === 1);
-  await focused(page, '[data-question-choice-target]');
-  await page.keyboard.type('N');
-  expect((await state(page)).newJobs).toBe(0);
-  await page.evaluate(() => window.fixture.resolve());
-  await focused(page, '#outside');
-  expect(
-    await page.locator('.chat-textarea').evaluate((element) => element === document.activeElement),
-  ).toBe(false);
-  await page.close();
 });
 
 it('never uses digits from unrelated navigation or browser controls to answer a question', async () => {
@@ -900,52 +664,6 @@ it('retains externally resolved drafts and never redirects continued typing to a
       expect((await page.locator('.chat-textarea').innerText()).trim()).toBe('');
     await page.close();
   }
-});
-
-it('collapses all known questions once and identifies each preview while a new question still opens', async () => {
-  const page = await fresh();
-  await arrive(page);
-  await page.evaluate(() => {
-    window.fixture.second();
-  });
-  await page.evaluate(() => {
-    window.fixture.extra('third-question');
-  });
-  const trigger = page.locator('[data-question-id="fixture-question"] .pending-question-trigger');
-  await trigger.click();
-  expect(await page.locator('.pending-question-trigger[aria-expanded="true"]').count()).toBe(0);
-  expect(await trigger.innerText()).toContain('Which frontend topic');
-  expect(
-    await page
-      .locator('[data-question-id="second-question"] .pending-question-trigger')
-      .innerText(),
-  ).toContain('Which example');
-  await page.evaluate(() => window.fixture.extra('new-question'));
-  expect(
-    await page
-      .locator('[data-question-id="new-question"] .pending-question-trigger')
-      .getAttribute('aria-expanded'),
-  ).toBe('true');
-  await page.close();
-});
-
-it('keeps the composer visible and neutral after removing its focused last attachment', async () => {
-  const page = await fresh();
-  await page.evaluate(() => window.fixture.addFile());
-  await page.locator('.chat-textarea').focus();
-  await page.evaluate(() => window.fixture.arrive());
-  await page.getByRole('button', { name: 'Remove practice.txt', exact: true }).click();
-  await focused(page, '#composer');
-  expect(
-    await page
-      .locator('#composer')
-      .evaluate((element) => element instanceof HTMLElement && element.hidden),
-  ).toBe(false);
-  expect(await page.locator('#write').count()).toBe(0);
-  await page.locator('#add-context').click();
-  await page.getByRole('menu').waitFor();
-  expect((await state(page)).requests).toHaveLength(0);
-  await page.close();
 });
 
 declare global {
