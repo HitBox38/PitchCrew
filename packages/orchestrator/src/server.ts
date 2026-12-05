@@ -193,17 +193,23 @@ const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<vo
   let stopRemoteMcp = async () => {};
   /**
    * The lease goes only once the crew closed the board. A crew that cannot close may still own
-   * it and its runs, so the lease stays held until this process exits.
+   * it and its runs, so the lease stays held until this process exits. A finished shutdown is
+   * shared by later calls; a failed one can be retried.
    */
-  const shutdown = async () => {
-    await closeApp();
-    try {
-      await stopRemoteMcp();
-    } finally {
-      await service.close();
-    }
-    lease.release();
-  };
+  let closing: Promise<void> | undefined;
+  const shutdown = () =>
+    (closing ??= (async () => {
+      await closeApp();
+      try {
+        await stopRemoteMcp();
+      } finally {
+        await service.close();
+      }
+      lease.release();
+    })().catch((error: unknown) => {
+      closing = undefined;
+      throw error;
+    }));
   try {
     service.runtimeMaintenance.enabled = options.runtimeUpdateChecks ?? false;
     service.runtimeMaintenance.authenticationEnabled = options.runtimeAuthenticationChecks ?? false;
