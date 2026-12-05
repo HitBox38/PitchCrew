@@ -201,16 +201,27 @@ describe('the primary is checked before the backup goes', () => {
     copyFileSync(backup, copy);
     const { atime, mtime } = statSync(backup);
     utimesSync(copy, atime, mtime);
-    const retained = retainMigrationBackup(directory, board, adoptedAt + 15 * day);
-    // Windows refuses the swap while the check still has the backup open.
-    for (let swapped = false; !swapped;) {
+    const lines: string[] = [];
+    const retained = retainMigrationBackup(directory, board, adoptedAt + 15 * day, (line) =>
+      lines.push(line),
+    );
+    let settled = false;
+    void retained.finally(() => (settled = true));
+    // One try per yield until the check ends; Windows refuses while the check has the backup open.
+    let swapped = false;
+    while (!swapped && !settled) {
       await new Promise((resolve) => setImmediate(resolve));
       try {
         renameSync(copy, backup);
         swapped = true;
-      } catch {}
+      } catch (error) {
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? ''))
+          throw error;
+      }
     }
+    expect(swapped).toBe(true);
     expect(await retained).toBe('kept');
+    expect(lines).toEqual([expect.stringContaining('a file changed while it was being checked')]);
     expect(existsSync(backup)).toBe(true);
   });
 
