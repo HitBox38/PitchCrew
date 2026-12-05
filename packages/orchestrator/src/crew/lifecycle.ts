@@ -9,7 +9,7 @@ import {
   cachedWorkspaceTasks,
   cachedWorkspaceUserInputs,
 } from './workspace-sections.ts';
-import { runsWithStatus } from '@pitchcrew/board';
+import { runSkills, runsWithStatus, type BlobCache } from '@pitchcrew/board';
 import { workspaceApprovals, workspaceComputerApprovals } from './workspace-approvals.ts';
 import { activityRuns, finishChatActivity, restoreActivityCheckpoints } from './chat-activity.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
@@ -48,6 +48,22 @@ import { routines } from './routines/index.ts';
 import { instructionUpdates } from './instruction-updates.ts';
 import { missingRecommendedRoles, seedRecommendedRoles } from './runtime-recommendations.ts';
 import { checkRuntimesAfterStartup, restoreRuntimes } from './models.ts';
+
+/** The full snapshot's runs carry their launch skills; a stored run may keep them as a marker. */
+const fullRuns = (context: CrewContext): Run[] => {
+  const cache: BlobCache = new Map();
+  return context.board
+    .list<Run>('run')
+    .reverse()
+    .map((run) =>
+      run.configuration
+        ? {
+            ...run,
+            configuration: { ...run.configuration, skills: runSkills(context.board, run, cache) },
+          }
+        : run,
+    );
+};
 
 export const initialize = async (
   context: CrewContext,
@@ -272,7 +288,7 @@ export const snapshot = async (
     skillProposals: context.board.list<SkillProposal>('skill_proposal'),
     runs: options?.workspace
       ? (workspaceRuns(context.board, deferDetails) as Run[])
-      : context.board.list<Run>('run').reverse(),
+      : fullRuns(context),
     approvals: options?.workspace
       ? (workspaceApprovals(context.board) as Approval[])
       : context.board.list<Approval>('approval').reverse(),

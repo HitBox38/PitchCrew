@@ -63,16 +63,15 @@ const createImported = (board: Board, plan: ImportPlan, key: string): Card => {
         gmailThreads: [],
       },
     };
-    board.record('card', card, 'user', `${message}; not submitted`);
+    card = board.record('card', card, 'user', `${message}; not submitted`).data as Card;
   }
   if (!plan.steps.length) {
-    card = { ...card, statusEffectiveAt: plan.effectiveAt };
-    board.record(
+    card = board.record(
       'card',
-      card,
+      { ...card, statusEffectiveAt: plan.effectiveAt },
       'user',
       `Imported past status ${card.state} effective ${plan.effectiveAt}`,
-    );
+    ).data as Card;
   }
   for (const step of plan.steps) {
     assertTransition(card.state, step.state);
@@ -82,12 +81,12 @@ const createImported = (board: Board, plan: ImportPlan, key: string): Card => {
       statusEffectiveAt: step.at,
       updatedAt: new Date().toISOString(),
     };
-    board.record(
+    card = board.record(
       'card',
       card,
       'user',
       `Imported past status ${step.state.replaceAll('_', ' ')} effective ${step.at}`,
-    );
+    ).data as Card;
   }
   if (plan.weight !== undefined) card = setCardWeight(board, card.id, { weight: plan.weight });
   for (const text of plan.lessons) card = addCardLesson(board, card.id, { text });

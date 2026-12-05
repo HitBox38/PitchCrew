@@ -17,7 +17,9 @@ import type { ApplicationBriefProps, ContextResponse } from '../types.ts';
 
 /** What the editor works from, without the version: a tag edit rereads the same brief. */
 const briefContent = (read: ContextResponse | null) =>
-  JSON.stringify(read && { ...read, updatedAt: null, formAssessmentId: null });
+  JSON.stringify(
+    read && { ...read, updatedAt: null, storedRevision: null, formAssessmentId: null },
+  );
 
 export const useApplicationBrief = ({
   card,

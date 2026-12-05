@@ -378,9 +378,10 @@ describe('local daemon workflow', () => {
     expect(signal.aborted).toBe(false);
     expect(daemon.service.board.get<Run>('run', run.id).status).toBe('running');
     const token = [...daemon.service.capabilities.keys()][0];
-    expect((await daemon.service.agentCall(token, 'card', {})).card).toEqual(
-      daemon.service.board.get('card', card.id),
-    );
+    // The isolated view lists its fields; the stored posting revision is not one of them.
+    const { sourceRevision, ...stored } = daemon.service.board.get<Card>('card', card.id);
+    expect(sourceRevision).toMatch(/^[0-9a-f]{64}$/);
+    expect((await daemon.service.agentCall(token, 'card', {})).card).toEqual(stored);
     await expect(daemon.service.agentCall(token, 'approve', {})).rejects.toThrow(
       'isolated application',
     );

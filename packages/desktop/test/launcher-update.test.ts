@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { expect, it } from 'vitest';
+import { writeInlineBoard } from '../../board/test/fixtures/inline-board.ts';
 
 const findOnPath = (command: string) => {
   const names = process.platform === 'win32' ? [`${command}.exe`, `${command}.cmd`] : [command];
@@ -35,7 +36,7 @@ const isolatedEnvironment = (home: string) => {
   };
 };
 
-it('the actual launcher stops and recovers its daemon over IPC while preserving local files', async () => {
+it('the actual launcher keeps the migration result on its last startup step, then stops and recovers its daemon over IPC while preserving local files', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-launcher-update-'));
   const probe = createServer();
   probe.listen(0, '127.0.0.1');
@@ -47,6 +48,8 @@ it('the actual launcher stops and recovers its daemon over IPC while preserving 
   const bun = process.env.PITCHCREW_BUN_EXECUTABLE ?? findOnPath('bun');
   const saved = join(directory, 'saved-work.txt');
   await writeFile(saved, 'Fictional candidate: saved application notes.');
+  // A board from before blobs, so startup migrates it and reports the result.
+  writeInlineBoard(join(directory, 'pitchcrew.db'));
   const child = spawn(bun, ['--no-env-file', '--no-install', 'scripts/packaged-launcher.ts'], {
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: {
@@ -66,10 +69,13 @@ it('the actual launcher stops and recovers its daemon over IPC while preserving 
   child.stderr?.on('data', (data) => {
     output += String(data);
   });
-  // Startup phases arrive before the URL; this test reads the replies that follow them.
+  // Startup phases arrive before the URL; this test records them and reads the replies after.
+  const phases: { id: string; detail?: string }[] = [];
   const nextReply = async (): Promise<unknown> => {
-    const [message] = await once(child, 'message');
-    return (message as { type?: string }).type === 'phase' ? nextReply() : message;
+    const [message] = (await once(child, 'message')) as [{ type?: string; id: string }];
+    if (message.type !== 'phase') return message;
+    phases.push(message);
+    return nextReply();
   };
   const receive = () =>
     Promise.race([
@@ -82,6 +88,12 @@ it('the actual launcher stops and recovers its daemon over IPC while preserving 
     fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(500) });
   try {
     expect(await receive()).toMatchObject({ url: `http://127.0.0.1:${port}`, canUpdate: true });
+    // The startup page shows only the last step's detail, so the final ready carries the result.
+    expect(phases.slice(-3)).toMatchObject([
+      { id: 'ready', detail: expect.stringMatching(/^Board compacted/) },
+      { id: 'verify-update' },
+      { id: 'ready', detail: expect.stringMatching(/^Board compacted/) },
+    ]);
     expect((await health()).ok).toBe(true);
     let response = receive();
     child.send({ action: 'prepare-update', request: 1, version: '0.2.0' });

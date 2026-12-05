@@ -16,6 +16,7 @@ import {
   runsWithStatus,
   tasksWithStatus,
 } from '../src/index.ts';
+import { writeInlineBoard } from './fixtures/inline-board.ts';
 const open = (filename = ':memory:') => {
   const board = new Board(filename);
   boards.add(board);
@@ -111,9 +112,11 @@ it('preserves surviving card order after updates and tombstones, including rebui
   expect(board.history(cards[1].id)).toEqual(history);
 });
 
-it('upgrades an existing schema without changing events, rowids or append-only enforcement', async () => {
+it('upgrades an inline schema without changing events, rowids or append-only enforcement', async () => {
   const path = await filename();
+  writeInlineBoard(path);
   let board = open(path);
+  expect(board.format).toBe(0);
   board.db.exec(`DROP INDEX entities_kind; DROP INDEX events_entity_id;
     DROP INDEX entities_run_admission; DROP INDEX entities_pending_participant;`);
   for (const id of ['z', 'a']) board.record('message', message(id), 'user', 'Legacy fixture');
@@ -126,10 +129,14 @@ it('upgrades an existing schema without changing events, rowids or append-only e
   expect(
     board.db
       .prepare(
-        "SELECT name FROM sqlite_schema WHERE name IN ('entities_run_admission','entities_pending_participant')",
+        "SELECT name FROM sqlite_schema WHERE name IN ('entities_run_admission','entities_pending_participant','events_entity_id')",
       )
       .all(),
-  ).toHaveLength(2);
+  ).toHaveLength(3);
+  // An inline board never builds the covering history index at startup.
+  expect(
+    board.db.prepare("SELECT name FROM sqlite_schema WHERE name = 'events_entity_history'").all(),
+  ).toEqual([]);
   expect(plansFor(board, () => board.list('message'))[0].details).toContain(
     'USING INDEX entities_kind',
   );
@@ -140,32 +147,68 @@ it('upgrades an existing schema without changing events, rowids or append-only e
   expect(board.list<ChatMessage>('message').map(({ id }) => id)).toEqual(['z', 'a']);
 });
 
-it('uses indexed, sort-free plans at the list, history and default-instruction seams', () => {
-  const board = open();
-  board.seedRoles('claude-code', false);
-  const role = board.get<Role>('role', 'scout');
-  board.record(
-    'role',
-    { ...role, instructions: 'Customized fixture instructions.' },
-    'user',
-    'Edited',
-  );
-  const plans = [
-    ...plansFor(board, () => board.list('message')),
-    ...plansFor(board, () => board.history('scout')),
-    ...plansFor(board, () => board.defaultInstructionStatuses()),
-  ];
-  expect(plans.filter(({ sql }) => sql.includes('FROM events')).length).toBeGreaterThan(2);
-  for (const { sql, details } of plans) {
-    expect(details, sql).not.toContain('TEMP B-TREE');
-    expect(details, sql).toContain(
-      sql.includes('FROM entities') ? 'USING INDEX entities_kind' : 'USING INDEX events_entity_id',
+it.each([
+  ['blob', 1, 'events_entity_history'],
+  ['inline', 0, 'events_entity_id'],
+] as const)(
+  'uses indexed, sort-free plans at the list, history and default-instruction seams on the %s format',
+  async (_label, format, eventIndex) => {
+    const path = await filename();
+    if (!format) writeInlineBoard(path);
+    const board = open(path);
+    expect(board.format).toBe(format);
+    board.seedRoles('claude-code', false);
+    const role = board.get<Role>('role', 'scout');
+    board.record(
+      'role',
+      { ...role, instructions: 'Customized fixture instructions.' },
+      'user',
+      'Edited',
     );
-  }
-  expect(board.history('scout').map(({ message }) => message)).toEqual([
-    'Edited',
-    'Initialized Scout',
-  ]);
+    const plans = [
+      ...plansFor(board, () => board.list('message')),
+      ...plansFor(board, () => board.history('scout')),
+      ...plansFor(board, () => board.defaultInstructionStatuses()),
+    ];
+    expect(plans.filter(({ sql }) => sql.includes('FROM events')).length).toBeGreaterThan(2);
+    for (const { sql, details } of plans) {
+      expect(details, sql).not.toContain('TEMP B-TREE');
+      expect(details, sql).toContain(
+        sql.includes('FROM entities') ? 'USING INDEX entities_kind' : `INDEX ${eventIndex}`,
+      );
+    }
+    expect(board.history('scout').map(({ message }) => message)).toEqual([
+      'Edited',
+      'Initialized Scout',
+    ]);
+    expect(board.historyEntries('scout').map(({ message }) => message)).toEqual([
+      'Edited',
+      'Initialized Scout',
+    ]);
+  },
+);
+
+it('reads history entries from the covering index alone on the blob format', () => {
+  const board = open();
+  board.record('message', message('scout'), 'user', 'Created');
+  const [entries] = plansFor(board, () => board.historyEntries('scout'));
+  expect(entries.details).toContain('COVERING INDEX events_entity_history');
+  expect(entries.details).not.toContain('TEMP B-TREE');
+  // The table cursor may be opened for a deferred seek, but no column is read from it.
+  const program = board.db
+    .prepare(`EXPLAIN ${entries.sql}`)
+    .all('scout', Number.MAX_SAFE_INTEGER, 100) as { opcode: string; p1: number; p2: number }[];
+  const table = (
+    board.db.prepare("SELECT rootpage FROM sqlite_schema WHERE name = 'events'").get() as {
+      rootpage: number;
+    }
+  ).rootpage;
+  const tableCursors = program
+    .filter(({ opcode, p2 }) => opcode === 'OpenRead' && p2 === table)
+    .map(({ p1 }) => p1);
+  expect(
+    program.filter(({ opcode, p1 }) => opcode === 'Column' && tableCursors.includes(p1)),
+  ).toEqual([]);
 });
 
 const run = (id: string, patch: Partial<Run>): Run => ({

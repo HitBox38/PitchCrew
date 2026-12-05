@@ -38,6 +38,7 @@ const stagePrepared = async (
     throw new Error('This runtime cannot isolate document correction.');
   const card = context.board.get<Card>('card', parent.cardId!);
   const revision = assertConfirmedContext(card).revision;
+  const skills = context.skills(role.id);
   const run: Run = {
     cardId: card.id,
     contextRevision: revision,
@@ -62,7 +63,7 @@ const stagePrepared = async (
     purpose,
     writingCorrectionId: undefined,
     rootRunId: parent.rootRunId ?? parent.id,
-    configuration: runConfiguration(role, context.skills(role.id)),
+    configuration: runConfiguration(role, skills),
     inputPacketDigest: digestPacket(card.id, card.packet!),
     status: 'running',
     message:
@@ -77,14 +78,14 @@ const stagePrepared = async (
   const directory = join(context.directory, 'roles', role.id, 'runs', run.id);
   const ai = beginAiRun(context.diagnostics, 'workflow');
   try {
-    await context.writeRunInstructions(directory, role, run.configuration!.skills);
+    await context.writeRunInstructions(directory, role, skills);
     const launch: RunContext = {
       card: draftingCard(card, purpose),
       purpose,
       request,
       profile,
       role,
-      skills: run.configuration!.skills,
+      skills,
       writingGuide: run.writingGuide,
       userAnswers: applicationUserAnswers(context, card.id, role.id, purpose),
       packetRules: context.packetRules.current().rules,

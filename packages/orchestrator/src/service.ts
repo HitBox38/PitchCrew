@@ -1,3 +1,4 @@
+import type { BoardOpenOptions } from '@pitchcrew/board';
 import { startSubmission, completeSubmission } from './crew/submission-handoff.ts';
 import { queueBoardAction } from './crew/queue/requests.ts';
 import { workspaceQueue } from './crew/queue/projection.ts';
@@ -101,6 +102,7 @@ export class CrewService {
     browserLaunch?: (profile?: string) => Promise<BrowserDriver>,
     diagnostics?: DiagnosticSink,
     funnelUsage?: DiagnosticSink,
+    boardOptions?: BoardOpenOptions,
   ) {
     this.context = createCrewContext(
       directory,
@@ -110,6 +112,7 @@ export class CrewService {
       browserLaunch,
       diagnostics,
       funnelUsage,
+      boardOptions,
     );
   }
   queue = () => {

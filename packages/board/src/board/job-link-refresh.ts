@@ -69,8 +69,8 @@ export const saveReadJobLink = (board: Board, options: SaveJobLinkOptions) => {
       updatedAt: now,
       sample: false,
     };
-    board.record('card', card, actor, 'Added job from a public posting link');
-    return { card, duplicates: [] };
+    const saved = board.record('card', card, actor, 'Added job from a public posting link');
+    return { card: saved.data as Card, duplicates: [] };
   })();
 };
 

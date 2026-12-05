@@ -165,6 +165,8 @@ test('keeps the clicked revision when the job changes while its editor loads', a
   };
   const editorChunk = /\/assets\/AddOpportunity-[^/]+\.js$/;
   let release!: () => void;
+  // As saved: record stores the posting revision of the concurrent change.
+  let saved: Card | undefined;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -176,7 +178,12 @@ test('keeps the clicked revision when the job changes while its editor loads', a
     const loading = page.waitForRequest(editorChunk);
     await sheet.getByRole('button', { name: 'Edit job', exact: true }).click();
     await loading;
-    host.daemon.service.board.record('card', concurrent, 'user', 'Fixture concurrent change');
+    saved = host.daemon.service.board.record(
+      'card',
+      concurrent,
+      'user',
+      'Fixture concurrent change',
+    ).data as Card;
     await sheet.getByText(concurrent.company, { exact: true }).waitFor();
     release();
     await editor.waitFor();
@@ -196,7 +203,7 @@ test('keeps the clicked revision when the job changes while its editor loads', a
   expect(await editor.getByRole('textbox', { name: 'Company', exact: true }).inputValue()).toBe(
     'My Draft',
   );
-  expect(host.daemon.service.board.get<Card>('card', card.id)).toEqual(concurrent);
+  expect(host.daemon.service.board.get<Card>('card', card.id)).toEqual(saved);
   expect(errors).toEqual([]);
 });
 

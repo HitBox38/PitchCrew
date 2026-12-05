@@ -53,8 +53,14 @@ export const prepareDaemon = async (deps: LauncherDeps) => {
     for (let health = first; ;) {
       if (now() >= deadline) throw new DaemonWaitTimeout();
       if (health) {
-        if (health.ready !== false) return;
+        if (health.ready !== false) {
+          // A poll that skipped the migration phases still reports their result.
+          if (health.phase?.detail) report(health.phase);
+          return;
+        }
         const phase = health.phase ?? { id: 'starting' };
+        if (phase.id === 'failed')
+          throw new Error(phase.detail || 'The local daemon could not start.');
         if (!last || phase.id !== last.id || (phase.progress ?? 0) > (last.progress ?? 0))
           deadline = now() + budget;
         last = phase;

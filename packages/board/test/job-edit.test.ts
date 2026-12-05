@@ -7,7 +7,7 @@ import {
   type SubmissionAttempt,
 } from '@pitchcrew/core';
 import { afterEach, expect, it } from 'vitest';
-import { Board, digestPacket, editJob } from '../src/index.ts';
+import { Board, digestPacket, editJob, jobSourceRevision } from '../src/index.ts';
 import { reviewFixturePacket } from './fixtures/application-context.ts';
 import { packet } from './fixtures/packet.ts';
 
@@ -108,7 +108,9 @@ it('saves all user fields, clears stale source evidence and retains bookkeeping,
     packetReview: undefined,
     formAssessments: undefined,
     updatedAt: expect.any(String),
+    sourceRevision: jobSourceRevision(saved),
   });
+  expect(saved.sourceRevision).not.toBe(card.sourceRevision);
   expect(board.get<Approval>('approval', approval.id).status).toBe('rejected');
   expect(board.get<ComputerApproval>('computer_approval', 'browser').status).toBe('rejected');
   expect(board.history(card.id)[0]).toMatchObject({

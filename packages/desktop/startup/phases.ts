@@ -7,6 +7,8 @@ const labels: Record<string, string> = {
   starting: 'Waiting for the local service',
   loading: 'Loading Pitchcrew',
   board: 'Opening your board',
+  migration: 'Updating board storage',
+  failed: 'Pitchcrew could not start',
   recovery: 'Recovering unfinished work',
   routes: 'Preparing the app',
   'verify-update': 'Checking the installed update',
@@ -19,7 +21,7 @@ const labels: Record<string, string> = {
   rollback: 'Stopping the version that failed to start',
 };
 
-/** Known steps have a label; an unknown one (such as a later migration) shows its own detail. */
+/** Known steps have a label; an unknown one shows its own detail. */
 export const phaseLabel = (phase: DesktopBootPhase) =>
   labels[phase.id] ?? (phase.detail || 'Preparing…');
 

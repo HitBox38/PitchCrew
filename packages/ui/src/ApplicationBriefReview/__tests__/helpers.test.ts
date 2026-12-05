@@ -40,6 +40,24 @@ describe('brief read version', () => {
   });
 });
 
+describe('stored source revision', () => {
+  it('keeps the brief read across writes that leave the job source unchanged', () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    const read = { ...loaded, updatedAt: at, storedRevision: 'source-1' };
+    const card = (patch: object) =>
+      ({ updatedAt: at, sourceRevision: 'source-1', ...patch }) as unknown as Card;
+    // A packet save or state move changes updatedAt only.
+    expect(readVersion(read)).toBe(cardVersion(card({ updatedAt: '2026-01-02T00:00:00.000Z' })));
+    expect(readVersion(read)).not.toBe(cardVersion(card({ sourceRevision: 'source-2' })));
+    // A card written before the revision was stored falls back to updatedAt on both sides.
+    const legacy = { ...loaded, updatedAt: at, storedRevision: null };
+    expect(readVersion(legacy)).toBe(cardVersion(card({ sourceRevision: undefined })));
+    expect(readVersion(legacy)).not.toBe(
+      cardVersion(card({ sourceRevision: undefined, updatedAt: '2026-01-02T00:00:00.000Z' })),
+    );
+  });
+});
+
 describe('brief confirmation blocker', () => {
   it('waits for the brief and active work before anything else', () => {
     const draft = emptyBrief();

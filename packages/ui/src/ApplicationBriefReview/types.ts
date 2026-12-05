@@ -28,5 +28,7 @@ export interface ContextResponse {
   formCurrent: boolean;
   /** The saved job version this read describes. */
   updatedAt: string;
+  /** The job source revision saved with the card, when it has one; it outlasts unrelated writes. */
+  storedRevision?: string | null;
   formAssessmentId: string | null;
 }

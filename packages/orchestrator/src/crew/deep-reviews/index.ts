@@ -2,7 +2,7 @@ import { QueueBusyError, reserveLaunch } from '../queue/admission.ts';
 import { ensureQueue } from '../queue/state.ts';
 import { randomUUID } from 'node:crypto';
 import { RuntimeHeldError } from '../../runtime-maintenance/availability.ts';
-import { assertConfirmedContext, digestPacket, runsWithStatus } from '@pitchcrew/board';
+import { assertConfirmedContext, digestPacket, runSkills, runsWithStatus } from '@pitchcrew/board';
 import {
   cardLifecycle,
   deepReviewLifecycle,
@@ -59,7 +59,13 @@ const startDeepReviewPrepared = async (
     const existing = context.board
       .list<DeepReview>('deep_review')
       .find((item) => item.sourceRunId === sourceRunId);
-    if (existing) return context.board.get<Run>('run', existing.runId);
+    if (existing) {
+      // The projection keeps launch skills as a marker; the caller gets the snapshot itself.
+      const run = context.board.get<Run>('run', existing.runId);
+      return run.configuration
+        ? { ...run, configuration: { ...run.configuration, skills: runSkills(context.board, run) } }
+        : run;
+    }
   }
   assertProfileReady(context);
   if (context.closing || context.profileWriting)

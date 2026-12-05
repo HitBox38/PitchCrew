@@ -37,6 +37,7 @@ let daemon: ChildProcess | null | undefined;
 let handoff: ReturnType<typeof createUpdateHandoff> | undefined;
 let settings: ReturnType<typeof resolveDaemonSettings>;
 let stopping = false;
+let readyDetail: string | undefined;
 const phase = (id: string, extra: { detail?: string; progress?: number } = {}) =>
   process.send?.({ type: 'phase', id, ...extra, elapsedMs: Math.round(performance.now()) });
 const stop = async (graceful = false) => {
@@ -178,7 +179,10 @@ try {
     spawnDaemon,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     log: console.log,
-    onPhase: ({ id, ...extra }) => phase(id, extra),
+    onPhase: ({ id, ...extra }) => {
+      if (id === 'ready') readyDetail = extra.detail;
+      phase(id, extra);
+    },
   });
   daemon = stopsOnExit(plan) ? daemon : null;
   handoff = createUpdateHandoff({
@@ -225,7 +229,8 @@ try {
   const url = `http://127.0.0.1:${settings.port}`;
   phase('verify-update');
   await verifyUpdateRestart(settings.directory, await readAppBuild(), url);
-  phase('ready');
+  // The startup page shows the last step's detail, so the migration result stays on it.
+  phase('ready', { detail: readyDetail });
   process.send?.({ url, ownsDaemon: !!daemon, canUpdate: await handoff.available() });
 } catch (error) {
   console.error(error);
