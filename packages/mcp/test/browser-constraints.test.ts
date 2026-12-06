@@ -6,7 +6,7 @@ import { createBrowserDriver } from '../src/computer/driver.ts';
 import { saveAssessment } from '../src/computer/submissions.ts';
 import { assertFormConstraints, formConstraintsHtml } from './fixtures/form-constraints.ts';
 
-it('uses question text for Ashby toggles and Greenhouse checkbox options in saved requirements', async () => {
+it('saves question labels for grouped choices and keeps standalone labels in mixed sections', async () => {
   const browser = await chromium.launch({ headless: true });
   const driver = await createBrowserDriver(browser);
   const page = browser.contexts()[0].pages()[0];
@@ -29,7 +29,17 @@ it('uses question text for Ashby toggles and Greenhouse checkbox options in save
       <div role="radiogroup" aria-label="Which shift can you work?">
         <button role="radio" aria-checked="false">Day</button>
       </div>
-      <label>Send me updates<input type="checkbox"></label>
+      <fieldset>
+        <legend>Personal information</legend>
+        <label>Name<input></label>
+        <label>Send me updates<input type="checkbox"></label>
+      </fieldset>
+      <div role="group" aria-label="Preferences">
+        <div role="radiogroup" aria-label="How often?">
+          <button role="radio" aria-checked="false">Weekly</button>
+        </div>
+        <label>Send me alerts<input type="checkbox"></label>
+      </div>
     `);
     const snapshot = await driver.snapshot({ includeImage: false });
     const card = board.createCard(cardInput.parse({ company: 'Fictional', title: 'Engineer' }));
@@ -44,10 +54,13 @@ it('uses question text for Ashby toggles and Greenhouse checkbox options in save
       fields: [
         { label: 'Can you work weekends?', options: [], visible: false },
         { label: 'Do you accept the policy?', options: ['I agree'], visible: true },
+        { label: 'Name', options: [], visible: true },
         { label: 'Send me updates', options: [], visible: true },
+        { label: 'Send me alerts', options: [], visible: true },
         { label: 'Can you work weekends?', options: ['Yes'], visible: true },
         { label: 'Can you work weekends?', options: ['No'], visible: true },
         { label: 'Which shift can you work?', options: ['Day'], visible: true },
+        { label: 'How often?', options: ['Weekly'], visible: true },
       ],
     });
   } finally {

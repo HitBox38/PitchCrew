@@ -31,12 +31,13 @@ export const formConstraintsHtml = `<!doctype html><title>Fictional constraints<
 <div role="radiogroup" aria-label="${'p'.repeat(490)}fictional-secret"><button type="button" role="radio" aria-checked="false">Public</button></div>`;
 
 export const assertFormConstraints = (page: BrowserSnapshot) => {
-  const field = (label: string) => {
+  const field = (label: string, option?: string) => {
     const control = page.controls?.find(
       (entry) =>
-        entry.label === label || (entry.options.length === 1 && entry.options[0] === label),
+        entry.label === label &&
+        (option === undefined || (entry.options.length === 1 && entry.options[0] === option)),
     );
-    assert.ok(control, `Missing inspected control ${label}`);
+    assert.ok(control, `Missing inspected control ${label}${option ? ` (${option})` : ''}`);
     return control;
   };
   assert.deepEqual(field('Summary').constraints?.minLength, { status: 'declared', value: '20' });
@@ -57,18 +58,20 @@ export const assertFormConstraints = (page: BrowserSnapshot) => {
   assert.equal(field('Short choices').optionsTruncated, false);
   assert.equal(field('Long label').options[0]!.length, 500);
   assert.equal(field('Long label').optionsTruncated, true);
-  assert.deepEqual(field('Yes').group, {
+  const yes = field('Work authorization?', 'Yes');
+  assert.deepEqual(yes.group, {
     role: 'radiogroup',
     label: 'Work authorization?',
     required: true,
   });
-  assert.equal(field('Yes').required, true);
-  assert.equal(field('No').disabled, true);
-  assert.equal(field('Remote').disabled, true);
-  assert.deepEqual(field('Now').group, { role: 'group', label: 'Availability', required: null });
-  assert.equal(field('Now').type, 'toggle');
-  assert.equal(field('Now').buttonType, 'submit');
-  assert.equal(field('Now').pressed, false);
+  assert.equal(yes.required, true);
+  assert.equal(field('Work authorization?', 'No').disabled, true);
+  assert.equal(field('Preferences', 'Remote').disabled, true);
+  const now = field('Availability', 'Now');
+  assert.deepEqual(now.group, { role: 'group', label: 'Availability', required: null });
+  assert.equal(now.type, 'toggle');
+  assert.equal(now.buttonType, 'submit');
+  assert.equal(now.pressed, false);
   assert.equal(field('Selected toggle').buttonType, 'button');
   assert.equal(field('Selected toggle').pressed, true);
   assert.equal(field('Mixed toggle').pressed, 'mixed');
@@ -77,7 +80,7 @@ export const assertFormConstraints = (page: BrowserSnapshot) => {
   assert.equal(field('Mixed checkbox').checked, 'mixed');
   assert.equal(field('Selected radio').checked, true);
   assert.equal(field('Unknown radio').checked, undefined);
-  assert.equal(field('Yes').checked, false);
+  assert.equal(yes.checked, false);
   assert.ok(!page.controls?.some((control) => control.label === 'Unspecified Yes'));
   assert.ok(!JSON.stringify(page.controls).includes('fictional-secret'));
   assert.ok(!JSON.stringify(page.controls).includes('Private draft'));

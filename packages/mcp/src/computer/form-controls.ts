@@ -4,6 +4,18 @@ import type { FormControl } from '@pitchcrew/core';
 export const readFormControls = (credentials: string) => {
   const native = 'input,textarea,select';
   const custom = '[role="radio"],[role="checkbox"],button[aria-pressed]';
+  const groupSelector = 'fieldset,[role="group"],[role="radiogroup"]';
+  const choices = `input[type="radio"],input[type="checkbox"],${custom}`;
+  const otherFields = `:is(${native},button):not(:is(${choices},input[type="hidden"]))`;
+  const choiceGroups = new WeakMap<Element, boolean>();
+  const isChoiceGroup = (group: Element) => {
+    const cached = choiceGroups.get(group);
+    if (cached !== undefined) return cached;
+    // A mixed section or a section containing its own groups does not name one choice field.
+    const choiceOnly = !group.querySelector(`${otherFields},${groupSelector}`);
+    choiceGroups.set(group, choiceOnly);
+    return choiceOnly;
+  };
   const secrets = Array.from(document.querySelectorAll<HTMLInputElement>(credentials))
     .map((field) => field.value)
     .filter(Boolean);
@@ -75,7 +87,7 @@ export const readFormControls = (credentials: string) => {
         : element.matches('button[aria-pressed]')
           ? 'toggle'
           : field.type || element.tagName.toLowerCase();
-    const parent = element.parentElement?.closest('fieldset,[role="group"],[role="radiogroup"]');
+    const parent = element.parentElement?.closest(groupSelector);
     const groupRole =
       parent?.getAttribute('role') ?? (parent?.tagName === 'FIELDSET' ? 'fieldset' : undefined);
     const group: FormControl['group'] =
@@ -95,7 +107,10 @@ export const readFormControls = (credentials: string) => {
         : undefined;
     const question =
       type === 'radio' || type === 'checkbox' || type === 'toggle'
-        ? ashbyQuestion(element) || group?.label
+        ? ashbyQuestion(element) ||
+          (parent && group?.label && (group.role === 'radiogroup' || isChoiceGroup(parent))
+            ? group.label
+            : '')
         : undefined;
     const controlName =
       name(element) ||
