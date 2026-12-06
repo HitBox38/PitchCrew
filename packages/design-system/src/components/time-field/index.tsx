@@ -1,6 +1,8 @@
 'use client';
 
-// Adapted from @intentui/time-field; see README.md for registry sources.
+// Adapted from Intent UI's shadcn registry components:
+// - https://intentui.com/r/time-field
+// - https://intentui.com/r/date-field (DateInput)
 import {
   TimeField as TimeFieldPrimitive,
   type TimeFieldProps,

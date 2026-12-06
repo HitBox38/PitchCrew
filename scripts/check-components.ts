@@ -13,6 +13,39 @@ const stripJsComments = (source: string) =>
 const lineOf = (content: string, index: number | undefined) =>
   content.slice(0, index ?? 0).split('\n').length;
 
+const ignoreMissingDirectory = (error: unknown) => {
+  if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
+};
+
+/** Extracts every `.listen(...)` call's argument slice across single or multiple lines. */
+const listenCalls = (code: string) => {
+  const calls: { index: number; args: string }[] = [];
+  for (const match of code.matchAll(/\.listen\(/g)) {
+    const start = (match.index ?? 0) + match[0].length;
+    let depth = 1;
+    let quote: string | null = null;
+    let escaped = false;
+    let cursor = start;
+    while (cursor < code.length && depth > 0) {
+      const ch = code[cursor]!;
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === quote) quote = null;
+      } else if (ch === "'" || ch === '"' || ch === '`') {
+        quote = ch;
+      } else if (ch === '(') {
+        depth += 1;
+      } else if (ch === ')') {
+        depth -= 1;
+      }
+      cursor += 1;
+    }
+    calls.push({ index: match.index ?? 0, args: code.slice(start, cursor - 1) });
+  }
+  return calls;
+};
+
 const checkUiDirectory = async (directory: string, requireAppStandards = false) => {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const filename = join(directory, entry.name);
@@ -108,7 +141,8 @@ const checkProductionBackend = async (directory: string) => {
     const filename = join(directory, entry.name);
     const normalized = filename.replaceAll('\\', '/');
     if (entry.isDirectory()) {
-      if (entry.name !== '__tests__') await checkProductionBackend(filename);
+      if (entry.name === '__tests__') await checkTests(filename);
+      else await checkProductionBackend(filename);
       continue;
     }
     if (!entry.name.endsWith('.ts') && !entry.name.endsWith('.tsx')) continue;
@@ -133,11 +167,11 @@ const checkProductionBackend = async (directory: string) => {
       normalized.startsWith('packages/orchestrator/src/') ||
       normalized.startsWith('packages/mcp/src/')
     ) {
-      for (const match of code.matchAll(/\.listen\(([^)\n]+)\)/g)) {
-        const args = match[1]!;
-        if (!args.includes("'127.0.0.1'") && !args.includes('"127.0.0.1"')) {
+      for (const call of listenCalls(code)) {
+        if (!call.args.trim()) continue;
+        if (!call.args.includes("'127.0.0.1'") && !call.args.includes('"127.0.0.1"')) {
           violations.push(
-            `${filename}:${lineOf(code, match.index)}: server listeners must bind explicitly to '127.0.0.1'`,
+            `${filename}:${lineOf(code, call.index)}: server listeners must bind explicitly to '127.0.0.1'`,
           );
         }
       }
@@ -154,10 +188,12 @@ const checkTests = async (directory: string) => {
     }
     if (!entry.name.endsWith('.test.ts') && !entry.name.endsWith('.test.tsx')) continue;
     const code = stripJsComments(await readFile(filename, 'utf8'));
-    for (const match of code.matchAll(/\.listen\(\s*4417\b/g)) {
-      violations.push(
-        `${filename}:${lineOf(code, match.index)}: never hard-code listening port 4417 in tests; use setup() or reservePort()`,
-      );
+    for (const call of listenCalls(code)) {
+      if (/\b4417\b/.test(call.args)) {
+        violations.push(
+          `${filename}:${lineOf(code, call.index)}: never hard-code listening port 4417 in tests; use setup() or reservePort()`,
+        );
+      }
     }
   }
 };
@@ -172,9 +208,9 @@ await checkUiDirectory('packages/landing/src');
 for (const pkg of await readdir('packages', { withFileTypes: true })) {
   if (!pkg.isDirectory()) continue;
   const src = join('packages', pkg.name, 'src');
-  await checkProductionBackend(src).catch(() => {});
+  await checkProductionBackend(src).catch(ignoreMissingDirectory);
   const tests = join('packages', pkg.name, 'test');
-  await checkTests(tests).catch(() => {});
+  await checkTests(tests).catch(ignoreMissingDirectory);
 }
 
 if (violations.length) {
