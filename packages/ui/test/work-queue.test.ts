@@ -93,6 +93,7 @@ test('reorders ready jobs with consecutive keyboard moves keeping focus, tail dr
         .map((q) => q.cardId),
     )
     .toEqual([a.id, c.id, b.id]);
+  await expect.poll(() => gripC.getAttribute('aria-disabled')).toBeNull();
   expect(await gripC.evaluate((el) => el === document.activeElement)).toBe(true);
   await page.keyboard.press('ArrowUp');
   await expect
@@ -103,6 +104,7 @@ test('reorders ready jobs with consecutive keyboard moves keeping focus, tail dr
         .map((q) => q.cardId),
     )
     .toEqual([c.id, a.id, b.id]);
+  await expect.poll(() => gripC.getAttribute('aria-disabled')).toBeNull();
   expect(await gripC.evaluate((el) => el === document.activeElement)).toBe(true);
   // Drag Fictional C onto the bottom half of the last card (Fictional B) to drop at the tail.
   const cardB = ready.getByRole('article', { name: 'Fictional B: Designer' });
@@ -138,6 +140,7 @@ test('returns an invalid stage move to its saved order and permits direct delibe
           ?.requests.filter((r) => r.boardAction === 'review').length,
     )
     .toBe(2);
+  await dialog.waitFor({ state: 'hidden' });
   // Expand the collapsed step disclosure to inspect and reorder steps inside the job.
   await card.getByRole('button', { name: '3 steps', exact: true }).click();
   await card.getByRole('list', { name: 'Steps for Fictional A', exact: true }).waitFor();
