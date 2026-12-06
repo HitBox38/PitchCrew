@@ -122,6 +122,14 @@ export interface AttentionItem {
   name?: string;
 }
 
+/** Typed Bead Law text-color classes: rose strictly for failed work, ochre for waiting/user decisions. */
+export const attentionToneClass: Readonly<
+  Record<AttentionItem['tone'], 'text-ochre' | 'text-rose'>
+> = Object.freeze({
+  ochre: 'text-ochre',
+  rose: 'text-rose',
+});
+
 /** A lane stopped for recovery that is not still executing (the app-bar chip's held-and-failed rule). */
 export const recoveryQueue = (queue: Pick<WorkQueueView, 'paused' | 'pauseKind' | 'state'>) =>
   queue.paused &&

@@ -38,6 +38,13 @@ const checkUiDirectory = async (directory: string, requireAppStandards = false) 
           `${filename}:${lineOf(content, match.index)}: never test :empty inside :has(); use :empty, sibling selectors, or createPresence()`,
         );
       }
+      if (normalized.startsWith('packages/ui/src/styles/')) {
+        for (const match of content.matchAll(/var\(--(?:muted-foreground|foreground)\)/g)) {
+          violations.push(
+            `${filename}:${lineOf(content, match.index)}: use house ink CSS tokens (--ink, --ink-soft, --muted) in packages/ui/src/styles/ instead of shadcn --foreground/--muted-foreground vars`,
+          );
+        }
+      }
       continue;
     }
     if (!entry.name.endsWith('.ts') && !entry.name.endsWith('.tsx')) continue;
@@ -83,6 +90,13 @@ const checkUiDirectory = async (directory: string, requireAppStandards = false) 
           violations.push(
             `${filename}:${lineOf(code, match.index)}: use the shared @pitchcrew/design-system/select component instead of native <select>`,
           );
+        }
+        if (normalized.startsWith('packages/ui/src/HomePage/')) {
+          for (const match of code.matchAll(/\bTier\s+(?:[1-5]\b|\$\{)/g)) {
+            violations.push(
+              `${filename}:${lineOf(code, match.index)}: reuse tierCaptions from HomePage/constants.ts instead of hardcoded "Tier N" UI strings`,
+            );
+          }
         }
       }
     }
