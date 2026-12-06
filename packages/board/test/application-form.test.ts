@@ -128,6 +128,38 @@ it('binds reviewed requirements to actual inspected fields and rejects forged or
   );
 });
 
+it('keeps the confirmed brief current when a new inspection only revises annotations', () => {
+  const { board, card, context, save } = fixture();
+  const inspection = formAssessment(card.id);
+  inspection.fields[1]!.condition = 'Shown on the first page';
+  inspection.blockers = ['Sign-in needed for the next page'];
+  const assessed = board.updateCard(
+    card.id,
+    { formAssessments: [inspection] },
+    'submitter',
+    'First inspection',
+  );
+  const form = inspectedApplicationForm(assessed);
+  const confirmed = save({ ...context, form });
+  const reinspection = {
+    ...inspection,
+    id: 'second-inspection',
+    fields: [
+      { ...inspection.fields[0]!, assessed: false },
+      { ...inspection.fields[1]!, condition: 'Visible on page one', missingAnswer: '' },
+    ],
+    blockers: ['Page two requires sign-in'],
+    uninspected: ['Questions on the following page'],
+  };
+  const current = board.updateCard(
+    card.id,
+    { formAssessments: [inspection, reinspection] },
+    'submitter',
+    'Second inspection',
+  );
+  expect(assertConfirmedContext(current)).toEqual(confirmed.applicationContext);
+});
+
 it('saves a personal answer with reordered stored form keys while preserving reviewed annotations', () => {
   const { board, card, context, save } = fixture();
   const assessed = board.updateCard(

@@ -214,7 +214,7 @@ describe('job step', () => {
       expect(snapshot.briefConfirmed).toBe(false);
       expect(jobStep(job, snapshot)).toBe('confirm-brief');
     }
-    expect(current(linked([assessment([control()], ['Sign-in required'])]))).toBe(false);
+    expect(current(linked([assessment([control()], ['Sign-in required'])]))).toBe(true);
     const historical = assessment([control({ optionsTruncated: undefined })]);
     const historicalForm = inspectedApplicationForm({ formAssessments: [historical] });
     expect(current(linked([historical], historicalForm))).toBe(true);
