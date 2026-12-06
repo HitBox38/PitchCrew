@@ -10,12 +10,15 @@ export const QueueFollowUps = ({
   queueId,
   data,
   action,
+  recoveredTaskId,
 }: {
   tasks: AgentTask[];
   queueId: string;
   data: Snapshot;
   /** Sends Retry and Skip (default: the workspace's), so a host can decide through its own. */
   action?: Action;
+  /** Omits duplicate recovery buttons when the enclosing card already shows them in its header. */
+  recoveredTaskId?: string;
 }) => {
   const workspaceAction = useWorkspaceStore((state) => state.action);
   const send = action ?? workspaceAction;
@@ -41,7 +44,7 @@ export const QueueFollowUps = ({
           <p className="queue-follow-up-text" title={task.content}>
             {task.content}
           </p>
-          {task.status === 'failed' ? (
+          {task.status === 'failed' && task.id !== recoveredTaskId ? (
             <div className="queue-row-actions">
               <p className="queue-request-error">{task.error}</p>
               <Button

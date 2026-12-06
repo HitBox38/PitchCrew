@@ -14,12 +14,16 @@ export const QueueRequestRow = ({
   request,
   handle,
   moves,
+  gutter = false,
+  hideRecovery = false,
   queueId,
   data,
 }: {
   request: ChatRequest;
   handle: ReactNode;
   moves: QueueMoves;
+  gutter?: boolean;
+  hideRecovery?: boolean;
   queueId: string;
   data: Snapshot;
 }) => {
@@ -27,7 +31,7 @@ export const QueueRequestRow = ({
   const error = request.deliveries.find((delivery) => delivery.error)?.error;
   return (
     <QueueRequestContextMenu model={model}>
-      <div className="queue-request">
+      <div className="queue-request" data-gutter={gutter || handle ? '' : undefined}>
         {handle}
         <div className="queue-request-body">
           {model.editing ? (
@@ -39,8 +43,8 @@ export const QueueRequestRow = ({
               </p>
               {request.routine ? <p className="queue-request-note">Scheduled routine</p> : null}
               <QueueDeliveries request={request} data={data} />
-              {error ? <p className="queue-request-error">{error}</p> : null}
-              <QueueRequestRecovery model={model} />
+              {error && !hideRecovery ? <p className="queue-request-error">{error}</p> : null}
+              {hideRecovery ? null : <QueueRequestRecovery model={model} />}
             </>
           )}
         </div>

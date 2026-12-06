@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowUpToLine, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Pencil, Trash2 } from 'lucide-react';
 import { menuComponents } from '@pitchcrew/design-system/menu-components';
 import type { useQueueRequest } from '../hooks/useQueueRequest.ts';
 
@@ -16,6 +16,7 @@ export const QueueRequestItems = ({
     ['Make next', ArrowUpToLine, moves.makeNext],
     ['Move up', ArrowUp, moves.up],
     ['Move down', ArrowDown, moves.down],
+    ['Move to end', ArrowDownToLine, moves.toEnd],
   ] as const;
   return (
     <Menu.Group>

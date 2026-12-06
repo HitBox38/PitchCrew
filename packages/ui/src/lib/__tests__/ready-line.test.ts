@@ -186,4 +186,13 @@ describe('The waiting line', () => {
       line({ roles: pause('scout'), ...slots(2, 2, [busy('halcyon'), followUp('north')]) }),
     ).toEqual([['job:north', 'starting']]);
   });
+
+  it('honors daemon-projected holdsSlot directly without guessing among follow-ups', () => {
+    const first = { ...followUp('first'), holdsSlot: false };
+    const second = { ...followUp('second'), holdsSlot: true };
+    expect(line(slots(2, 2, [busy('halcyon'), first, second]))).toEqual([
+      ['job:first', 1],
+      ['job:second', 'starting'],
+    ]);
+  });
 });

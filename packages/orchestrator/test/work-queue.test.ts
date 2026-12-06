@@ -750,3 +750,48 @@ it('orders new board action, delegation and routine requests after every saved o
   expect(orders.every((order) => typeof order === 'number' && order > Number(legacy))).toBe(true);
   expect(orders.every((order, index) => index === 0 || order! > orders[index - 1]!)).toBe(true);
 });
+
+it('projects holdsSlot from daemon activeQueues for launch reservations and waiting queues', async () => {
+  const { daemon } = await setup();
+  heldDrains();
+  const a = daemon.service.createCard({ company: 'Reserved Co', title: 'Engineer' });
+  const b = daemon.service.createCard({ company: 'Waiting Co', title: 'Designer' });
+  const c = daemon.service.createCard({ company: 'Paused Co', title: 'Manager' });
+  daemon.service.queueBoardAction({ cardId: a.id, action: 'fit' });
+  daemon.service.queueBoardAction({ cardId: b.id, action: 'fit' });
+  daemon.service.queueBoardAction({ cardId: c.id, action: 'fit' });
+  const context = (daemon.service as unknown as { context: CrewContext }).context;
+  updateQueue(context, `job:${c.id}`, { action: 'pause' });
+  const reservationId = randomUUID();
+  context.queueReservations.set(reservationId, {
+    lane: `job:${a.id}`,
+    root: reservationId,
+    thread: `job:${a.id}`,
+    role: 'scout',
+  });
+  try {
+    const view = daemon.service.queue();
+    const reserved = view.queues.find((queue) => queue.id === `job:${a.id}`);
+    const waiting = view.queues.find((queue) => queue.id === `job:${b.id}`);
+    const paused = view.queues.find((queue) => queue.id === `job:${c.id}`);
+    expect(reserved?.state).toBe('ready');
+    expect(reserved?.holdsSlot).toBe(true);
+    expect(reserved?.checkingRuntimes).toBe(false);
+    expect(waiting?.state).toBe('ready');
+    expect(waiting?.holdsSlot).toBe(false);
+    expect(waiting?.checkingRuntimes).toBe(false);
+    expect(paused?.state).toBe('paused');
+    expect(paused?.checkingRuntimes).toBe(false);
+    context.runtimesPending = true;
+    const pendingView = daemon.service.queue();
+    expect(pendingView.queues.find((queue) => queue.id === `job:${b.id}`)?.checkingRuntimes).toBe(
+      true,
+    );
+    expect(pendingView.queues.find((queue) => queue.id === `job:${c.id}`)?.checkingRuntimes).toBe(
+      false,
+    );
+  } finally {
+    context.runtimesPending = false;
+    context.queueReservations.delete(reservationId);
+  }
+});
