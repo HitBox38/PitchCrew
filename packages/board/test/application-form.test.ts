@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import {
   Board,
   assertConfirmedContext,
   assertReviewedContext,
+  digestPacket,
   jobSourceRevision,
   saveApplicationContext,
 } from '../src/index.ts';
@@ -14,6 +16,7 @@ import {
   inspectedApplicationForm,
   type Card,
 } from '@pitchcrew/core';
+import { inspectedFormRequirements } from '@pitchcrew/core/form-requirements';
 import { formAssessment } from './fixtures/form.ts';
 import { reviewFixturePacket } from './fixtures/application-context.ts';
 import { packet } from './fixtures/packet.ts';
@@ -61,27 +64,89 @@ it('requires inspection or an explicit manual choice for linked application draf
   expect(() => assertConfirmedContext(uninspected)).toThrow('Inspect the application form');
   const manual = save({ ...context, form: { status: 'manual' } });
   expect(assertConfirmedContext(manual).form).toEqual({ status: 'manual' });
-  const inspection = { ...formAssessment(card.id), fields: [] };
-  const partial = board.updateCard(
+});
+
+it.each(['empty', 'hidden-input-only'])('blocks legacy %s forms', (kind) => {
+  const { board, card, context, save } = fixture();
+  const sample = formAssessment(card.id);
+  const fields =
+    kind === 'empty'
+      ? []
+      : [{ ...sample.fields[0]!, type: 'hidden', visible: false, required: false }];
+  const inspection = { ...sample, fields };
+  const historical = board.updateCard(
     card.id,
     { formAssessments: [inspection] },
     'submitter',
-    'Partial inspection',
+    'Historical inspection without applicant controls',
   );
-  const hold = 'Review the latest form inspection in the application brief';
-  expect(() => assertConfirmedContext(partial)).toThrow(hold);
-  expect(() => assertConfirmedContext({ ...uninspected, formAssessments: [inspection] })).toThrow(
-    hold,
+  const form = inspectedFormRequirements(inspection);
+  if (kind === 'empty')
+    form.uninspected = [...form.uninspected, 'No application controls were inspected.'];
+  expect(inspectedApplicationForm(historical)).toBeUndefined();
+  expect(() => save({ ...context, form })).toThrow('The inspected form changed');
+
+  // Reproduce a brief and packet review saved before this inspection was rejected.
+  const sourceRevision = jobSourceRevision(card);
+  const revision = createHash('sha256')
+    .update(JSON.stringify([sourceRevision, context.brief, [], [], form]))
+    .digest('hex');
+  const packetDigest = digestPacket(card.id, packet);
+  board.record(
+    'card',
+    {
+      ...historical,
+      state: 'awaiting_approval',
+      applicationContext: {
+        ...context,
+        form,
+        sourceRevision,
+        revision,
+        confirmedRevision: revision,
+        confirmedAt: inspection.createdAt,
+        createdAt: inspection.createdAt,
+        visibility: 'unknown',
+        provenance: 'user',
+      },
+      packet,
+      packetContextRevision: revision,
+      packetReview: {
+        contextRevision: revision,
+        packetDigest,
+        runId: 'historical-review',
+        reviewedAt: inspection.createdAt,
+      },
+    },
+    'user',
+    'Historical confirmation without applicant controls',
   );
-  expect(() => save({ ...context, form: { status: 'manual' } })).toThrow(
-    'inspected form requirements',
+  board.record(
+    'approval',
+    {
+      id: 'historical-approval',
+      cardId: card.id,
+      action: 'export_packet',
+      contextRevision: revision,
+      digest: packetDigest,
+      packet,
+      status: 'approved',
+      createdAt: inspection.createdAt,
+      decidedAt: inspection.createdAt,
+    },
+    'user',
+    'Historical approval without applicant controls',
   );
-  const adopted = save({ ...context, form: inspectedApplicationForm(partial) });
-  expect(assertConfirmedContext(adopted).form).toMatchObject({
-    status: 'inspected',
-    fields: [],
-    uninspected: expect.arrayContaining(['No application controls were inspected.']),
-  });
+  board.rebuild();
+  expect(board.get<Card>('card', card.id).applicationContext?.form).toEqual(form);
+  expect(() => board.requestApproval(card.id)).toThrow('Inspect the application form');
+  expect(() => board.consumeApproval('historical-approval', card.id, packetDigest)).toThrow(
+    'Inspect the application form',
+  );
+
+  const manual = save({ ...context, form: { status: 'manual' } });
+  expect(assertConfirmedContext(manual).form).toEqual({ status: 'manual' });
+  expect(manual.state).toBe('changes_requested');
+  expect(manual.packetReview).toBeUndefined();
 });
 
 it('binds reviewed requirements to actual inspected fields and rejects forged or changed metadata', () => {

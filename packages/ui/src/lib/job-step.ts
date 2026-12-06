@@ -1,5 +1,8 @@
 import type { Approval, Card } from '@pitchcrew/core';
-import { formChoiceIsCurrent } from '@pitchcrew/core/form-requirements';
+import {
+  formChoiceIsCurrent,
+  latestInspectedFormAssessment,
+} from '@pitchcrew/core/form-requirements';
 import { cardLifecycle } from '@pitchcrew/core/lifecycles';
 
 /**
@@ -71,11 +74,11 @@ export const snapshotBriefConfirmed = (card: Card) =>
  */
 export const snapshotStepFacts = (card: Card, approvals: Approval[]): JobStepFacts => {
   const context = card.applicationContext;
-  const inspected = !!card.formAssessments?.length;
+  const inspected = latestInspectedFormAssessment(card);
   return {
     hasBrief: !!context,
     briefConfirmed: snapshotBriefConfirmed(card),
-    formMissing: !!card.url && !context?.form && !inspected,
+    formMissing: !!card.url && context?.form?.status !== 'manual' && !inspected,
     missingAnswers: !!context?.requirements.some(
       (entry) => entry.required && entry.personal && !entry.answer.trim(),
     ),

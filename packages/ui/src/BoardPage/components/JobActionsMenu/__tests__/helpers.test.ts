@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApplicationContext, Card, Role, Run, RuntimeInfo, Snapshot } from '@pitchcrew/core';
+import { formAssessment } from '../../../../../../board/test/fixtures/form.ts';
 import { crewShortcut } from '../helpers.ts';
 
 const card = { id: 'job', state: 'lead', owner: null, packet: null } as Card;
@@ -45,7 +46,7 @@ describe('board job actions', () => {
     const stale = {
       ...draft,
       applicationContext: { ...confirmed, form: { status: 'manual' as const } },
-      formAssessments: [{}] as Card['formAssessments'],
+      formAssessments: [formAssessment(draft.id)],
     };
     expect(crewShortcut(stale, writer)).toMatchObject({ needsBrief: true });
     expect(crewShortcut({ ...stale, state: 'lead' }, data)).toMatchObject({ needsBrief: false });
