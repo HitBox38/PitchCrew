@@ -1,4 +1,5 @@
 import { useRef, type RefObject } from 'react';
+import { Button } from '@pitchcrew/design-system/button';
 import { chatPanelPresence } from '../presence.ts';
 import type { ComposerSuggestion } from '@/ChatComposer/types.ts';
 import { ComposerInput } from './ComposerInput.tsx';
@@ -14,8 +15,13 @@ import { composerSubmitMode } from '../composer-retry.ts';
 
 export const ChatComposer = ({
   composerRef,
+  openQuestion,
   ...props
-}: ChatComposerProps & { hidden?: boolean; composerRef: RefObject<HTMLElement | null> }) => {
+}: ChatComposerProps & {
+  hidden?: boolean;
+  composerRef: RefObject<HTMLElement | null>;
+  openQuestion?: () => void;
+}) => {
   chatPanelPresence.usePresent('composer-hidden', !!props.hidden);
   const { role, available, error, send, addFiles } = props;
   const disabled = !available;
@@ -61,6 +67,19 @@ export const ChatComposer = ({
           if (!disabled) addFiles(Array.from(event.dataTransfer.files));
         }}
       >
+        {openQuestion ? (
+          <div className="flex w-full justify-end px-2 pt-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="max-md:min-h-11 pointer-coarse:min-h-11"
+              onClick={openQuestion}
+            >
+              Answer pending question
+            </Button>
+          </div>
+        ) : null}
         <ComposerContext {...props} />
         <ComposerInput
           {...props}
