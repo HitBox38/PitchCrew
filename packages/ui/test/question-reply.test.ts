@@ -27,6 +27,7 @@ beforeAll(async () => {
     participants: ['scout'],
     cardId: card.id,
   });
+  service.board.record('conversation', { ...sibling, parentId: thread.id }, 'user', 'Related chat');
   await host.request(`/conversations/${thread.id}/messages`, 'POST', {
     content: 'Check whether this job fits.',
   });
@@ -68,7 +69,8 @@ test('routes a job chat reply to the pending answer and resumes the asking Scout
   expect(await composer.textContent()).toBe('The downtown office.');
   expect(board.get<UserInputRequest>('user_input', question.id).status).toBe('pending');
 
-  await page.goto(siblingUrl);
+  await page.getByRole('button', { name: 'Application notes', exact: true }).click();
+  await page.waitForURL(siblingUrl);
   await composer.fill('Check the commute later.');
   await queue.click();
   await expect
@@ -86,7 +88,11 @@ test('routes a job chat reply to the pending answer and resumes the asking Scout
   expect(turns).toHaveLength(1);
   await answerAction.click();
   await page.waitForURL(`**/chat/${question.threadId}`);
-  await answer.fill('The downtown office.');
+  await expect
+    .poll(() => answer.evaluate((element) => document.activeElement === element))
+    .toBe(true);
+  expect(await composer.textContent()).toBe('The downtown office.');
+  await page.keyboard.insertText('The downtown office.');
   await page.getByRole('button', { name: 'Answer and continue', exact: true }).click();
   await expect.poll(() => turns.length).toBe(2);
   expect(turns[1].context.request).toContain('Answer: The downtown office.');

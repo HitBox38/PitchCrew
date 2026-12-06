@@ -9,7 +9,7 @@ import { useChatPreferences } from './useChatPreferences.ts';
 import { useAppReducedMotion } from '@/AppMotion/hooks/useAppReducedMotion.ts';
 import type { ChatViewProps } from '@/ChatView/types.ts';
 import type { ChatMessage } from '@pitchcrew/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusAfterReveal, questionReturnFocus } from '@/UserQuestions/focus.ts';
 import type { QuestionFocusIntent } from '@/UserQuestions/types.ts';
 import {
@@ -73,6 +73,16 @@ export const useChatView = (props: ChatViewProps) => {
   );
   const questions = queueQuestions.filter((question) => question.threadId === thread);
   const { activeQuestionId, setActiveQuestionId } = useQuestionSelection(thread, questions);
+  const answerFocus = useRef<{ thread: string; id: string; previous: Element | null } | null>(null);
+  useLayoutEffect(() => {
+    const next = answerFocus.current;
+    answerFocus.current = null;
+    if (
+      next?.thread === thread &&
+      (document.activeElement === next.previous || document.activeElement === document.body)
+    )
+      focusAfterReveal(() => document.getElementById(`answer-${next.id}`));
+  }, [thread]);
   const writeMessage = () => {
     setPane('conversation');
     collapseQuestions(
@@ -111,8 +121,13 @@ export const useChatView = (props: ChatViewProps) => {
     if (!targetThread) return;
     selectQuestion(targetThread, id);
     setPanes((current) => ({ ...current, [targetThread]: 'conversation' }));
-    if (targetThread === thread) focusAfterReveal(() => document.getElementById(`answer-${id}`));
-    else props.onThread(targetThread);
+    if (targetThread === thread) {
+      answerFocus.current = null;
+      focusAfterReveal(() => document.getElementById(`answer-${id}`));
+      return;
+    }
+    answerFocus.current = { thread: targetThread, id, previous: document.activeElement };
+    props.onThread(targetThread);
   };
   const preferences = useChatPreferences(thread, data);
   const attachments = useChatAttachments(thread, setError);
