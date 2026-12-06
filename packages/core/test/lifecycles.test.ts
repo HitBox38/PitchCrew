@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { renderStateMachines, stateMachinesPath } from '../../../scripts/state-machines.ts';
 import {
@@ -76,6 +76,5 @@ it('shares the job workflow graph with the board', () => {
 });
 
 it('keeps docs/state-machines.md synchronized with the lifecycle tables', () => {
-  if (!existsSync(stateMachinesPath)) return;
   expect(readFileSync(stateMachinesPath, 'utf8')).toBe(renderStateMachines());
 });

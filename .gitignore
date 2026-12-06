@@ -12,7 +12,7 @@ test-results/
 .vercel/
 *.tsbuildinfo
 
-# impeccable working files (durable PRODUCT.md, DESIGN.md, design.json and surfaces/ stay tracked)
+# impeccable working files
 **/.impeccable/mocks/
 **/.impeccable/review/
 **/.impeccable/build/
