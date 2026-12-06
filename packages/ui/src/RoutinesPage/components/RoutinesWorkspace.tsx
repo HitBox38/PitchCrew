@@ -36,6 +36,8 @@ export const RoutinesWorkspace = ({
                   routine={routine}
                   data={data}
                   working={working}
+                  starting={controller.runningId === routine.id}
+                  runNow={() => void controller.runNow(routine)}
                   edit={() => controller.setEditing(routine)}
                   toggle={() => void controller.toggle(routine)}
                   remove={() => controller.setDeleting(routine)}

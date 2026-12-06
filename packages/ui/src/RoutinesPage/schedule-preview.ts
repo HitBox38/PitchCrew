@@ -1,4 +1,6 @@
-import type { Card, Role, Routine, Run } from '@pitchcrew/core';
+import type { Card, Role, Routine, Run, Snapshot } from '@pitchcrew/core';
+import { deliveryLifecycle, runLifecycle, taskLifecycle } from '@pitchcrew/core/lifecycles';
+import { isRetiredRuntime } from '@pitchcrew/core/states';
 import { instantTime, localTime } from './helpers.ts';
 import type { RoutineDraft } from './types.ts';
 
@@ -49,24 +51,83 @@ export const nextRunPreview = (draft: RoutineDraft): string | null | undefined =
 };
 
 export type RoutineTone = 'plum' | 'ochre' | 'rose' | 'done' | undefined;
+export type RoutineActivity = 'running' | 'waiting' | 'queued';
+
+/** Whether this routine already has a live run, a pending question, follow-up work or a queued request. */
+export const routineActivity = (
+  routine: Pick<Routine, 'id' | 'lastRunId'>,
+  data: Pick<Snapshot, 'runs' | 'tasks' | 'chatRequests'>,
+): RoutineActivity | undefined => {
+  const liveRuns = data.runs.filter(
+    (run) =>
+      runLifecycle.is('live', run.status) &&
+      (run.routineId === routine.id || (routine.lastRunId && run.rootRunId === routine.lastRunId)),
+  );
+  if (liveRuns.some((run) => run.status === 'running')) return 'running';
+  if (liveRuns.some((run) => run.status === 'waiting')) return 'waiting';
+  if (
+    routine.lastRunId &&
+    data.tasks.some(
+      (task) => task.rootRunId === routine.lastRunId && taskLifecycle.is('live', task.status),
+    )
+  )
+    return 'running';
+  if (
+    data.chatRequests?.some(
+      (request) =>
+        request.routine?.routineId === routine.id &&
+        request.deliveries.some((delivery) => !deliveryLifecycle.is('done', delivery.status)),
+    )
+  )
+    return 'queued';
+  return undefined;
+};
+
+/** Why the routine cannot be run manually right now, or an empty string when it can. */
+export const routineRunBlock = (
+  routine: Pick<Routine, 'id' | 'roleId' | 'cardId' | 'lastRunId'>,
+  data: Pick<Snapshot, 'roles' | 'runtimes' | 'cards' | 'runs' | 'tasks' | 'chatRequests'>,
+  activity = routineActivity(routine, data),
+): string => {
+  if (activity === 'running') return 'This routine is already running.';
+  if (activity === 'waiting') return 'This routine is waiting for your answer.';
+  if (activity === 'queued') return 'This routine is already queued.';
+  if (routine.cardId && !data.cards.some((card) => card.id === routine.cardId))
+    return 'This routine’s job was removed. Edit the routine to choose another job.';
+  const role = data.roles.find((item) => item.id === routine.roleId);
+  if (!role || role.retiredAt)
+    return `${role?.name ?? routine.roleId} is retired. Restore the agent or edit this routine.`;
+  if (!role.enabled) return `Enable ${role.name} in Crew first.`;
+  if (isRetiredRuntime(role.runtime))
+    return `Choose a supported runtime for ${role.name} in Crew first.`;
+  const runtime = data.runtimes.find((item) => item.id === role.runtime);
+  if (runtime?.checking) return 'Checking runtimes…';
+  if (!runtime?.available) return 'This runtime is not installed. Check Crew settings.';
+  return '';
+};
 
 /** One word for where the routine stands, and its bead under the shared bead law. */
 export const routineStatus = (
   routine: Routine,
   role: Role | undefined,
   lastRun: Run | undefined,
+  activity?: RoutineActivity,
 ): { label: string; tone: RoutineTone } =>
-  lastRun?.status === 'running'
+  activity === 'running' || lastRun?.status === 'running'
     ? { label: 'Running', tone: 'plum' }
-    : routine.error
-      ? { label: 'Needs attention', tone: 'rose' }
-      : !routine.nextRunAt
-        ? { label: 'Finished', tone: 'done' }
-        : !routine.enabled
-          ? { label: 'Paused', tone: undefined }
-          : !role?.enabled
-            ? { label: 'Agent paused', tone: 'ochre' }
-            : { label: 'Scheduled', tone: undefined };
+    : activity === 'waiting' || lastRun?.status === 'waiting'
+      ? { label: 'Waiting for you', tone: 'ochre' }
+      : activity === 'queued'
+        ? { label: 'Queued', tone: undefined }
+        : routine.error
+          ? { label: 'Needs attention', tone: 'rose' }
+          : !routine.nextRunAt
+            ? { label: 'Finished', tone: 'done' }
+            : !routine.enabled
+              ? { label: 'Paused', tone: undefined }
+              : !role?.enabled
+                ? { label: 'Agent paused', tone: 'ochre' }
+                : { label: 'Scheduled', tone: undefined };
 
 export const routinesFact = (routines: Pick<Routine, 'enabled' | 'nextRunAt'>[]) => {
   const active = routines.filter((routine) => routine.enabled && routine.nextRunAt).length;

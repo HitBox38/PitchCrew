@@ -173,7 +173,7 @@ const startChatRunPrepared = async (
   cardId: string | null,
   threadId: ChatMessage['threadId'],
   task?: AgentTask,
-  scheduled?: { routineId: string; scheduledFor: string },
+  scheduled?: { routineId: string; scheduledFor: string; manual?: boolean },
   reasoning?: Role['reasoning'],
   attachments?: ChatAttachment[],
   delivery?: { requestId: string; rootRunId: string },
@@ -239,7 +239,7 @@ const startChatRunPrepared = async (
     startedAt: new Date().toISOString(),
     finishedAt: null,
     ...(task ? { rootRunId: task.rootRunId, taskId: task.id } : {}),
-    ...scheduled,
+    ...(scheduled ? { routineId: scheduled.routineId, scheduledFor: scheduled.scheduledFor } : {}),
     ...(delivery ? { requestId: delivery.requestId, rootRunId: delivery.rootRunId } : {}),
   };
   const controller = new AbortController();
@@ -254,7 +254,11 @@ const startChatRunPrepared = async (
       threadId,
       scheduled ? 'system' : 'user',
       roleId,
-      scheduled ? `Scheduled action (${scheduled.scheduledFor}):\n${content}` : content,
+      scheduled
+        ? scheduled.manual
+          ? `Routine run:\n${content}`
+          : `Scheduled action (${scheduled.scheduledFor}):\n${content}`
+        : content,
       cardId,
       run.id,
       undefined,
