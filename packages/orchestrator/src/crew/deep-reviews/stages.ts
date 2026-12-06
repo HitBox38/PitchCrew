@@ -22,7 +22,7 @@ import { endQuestionTurn } from '../user-input/lifecycle.ts';
 import { applicationUserAnswers } from '../application-context/answers.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
 import { beginAiRun } from '../../telemetry/ai.ts';
-import { recordRuntimeActivity, finishChatActivity } from '../chat-activity.ts';
+import { recordRunPhase, recordRuntimeActivity, finishChatActivity } from '../chat-activity.ts';
 import type { CrewContext } from '../types.ts';
 import { assertReviewCurrent, assertReviewEvidence, review, reviewChildren } from './state.ts';
 import { ReviewWaiting, type LiveDeepReview } from './types.ts';
@@ -166,10 +166,16 @@ const executeReviewStagePrepared = async (
           signal: controller.signal,
           onMessage: (message) => {
             const current = context.board.get<Run>('run', run.id);
-            if (current.status === 'running')
+            if (current.status === 'running') {
               context.board.record('run', { ...current, message }, role.id, message);
+              if (message !== 'Agent started. Preparing a reply…') {
+                recordRunPhase(context, run.id, message);
+                return;
+              }
+            }
             context.publishChat();
           },
+          onPhase: (phase) => recordRunPhase(context, run.id, phase),
           onActivity: (activity) => recordRuntimeActivity(context, run.id, token, activity),
         }),
       controller.signal,

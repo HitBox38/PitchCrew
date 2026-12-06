@@ -59,7 +59,16 @@ export const useConversationHistory = (props: MessageTranscriptProps) => {
   const live = useLiveHistory(saved, following, data, thread);
   // What the latest page showed, adjusted while rendering whenever the live entries change.
   const [shown, setShown] = useState<ShownHistory | null>(null);
-  const resolved = resolveShownHistory({ shown, saved, live, thread, loaded, revision });
+  const resolved = resolveShownHistory({
+    shown,
+    saved,
+    live,
+    thread,
+    loaded,
+    revision,
+    runs: data.runs,
+    savedMessages: data.messages,
+  });
   if (resolved.changed) setShown(resolved.current);
   if (!remote) {
     return { page: local, total: localItems.length, loading: false, error: '', retry: () => {} };

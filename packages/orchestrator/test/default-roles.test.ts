@@ -1,5 +1,12 @@
 import { adapters } from '@pitchcrew/adapters';
-import { roleCreate, type ChatContext, type Role, type Run, type Snapshot } from '@pitchcrew/core';
+import {
+  baseRoutines,
+  roleCreate,
+  type ChatContext,
+  type Role,
+  type Run,
+  type Snapshot,
+} from '@pitchcrew/core';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -16,7 +23,8 @@ it('makes every support default usable through the generic creation and chat flo
   const { daemon, directory, request } = await setup();
   const initial = (await request<Snapshot>('/snapshot')).result;
   expect(initial.roles).toHaveLength(8);
-  expect(initial.routines).toEqual([]);
+  expect(initial.routines).toHaveLength(baseRoutines.length);
+  expect(initial.routines.every((routine) => !routine.enabled)).toBe(true);
   expect(initial.runs).toEqual([]);
   for (const id of ['submitter', 'tracker', 'documenter', 'pipeline-coach', 'career-coach']) {
     const role = initial.roles.find((role) => role.id === id)!;
@@ -40,6 +48,6 @@ it('makes every support default usable through the generic creation and chat flo
     }
   }
   expect(turns).toHaveLength(10);
-  expect(daemon.service.board.list('routine')).toEqual([]);
+  expect(daemon.service.board.list('routine')).toEqual(initial.routines);
   expect(daemon.service.board.list('computer_approval')).toEqual([]);
 });

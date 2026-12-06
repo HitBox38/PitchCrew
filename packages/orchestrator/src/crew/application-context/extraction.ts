@@ -17,7 +17,12 @@ import {
 } from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { recordChatActivity, recordRuntimeActivity, finishChatActivity } from '../chat-activity.ts';
+import {
+  recordChatActivity,
+  recordRunPhase,
+  recordRuntimeActivity,
+  finishChatActivity,
+} from '../chat-activity.ts';
 import { requireRole } from '../role-lookup.ts';
 import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from './runtime.ts';
@@ -135,14 +140,17 @@ const extractApplicationContextPrepared = async (
           role: isolatedRole,
           directory,
           signal: controller.signal,
-          onMessage: (message) =>
+          onMessage: (message) => {
+            if (message === 'Agent started. Preparing a reply…') return;
             recordChatActivity(context, run.id, {
               id: 'extraction-progress',
               kind: 'commentary',
               label: 'Progress update',
               text: message,
               status: 'completed',
-            }),
+            });
+          },
+          onPhase: (phase) => recordRunPhase(context, run.id, phase),
           onActivity: (activity) => recordRuntimeActivity(context, run.id, token, activity),
           mcp: {
             command: process.execPath,

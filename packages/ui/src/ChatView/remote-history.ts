@@ -56,12 +56,16 @@ export const liveHistoryItems = (
  * until the reader navigates, so the window dropping its oldest entry (or a refetched page drawing
  * the cut differently) never shifts the transcript. Until the next saved page arrives
  * (`untilRefetch`), entries that leave the live data stay too: a finished reply leaves the stream,
- * and a finished turn the live runs, before the refetched page brings their saved copies.
+ * and a finished turn the live runs, before the refetched page brings their saved copies. A partial
+ * preview withdrawn by a still-running turn (e.g. before a tool call) leaves immediately instead of
+ * lingering as if finalized, provided it has not already been saved as a final reply.
  */
 export const keepShownItems = (
   shown: TranscriptItem[],
   items: TranscriptItem[],
   untilRefetch: boolean,
+  activeRunIds?: ReadonlySet<string>,
+  savedMessageIds?: ReadonlySet<string>,
 ) => {
   const ids = new Set(items.map((item) => item.id));
   if (!shown.some((item) => ids.has(item.id))) return items;
@@ -70,7 +74,12 @@ export const keepShownItems = (
   let next = 0;
   for (const item of shown) {
     if (!ids.has(item.id)) {
-      if (untilRefetch || !placed.size) result.push(item);
+      const withdrawnPreview =
+        item.kind === 'message' &&
+        !!item.message.runId &&
+        !!activeRunIds?.has(item.message.runId) &&
+        !savedMessageIds?.has(item.id);
+      if (!withdrawnPreview && (untilRefetch || !placed.size)) result.push(item);
       continue;
     }
     while (next < items.length && !placed.has(item.id)) {
@@ -125,6 +134,8 @@ export const resolveShownHistory = ({
   thread,
   loaded,
   revision,
+  runs,
+  savedMessages,
 }: {
   shown: ShownHistory | null;
   saved: ConversationHistoryPage | null;
@@ -132,17 +143,33 @@ export const resolveShownHistory = ({
   thread: string;
   loaded: LoadedHistoryPage | null;
   revision: string | undefined;
+  runs: readonly Run[];
+  savedMessages: readonly ChatMessage[];
 }): { current: ShownHistory | null; changed: boolean } => {
   if (saved && live && (shown?.live !== live || shown.fetch !== loaded?.fetch)) {
     const previous = shown?.thread === thread ? shown : null;
     // A page fetched before the latest change cannot speak for what left the live data since.
-    const untilRefetch = previous?.fetch === loaded?.fetch || loaded?.revision !== revision;
+    const refetchPending = loaded?.revision !== revision;
+    const untilRefetch = previous?.fetch === loaded?.fetch || refetchPending;
+    // Only withdraw a partial preview cleared while no new saved revision is pending and the
+    // message is not already saved: at turn finish, `addMessage` saves the reply and bumps
+    // `revision` before the run flips to `completed`, so the reply stays until refetch lands.
+    const activeRunIds = refetchPending
+      ? undefined
+      : new Set(runs.filter((run) => run.status === 'running').map((run) => run.id));
+    const savedMessageIds = new Set(savedMessages.map((message) => message.id));
     return {
       current: {
         thread,
         fetch: loaded?.fetch,
         live,
-        items: keepShownItems(previous?.items ?? [], live, untilRefetch),
+        items: keepShownItems(
+          previous?.items ?? [],
+          live,
+          untilRefetch,
+          activeRunIds,
+          savedMessageIds,
+        ),
       },
       changed: true,
     };

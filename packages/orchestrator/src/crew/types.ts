@@ -61,7 +61,7 @@ export interface CrewContext {
   streamingMessages: Map<string, ChatMessage>;
   runActivities: Map<
     string,
-    { entries: import('@pitchcrew/core').RunActivity[]; truncated: boolean }
+    { entries: import('@pitchcrew/core').RunActivity[]; truncated: boolean; phase?: string }
   >;
   chatListeners: Set<(messagesChanged: boolean) => void>;
   draining: boolean;

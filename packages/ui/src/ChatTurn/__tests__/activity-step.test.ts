@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { RunActivity } from '@pitchcrew/core';
+import type { Run, RunActivity } from '@pitchcrew/core';
 import { TraceCollapsible } from '@pitchcrew/design-system/trace';
 import { ActivityStep } from '../components/ActivityStep.tsx';
 import { ActivityStepDetails } from '../components/ActivityStepDetails.tsx';
-import { stepReason } from '../helpers.ts';
+import { TurnActivity } from '../components/TurnActivity.tsx';
+import { liveTurnPhase, stepReason, turnStatus } from '../helpers.ts';
 
 vi.mock('@/WorkspaceStore/index.ts', () => ({
   useWorkspaceStore: (select: (state: { data: undefined }) => unknown) =>
     select({ data: undefined }),
+}));
+vi.mock('@/DesktopBrowserHost/presence.ts', () => ({
+  useBrowserPresenceField: () => [],
 }));
 
 const at = '2026-11-06T16:00:00.000Z';
@@ -78,5 +82,62 @@ describe('step details', () => {
     expect(html).not.toContain('PRIVATE_REASONING_MUST_NEVER_RENDER');
     expect(html).not.toContain('Copy reason');
     expect(html).not.toContain('chat-activity-step-target');
+  });
+});
+
+describe('live turn activity', () => {
+  const run = (fields: Partial<Run>): Run => ({
+    id: 'run-live',
+    cardId: null,
+    roleId: 'scout',
+    runtime: 'codex',
+    status: 'running',
+    message: 'Thinking…',
+    startedAt: at,
+    finishedAt: null,
+    activity: [step({ id: 'first', label: 'Read profile', status: 'completed' })],
+    ...fields,
+  });
+
+  it('opens live turns by default, shows the live phase in the trigger, and settles collapsed', () => {
+    const liveHtml = renderToStaticMarkup(createElement(TurnActivity, { run: run({}) }));
+    expect(liveHtml).toContain('aria-expanded="true"');
+    expect(liveHtml).toContain('Read profile');
+    expect(liveHtml).toContain('Thinking');
+
+    const replyingHtml = renderToStaticMarkup(
+      createElement(TurnActivity, { run: run({}), replying: true }),
+    );
+    expect(replyingHtml).toContain('Replying');
+
+    const settledHtml = renderToStaticMarkup(
+      createElement(TurnActivity, {
+        run: run({ status: 'completed', finishedAt: at }),
+      }),
+    );
+    expect(settledHtml).toContain('aria-expanded="false"');
+    expect(settledHtml).toContain('Worked');
+  });
+
+  it('filters static startup messages while keeping real startup phases', () => {
+    expect(
+      liveTurnPhase(
+        run({
+          activity: [step({ id: 'active', label: 'Reading profile', status: 'running' })],
+        }),
+        false,
+      ),
+    ).toBeNull();
+    expect(liveTurnPhase(run({ message: 'Agent started. Preparing a reply…' }), false)).toBe(
+      'Working…',
+    );
+    expect(liveTurnPhase(run({ message: 'Starting runtime…' }), false)).toBe('Starting runtime…');
+    expect(
+      turnStatus(run({ activity: undefined, message: 'Agent started. Preparing a reply…' }), false)
+        .status,
+    ).toBe('Working…');
+    expect(
+      turnStatus(run({ activity: undefined, message: 'Preparing context…' }), false).status,
+    ).toBe('Preparing context…');
   });
 });

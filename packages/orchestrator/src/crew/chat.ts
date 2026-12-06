@@ -7,7 +7,12 @@ import { ensureQueue } from './queue/state.ts';
 import { agentChatReferences } from '@pitchcrew/core/chat-references';
 import { selectedChatSkills } from './chat-references.ts';
 import { skillDelivery } from '@pitchcrew/core/skill-delivery';
-import { activityRuns, recordRuntimeActivity, finishChatActivity } from './chat-activity.ts';
+import {
+  activityRuns,
+  recordRunPhase,
+  recordRuntimeActivity,
+  finishChatActivity,
+} from './chat-activity.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
 import { endQuestionTurn, finishUserContinuation, waitingOnUser } from './user-input/lifecycle.ts';
 import { conversationMessages } from './conversation-context.ts';
@@ -230,7 +235,7 @@ const startChatRunPrepared = async (
     mode: 'chat',
     threadId,
     status: 'running',
-    message: 'Preparing a reply…',
+    message: 'Preparing context…',
     startedAt: new Date().toISOString(),
     finishedAt: null,
     ...(task ? { rootRunId: task.rootRunId, taskId: task.id } : {}),
@@ -243,6 +248,7 @@ const startChatRunPrepared = async (
   context.capabilities.set(token, { runId: run.id, cardId, roleId });
   context.board.record('run', run, roleId, `${role.name} started a chat turn`);
   startTaskRun(context, run);
+  context.publishChat();
   if (!task && !delivery)
     context.addMessage(
       threadId,
@@ -316,6 +322,7 @@ const startChatRunPrepared = async (
       roleId,
       'Recorded run Profile version',
     );
+    recordRunPhase(context, run.id, 'Starting runtime…');
     const output = await ai.observe(
       () =>
         adapters[role.runtime].chat({
@@ -360,6 +367,9 @@ const startChatRunPrepared = async (
             env: { PITCHCREW_RUN_TOKEN: token, PITCHCREW_DAEMON_URL: context.daemonUrl },
           },
           signal: controller.signal,
+          onPhase: (phase) => {
+            if (acceptingReply) recordRunPhase(context, run.id, phase);
+          },
           onActivity: (update) => {
             if (acceptingReply) recordRuntimeActivity(context, run.id, token, update);
           },
@@ -372,8 +382,12 @@ const startChatRunPrepared = async (
           },
           onMessage: (message) => {
             const current = context.board.get<Run>('run', run.id);
-            if (!controller.signal.aborted)
+            if (!controller.signal.aborted) {
               context.board.record('run', { ...current, message }, roleId, message);
+              if (message !== 'Agent started. Preparing a reply…')
+                recordRunPhase(context, run.id, message);
+              else context.publishChat();
+            }
           },
         }),
       controller.signal,

@@ -121,3 +121,64 @@ it('retains interrupted steps after user cancellation and rejects late activity'
   });
   expect(daemon.service.chatUpdate(false).activityRuns).toEqual([]);
 });
+
+it('streams transient live phases through startup, MCP bootstrap and tool completions', async () => {
+  let context!: ChatContext;
+  let complete!: () => void;
+  vi.spyOn(adapters.demo, 'chat').mockImplementation((turn) => {
+    context = turn;
+    return new Promise((resolve) => {
+      complete = () => resolve({ reply: 'Done.' });
+    });
+  });
+  const { daemon, request } = await setup();
+  const { result: run } = await request<Run>('/roles/scout/chat', 'POST', {
+    content: 'Quick check.',
+  });
+  await vi.waitFor(() => expect(context).toBeDefined());
+  const liveRun = () =>
+    daemon.service.chatUpdate(false).activityRuns?.find((item) => item.id === run.id);
+  expect(liveRun()?.message).toBe('Starting runtime…');
+  expect(liveRun()?.activity).toBeUndefined();
+  const token = [...daemon.service.capabilities.keys()][0];
+  await daemon.service.agentCall(token, 'connector_access', {});
+  expect(liveRun()?.message).toBe('Checking tool access…');
+  context.onPhase!('Thinking…');
+  expect(liveRun()?.message).toBe('Thinking…');
+  complete();
+  await finish(request, run.id);
+  expect(daemon.service.board.get<Run>('run', run.id).activity).toBeUndefined();
+  expect(daemon.service.chatUpdate(false).activityRuns).toEqual([]);
+});
+
+it('preserves live phase across non-tool completions and transitions after tools finish', async () => {
+  let context!: ChatContext;
+  let complete!: () => void;
+  vi.spyOn(adapters.demo, 'chat').mockImplementation((turn) => {
+    context = turn;
+    return new Promise((resolve) => {
+      complete = () => resolve({ reply: 'Done.' });
+    });
+  });
+  const { daemon, request } = await setup();
+  const { result: run } = await request<Run>('/roles/scout/chat', 'POST', {
+    content: 'Check profile.',
+  });
+  await vi.waitFor(() => expect(context).toBeDefined());
+  const liveRun = () =>
+    daemon.service.chatUpdate(false).activityRuns?.find((item) => item.id === run.id);
+  context.onPhase!('Thinking…');
+  context.onActivity!({
+    id: 'note-1',
+    kind: 'commentary',
+    label: 'Progress update',
+    text: 'Checking your profile.',
+    status: 'completed',
+  });
+  expect(liveRun()?.message).toBe('Thinking…');
+  const token = [...daemon.service.capabilities.keys()][0];
+  await daemon.service.agentCall(token, 'profile', {});
+  expect(liveRun()?.message).toBe('Waiting for response…');
+  complete();
+  await finish(request, run.id);
+});

@@ -1,5 +1,6 @@
 import { adapters } from '@pitchcrew/adapters';
 import {
+  baseRoutines,
   defaultRoleIds,
   type Role,
   type RuntimeId,
@@ -73,7 +74,8 @@ it('detects all runtimes and seeds paused production roles from native models an
   expect(adapters['claude-code'].listModels).toHaveBeenCalledOnce();
   expect(adapters.codex.listModels).toHaveBeenCalledOnce();
   expect(result.runs).toEqual([]);
-  expect(result.routines).toEqual([]);
+  expect(result.routines).toHaveLength(baseRoutines.length);
+  expect(result.routines.every((routine) => !routine.enabled)).toBe(true);
   const { readFile } = await import('node:fs/promises');
   expect(await readFile(`${directory}/roles/scout/AGENTS.md`, 'utf8')).toContain(
     result.roles[0].instructions,
