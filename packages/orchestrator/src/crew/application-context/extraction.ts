@@ -69,7 +69,9 @@ const extractApplicationContextPrepared = async (
   const sourceRevision = jobSourceRevision(card);
   const previousRevision = card.applicationContext?.revision ?? null;
   const source = applicationSource(card);
-  const form = inspectedApplicationForm(card) ?? card.applicationContext?.form;
+  const savedForm = card.applicationContext?.form;
+  const form =
+    inspectedApplicationForm(card) ?? (savedForm?.status === 'manual' ? savedForm : undefined);
   const run: Run = {
     id: randomUUID(),
     cardId,

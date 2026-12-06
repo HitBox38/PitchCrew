@@ -20,7 +20,16 @@ const shallow = (a: object, b: object) => {
   return keys.length === Object.keys(left).length && keys.every((key) => left[key] === right[key]);
 };
 /** What an entry reads from the snapshot. A question or answer reads more, so it always renders. */
-const read = ['cards', 'roles', 'skills', 'profile', 'approvals', 'memories'] as const;
+export const transcriptEntryReads = [
+  'cards',
+  'roles',
+  'skills',
+  'profile',
+  'approvals',
+  'memories',
+] as const;
+/** Snapshot slices read through derived helpers (`requestOf`, `jobOf`) rather than direct reference. */
+export const transcriptEntryDerivedReads = ['chatRequests', 'conversations'] as const;
 /** Of the conversations (which change with every message's preview), only the attached job. */
 const jobOf = (props: TranscriptEntryProps) =>
   props.data.conversations?.find((item) => item.id === props.thread)?.cardId;
@@ -75,7 +84,7 @@ export const sameEntry = (a: TranscriptEntryProps, b: TranscriptEntryProps) => {
     a.onOpenCard === b.onOpenCard &&
     a.answerQuestion === b.answerQuestion &&
     jobOf(a) === jobOf(b) &&
-    read.every((key) => a.data[key] === b.data[key])
+    transcriptEntryReads.every((key) => a.data[key] === b.data[key])
   );
 };
 

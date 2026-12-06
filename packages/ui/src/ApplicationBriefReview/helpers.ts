@@ -12,7 +12,9 @@ export const briefFromContext = (loaded: ContextResponse): ExtractedJob =>
         brief: loaded.context.brief,
         requirements: loaded.context.requirements,
         flagged: loaded.context.flagged,
-        form: loaded.form ?? loaded.context.form,
+        form:
+          loaded.form ??
+          (loaded.context.form?.status === 'manual' ? loaded.context.form : undefined),
       }
     : { ...emptyBrief(), flagged: loaded.flagged, form: loaded.form ?? undefined };
 const briefKey = (context: Card['applicationContext'] | null | undefined) =>

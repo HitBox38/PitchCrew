@@ -14,6 +14,11 @@ export const AddQueueAction = ({ data, cardId }: { data: Snapshot; cardId?: stri
   const [error, setError] = useState('');
   const action = useWorkspaceStore((s) => s.action);
   const working = useWorkspaceStore((s) => s.working);
+  const openModal = () => {
+    setSelected(cardId ?? data.cards[0]?.id ?? '');
+    setError('');
+    setOpen(true);
+  };
   const add = async () => {
     setError('');
     try {
@@ -31,24 +36,17 @@ export const AddQueueAction = ({ data, cardId }: { data: Snapshot; cardId?: stri
   return (
     <>
       <Button
-        className={cardId ? 'queue-add-request' : undefined}
+        className={cardId ? 'queue-add-inline' : undefined}
         variant={cardId ? 'ghost' : 'default'}
         size={cardId ? 'sm' : 'default'}
-        onClick={() => {
-          setError('');
-          setOpen(true);
-        }}
+        onClick={openModal}
         disabled={!data.cards.length}
       >
-        <Plus size={15} />
+        <Plus size={14} aria-hidden="true" />
         Add action
       </Button>
       {open ? (
-        <Modal
-          title="Add queued action"
-
-          onClose={() => setOpen(false)}
-        >
+        <Modal title="Add queued action" onClose={() => setOpen(false)}>
           <div className="ui-field-group">
             <FormSelect
               label="Job"

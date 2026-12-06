@@ -1,4 +1,4 @@
-import { approvalLifecycle } from '@pitchcrew/core';
+import { approvalLifecycle, verifySubmissionHoldReason } from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { assertReviewedContext, digestPacket, setCardStatus } from '@pitchcrew/board';
@@ -20,7 +20,7 @@ export const completeSubmission = (context: CrewContext, id: string, data: unkno
     if (card.owner || context.board.hasActiveRun(card.id))
       throw new Error('Stop active application work before recording its outcome.');
     if (card.submissionAttempts?.some((attempt) => attempt.status === 'uncertain'))
-      throw new Error('Verify the previous submission outcome first.');
+      throw new Error(verifySubmissionHoldReason);
     if (state === 'withdrawn') return setCardStatus(context.board, card.id, state);
     assertSubmissionPacket(context, approval);
     if (approval.status !== 'consumed' || !approval.exportDirectory)

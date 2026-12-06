@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { renderStateMachines, stateMachinesPath } from '../../../scripts/state-machines.ts';
 import {
   approvalLifecycle,
   cardLifecycle,
@@ -71,4 +73,8 @@ it('shares the job workflow graph with the board', () => {
       ...cardLifecycle.groups.closed,
     ].toSorted(),
   ).toEqual([...states].toSorted());
+});
+
+it('keeps docs/state-machines.md synchronized with the lifecycle tables', () => {
+  expect(readFileSync(stateMachinesPath, 'utf8')).toBe(renderStateMachines());
 });

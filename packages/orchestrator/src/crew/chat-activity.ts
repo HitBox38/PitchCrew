@@ -4,6 +4,7 @@ import {
   compactRun,
   isActivityToolKind,
   isReviewedMcpTool,
+  isRuntimeStep,
   type ActivityToolKind,
   type Run,
   type RunActivity,
@@ -98,8 +99,11 @@ export const recordChatActivity = (
   context: CrewContext,
   runId: string,
   update: RuntimeActivity,
-  { latest = false }: { latest?: boolean } = {},
+  { latest = false, runtime = false }: { latest?: boolean; runtime?: boolean } = {},
 ): RunActivity | undefined => {
+  const id = update.id.slice(0, activityLimits.id);
+  if (!runtime && isRuntimeStep({ id }))
+    throw new Error(`Activity step id "${id}" uses the reserved native- runtime prefix.`);
   const run = context.board.get<Run>('run', runId);
   if (
     !run.threadId ||
@@ -110,7 +114,6 @@ export const recordChatActivity = (
   )
     return;
   const state = context.runActivities.get(runId) ?? { entries: [], truncated: false };
-  const id = update.id.slice(0, activityLimits.id);
   const existing = state.entries.find((entry) => entry.id === id);
   const forgotten = evictedStarts.get(context)?.get(runId);
   const observedStart = forgotten?.get(id);
@@ -183,7 +186,7 @@ export const recordRuntimeActivity = (
   token: string,
   { failure, ...update }: RuntimeActivity,
 ) => {
-  const step = recordChatActivity(context, runId, update);
+  const step = recordChatActivity(context, runId, update, { runtime: true });
   const capability = context.capabilities.get(token);
   if (step?.status !== 'failed' || !failure || !capability) return;
   recordToolFailure(context, capability, runtimeFailure(failure, step.tool ?? 'other'));

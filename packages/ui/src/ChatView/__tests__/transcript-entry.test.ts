@@ -1,7 +1,22 @@
-import { expect, it } from 'vitest';
+import { createElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
 import type { ChatMessage, Run, Snapshot } from '@pitchcrew/core';
-import { cancelledUnsent, sameEntry, type TranscriptEntryProps } from '../transcript-entry.ts';
 import { shareEqual } from '@/lib/share-equal.ts';
+
+vi.mock('@pitchcrew/design-system/message-scroller', () => ({
+  MessageScrollerItem: ({ children }: { children?: ReactNode }) =>
+    createElement('div', null, children),
+  useMessageScroller: () => ({ scrollToMessage: () => {} }),
+}));
+vi.mock('@/DesktopBrowserHost/presence.ts', () => ({
+  useBrowserPresenceField: (field: string) => (field === 'heldRuns' ? [] : undefined),
+}));
+
+const { cancelledUnsent, sameEntry, transcriptEntryDerivedReads, transcriptEntryReads } =
+  await import('../transcript-entry.ts');
+type TranscriptEntryProps = import('../transcript-entry.ts').TranscriptEntryProps;
+const { TranscriptEntry } = await import('../components/TranscriptEntry.tsx');
 
 const message: ChatMessage = {
   id: 'm1',
@@ -13,7 +28,13 @@ const message: ChatMessage = {
   runId: null,
   createdAt: '2026-11-10T10:00:00.000Z',
 };
-const run = { id: 'r1', roleId: 'scout', status: 'running', activity: [] } as unknown as Run;
+const run = {
+  id: 'r1',
+  roleId: 'scout',
+  status: 'running',
+  message: 'Working…',
+  activity: [],
+} as unknown as Run;
 const data = {
   cards: [],
   conversations: [],
@@ -80,4 +101,40 @@ it('uses the first request saved for a message and tolerates a missing request l
   expect(cancelledUnsent(withRequests, message)).toBe(true);
   const without = { ...data, chatRequests: undefined } as unknown as Snapshot;
   expect(cancelledUnsent(without, message)).toBe(false);
+});
+
+it('reads only the snapshot parts sameEntry covers while rendering a transcript entry', () => {
+  const read = new Set<string>();
+  const watchedData = new Proxy(
+    {
+      ...data,
+      skills: [],
+      profile: [],
+      approvals: [],
+      memories: [],
+    } as unknown as Snapshot,
+    {
+      get: (target, key) => {
+        if (typeof key === 'string') read.add(key);
+        return Reflect.get(target, key);
+      },
+    },
+  );
+  const covered = new Set<string>([...transcriptEntryReads, ...transcriptEntryDerivedReads]);
+  const agentReply: ChatMessage = {
+    ...message,
+    id: 'm2',
+    from: 'scout',
+    to: 'user',
+    content: 'Fictional reply',
+  };
+  for (const item of [
+    { kind: 'message' as const, id: 'm1', createdAt: message.createdAt, message },
+    { kind: 'message' as const, id: 'm2', createdAt: agentReply.createdAt, message: agentReply },
+    { kind: 'turn' as const, id: 'turn-r1', createdAt: '', run },
+  ]) {
+    renderToStaticMarkup(createElement(TranscriptEntry, props({ item, data: watchedData })));
+  }
+  expect(read.size).toBeGreaterThan(0);
+  expect([...read].filter((key) => !covered.has(key))).toEqual([]);
 });
