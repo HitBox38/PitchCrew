@@ -54,17 +54,23 @@ beforeAll(async () => {
         '@lexical/react/LexicalComposerContext',
         '@base-ui/react/button',
         '@base-ui/react/checkbox',
+        '@base-ui/react/dialog',
         '@base-ui/react/popover',
         '@base-ui/react/collapsible',
         '@base-ui/react/menu',
         '@base-ui/react/merge-props',
+        '@base-ui/react/toast',
         '@base-ui/react/use-render',
         '@lexical/clipboard',
         '@opentelemetry/api',
         'motion/react-m',
         'posthog-js/rrweb',
         'react/jsx-dev-runtime',
+        'remark-gfm',
+        'remark-parse',
+        'streamdown',
         'strip-ansi',
+        'unified',
         'zod',
         'zustand',
         'motion/react',
@@ -666,10 +672,72 @@ it('retains externally resolved drafts and never redirects continued typing to a
   }
 });
 
+it('renders proposed profile note Markdown safely by default and lets users inspect Source without submitting', async () => {
+  const markdown = [
+    '# Fictional Project – Resume Source',
+    '',
+    '> **Purpose:** Source material for resume bullets.',
+    '> **Evidence:** Local repository `C:\\Example\\repo`.',
+    '',
+    '---',
+    '',
+    '## Notes',
+    '',
+    '| File | Purpose |',
+    '|---|---|',
+    '| `Project.md` | Overview |',
+    '',
+    '1. First verified fact.',
+    '2. ![Diagram](https://example.invalid/diagram.png)',
+    '',
+    '<script>window.__injected = true</script>',
+  ].join('\n');
+  for (const surface of ['chat', 'decisions']) {
+    const page = await fresh(surface);
+    await page.evaluate((content) => window.fixture.profileEdit(content), markdown);
+    const note = page.locator('.user-question-note');
+    await note.waitFor();
+    expect(await note.getAttribute('data-mode')).toBe('rendered');
+    expect(await note.locator('h1').textContent()).toBe('Fictional Project – Resume Source');
+    expect(await note.locator('h2').textContent()).toBe('Notes');
+    expect(await note.locator('blockquote [data-streamdown="strong"]').first().textContent()).toBe(
+      'Purpose:',
+    );
+    expect(await note.locator('blockquote code').textContent()).toBe('C:\\Example\\repo');
+    expect(await note.locator('table th').allTextContents()).toEqual(['File', 'Purpose']);
+    expect(await note.locator('hr').count()).toBe(1);
+    expect(await note.locator('ol > li').count()).toBe(2);
+    expect(await note.locator('img').count()).toBe(0);
+    expect(await note.locator('script').count()).toBe(0);
+    expect(await note.locator('pre.user-question-note-source').count()).toBe(0);
+
+    await note.getByRole('button', { name: 'Source', exact: true }).click();
+    expect(await note.getAttribute('data-mode')).toBe('source');
+    expect(await note.locator('pre.user-question-note-source').textContent()).toBe(markdown);
+    expect((await state(page)).requests).toHaveLength(0);
+
+    await note.getByRole('button', { name: 'Rendered', exact: true }).click();
+    expect(await note.getAttribute('data-mode')).toBe('rendered');
+    expect(await note.locator('h1').textContent()).toBe('Fictional Project – Resume Source');
+    expect((await state(page)).requests).toHaveLength(0);
+    await page.close();
+  }
+
+  const emptyPage = await fresh();
+  await emptyPage.evaluate(() => window.fixture.profileEdit(''));
+  const emptyNote = emptyPage.locator('.user-question-note');
+  await emptyNote.waitFor();
+  expect(await emptyNote.getAttribute('data-mode')).toBe('empty');
+  expect(await emptyNote.textContent()).toBe('Empty note');
+  expect(await emptyNote.getByRole('button').count()).toBe(0);
+  await emptyPage.close();
+});
+
 declare global {
   interface Window {
     fixture: {
       arrive: (multi?: boolean) => void;
+      profileEdit: (content: string) => void;
       second: () => void;
       multiselect: () => void;
       extra: (id: string) => void;
