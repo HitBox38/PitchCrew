@@ -1,4 +1,4 @@
-import type { Snapshot } from '@pitchcrew/core';
+import type { Snapshot, WorkQueueView } from '@pitchcrew/core';
 import { QueueCardRequests } from './QueueCardRequests.tsx';
 import { QueueHeadSummary } from './QueueHeadSummary.tsx';
 import { QueueIdentity } from './QueueIdentity.tsx';
@@ -14,10 +14,19 @@ const kindNotes: Record<QueueNeedsKind, string> = {
   start: 'Can’t start',
 };
 
+const waitingPauseNote = (queue: WorkQueueView) => {
+  if (queue.pauseKind === 'failed') return 'Failed';
+  if (queue.pauseKind === 'interrupted') return 'Interrupted';
+  if (queue.pauseKind === 'limit' && queue.runtimeHold) return 'Runtime limit';
+  return 'Paused';
+};
+
 export const QueueNeedsCard = ({ entry, data }: { entry: QueueNeedsEntry; data: Snapshot }) => {
   const { queue, kind, tone, detail, failedRequest, failedTask } = entry;
   const note =
-    kind === 'waiting' && queue.paused ? 'Waiting for your answer · Paused' : kindNotes[kind];
+    kind === 'waiting' && queue.paused
+      ? `Waiting for your answer · ${waitingPauseNote(queue)}`
+      : kindNotes[kind];
   return (
     <article
       className="queue-card"

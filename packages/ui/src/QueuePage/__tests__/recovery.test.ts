@@ -253,6 +253,40 @@ it('shows Paused note and Resume on a user-paused waiting queue, and Resume when
   clicks.get('Resume')!();
   expect(store.action).toHaveBeenCalledWith('/queue/job%3Await-1', 'PUT', { action: 'resume' });
 
+  const waitingFailedHtml = renderToStaticMarkup(
+    createElement(QueueNeedsCard, {
+      entry: {
+        queue: { ...waitingPaused, pauseKind: 'failed' },
+        kind: 'waiting',
+        tone: 'ochre',
+        detail: 'Which location?',
+        answerThreadId: 'job:wait-1',
+      },
+      data,
+    }),
+  );
+  expect(waitingFailedHtml).toContain('Waiting for your answer · Failed');
+  expect(waitingFailedHtml).not.toContain('Resume');
+
+  const waitingLimitHtml = renderToStaticMarkup(
+    createElement(QueueNeedsCard, {
+      entry: {
+        queue: {
+          ...waitingPaused,
+          pauseKind: 'limit',
+          runtimeHold: { runtime: 'codex', roleId: 'writer' },
+        },
+        kind: 'waiting',
+        tone: 'ochre',
+        detail: 'Which location?',
+        answerThreadId: 'job:wait-1',
+      },
+      data,
+    }),
+  );
+  expect(waitingLimitHtml).toContain('Waiting for your answer · Runtime limit');
+  expect(waitingLimitHtml).not.toContain('Resume');
+
   clicks.clear();
   store.action.mockClear();
   const clearedLimit = {
