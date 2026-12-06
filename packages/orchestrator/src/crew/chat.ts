@@ -272,6 +272,7 @@ const startChatRunPrepared = async (
     createdAt: new Date().toISOString(),
   };
   let acceptingReply = true;
+  let failure: unknown;
   const dir = join(context.directory, 'roles', roleId, 'runs', run.id);
   let nativeSession: ReturnType<typeof prepareSession> | undefined;
   const ai = beginAiRun(context.diagnostics, 'chat');
@@ -483,6 +484,7 @@ const startChatRunPrepared = async (
       if (nativeSession) finishSession(context, nativeSession.session, null, true);
       context.streamingMessages.delete(run.id);
       if (endQuestionTurn(context, run)) return;
+      if (!controller.signal.aborted) failure = error;
       ai.fail(error);
       recordOperationalLog(context.diagnostics, {
         code: controller.signal.aborted ? 'runtime_run_cancelled' : 'runtime_run_failed',
@@ -513,7 +515,7 @@ const startChatRunPrepared = async (
       finishChatActivity(context, run.id);
       const outcome = context.board.get<Run>('run', run.id).status;
       ai.finish(outcome === 'running' ? 'failed' : outcome);
-      await context.computer.stop(run.id);
+      await context.computer.stop(run.id, failure);
       context.controllers.delete(run.id);
       context.capabilities.delete(token);
       finishUserContinuation(context, run);

@@ -1,9 +1,72 @@
 import { conversation } from '../conversations.ts';
 import { requireRole } from '../role-lookup.ts';
-import { type Card, type RoleId, type Routine } from '@pitchcrew/core';
+import { baseRoutines, type Card, type Role, type RoleId, type Routine } from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
 import type { CrewContext } from '../types.ts';
 import { nextOccurrence, parseRoutine } from './schedule.ts';
+
+const localTimezone = (): string => {
+  const candidate = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!candidate) return 'UTC';
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: candidate }).format();
+    return candidate;
+  } catch {
+    return 'UTC';
+  }
+};
+
+/**
+ * Seeds built-in starter routines once, paused by default. Existing rows—including edited, renamed
+ * or deleted tombstones—are left alone, and starters whose default agent is missing or retired are
+ * skipped.
+ */
+export const seedStarterRoutines = (context: CrewContext, now = new Date()): void => {
+  const existing = new Set(context.board.list<Routine>('routine').map((routine) => routine.id));
+  const activeRoles = new Set(
+    context.board
+      .list<Role>('role')
+      .filter((role) => !role.retiredAt)
+      .map((role) => role.id),
+  );
+  const nowIso = now.toISOString();
+  const timezone = localTimezone();
+  for (const starter of baseRoutines) {
+    if (existing.has(starter.id) || !activeRoles.has(starter.roleId)) continue;
+    const candidate = parseRoutine({
+      name: starter.name,
+      roleId: starter.roleId,
+      content: starter.content,
+      cardId: null,
+      conversationId: null,
+      startAt: nowIso,
+      timezone,
+      cron: starter.cron,
+      intervalMinutes: null,
+      maxRuns: null,
+      endsAt: null,
+      enabled: false,
+    });
+    const startAt = nextOccurrence(candidate);
+    if (!startAt) continue;
+    const routine: Routine = {
+      ...candidate,
+      id: starter.id,
+      startAt,
+      createdBy: 'user',
+      updatedBy: 'user',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      deletedAt: null,
+      runCount: 0,
+      nextRunAt: startAt,
+      lastRunId: null,
+      lastScheduledAt: null,
+      error: '',
+    };
+    context.board.record('routine', routine, 'system', `Added starter routine: ${routine.name}`);
+  }
+};
 
 export const routines = (context: CrewContext): Routine[] => {
   return context.board.list<Routine>('routine').filter((routine) => !routine.deletedAt);

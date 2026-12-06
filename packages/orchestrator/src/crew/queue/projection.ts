@@ -70,7 +70,10 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
             | undefined)
         : undefined;
       if (queue.cardId && !card) return [];
-      const waiting = queueWaiting(context, queue.id);
+      // A parked follow-up can still need an answer after all runnable job work has finished.
+      const waiting =
+        queueWaiting(context, queue.id) ||
+        (!requests.length && relatedTasks.every((task) => task.status === 'waiting'));
       const hold =
         queue.pauseKind === 'limit'
           ? queueRuntimeHold(context, queue, { requests, tasks: relatedTasks })

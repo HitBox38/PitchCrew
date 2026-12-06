@@ -4,6 +4,18 @@ import type { FormControl } from '@pitchcrew/core';
 export const readFormControls = (credentials: string) => {
   const native = 'input,textarea,select';
   const custom = '[role="radio"],[role="checkbox"],button[aria-pressed]';
+  const groupSelector = 'fieldset,[role="group"],[role="radiogroup"]';
+  const choices = `input[type="radio"],input[type="checkbox"],${custom}`;
+  const otherFields = `:is(${native},button):not(:is(${choices},input[type="hidden"]))`;
+  const choiceGroups = new WeakMap<Element, boolean>();
+  const isChoiceGroup = (group: Element) => {
+    const cached = choiceGroups.get(group);
+    if (cached !== undefined) return cached;
+    // A mixed section or a section containing its own groups does not name one choice field.
+    const choiceOnly = !group.querySelector(`${otherFields},${groupSelector}`);
+    choiceGroups.set(group, choiceOnly);
+    return choiceOnly;
+  };
   const secrets = Array.from(document.querySelectorAll<HTMLInputElement>(credentials))
     .map((field) => field.value)
     .filter(Boolean);
@@ -30,6 +42,15 @@ export const readFormControls = (credentials: string) => {
       .join(' ')
       .trim();
     return labelledBy || element.getAttribute('aria-label')?.trim() || '';
+  };
+  const ashbyQuestion = (element: Element) => {
+    // Ashby labels the field path, which can differ from the option IDs or be absent as an ID.
+    const entrySelector = '[data-field-path][data-field-entry-id]';
+    const entry = element.closest(entrySelector);
+    const path = entry?.getAttribute('data-field-path');
+    if (!entry || !path) return '';
+    const label = entry.querySelector(`label[for="${CSS.escape(path)}"]`);
+    return label?.closest(entrySelector) === entry ? text(content(label)) : '';
   };
   const attribute = (
     element: Element,
@@ -60,7 +81,13 @@ export const readFormControls = (credentials: string) => {
   const controls: FormControl[] = entries.slice(0, 100).map(({ element, selector }) => {
     const field = element as HTMLInputElement;
     const role = element.getAttribute('role');
-    const parent = element.parentElement?.closest('fieldset,[role="group"],[role="radiogroup"]');
+    const type =
+      role === 'radio' || role === 'checkbox'
+        ? role
+        : element.matches('button[aria-pressed]')
+          ? 'toggle'
+          : field.type || element.tagName.toLowerCase();
+    const parent = element.parentElement?.closest(groupSelector);
     const groupRole =
       parent?.getAttribute('role') ?? (parent?.tagName === 'FIELDSET' ? 'fieldset' : undefined);
     const group: FormControl['group'] =
@@ -78,25 +105,26 @@ export const readFormControls = (credentials: string) => {
                 : null,
           }
         : undefined;
+    const question =
+      type === 'radio' || type === 'checkbox' || type === 'toggle'
+        ? ashbyQuestion(element) ||
+          (parent && group?.label && (group.role === 'radiogroup' || isChoiceGroup(parent))
+            ? group.label
+            : '')
+        : undefined;
+    const controlName =
+      name(element) ||
+      Array.from(field.labels ?? [], (label) => content(label).trim())
+        .filter(Boolean)
+        .join(' ') ||
+      (element.matches(custom) ? content(element).trim() : '') ||
+      element.getAttribute('title')?.trim();
+    const option = question ? text(controlName || '') : '';
     const options = element instanceof HTMLSelectElement ? Array.from(element.options) : undefined;
     return {
       selector,
-      label: text(
-        name(element) ||
-          Array.from(field.labels ?? [], (label) => content(label).trim())
-            .filter(Boolean)
-            .join(' ') ||
-          (element.matches(custom) ? content(element).trim() : '') ||
-          element.getAttribute('title')?.trim() ||
-          field.name ||
-          '',
-      ),
-      type:
-        role === 'radio' || role === 'checkbox'
-          ? role
-          : element.matches('button[aria-pressed]')
-            ? 'toggle'
-            : field.type || element.tagName.toLowerCase(),
+      label: question || text(controlName || field.name || ''),
+      type,
       ...(element instanceof HTMLButtonElement ? { buttonType: element.type } : {}),
       ...(role === 'radio' || role === 'checkbox'
         ? { checked: choiceState(element.getAttribute('aria-checked'), role === 'checkbox') }
@@ -121,7 +149,9 @@ export const readFormControls = (credentials: string) => {
         step: attribute(element, 'step'),
         uploadSizeLimit: 'unknown',
       },
-      options: options?.slice(0, 100).map((option) => text(option.text)) ?? [],
+      options:
+        options?.slice(0, 100).map((option) => text(option.text)) ??
+        (option && option !== question ? [option] : []),
       ...(options
         ? {
             optionsTotal: options.length,

@@ -10,6 +10,7 @@ import {
   withChat,
 } from '../process.ts';
 import type { RunContext } from '@pitchcrew/core';
+import { RuntimeTimeoutError } from '@pitchcrew/core/run-limits';
 import { withWorkspaceGrokCredentials } from '../process/auth-credentials.ts';
 import { watchRuntimeDeadline } from '../process/deadline.ts';
 
@@ -163,13 +164,7 @@ export const grok = withChat({
         },
       );
     } catch (error) {
-      if (timedOut && !context.signal.aborted)
-        throw Object.assign(
-          new Error(
-            `Pitchcrew stopped the runtime after its ${runtimeTimeLimit / 60000}-minute limit.`,
-          ),
-          { code: 'ETIMEDOUT' },
-        );
+      if (timedOut && !context.signal.aborted) throw new RuntimeTimeoutError();
       throw error;
     } finally {
       stopDeadline();

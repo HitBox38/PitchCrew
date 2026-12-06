@@ -134,9 +134,10 @@ const buildQueueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'wait
     else lanes.set(id, [request]);
   }
   for (const requests of lanes.values()) requests.sort(requestOrder);
+  // An exact profile edit is a workspace decision even when asked from a job conversation.
   const pending = context.board
     .list<UserInputRequest>('user_input')
-    .filter((q) => q.status === 'pending');
+    .filter((q) => q.status === 'pending' && !(q.cardId && q.profileEditConfirmation));
   const runs = runHeaders(
     context.board,
     pending.map((q) => q.runId),

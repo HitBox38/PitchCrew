@@ -44,7 +44,7 @@ import { join } from 'node:path';
 import type { CrewContext, SnapshotOptions } from './types.ts';
 import { refreshOpenRounds, taskParentRun } from './delegation-rounds.ts';
 import { migrateConversations, conversations } from './conversations.ts';
-import { routines } from './routines/index.ts';
+import { routines, seedStarterRoutines } from './routines/index.ts';
 import { instructionUpdates } from './instruction-updates.ts';
 import { missingRecommendedRoles, seedRecommendedRoles } from './runtime-recommendations.ts';
 import { checkRuntimesAfterStartup, restoreRuntimes } from './models.ts';
@@ -212,6 +212,7 @@ export const initialize = async (
     await context.runtimeMaintenance.recover();
     await seedRecommendedRoles(context);
     if (seedSkills) await context.seedStarterSkills(true);
+    seedStarterRoutines(context);
     for (const role of context.board.list<Role>('role')) await context.writeRole(role);
     migrateConversations(context);
     for (const task of interruptedTasks) {
