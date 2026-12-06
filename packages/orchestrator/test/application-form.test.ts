@@ -44,12 +44,10 @@ it('offers a replacement form in the pending brief and adopts it with one confir
   board.updateCard(
     card.id,
     {
-      formAssessments: [
-        { ...formAssessment(card.id), fields: [], blockers: ['No structured controls'] },
-      ],
+      formAssessments: [{ ...formAssessment(card.id), fields: fields.slice(0, 1) }],
     },
     'submitter',
-    'Saved empty fixture inspection',
+    'Saved partial fixture inspection',
   );
   const old = saveApplicationContext(
     board,
