@@ -152,6 +152,26 @@ it('preserves approval for unchanged requirements and expires it when inspected 
   expect(board.get<{ status: string }>('approval', approval.id).status).toBe('rejected');
 });
 
+it('rejects a blank application page before saving an assessment', async () => {
+  const { board, card, manager, scope, driver } = await fixture();
+  driver.snapshot.mockResolvedValueOnce({
+    url: 'https://jobs.ashbyhq.com/fictional/application',
+    title: '',
+    text: '',
+    screenshot: '',
+    digest: 'blank-page',
+    controls: [],
+  });
+  await expect(
+    manager.assess(scope, { fields: [], blockers: ['The application page rendered blank.'] }),
+  ).rejects.toThrow('No application controls');
+  expect(board.list('form_assessment')).toEqual([]);
+  expect(board.get<Card>('card', card.id).formAssessments).toBeUndefined();
+  await expect(manager.assess(scope, { fields: [] })).resolves.toMatchObject({
+    fields: [{ selector: '#resume', assessed: false }],
+  });
+});
+
 it('persists only server-inspected fields and clearly separates conditional annotations and unknown sections', async () => {
   const { board, card, manager, scope, page } = await fixture();
   page.controls!.push({ ...page.controls![0], selector: '#name', label: 'Name', type: 'text' });

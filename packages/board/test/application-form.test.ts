@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import {
   Board,
   assertConfirmedContext,
   assertReviewedContext,
+  digestPacket,
   jobSourceRevision,
   saveApplicationContext,
 } from '../src/index.ts';
@@ -61,27 +63,88 @@ it('requires inspection or an explicit manual choice for linked application draf
   expect(() => assertConfirmedContext(uninspected)).toThrow('Inspect the application form');
   const manual = save({ ...context, form: { status: 'manual' } });
   expect(assertConfirmedContext(manual).form).toEqual({ status: 'manual' });
+});
+
+it('rejects legacy empty form adoption and approval while allowing explicit manual checking', () => {
+  const { board, card, context, save } = fixture();
   const inspection = { ...formAssessment(card.id), fields: [] };
-  const partial = board.updateCard(
+  const empty = board.updateCard(
     card.id,
     { formAssessments: [inspection] },
     'submitter',
-    'Partial inspection',
+    'Historical empty inspection',
   );
-  const hold = 'Review the latest form inspection in the application brief';
-  expect(() => assertConfirmedContext(partial)).toThrow(hold);
-  expect(() => assertConfirmedContext({ ...uninspected, formAssessments: [inspection] })).toThrow(
-    hold,
-  );
-  expect(() => save({ ...context, form: { status: 'manual' } })).toThrow(
-    'inspected form requirements',
-  );
-  const adopted = save({ ...context, form: inspectedApplicationForm(partial) });
-  expect(assertConfirmedContext(adopted).form).toMatchObject({
-    status: 'inspected',
+  const form = {
+    status: 'inspected' as const,
+    url: inspection.page.url,
     fields: [],
-    uninspected: expect.arrayContaining(['No application controls were inspected.']),
-  });
+    blockers: inspection.blockers,
+    uninspected: [...inspection.uninspected, 'No application controls were inspected.'],
+  };
+  expect(inspectedApplicationForm(empty)).toBeUndefined();
+  expect(() => save({ ...context, form })).toThrow('The inspected form changed');
+
+  // Reproduce a brief and packet review saved before empty assessments were rejected.
+  const sourceRevision = jobSourceRevision(card);
+  const revision = createHash('sha256')
+    .update(JSON.stringify([sourceRevision, context.brief, [], [], form]))
+    .digest('hex');
+  const packetDigest = digestPacket(card.id, packet);
+  board.record(
+    'card',
+    {
+      ...empty,
+      state: 'awaiting_approval',
+      applicationContext: {
+        ...context,
+        form,
+        sourceRevision,
+        revision,
+        confirmedRevision: revision,
+        confirmedAt: inspection.createdAt,
+        createdAt: inspection.createdAt,
+        visibility: 'unknown',
+        provenance: 'user',
+      },
+      packet,
+      packetContextRevision: revision,
+      packetReview: {
+        contextRevision: revision,
+        packetDigest,
+        runId: 'historical-review',
+        reviewedAt: inspection.createdAt,
+      },
+    },
+    'user',
+    'Historical confirmation against empty form',
+  );
+  board.record(
+    'approval',
+    {
+      id: 'historical-approval',
+      cardId: card.id,
+      action: 'export_packet',
+      contextRevision: revision,
+      digest: packetDigest,
+      packet,
+      status: 'approved',
+      createdAt: inspection.createdAt,
+      decidedAt: inspection.createdAt,
+    },
+    'user',
+    'Historical approval against empty form',
+  );
+  board.rebuild();
+  expect(board.get<Card>('card', card.id).applicationContext?.form).toEqual(form);
+  expect(() => board.requestApproval(card.id)).toThrow('Inspect the application form');
+  expect(() => board.consumeApproval('historical-approval', card.id, packetDigest)).toThrow(
+    'Inspect the application form',
+  );
+
+  const manual = save({ ...context, form: { status: 'manual' } });
+  expect(assertConfirmedContext(manual).form).toEqual({ status: 'manual' });
+  expect(manual.state).toBe('changes_requested');
+  expect(manual.packetReview).toBeUndefined();
 });
 
 it('binds reviewed requirements to actual inspected fields and rejects forged or changed metadata', () => {

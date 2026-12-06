@@ -93,7 +93,7 @@ describe('job step', () => {
     // A later inspection replaces the confirmed manual choice and needs confirming again.
     expect(
       snapshotStepFacts(
-        { ...linked, applicationContext: manual, formAssessments: [{}] as Card['formAssessments'] },
+        { ...linked, applicationContext: manual, formAssessments: [formAssessment(linked.id)] },
         [],
       ),
     ).toMatchObject({ formMissing: false, briefConfirmed: false });

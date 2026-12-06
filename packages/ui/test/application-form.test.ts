@@ -88,8 +88,15 @@ test('requires form inspection or explicit manual checking, then confirms the ac
     'submitter',
     'Inspected a fictional page without structured fields',
   );
-  await form.getByText(/No form fields captured/).waitFor();
-  expect(await form.getByText(/Use Add requirement in the brief editor/).isVisible()).toBe(true);
+  await form
+    .getByText('Form inspection failed. The browser found no application fields.')
+    .waitFor();
+  expect(
+    await form.getByRole('button', { name: 'Inspect application form', exact: true }).isVisible(),
+  ).toBe(true);
+  expect(
+    await dock.getByRole('button', { name: 'Draft application', exact: true }).isVisible(),
+  ).toBe(true);
   host.daemon.service.board.updateCard(
     card.id,
     { formAssessments: [formAssessment(card.id)] },

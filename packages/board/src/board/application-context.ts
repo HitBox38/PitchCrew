@@ -12,6 +12,7 @@ import {
   type ComputerApproval,
   type SubmissionAttempt,
 } from '@pitchcrew/core';
+import { latestInspectedFormAssessment } from '@pitchcrew/core/form-requirements';
 import { createHash } from 'node:crypto';
 import { digestPacket } from './helpers.ts';
 import { runsWithStatus } from './runs.ts';
@@ -51,7 +52,7 @@ export const assertExtractedContext = (card: Card): ApplicationContext => {
 export const assertConfirmedContext = (card: Card): ApplicationContext => {
   const context = assertExtractedContext(card);
   if (!applicationFormIsCurrent(card)) {
-    if (card.formAssessments?.length)
+    if (latestInspectedFormAssessment(card))
       throw new Error(
         'Review the latest form inspection in the application brief, then confirm the brief to use its findings.',
       );
@@ -120,12 +121,15 @@ export const saveApplicationContext = (
           'The inspected form changed. Reload and review its current fields and files.',
         );
     }
-    if (confirm && (card.url || card.formAssessments?.length) && !extracted.form)
-      throw new Error(
-        'Inspect the application form first, or explicitly choose to check the form yourself.',
-      );
-    if (confirm && extracted.form?.status === 'manual' && card.formAssessments?.length)
-      throw new Error('Review and confirm the inspected form requirements before drafting.');
+    if (confirm) {
+      const inspected = latestInspectedFormAssessment(card);
+      if ((card.url || inspected) && !extracted.form)
+        throw new Error(
+          'Inspect the application form first, or explicitly choose to check the form yourself.',
+        );
+      if (extracted.form?.status === 'manual' && inspected)
+        throw new Error('Review and confirm the inspected form requirements before drafting.');
+    }
     const same = card.applicationContext?.revision === revision;
     const now = new Date().toISOString();
     const applicationContext: ApplicationContext = {

@@ -15,6 +15,7 @@ export const FormPreparation = ({
   onEditJob?: () => void;
 }) => {
   const inspected = model.draft.form?.status === 'inspected';
+  const latest = card.formAssessments?.at(-1);
   return (
     <section className="grid gap-3" aria-label="Application form inspection">
       <div className="-my-1 flex min-h-8 items-center justify-between gap-2">
@@ -27,12 +28,15 @@ export const FormPreparation = ({
           </Button>
         ) : null}
       </div>
+      {latest?.fields.length === 0 ? (
+        <p className="quiet">Form inspection failed. The browser found no application fields.</p>
+      ) : null}
       {/* Without a link nothing can be inspected, so only the add-a-link line applies. */}
       {card.url || model.draft.form ? (
         <FormRequirements
           form={model.draft.form}
-          checkedAt={card.formAssessments?.at(-1)?.createdAt}
-          selectors={card.formAssessments?.at(-1)?.fields.map((field) => field.selector)}
+          checkedAt={latest?.createdAt}
+          selectors={latest?.fields.map((field) => field.selector)}
           reviewing={model.editing}
         />
       ) : null}

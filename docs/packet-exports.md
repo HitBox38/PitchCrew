@@ -18,6 +18,8 @@ Crew handoffs and delegated tasks for Submitter require a current approved or ex
 
 Source and brief revisions send a job awaiting approval back to Changes requested in the same transaction that invalidates its review and unused approvals. A changed form inspection makes the approval unavailable immediately. Saving a brief that adopts the new requirements moves the job back for review. The packet and any completed exports remain available. Existing stale records return no current approval on read. Saving their brief also sends them back to Changes requested if the packet lacks review evidence for that revision.
 
+A legacy brief confirmed against a zero-field form needs a successful inspection or an explicit manual-check choice, then fresh brief confirmation and packet review before the next approval or export.
+
 ## Opening saved files
 
 The job sheet offers **Open packet folder** beside the posting control when `packets/<card id>/` in the data folder contains saved files. Draft versions and approved exports live in that directory. The action opens it in the system file manager. A file manager that fails immediately is reported on the sheet; Explorer on Windows counts as opened once it starts, because it exits with an error code after a successful open. Unfinished staging directories do not count, and the request never accepts a path.

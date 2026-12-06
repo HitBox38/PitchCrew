@@ -65,19 +65,26 @@ export const inspectedFormRequirements = (assessment: FormAssessment): Inspected
     missingAnswer: field.missingAnswer,
   })),
   blockers: assessment.blockers,
-  uninspected: [
-    ...assessment.uninspected,
-    ...(!assessment.fields.length ? ['No application controls were inspected.'] : []),
-  ],
+  uninspected: assessment.uninspected,
 });
+
+/** Legacy empty inspections remain readable but cannot supply current requirements. */
+export const latestInspectedFormAssessment = (card: Pick<Card, 'formAssessments'>) => {
+  const latest = card.formAssessments?.at(-1);
+  return latest?.fields.length ? latest : undefined;
+};
 
 export const formChoiceIsCurrent = (
   card: Card,
   readRequirements: (assessment: FormAssessment) => InspectedForm = inspectedFormRequirements,
 ) => {
   const adopted = card.applicationContext?.form;
-  if (!adopted) return !card.url && !card.formAssessments?.length;
-  if (adopted.status === 'manual') return !card.formAssessments?.length;
-  const latest = card.formAssessments?.at(-1);
-  return !!latest && formRequirementKey(adopted) === formRequirementKey(readRequirements(latest));
+  const latest = latestInspectedFormAssessment(card);
+  if (!adopted) return !card.url && !latest;
+  if (adopted.status === 'manual') return !latest;
+  return (
+    adopted.fields.length > 0 &&
+    !!latest &&
+    formRequirementKey(adopted) === formRequirementKey(readRequirements(latest))
+  );
 };

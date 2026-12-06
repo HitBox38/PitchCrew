@@ -19,7 +19,7 @@ export const briefDecision = (card: Card) => {
   const { brief, requirements, flagged } = saved;
   const form =
     inspectedApplicationForm(card) ??
-    saved.form ??
+    (saved.form?.status === 'manual' ? saved.form : undefined) ??
     (card.url ? { status: 'manual' as const } : undefined);
   const context = { brief, requirements, flagged, form };
   const decisionId = createHash('sha256')
