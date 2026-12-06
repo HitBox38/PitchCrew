@@ -1,10 +1,12 @@
 import { AccordionSection } from '@pitchcrew/design-system/accordion';
+import { MarkdownNotePreview } from '@/components/MarkdownContent/components/MarkdownNotePreview.tsx';
 import { SourceBlock } from '@/components/SourceBlock/index.tsx';
 import type { ProfileMaintenanceProposal } from '@pitchcrew/core';
 import { Checkbox } from '@pitchcrew/design-system/checkbox';
 
 const proposalStatus: Record<string, string> = { new: 'Added', changed: 'Changed' };
 const proposalTone: Record<string, string> = { new: 'moss', changed: 'primary', conflict: 'ochre' };
+const isMarkdownPath = (path: string) => /\.(?:md|mdx|markdown)$/i.test(path);
 
 export const ProposalDocuments = ({
   proposal,
@@ -47,20 +49,14 @@ export const ProposalDocuments = ({
             Source: {file.path}
           </a>
           <div className="mt-3 grid gap-3 wide:grid-cols-2">
-            <div>
-              <SourceBlock
-                label="Current note"
-                value={file.before ?? 'New note'}
-                contentClassName="font-sans"
-              />
-            </div>
-            <div>
-              <SourceBlock
-                label="Proposed note"
-                value={file.content}
-                contentClassName="font-sans"
-              />
-            </div>
+            <MarkdownNotePreview
+              label="Current note"
+              content={file.before}
+              emptyLabel={file.before === null ? 'New note' : 'Empty note'}
+              copyable
+              scrollable
+            />
+            <MarkdownNotePreview label="Proposed note" content={file.content} copyable scrollable />
           </div>
         </AccordionSection>
       ))}
@@ -73,7 +69,17 @@ export const ProposalDocuments = ({
           <a href={file.url} target="_blank" rel="noreferrer" className="profile-proposal-link">
             Pinned source
           </a>
-          <SourceBlock label={file.path} value={file.content} contentClassName="font-sans" />
+          {isMarkdownPath(file.path) ? (
+            <MarkdownNotePreview
+              label={file.path}
+              content={file.content}
+              copyable
+              scrollable
+              className="mt-2"
+            />
+          ) : (
+            <SourceBlock label={file.path} value={file.content} contentClassName="font-sans" />
+          )}
         </AccordionSection>
       ))}
     </div>

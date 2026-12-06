@@ -709,11 +709,15 @@ it('renders proposed profile note Markdown safely by default and lets users insp
     expect(await note.locator('ol > li').count()).toBe(2);
     expect(await note.locator('img').count()).toBe(0);
     expect(await note.locator('script').count()).toBe(0);
-    expect(await note.locator('pre.user-question-note-source').count()).toBe(0);
+    expect(await note.locator('.markdown-note-notice').textContent()).toContain(
+      'Raw HTML and images are hidden in preview.',
+    );
+    expect(await note.locator('pre.markdown-note-source').count()).toBe(0);
 
     await note.getByRole('button', { name: 'Source', exact: true }).click();
     expect(await note.getAttribute('data-mode')).toBe('source');
-    expect(await note.locator('pre.user-question-note-source').textContent()).toBe(markdown);
+    expect(await note.locator('.markdown-note-notice').count()).toBe(0);
+    expect(await note.locator('pre.markdown-note-source').textContent()).toBe(markdown);
     expect((await state(page)).requests).toHaveLength(0);
 
     await note.getByRole('button', { name: 'Rendered', exact: true }).click();

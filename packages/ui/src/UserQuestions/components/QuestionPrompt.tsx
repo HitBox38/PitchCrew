@@ -9,19 +9,17 @@ const rehypePlugins = Object.entries(defaultRehypePlugins).flatMap(([name, plugi
   name === 'raw' ? [] : [plugin],
 );
 
-export const QuestionMarkdown = memo(
-  ({ children, className }: { children: string; className?: string }) => (
-    <MarkdownContent
-      className={className ?? 'user-question-markdown'}
-      components={noRemoteImages}
-      controls={false}
-      rehypePlugins={rehypePlugins}
-      skipHtml
-    >
-      {children}
-    </MarkdownContent>
-  ),
-);
+const QuestionMarkdown = memo(({ children }: { children: string }) => (
+  <MarkdownContent
+    className="user-question-markdown"
+    components={noRemoteImages}
+    controls={false}
+    rehypePlugins={rehypePlugins}
+    skipHtml
+  >
+    {children}
+  </MarkdownContent>
+));
 
 export const QuestionPrompt = ({
   question,
