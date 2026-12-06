@@ -96,7 +96,7 @@ export const runCliText = async (
     child.stdout.on('data', (chunk: string) => {
       if (settled || timedOut || context.signal.aborted) return;
       bytes += Buffer.byteLength(chunk);
-      if (bytes > 4_000_000) {
+      if (bytes > 32_000_000) {
         error = 'Runtime output exceeded its limit.';
         stop();
         return;
@@ -111,6 +111,10 @@ export const runCliText = async (
         } catch {
           /* CLIs may print a non-JSON startup line. */
         }
+      }
+      if (Buffer.byteLength(buffer) > 4_000_000) {
+        error = 'Runtime output exceeded its limit.';
+        stop();
       }
     });
     child.stderr.on('data', (chunk: Buffer) => {

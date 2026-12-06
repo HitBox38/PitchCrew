@@ -89,6 +89,7 @@ const executeReviewStagePrepared = async (
   context.controllers.set(run.id, controller);
   context.capabilities.set(token, { runId: run.id, cardId: card.id, roleId: role.id });
   context.board.record('run', run, role.id, run.message);
+  context.publishChat();
   const ai = beginAiRun(context.diagnostics, 'workflow');
   try {
     await context.writeRunInstructions(
@@ -116,6 +117,7 @@ const executeReviewStagePrepared = async (
       }),
       { mode: 0o600 },
     );
+    recordRunPhase(context, run.id, 'Starting runtime…');
     const result = await ai.observe(
       () =>
         adapters[role.runtime].run({

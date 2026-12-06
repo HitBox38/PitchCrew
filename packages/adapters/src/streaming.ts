@@ -86,9 +86,13 @@ export const chatEventStream = (
   const preview = replyPreview(context);
   const activity = activityStream(context, secrets);
   const phase = (text: string) => {
-    if ('messages' in context && !context.signal.aborted) context.onPhase?.(text);
+    if (!context.signal.aborted) context.onPhase?.(text);
   };
-  // Chat turns and deep-review stages show the runtime's own tool calls as steps; other runs read
+  const streams =
+    showsActivity(context) ||
+    Boolean(context.onPhase) ||
+    ('messages' in context && Boolean(context.onReply));
+  // Turns with activity callbacks show the runtime's own tool calls as steps; other runs read
   // them only when they report failed calls for diagnostics.
   const tools =
     showsActivity(context) || context.onToolFailure
@@ -96,10 +100,13 @@ export const chatEventStream = (
       : undefined;
   let raw = '';
   let itemId: unknown;
+  let claudeBlockType: string | undefined;
+  let claudeStreamedThinking = false;
   const replace = (text: string) => {
     raw = text;
     activity.text(raw);
     preview(raw);
+    if (raw && /^\s*[[{`]/.test(raw) && !partialReply(raw)) phase('Writing response…');
   };
   const append = (text: string) => replace(raw + text);
   return {
@@ -117,7 +124,7 @@ export const chatEventStream = (
             /* A tool parser must never change the reply or the run's result. */
           }
       };
-      if (!('messages' in context)) return forwardTools();
+      if (!streams) return forwardTools();
       const data = event.data as Record<string, unknown> | undefined;
       const message = event.message as { role?: string; content?: unknown } | undefined;
       // Sub-agent work stays out of the turn: Claude's parent id, Copilot's deprecated parent id
@@ -141,10 +148,20 @@ export const chatEventStream = (
       const piRuntime = context.role.runtime === 'pi' || context.role.runtime === 'oh-my-pi';
       const piThinking =
         assistantEvent?.type === 'thinking_start' || assistantEvent?.type === 'thinking_delta';
-      if (
-        item?.type === 'reasoning' ||
+      const claudeStreamThinking =
         nested?.delta?.type === 'thinking_delta' ||
         nested?.content_block?.type === 'thinking' ||
+        nested?.content_block?.type === 'redacted_thinking';
+      if (claudeStreamThinking) claudeStreamedThinking = true;
+      const claudeDuplicateAssistantThinking =
+        context.role.runtime === 'claude-code' &&
+        event.type === 'assistant' &&
+        claudeStreamedThinking;
+      if (context.role.runtime === 'claude-code' && event.type === 'assistant')
+        claudeStreamedThinking = false;
+      if (
+        item?.type === 'reasoning' ||
+        claudeStreamThinking ||
         event.type === 'assistant.reasoning_delta' ||
         event.type === 'thought' ||
         event.type === 'thinking' ||
@@ -153,8 +170,11 @@ export const chatEventStream = (
         antigravityThinking ||
         piThinking ||
         (!piRuntime &&
+          !claudeDuplicateAssistantThinking &&
           Array.isArray(message?.content) &&
-          message.content.some((block) => block?.type === 'thinking'))
+          message.content.some(
+            (block) => block?.type === 'thinking' || block?.type === 'redacted_thinking',
+          ))
       ) {
         activity.thinking();
         if (
@@ -193,19 +213,26 @@ export const chatEventStream = (
             | undefined;
           if (event.type === 'stream_event') {
             if (stream?.type === 'message_start') {
+              claudeBlockType = undefined;
+              claudeStreamedThinking = false;
               replace('');
               phase('Waiting for response…');
             }
-            if (
-              stream?.type === 'content_block_start' &&
-              stream.content_block?.type === 'tool_use'
-            ) {
-              replace('');
-              const name = asString(stream.content_block.name);
-              const pitchcrew = name?.startsWith('mcp__pitchcrew__')
-                ? name.slice('mcp__pitchcrew__'.length)
-                : undefined;
-              phase(pitchcrew ? crewToolPhase(pitchcrew) : 'Preparing tool call…');
+            if (stream?.type === 'content_block_start') {
+              claudeBlockType = asString(stream.content_block?.type);
+              if (stream.content_block?.type === 'tool_use') {
+                replace('');
+                const name = asString(stream.content_block.name);
+                const pitchcrew = name?.startsWith('mcp__pitchcrew__')
+                  ? name.slice('mcp__pitchcrew__'.length)
+                  : undefined;
+                phase(pitchcrew ? crewToolPhase(pitchcrew) : 'Preparing tool call…');
+              }
+            }
+            if (stream?.type === 'content_block_stop') {
+              if (claudeBlockType === 'thinking' || claudeBlockType === 'redacted_thinking')
+                activity.endThinking();
+              claudeBlockType = undefined;
             }
             if (
               stream?.type === 'content_block_delta' &&

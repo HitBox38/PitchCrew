@@ -293,13 +293,17 @@ describe('activity stream', () => {
       | RunContext
       | ChatContext;
 
-  it('shows chat and deep-review turns, never plain workflow runs', () => {
+  it('shows turns with an activity callback, and keeps headless runs silent', () => {
     expect(showsActivity(contextFor({ messages: [] }))).toBe(true);
     expect(showsActivity(contextFor({ deepReview: { reviewId: 'r' } }))).toBe(true);
-    expect(showsActivity(contextFor({}))).toBe(false);
+    expect(showsActivity(contextFor({}))).toBe(true);
+    expect(showsActivity(contextFor({ onActivity: undefined }))).toBe(false);
     const workflow = contextFor({});
     activityStream(workflow).tool({ phase: 'start', callId: 'a', kind: 'read' });
-    expect(workflow.onActivity).not.toHaveBeenCalled();
+    expect(workflow.onActivity).toHaveBeenCalledOnce();
+    const headless = contextFor({ onActivity: undefined });
+    activityStream(headless).tool({ phase: 'start', callId: 'a', kind: 'read' });
+    expect(headless.onActivity).toBeUndefined();
   });
 
   it('ends commentary when a call appears, but not when a started call finishes', () => {
@@ -353,13 +357,12 @@ describe('activity stream', () => {
 
   it('gives a run without steps only the closed words of each failed call', () => {
     const onToolFailure = vi.fn();
-    const workflow = contextFor({ onToolFailure });
-    const stream = activityStream(workflow);
+    const headless = contextFor({ onActivity: undefined, onToolFailure });
+    const stream = activityStream(headless);
     stream.text('Checking the packet.');
     stream.thinking();
     calls.forEach(stream.tool);
     stream.boundary();
-    expect(workflow.onActivity).not.toHaveBeenCalled();
     expect(onToolFailure.mock.calls).toEqual([
       [{ reason: 'tool_error', kind: 'command' }],
       [{ reason: 'invalid_input', tool: 'pitchcrew_lint_packet', kind: 'check' }],
@@ -374,7 +377,7 @@ describe('activity stream', () => {
       expect.objectContaining({ id: 'native-c', failure: expect.any(Object) }),
     );
     const controller = new AbortController();
-    const stopped = contextFor({ onToolFailure }, controller.signal);
+    const stopped = contextFor({ onActivity: undefined, onToolFailure }, controller.signal);
     const stream = activityStream(stopped);
     controller.abort();
     calls.forEach(stream.tool);
