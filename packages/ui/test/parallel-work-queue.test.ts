@@ -36,8 +36,7 @@ afterAll(async () => {
 });
 test('distinguishes slots from parallel agent runs, background routines, ready and paused queues', async () => {
   const working = page.getByRole('region', { name: /^Working now/ });
-  await working.getByRole('article').first().waitFor();
-  expect(await working.getByRole('article').count()).toBe(3);
+  await expect.poll(() => working.getByRole('article').count()).toBe(3);
   expect(await working.locator('.queue-agent-run').count()).toBe(5);
   expect(await working.textContent()).toContain('5 agent runs');
   expect(await page.getByRole('button', { name: /^Capacity settings,/ }).textContent()).toContain(
