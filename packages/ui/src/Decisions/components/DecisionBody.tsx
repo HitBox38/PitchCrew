@@ -1,6 +1,10 @@
 import type { Approval, Card, ComputerApproval, Snapshot } from '@pitchcrew/core';
 import { BrowserApprovalDetails } from '@/components/InboxView/components/BrowserApprovalDetails.tsx';
 import { ApprovalEvidence } from '@/components/InboxView/components/ApprovalEvidence.tsx';
+import {
+  browserApprovalExpiry,
+  browserApprovalExpiryNotice,
+} from '@/lib/browser-approval-expiry.ts';
 import type { Decision } from '@/ClayInterface/signals.ts';
 import { BriefDecision } from './BriefDecision.tsx';
 
@@ -21,7 +25,19 @@ export const DecisionBody = ({ decision, data, card, packet, browser }: Decision
         data={data}
       />
     );
-  if (decision.kind === 'browser' && browser) return <BrowserApprovalDetails approval={browser} />;
+  if (decision.kind === 'browser' && browser)
+    return (
+      <BrowserApprovalDetails
+        approval={browser}
+        expiryNotice={
+          browser.status === 'pending'
+            ? browserApprovalExpiryNotice(
+                browserApprovalExpiry(data.runs.find((run) => run.id === browser.runId)),
+              )
+            : undefined
+        }
+      />
+    );
   if (decision.kind === 'brief' && card) return <BriefDecision card={card} />;
   return null;
 };

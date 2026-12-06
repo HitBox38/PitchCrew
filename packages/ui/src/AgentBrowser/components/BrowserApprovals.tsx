@@ -1,4 +1,5 @@
 import { browserModeActsAlone } from '@pitchcrew/core/browser-modes';
+import { browserApprovalExpiry } from '@/lib/browser-approval-expiry.ts';
 import type { AgentBrowserProps, BrowserControl } from '../types.ts';
 import { BrowserPendingAction } from './BrowserPendingAction.tsx';
 import { ClayApprovalIdle } from './ClayApprovalIdle.tsx';
@@ -43,7 +44,14 @@ export const BrowserApprovals = (
         />
       ) : null}
       {approvals.map((approval) => (
-        <BrowserPendingAction key={approval.id} approval={approval} {...props} />
+        <BrowserPendingAction
+          key={approval.id}
+          approval={approval}
+          expiresAt={browserApprovalExpiry(
+            props.data.runs.find((run) => run.id === approval.runId),
+          )}
+          {...props}
+        />
       ))}
     </footer>
   );
