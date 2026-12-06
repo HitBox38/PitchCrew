@@ -7,14 +7,17 @@ import { QueueIdentity } from './QueueIdentity.tsx';
 
 export const QueuePausedCard = ({ queue, data }: { queue: WorkQueueView; data: Snapshot }) => {
   const { open, command, working, resumeBlocked } = useQueueActions(queue);
-  const userPaused = queue.paused && !resumeBlocked;
-  const note = userPaused ? 'Paused by you' : queue.reason || 'Paused';
+  const canResume = queue.paused && !resumeBlocked;
+  const note =
+    queue.pauseKind === 'user' || (queue.paused && !queue.pauseKind)
+      ? 'Paused by you'
+      : queue.reason || 'Paused';
   return (
     <article className="queue-card" data-state={queue.state} aria-label={queue.title}>
       <div className="queue-card-heading">
         <QueueIdentity queue={queue} data={data} note={note} />
         <div className="queue-row-actions">
-          {userPaused ? (
+          {canResume ? (
             <Button
               variant="outline"
               size="sm"

@@ -19,6 +19,10 @@ export const useQueueActions = (queue: WorkQueueView, answerThreadId?: string, a
     if (queue.cardId && queue.state !== 'waiting') openCard(queue.cardId);
     else void navigation.openChat(answerThreadId ?? queue.threadId);
   };
-  const resumeBlocked = queue.paused && queue.pauseKind !== undefined && queue.pauseKind !== 'user';
+  const resumeBlocked =
+    queue.paused &&
+    queue.pauseKind !== undefined &&
+    queue.pauseKind !== 'user' &&
+    !(queue.pauseKind === 'limit' && !queue.runtimeHold);
   return { open, command, working, resumeBlocked };
 };

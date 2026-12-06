@@ -37,7 +37,9 @@ const { useQueueRequest } = await import('../hooks/useQueueRequest.ts');
 const { QueueRequestRecovery } = await import('../components/QueueRequestRecovery.tsx');
 const { QueueFollowUps } = await import('../components/QueueFollowUps.tsx');
 const { QueueNeedsActions } = await import('../components/QueueNeedsActions.tsx');
+const { QueueNeedsCard } = await import('../components/QueueNeedsCard.tsx');
 const { QueueNeedsRecovery } = await import('../components/QueueNeedsRecovery.tsx');
+const { QueuePausedCard } = await import('../components/QueuePausedCard.tsx');
 
 const request = {
   id: 'request',
@@ -216,6 +218,63 @@ it('offers direct Shortlist and Open job on a lead blocked from drafting', () =>
     }),
   );
   expect(briefHtml).toContain('Open brief');
+});
+
+it('shows Paused note and Resume on a user-paused waiting queue, and Resume when a limit hold cleared', () => {
+  const data = { cards: [], roles: [], routines: [], userInputs: [] } as unknown as Snapshot;
+  const waitingPaused = {
+    id: 'job:wait-1',
+    cardId: 'wait-1',
+    threadId: 'job:wait-1',
+    title: 'Corvid: Engineer',
+    state: 'waiting',
+    paused: true,
+    pauseKind: 'user',
+    reason: 'Paused by you.',
+    requests: [],
+    runs: [],
+    tasks: [],
+  } as unknown as WorkQueueView;
+  const waitingHtml = renderToStaticMarkup(
+    createElement(QueueNeedsCard, {
+      entry: {
+        queue: waitingPaused,
+        kind: 'waiting',
+        tone: 'ochre',
+        detail: 'Which location?',
+        answerThreadId: 'job:wait-1',
+      },
+      data,
+    }),
+  );
+  expect(waitingHtml).toContain('Waiting for your answer · Paused');
+  expect(waitingHtml).toContain('Answer');
+  expect(waitingHtml).toContain('Resume');
+  clicks.get('Resume')!();
+  expect(store.action).toHaveBeenCalledWith('/queue/job%3Await-1', 'PUT', { action: 'resume' });
+
+  clicks.clear();
+  store.action.mockClear();
+  const clearedLimit = {
+    id: 'job:limit-1',
+    cardId: null,
+    threadId: 'thread-1',
+    title: 'Offer comparison',
+    state: 'paused',
+    paused: true,
+    pauseKind: 'limit',
+    reason: 'Usage limit reached earlier.',
+    requests: [],
+    runs: [],
+    tasks: [],
+  } as unknown as WorkQueueView;
+  const pausedHtml = renderToStaticMarkup(
+    createElement(QueuePausedCard, { queue: clearedLimit, data }),
+  );
+  expect(pausedHtml).toContain('Usage limit reached earlier.');
+  expect(pausedHtml).toContain('Resume');
+  clicks.get('Resume')!();
+  expect(store.action).toHaveBeenCalledWith('/queue/job%3Alimit-1', 'PUT', { action: 'resume' });
 });
 
 it('retries and skips through the host’s action when given, else the workspace’s', async () => {

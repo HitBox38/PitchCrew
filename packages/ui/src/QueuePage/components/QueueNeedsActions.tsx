@@ -1,9 +1,8 @@
 import type { Snapshot } from '@pitchcrew/core';
 import { Button } from '@pitchcrew/design-system/button';
-import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import { useWorkspaceNavigation } from '@/workspace-navigation.ts';
-import { useJobRequestPending } from '@/hooks/useJobRequestPending.ts';
 import { useQueueActions } from '@/hooks/useQueueActions.ts';
+import { QueueBlockedActions } from './QueueBlockedActions.tsx';
 import { QueueLimitActions } from './QueueLimitActions.tsx';
 import { QueueNeedsRecovery } from './QueueNeedsRecovery.tsx';
 import { QueueOrderMenu } from './QueueOrderMenu.tsx';
@@ -12,13 +11,9 @@ import type { QueueNeedsEntry } from '../types.ts';
 /** Direct, truthful recovery controls on each Needs you card — never a dead Resume button. */
 export const QueueNeedsActions = ({ entry, data }: { entry: QueueNeedsEntry; data: Snapshot }) => {
   const { queue, kind, startBlock, canShortlist, briefHold } = entry;
-  const act = useWorkspaceStore((state) => state.act);
   const { go } = useWorkspaceNavigation();
-  const { open, command, working } = useQueueActions(queue, entry.answerThreadId);
-  const moving = useJobRequestPending(
-    (path) => Boolean(queue.cardId) && path === `/cards/${queue.cardId}/move`,
-  );
-  const pauseMenu = !queue.paused ? (
+  const { open, command, working, resumeBlocked } = useQueueActions(queue, entry.answerThreadId);
+  const pause = !queue.paused ? (
     <QueueOrderMenu
       title={queue.title}
       moves={{}}
@@ -27,12 +22,18 @@ export const QueueNeedsActions = ({ entry, data }: { entry: QueueNeedsEntry; dat
     />
   ) : null;
   if (kind === 'waiting') {
+    const canResume = queue.paused && !resumeBlocked;
     return (
-      <div className="queue-row-actions">
+      <div className="queue-row-actions" data-actions={canResume ? 'multi' : undefined}>
         <Button variant="outline" size="sm" onClick={open}>
           Answer
         </Button>
-        {pauseMenu}
+        {canResume ? (
+          <Button variant="ghost" size="sm" disabled={working} onClick={() => command('resume')}>
+            Resume
+          </Button>
+        ) : null}
+        {pause}
       </div>
     );
   }
@@ -69,29 +70,20 @@ export const QueueNeedsActions = ({ entry, data }: { entry: QueueNeedsEntry; dat
         <Button variant="ghost" size="sm" onClick={open}>
           Open
         </Button>
-        {pauseMenu}
+        {pause}
       </div>
     );
   }
-  const openLabel = briefHold ? 'Open brief' : queue.cardId ? 'Open job' : 'Open chat';
   return (
     <div className="queue-row-actions" data-actions={canShortlist ? 'multi' : undefined}>
-      {canShortlist && queue.cardId ? (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={working || moving}
-          onClick={() =>
-            act(`/cards/${queue.cardId}/move`, 'POST', { state: 'shortlisted' }, 'Shortlisted')
-          }
-        >
-          Shortlist
-        </Button>
-      ) : null}
-      <Button variant={canShortlist ? 'ghost' : 'outline'} size="sm" onClick={open}>
-        {openLabel}
-      </Button>
-      {pauseMenu}
+      <QueueBlockedActions
+        queue={queue}
+        canShortlist={canShortlist}
+        briefHold={briefHold}
+        working={working}
+        open={open}
+      />
+      {pause}
     </div>
   );
 };

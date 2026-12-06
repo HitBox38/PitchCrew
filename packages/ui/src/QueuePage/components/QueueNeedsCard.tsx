@@ -16,6 +16,8 @@ const kindNotes: Record<QueueNeedsKind, string> = {
 
 export const QueueNeedsCard = ({ entry, data }: { entry: QueueNeedsEntry; data: Snapshot }) => {
   const { queue, kind, tone, detail, failedRequest, failedTask } = entry;
+  const note =
+    kind === 'waiting' && queue.paused ? 'Waiting for your answer · Paused' : kindNotes[kind];
   return (
     <article
       className="queue-card"
@@ -24,7 +26,7 @@ export const QueueNeedsCard = ({ entry, data }: { entry: QueueNeedsEntry; data: 
       aria-label={queue.title}
     >
       <div className="queue-card-heading">
-        <QueueIdentity queue={queue} data={data} tone={tone} note={kindNotes[kind]} />
+        <QueueIdentity queue={queue} data={data} tone={tone} note={note} />
         <QueueNeedsActions entry={entry} data={data} />
       </div>
       <p className="queue-reason" data-tone={tone}>
