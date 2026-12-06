@@ -9,6 +9,7 @@ export const useRoutinesPage = (data: Snapshot, action: Action) => {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [error, setError] = useState('');
+  const [runningId, setRunningId] = useState<string | null>(null);
   const routines = data.routines
     .filter(
       (routine) =>
@@ -31,6 +32,24 @@ export const useRoutinesPage = (data: Snapshot, action: Action) => {
       );
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not change routine.');
+    }
+  };
+  const runNow = async (routine: Routine) => {
+    setError('');
+    setRunningId(routine.id);
+    try {
+      await action(`/routines/${routine.id}/run`, 'POST', undefined, (result) =>
+        result &&
+        typeof result === 'object' &&
+        'status' in result &&
+        (result as { status?: string }).status === 'queued'
+          ? `Queued ${routine.name}`
+          : `Started ${routine.name}`,
+      );
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not run routine.');
+    } finally {
+      setRunningId((current) => (current === routine.id ? null : current));
     }
   };
   const remove = async () => {
@@ -59,7 +78,9 @@ export const useRoutinesPage = (data: Snapshot, action: Action) => {
     filter,
     setFilter,
     error,
+    runningId,
     routines,
+    runNow,
     toggle,
     remove,
   };

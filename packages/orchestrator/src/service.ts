@@ -60,6 +60,7 @@ import {
 } from './crew/instruction-updates.ts';
 
 import { deleteRoutine, routines, saveRoutine } from './crew/routines/index.ts';
+import { runRoutine } from './crew/routines/run.ts';
 import { startScheduler, tickRoutines } from './crew/routines/scheduler.ts';
 import { runtimeRecommendation } from './crew/runtime-recommendations.ts';
 import { checkRuntimesAfterStartup } from './crew/models.ts';
@@ -281,6 +282,9 @@ export class CrewService {
   };
   saveRoutine = (data: unknown, id?: string) => {
     return saveRoutine(this.context, data, id);
+  };
+  runRoutine = (id: string, now?: Date) => {
+    return runRoutine(this.context, id, now);
   };
   deleteRoutine = (id: string) => {
     return deleteRoutine(this.context, id);

@@ -2,7 +2,7 @@ import type { Routine, Run } from '@pitchcrew/core';
 import { Link } from '@tanstack/react-router';
 import { StatusBead } from '@/ClayInterface/components/StatusBead.tsx';
 import { timeAgo } from '@/lib/time.ts';
-import { routineStatus } from '../schedule-preview.ts';
+import { routineStatus, type RoutineActivity } from '../schedule-preview.ts';
 import type { Role } from '@pitchcrew/core';
 
 const runWords: Partial<Record<Run['status'], string>> = {
@@ -18,12 +18,14 @@ export const RoutineOutcome = ({
   routine,
   role,
   lastRun,
+  activity,
 }: {
   routine: Routine;
   role?: Role;
   lastRun?: Run;
+  activity?: RoutineActivity;
 }) => {
-  const status = routineStatus(routine, role, lastRun);
+  const status = routineStatus(routine, role, lastRun, activity);
   const when = routine.lastScheduledAt ? timeAgo(routine.lastScheduledAt) : '';
   const last = lastRun ? `Last run ${runWords[lastRun.status] ?? lastRun.status}` : '';
   return (

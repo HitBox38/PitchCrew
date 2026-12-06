@@ -769,3 +769,153 @@ it('skips seeding a starter routine when its target role is retired', async () =
   await daemon.service.initialize(false);
   expect(daemon.service.routines().some((item) => item.id === starter.id)).toBe(false);
 });
+
+it('runs a paused, scheduled, or finished routine on demand without altering its schedule', async () => {
+  const chat = vi
+    .spyOn(adapters.demo, 'chat')
+    .mockResolvedValue({ reply: 'Fictional manual check complete.' });
+  const { daemon, request } = await setup();
+  const paused = daemon.service.saveRoutine({
+    ...input,
+    name: 'Paused manual routine',
+    intervalMinutes: 60,
+    enabled: false,
+  });
+  const originalNext = paused.nextRunAt;
+
+  const first = await request<{
+    routine: Routine;
+    status: 'started' | 'queued';
+    runId: string | null;
+  }>(`/routines/${paused.id}/run`, 'POST');
+  expect(first.response.status).toBe(200);
+  expect(first.result.status).toBe('started');
+  expect(first.result.runId).toBeTruthy();
+  expect(first.result.routine).toMatchObject({
+    enabled: false,
+    nextRunAt: originalNext,
+    runCount: 1,
+    lastRunId: first.result.runId,
+    error: '',
+  });
+  const snapshot = await finish(request, first.result.runId!);
+  expect(snapshot.runs.find((run) => run.id === first.result.runId)).toMatchObject({
+    routineId: paused.id,
+    status: 'completed',
+  });
+  expect(snapshot.messages).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        from: 'system',
+        content: `Routine run:\n${input.content}`,
+      }),
+      expect.objectContaining({
+        from: 'scout',
+        to: 'user',
+        content: 'Fictional manual check complete.',
+      }),
+    ]),
+  );
+
+  // A completed one-time routine (nextRunAt: null) can still be run on demand anytime.
+  const once = daemon.service.saveRoutine({ ...input, name: 'One-time routine' });
+  await daemon.service.tickRoutines(at('09:00'));
+  await finish(request, stored(daemon, once.id).lastRunId!);
+  expect(stored(daemon, once.id)).toMatchObject({ runCount: 1, nextRunAt: null });
+  const rerun = await request<{ routine: Routine; status: string; runId: string | null }>(
+    `/routines/${once.id}/run`,
+    'POST',
+  );
+  expect(rerun.response.status).toBe(200);
+  expect(rerun.result.status).toBe('started');
+  expect(rerun.result.routine).toMatchObject({ runCount: 2, nextRunAt: null });
+  await finish(request, rerun.result.runId!);
+
+  // Running an enabled routine early keeps its next scheduled occurrence intact.
+  const repeating = daemon.service.saveRoutine({
+    ...input,
+    name: 'Repeating routine',
+    intervalMinutes: 60,
+    enabled: true,
+  });
+  const early = await daemon.service.runRoutine(repeating.id, at('08:30'));
+  expect(early.routine).toMatchObject({
+    enabled: true,
+    nextRunAt: '2030-01-01T09:00:00.000Z',
+    runCount: 1,
+  });
+  await finish(request, early.runId!);
+  await daemon.service.tickRoutines(at('09:00'));
+  await finish(request, stored(daemon, repeating.id).lastRunId!);
+  expect(stored(daemon, repeating.id)).toMatchObject({
+    runCount: 2,
+    nextRunAt: '2030-01-01T10:00:00.000Z',
+  });
+  expect(chat).toHaveBeenCalledTimes(5);
+});
+
+it('queues a job-attached manual run behind busy job work and blocks overlapping or invalid manual runs', async () => {
+  let releaseFirst!: (result: { reply: string }) => void;
+  const chat = vi.spyOn(adapters.demo, 'chat').mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        releaseFirst = resolve;
+      }),
+  );
+  chat.mockResolvedValue({ reply: 'Fictional queued routine reply.' });
+  const { daemon, request } = await setup();
+  const card = daemon.service.createCard({ company: 'Fictional Co', title: 'Engineer' });
+  const thread = daemon.service.createConversation({
+    title: 'Fictional Co chat',
+    participants: ['scout'],
+    cardId: card.id,
+  });
+  await request(`/conversations/${thread.id}/messages`, 'POST', { content: 'Hold the job queue.' });
+  await vi.waitFor(() => expect(releaseFirst).toBeTypeOf('function'));
+
+  const attached = daemon.service.saveRoutine({
+    ...input,
+    name: 'Attached manual routine',
+    cardId: card.id,
+    enabled: false,
+  });
+  const queued = await request<{
+    routine: Routine;
+    status: 'started' | 'queued';
+    runId: string | null;
+    requestId: string | null;
+  }>(`/routines/${attached.id}/run`, 'POST');
+  expect(queued.response.status).toBe(200);
+  expect(queued.result).toMatchObject({ status: 'queued', runId: null });
+  expect(queued.result.requestId).toBeTruthy();
+
+  // Pressing Run again while queued is refused without duplicating requests.
+  const duplicate = await request(`/routines/${attached.id}/run`, 'POST');
+  expect(duplicate.response.status).toBe(400);
+
+  releaseFirst({ reply: 'Done holding.' });
+  await waitForSnapshot(request, (snapshot) =>
+    snapshot.runs.some((run) => run.routineId === attached.id && run.status === 'completed'),
+  );
+
+  // Refuses paused roles, deleted routines, and job-free Submitter routines without stamping routine.error.
+  const submitterRoutine = daemon.service.saveRoutine({
+    ...input,
+    name: 'Job-free submitter',
+    roleId: 'submitter',
+    enabled: false,
+  });
+  const submitterFail = await request(`/routines/${submitterRoutine.id}/run`, 'POST');
+  expect(submitterFail.response.status).toBe(400);
+  expect(stored(daemon, submitterRoutine.id).error).toBe('');
+
+  const role = daemon.service.board.get<Role>('role', 'scout');
+  daemon.service.board.record('role', { ...role, enabled: false }, 'user', 'Paused scout');
+  const pausedRoleFail = await request(`/routines/${attached.id}/run`, 'POST');
+  expect(pausedRoleFail.response.status).toBe(400);
+  daemon.service.board.record('role', role, 'user', 'Resumed scout');
+
+  await request(`/routines/${attached.id}`, 'DELETE');
+  const deletedFail = await request(`/routines/${attached.id}/run`, 'POST');
+  expect(deletedFail.response.status).toBe(400);
+});

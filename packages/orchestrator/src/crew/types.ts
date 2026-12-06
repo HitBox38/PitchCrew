@@ -157,7 +157,7 @@ export interface CrewContext {
     cardId: string | null,
     threadId: ChatMessage['threadId'],
     task?: AgentTask,
-    scheduled?: { routineId: string; scheduledFor: string },
+    scheduled?: { routineId: string; scheduledFor: string; manual?: boolean },
     reasoning?: Role['reasoning'],
     attachments?: ChatMessage['attachments'],
     delivery?: { requestId: string; rootRunId: string },

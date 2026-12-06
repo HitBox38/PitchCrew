@@ -161,6 +161,15 @@ it.each([
   },
 );
 
+it('keeps a manually triggered routine supervised even in Full access', async () => {
+  const { service, turns, bound } = await fixture('full');
+  const saved = service.saveRoutine({ ...routine, enabled: false });
+  await service.runRoutine(saved.id);
+  await expect.poll(() => turns.length).toBe(1);
+  expect(await bound(turns[0])).toBe('supervised');
+  turns[0].complete();
+});
+
 it('keeps messages from external MCP apps and their follow-ups supervised, unlike user messages', async () => {
   const { service, turns, bound, request } = await fixture('full');
   const { request: sent } = (await service.externalCall('send_message', {
