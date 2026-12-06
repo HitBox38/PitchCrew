@@ -4,6 +4,7 @@ import { access, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
+import { findT3Antigravity } from '../antigravity-cli/t3-installation.ts';
 import { cliEnvironment } from '../process/environment.ts';
 import { maintenanceDefinitions } from './catalog.ts';
 import { npmCliEntry } from './npm.ts';
@@ -32,7 +33,7 @@ export const findRuntimeExecutable = async (command: string): Promise<string | n
         /* Continue PATH search. */
       }
     }
-  return null;
+  return command === 'agy' ? findT3Antigravity() : null;
 };
 
 export const resolveRuntimeInstallation = async (

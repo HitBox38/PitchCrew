@@ -23,9 +23,10 @@ export const detectCli = async (
   id: RuntimeId,
   command: string,
   normalizeVersion?: (stdout: string) => string,
+  env?: NodeJS.ProcessEnv,
 ): Promise<RuntimeHealth> => {
   try {
-    const stdout = await version(command);
+    const stdout = await version(command, env);
     if (stdout === undefined)
       return {
         id,
@@ -55,13 +56,13 @@ export const detectCli = async (
  * The version output, or undefined at the deadline. The deadline settles the check and kills the
  * process outright, since a process that ignores SIGTERM would otherwise hold every queue.
  */
-const version = (command: string) =>
+const version = (command: string, env?: NodeJS.ProcessEnv) =>
   new Promise<string | undefined>((done, fail) => {
     const invocation = runtimeCommand(command, ['--version']);
     const child = execFile(
       invocation.file,
       invocation.args,
-      { env: cliEnvironment(), windowsHide: true },
+      { env: cliEnvironment(env), windowsHide: true },
       (error, stdout) => {
         clearTimeout(deadline);
         if (error) fail(error);

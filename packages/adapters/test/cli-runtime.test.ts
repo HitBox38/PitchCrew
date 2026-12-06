@@ -11,6 +11,7 @@ import { assertScopedAgent } from '../src/opencode/index.ts';
 import { cleanup, contextFor, requestFor } from './helpers/runtime.ts';
 
 afterEach(cleanup);
+vi.mock('../src/maintenance/installation.ts', () => ({ findRuntimeExecutable: async () => null }));
 describe.each([
   'antigravity-cli',
   'opencode',
@@ -39,6 +40,9 @@ describe.each([
       runtime,
       command,
       ...(runtime === 'hermes' ? [expect.any(Function)] : []),
+      ...(runtime === 'antigravity-cli'
+        ? [undefined, { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }]
+        : []),
     );
     expect(runCliText).not.toHaveBeenCalled();
     expect(runAcpText).not.toHaveBeenCalled();
@@ -59,6 +63,9 @@ describe.each([
     // Process arguments are visible to other local users; the scoped token stays off argv.
     expect(request.args.some((arg) => arg.includes('fictional-token'))).toBe(false);
     if (runtime === 'antigravity-cli') {
+      expect(vi.mocked(runCliText).mock.lastCall?.[5]).toEqual({
+        AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+      });
       const settingsPath = request.settingsConfig?.path;
       expect(settingsPath?.startsWith(resolve(context.directory))).toBe(true);
       expect(request.args).toEqual([

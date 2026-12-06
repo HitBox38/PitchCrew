@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { asRecord } from '../activity/native-tools.ts';
+import { findRuntimeExecutable } from '../maintenance/installation.ts';
 import { detectCli, runCliText, withChat } from '../process.ts';
 import { modelReasoning } from '../reasoning.ts';
 
 const extendedReasoning = modelReasoning(['low', 'medium', 'high', 'xhigh'], 'medium');
 const standardReasoning = modelReasoning(['low', 'medium', 'high'], 'medium');
+const executable = async () => (await findRuntimeExecutable('agy')) ?? 'agy';
+// Updates belong to the installer. An in-place update would invalidate T3 Code's active release.
+const cliEnv = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 
 /** Session-only settings: allow Pitchcrew MCP tools and deny built-in shell/file/web tools. */
 const sessionSettings = {
@@ -38,7 +42,7 @@ export const antigravityCli = withChat({
     { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', reasoning: standardReasoning },
     { value: 'claude-opus-5-5', label: 'Claude Opus 5.5', reasoning: standardReasoning },
   ],
-  detect: () => detectCli('antigravity-cli', 'agy'),
+  detect: async () => detectCli('antigravity-cli', await executable(), undefined, cliEnv),
   launch: async (context, prompt) => {
     if (context.signal.aborted) throw new Error('Run cancelled.');
     const agentsDir = join(context.directory, '.agents');
@@ -68,7 +72,7 @@ export const antigravityCli = withChat({
     const stdinPayload = `${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`;
     try {
       return await runCliText(
-        'agy',
+        await executable(),
         args,
         context,
         stdinPayload,
@@ -79,7 +83,7 @@ export const antigravityCli = withChat({
             ? result.response
             : null;
         },
-        {},
+        cliEnv,
         (event) => {
           if (event.event !== 'result') return null;
           const result = asRecord(event.result);
