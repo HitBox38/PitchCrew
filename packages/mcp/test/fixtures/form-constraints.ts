@@ -32,7 +32,10 @@ export const formConstraintsHtml = `<!doctype html><title>Fictional constraints<
 
 export const assertFormConstraints = (page: BrowserSnapshot) => {
   const field = (label: string) => {
-    const control = page.controls?.find((entry) => entry.label === label);
+    const control = page.controls?.find(
+      (entry) =>
+        entry.label === label || (entry.options.length === 1 && entry.options[0] === label),
+    );
     assert.ok(control, `Missing inspected control ${label}`);
     return control;
   };
