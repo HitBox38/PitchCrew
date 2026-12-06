@@ -1,4 +1,8 @@
 import { runtimeLabels } from '../lib/labels.ts';
+import {
+  browserApprovalExpiry,
+  browserApprovalExpiryNotice,
+} from '../lib/browser-approval-expiry.ts';
 import { isNotificationMessage } from '@pitchcrew/core/message-notifications';
 import type { Snapshot } from '@pitchcrew/core';
 import { pendingInstructionUpdates } from '../lib/instruction-updates.ts';
@@ -58,12 +62,13 @@ export const collectNotifications = (data: Snapshot): CrewNotification[] => {
   }
   for (const a of data.computerApprovals.filter((a) => a.status === 'pending')) {
     const company = a.cardId ? cardsById.get(a.cardId)?.company : undefined;
+    const run = data.runs?.find((run) => run.id === a.runId);
     notifications.push({
       id: `computer:${a.id}`,
       kind: 'attention',
       context: 'browser_approval',
       title: `${roleName(a.roleId)} asks to use the browser${company ? ` for ${company}` : ''}`,
-      body: a.reason,
+      body: `${browserApprovalExpiryNotice(browserApprovalExpiry(run))} ${a.reason}`,
       target: '/inbox',
       roleId: a.roleId,
       createdAt: a.createdAt,

@@ -2,12 +2,11 @@ import type {
   Approval,
   ChatRequest,
   RemoteMcpRequest,
-  Run,
   Snapshot,
   WorkQueueView,
 } from '@pitchcrew/core';
 import { cardLifecycle } from '@pitchcrew/core/lifecycles';
-import { runtimeTimeLimit } from '@pitchcrew/core/run-limits';
+import { browserApprovalExpiry } from './browser-approval-expiry.ts';
 import { packetNeedsAction } from './inbox.ts';
 import { pendingInstructionUpdates } from './instruction-updates.ts';
 import { jobStep, snapshotStepFacts } from './job-step.ts';
@@ -228,11 +227,6 @@ const laneIn = (index: Index, cardId: string | null, threadId?: string | null) =
 const finishedAt = (index: Index, runId: string | null | undefined) =>
   (runId ? index.runs.get(runId)?.finishedAt : null) || null;
 
-const runEnds = (run: Run | undefined) => {
-  const ends = run?.status === 'running' ? Date.parse(run.startedAt) + runtimeTimeLimit : NaN;
-  return Number.isNaN(ends) ? null : new Date(ends).toISOString();
-};
-
 const browserItems = (index: Index) =>
   index.data.computerApprovals
     // Approved records still executing wait on the agent; automatic ones were never asked.
@@ -250,7 +244,7 @@ const browserItems = (index: Index) =>
           (run && index.queueOfRun.get(run.id)?.id) ??
           (run ? laneIn(index, run.cardId, run.threadId) : null),
         askedAt: approval.createdAt,
-        expiresAt: runEnds(run),
+        expiresAt: browserApprovalExpiry(run),
         holdsSlot: run?.status === 'running',
         blocks: 'run',
         decides: 'in-place',
