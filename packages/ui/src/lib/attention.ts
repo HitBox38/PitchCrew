@@ -5,6 +5,11 @@ import type {
   Snapshot,
   WorkQueueView,
 } from '@pitchcrew/core';
+import {
+  briefHoldReasonList,
+  profileUpdateHoldReason,
+  verifySubmissionHoldReason,
+} from '@pitchcrew/core/hold-reasons';
 import { cardLifecycle } from '@pitchcrew/core/lifecycles';
 import { browserApprovalExpiry } from './browser-approval-expiry.ts';
 import { packetNeedsAction } from './inbox.ts';
@@ -117,6 +122,14 @@ export interface AttentionItem {
   name?: string;
 }
 
+/** Typed Bead Law text-color classes: rose strictly for failed work, ochre for waiting/user decisions. */
+export const attentionToneClass: Readonly<
+  Record<AttentionItem['tone'], 'text-ochre' | 'text-rose'>
+> = Object.freeze({
+  ochre: 'text-ochre',
+  rose: 'text-rose',
+});
+
 /** A lane stopped for recovery that is not still executing (the app-bar chip's held-and-failed rule). */
 export const recoveryQueue = (queue: Pick<WorkQueueView, 'paused' | 'pauseKind' | 'state'>) =>
   queue.paused &&
@@ -150,24 +163,9 @@ export const stoppedDelivery = (
 export const failedFollowUp = (queue: Pick<WorkQueueView, 'tasks'>) =>
   queue.tasks.find((task) => task.status === 'failed');
 
-// Fixed server hold messages that another item already explains, copied verbatim (typographic
-// apostrophes included). A blocked queue is dropped only on an exact match with its explaining
-// item present; if the server wording ever changes, both items show and no hold is hidden.
-const briefHolds = [
-  // packages/board/src/board/application-context.ts:48
-  'Extract or prepare this job’s application brief first.',
-  // packages/board/src/board/application-context.ts:59
-  'Inspect the application form and confirm its requirements, or explicitly choose to check the form yourself.',
-  // packages/board/src/board/application-context.ts:56
-  'Review the latest form inspection in the application brief, then confirm the brief to use its findings.',
-  // packages/board/src/board/application-context.ts:63
-  'Review and confirm this job’s application brief before drafting.',
-];
-// packages/orchestrator/src/crew/queue/requests.ts:127
-const verifyHold = 'Verify the previous submission outcome first.';
-// packages/orchestrator/src/profile-sources/mutation.ts:12
-const profileHold =
-  'Finish the approved profile update on Profile before starting runs or editing notes.';
+const briefHolds = briefHoldReasonList;
+const verifyHold = verifySubmissionHoldReason;
+const profileHold = profileUpdateHoldReason;
 
 /** Queued actions that check the confirmed brief and form before they start. */
 const briefActions = new Set(['draft', 'review', 'deep-review']);

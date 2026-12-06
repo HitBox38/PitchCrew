@@ -1,3 +1,4 @@
+import type { Snapshot } from '@pitchcrew/core';
 import { isListedProfileFilename } from '@pitchcrew/core/profile-filenames';
 import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
@@ -20,6 +21,54 @@ const profileRevision = async (directory: string) => {
     }),
   );
 };
+
+/**
+ * Exhaustive classification of every Snapshot field so adding a new field fails typecheck until
+ * its revision source is explicitly accounted for in `snapshotRevision`.
+ */
+export const snapshotRevisionSources = {
+  cards: 'board',
+  roles: 'board',
+  skills: 'board',
+  skillProposals: 'board',
+  runs: 'board',
+  approvals: 'board',
+  artifactPages: 'board',
+  computerApprovals: 'board',
+  events: 'board',
+  messages: 'board',
+  notificationMessages: 'board',
+  messageHistory: 'board',
+  proposals: 'board',
+  pipelineReviews: 'board',
+  tasks: 'board',
+  delegationRounds: 'board',
+  routines: 'board',
+  userInputs: 'board',
+  conversations: 'board',
+  chatRequests: 'board',
+  memories: 'board',
+  profileProposals: 'board',
+  trackingSignals: 'board',
+  trackingScans: 'board',
+  profile: 'non-board',
+  onboarding: 'non-board',
+  packetRules: 'non-board',
+  instructionUpdates: 'non-board',
+  skillUpdates: 'non-board',
+  profileOrganization: 'non-board',
+  runtimes: 'non-board',
+  runtimeMaintenance: 'non-board',
+  connectors: 'non-board',
+  quality: 'non-board',
+  starterSkillErrors: 'non-board',
+  queue: 'non-board',
+  streamingMessages: 'live',
+  activityRuns: 'live',
+  workspace: 'static',
+  dataDirectory: 'static',
+  demoAvailable: 'static',
+} as const satisfies Record<keyof Snapshot, 'board' | 'non-board' | 'live' | 'static'>;
 
 /**
  * Every snapshot input outside SQLite belongs here. Compare values rather than mutation hooks:

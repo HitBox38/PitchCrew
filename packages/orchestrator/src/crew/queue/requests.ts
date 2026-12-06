@@ -12,6 +12,7 @@ import {
   cardLifecycle,
   isRetiredRuntime,
   retiredRuntimeMessage,
+  verifySubmissionHoldReason,
   workflowSeat,
   type Card,
   type ChatRequest,
@@ -169,7 +170,7 @@ export const requestProblem = async (
       )
         return 'The packet changed. Review and approve the current application.';
       if (card.submissionAttempts?.some((attempt) => attempt.status === 'uncertain'))
-        return 'Verify the previous submission outcome first.';
+        return verifySubmissionHoldReason;
       const role = context.board.get<Role>('role', request.deliveries[0]!.roleId);
       if (
         !role.capabilities?.computerUse ||

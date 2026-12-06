@@ -1,5 +1,6 @@
 import {
   approvalLifecycle,
+  briefHoldReasons,
   computerApprovalLifecycle,
   extractedJobSchema,
   missingPersonalAnswers,
@@ -46,22 +47,17 @@ export const assertExtractedContext = (card: Card): ApplicationContext => {
       form: context.form,
     }) !== context.revision
   )
-    throw new Error('Extract or prepare this job’s application brief first.');
+    throw new Error(briefHoldReasons.extractFirst);
   return context;
 };
 export const assertConfirmedContext = (card: Card): ApplicationContext => {
   const context = assertExtractedContext(card);
   if (!applicationFormIsCurrent(card)) {
-    if (latestInspectedFormAssessment(card))
-      throw new Error(
-        'Review the latest form inspection in the application brief, then confirm the brief to use its findings.',
-      );
-    throw new Error(
-      'Inspect the application form and confirm its requirements, or explicitly choose to check the form yourself.',
-    );
+    if (latestInspectedFormAssessment(card)) throw new Error(briefHoldReasons.reviewFormInspection);
+    throw new Error(briefHoldReasons.inspectForm);
   }
   if (!context.confirmedAt || context.confirmedRevision !== context.revision)
-    throw new Error('Review and confirm this job’s application brief before drafting.');
+    throw new Error(briefHoldReasons.confirmBrief);
   return context;
 };
 export const assertReviewedContext = (card: Card) => {

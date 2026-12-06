@@ -10,6 +10,7 @@ export type {
 export * from './detectors.ts';
 export * from './work-queue.ts';
 export * from './lifecycles.ts';
+export * from './hold-reasons.ts';
 export * from './skill-updates.ts';
 export * from './application-context.ts';
 export * from './application-form.ts';
