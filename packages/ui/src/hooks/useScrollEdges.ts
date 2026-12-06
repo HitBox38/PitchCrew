@@ -25,6 +25,7 @@ export const scrollBoxes = (
 export const useScrollEdges = <T extends HTMLElement>() => {
   const [element, setElement] = useState<T | null>(null);
   const [edges, setEdges] = useState({ above: false, below: false });
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- Cleanup cancels the frame, disconnects both observers, and removes the scroll listener.
   useEffect(() => {
     if (!element) return;
     const measure = () => {

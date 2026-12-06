@@ -41,6 +41,7 @@ export const useOpenNoteRequest = (openNote: (name: string, find: string) => voi
   useEffect(() => {
     if (!open) return;
     useNoteRequests.setState({ open: null });
+    // react-doctor-disable-next-line react-doctor/no-pass-data-to-parent -- Consumes a one-shot cross-route open-note request from the store.
     openNote(open.name, open.find);
   }, [open, openNote]);
 };

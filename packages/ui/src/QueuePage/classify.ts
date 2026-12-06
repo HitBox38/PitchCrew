@@ -45,6 +45,7 @@ export const classifyQueues = (data: Snapshot): QueueSections => {
   const items = attentionItems(data);
   const line = readyLine(data, items);
   const lineById = new Map(line.map((entry) => [entry.queue.id, entry]));
+  const cardsById = new Map(data.cards.map((card) => [card.id, card]));
 
   const working: QueueWorkingEntry[] = [];
   const needsYou: QueueNeedsEntry[] = [];
@@ -145,7 +146,7 @@ export const classifyQueues = (data: Snapshot): QueueSections => {
         upNext.push({ queue, place: 'checking' });
         continue;
       }
-      const card = queue.cardId ? data.cards.find((c) => c.id === queue.cardId) : undefined;
+      const card = queue.cardId ? cardsById.get(queue.cardId) : undefined;
       const canShortlist = Boolean(
         card?.state === 'lead' && queue.requests[0]?.boardAction === 'draft',
       );

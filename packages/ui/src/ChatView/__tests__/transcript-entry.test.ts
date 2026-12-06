@@ -62,7 +62,7 @@ const props = (overrides: Partial<TranscriptEntryProps> = {}): TranscriptEntryPr
 it('skips an entry whose message, request and snapshot parts are unchanged', () => {
   const base = props();
   // A stream update with an unrelated change: the shared data keeps everything else.
-  const next = shareEqual(data, { ...JSON.parse(JSON.stringify(data)), runs: [] }) as Snapshot;
+  const next = shareEqual(data, { ...structuredClone(data), runs: [] }) as Snapshot;
   expect(sameEntry(base, { ...base, data: next, name: (id) => id })).toBe(true);
   expect(sameEntry(base, { ...base, streamingIds: new Set(['m1']) })).toBe(false);
   const request = { ...data, chatRequests: [{ id: 'q1', messageId: 'm1', deliveries: [{}] }] };

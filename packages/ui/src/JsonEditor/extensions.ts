@@ -1,4 +1,6 @@
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { EditorState, Prec, StateEffect } from '@codemirror/state';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import {
   EditorView,
   drawSelection,

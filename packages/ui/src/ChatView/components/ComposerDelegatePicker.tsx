@@ -26,6 +26,7 @@ export const ComposerDelegatePicker = ({
 }) => {
   const first = useRef<HTMLButtonElement>(null);
   const [chosen, setChosen] = useState<string[]>([]);
+  const chosenSet = new Set(chosen);
   const leadId = conversation?.leadId ?? participants[0] ?? '';
   const limit = delegationRoundLimits.delegates;
   const agents = delegateCandidates(data, leadId);
@@ -46,7 +47,7 @@ export const ComposerDelegatePicker = ({
       <fieldset className="chat-participant-picker chat-delegate-picker">
         <legend className="sr-only">Delegates</legend>
         {agents.map((role) => {
-          const checked = chosen.includes(role.id);
+          const checked = chosenSet.has(role.id);
           return (
             <label key={role.id} className="chat-participant-choice checkbox-label">
               <Checkbox

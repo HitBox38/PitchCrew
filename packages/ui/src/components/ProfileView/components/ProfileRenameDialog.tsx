@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -8,12 +8,10 @@ import {
   DialogDescription,
 } from '@pitchcrew/design-system/dialog';
 import { Button } from '@pitchcrew/design-system/button';
+import { stripSuffix } from '../helpers.ts';
 import { ProfileNameField } from './ProfileNameField.tsx';
 
-/**
- * One name field: a folder's name, or a note's filename without its `.md` (shown beside the
- * field and added on submit, so typing "work.md" or "work" both give work.md).
- */
+/** Renames a folder or note (showing a fixed `.md` suffix beside the field). */
 export const ProfileRenameDialog = ({
   title,
   description,
@@ -38,23 +36,26 @@ export const ProfileRenameDialog = ({
   close: () => void;
   submit: (name: string) => Promise<unknown> | void;
 }) => {
-  const strip = (value: string) =>
-    suffix && value.toLowerCase().endsWith(suffix) ? value.slice(0, -suffix.length) : value;
-  const [name, setName] = useState(strip(current));
+  const inputId = useId();
+  const [name, setName] = useState(() => stripSuffix(current, suffix));
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async (event: FormEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    const next = `${strip(name.trim())}${suffix}`;
+    const next = `${stripSuffix(name.trim(), suffix)}${suffix}`;
     if (next === current) return close();
     const issue = check(next);
     setProblem(issue);
     if (issue) return;
     setBusy(true);
-    await submit(next);
-    setBusy(false);
+    try {
+      await submit(next);
+    } finally {
+      setBusy(false);
+    }
   };
+  const hintText = hint?.(name);
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="modal profile-small-dialog">
@@ -63,13 +64,19 @@ export const ProfileRenameDialog = ({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form className="ui-field-group" onSubmit={(event) => void save(event)}>
-          <label className="profile-dialog-field">
+          <label className="profile-dialog-field" htmlFor={inputId}>
             {label}
-            <ProfileNameField value={name} onChange={setName} suffix={suffix} invalid={!!problem} />
+            <ProfileNameField
+              id={inputId}
+              value={name}
+              onChange={setName}
+              suffix={suffix}
+              invalid={!!problem}
+            />
           </label>
-          {hint?.(name) ? (
+          {hintText ? (
             <p className="profile-dialog-note">
-              Saved as <code>{hint(name)}</code>
+              Saved as <code>{hintText}</code>
             </p>
           ) : null}
           {problem ? (
@@ -81,7 +88,7 @@ export const ProfileRenameDialog = ({
             <Button variant="outline" disabled={busy} onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || !strip(name.trim())}>
+            <Button type="submit" disabled={busy || !stripSuffix(name.trim(), suffix)}>
               {busy ? 'Saving…' : submitLabel}
             </Button>
           </DialogFooter>

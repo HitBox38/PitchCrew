@@ -1,9 +1,8 @@
 import { CircleAlert, FileWarning, Info, Lock } from 'lucide-react';
 import type { FileViewerModel } from '../hooks/useFileViewer.ts';
+import { downloadNoticeId } from '../types.ts';
 import { ViewerFindings } from './ViewerFindings.tsx';
 import { wordLayoutNotice } from '@/lib/document-findings.ts';
-
-export const downloadNoticeId = (model: Pick<FileViewerModel, 'id'>) => `${model.id}-download`;
 
 /**
  * What the reader should know about this file, under the document: why Download is locked, Word

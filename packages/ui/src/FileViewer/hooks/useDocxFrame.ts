@@ -62,14 +62,10 @@ export const useDocxFrame = (
       target.removeEventListener('load', resize);
     };
   }, [settings.zoom, settings.fit, revision, onScale]);
-  const loaded = () => {
+  useEffect(() => {
     const doc = frame.current?.contentDocument;
-    if (!doc) return;
-    const style = doc.createElement('style');
-    style.textContent =
-      '::highlight(file-matches){background:#f5d87b;color:#222}::highlight(file-active-match){background:#e99638;color:#111}';
-    doc.head.append(style);
-    doc.addEventListener('keydown', (event) => {
+    if (!revision || !doc) return;
+    const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         handlers.current.onFind();
@@ -82,19 +78,29 @@ export const useDocxFrame = (
         event.preventDefault();
         handlers.current.onZoom(event.key === '0' ? 0 : event.key === '-' ? -1 : 1);
       }
-    });
+    };
     // Pinch and Ctrl+wheel inside the frame zoom the preview, adding deltas up to a preset step.
     const pinch = createPinch();
-    doc.addEventListener(
-      'wheel',
-      (event) => {
-        if (!event.ctrlKey) return;
-        event.preventDefault();
-        const direction = pinch(event);
-        if (direction) handlers.current.onZoom(direction, { x: event.clientX, y: event.clientY });
-      },
-      { passive: false },
-    );
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const direction = pinch(event);
+      if (direction) handlers.current.onZoom(direction, { x: event.clientX, y: event.clientY });
+    };
+    doc.addEventListener('keydown', onKeyDown);
+    doc.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      doc.removeEventListener('keydown', onKeyDown);
+      doc.removeEventListener('wheel', onWheel);
+    };
+  }, [revision]);
+  const loaded = () => {
+    const doc = frame.current?.contentDocument;
+    if (!doc) return;
+    const style = doc.createElement('style');
+    style.textContent =
+      '::highlight(file-matches){background:#f5d87b;color:#222}::highlight(file-active-match){background:#e99638;color:#111}';
+    doc.head.append(style);
     onRoot(doc.body);
     setRevision((current) => current + 1);
   };

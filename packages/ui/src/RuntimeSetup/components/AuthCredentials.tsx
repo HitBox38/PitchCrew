@@ -25,9 +25,11 @@ export const AuthCredentials = ({
           flowId,
           interactionId: interaction.id,
           response: { type: 'credentials', values },
-        }).then((ok) => {
-          if (ok) setValues({});
-        });
+        })
+          .then((ok) => {
+            if (ok) setValues({});
+          })
+          .catch(() => {});
       }}
     >
       {interaction.fields.map((field) => (

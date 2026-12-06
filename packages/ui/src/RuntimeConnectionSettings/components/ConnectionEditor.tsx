@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
 import type { RuntimeId } from '@pitchcrew/core';
 import { Button } from '@pitchcrew/design-system/button';
+import { useDirtyNotification } from '@/hooks/useDirtyNotification.ts';
 import { useRuntimeConnection } from '../hooks/useRuntimeConnection.ts';
 import { ConnectionFields } from './ConnectionFields.tsx';
 import { ConnectionActions } from './ConnectionActions.tsx';
@@ -27,19 +28,8 @@ export const ConnectionEditor = ({
     if (recovery && !previousRecovery.current) void reload();
     previousRecovery.current = recovery;
   }, [recovery]);
-  useEffect(() => {
-    onDirtyChange(model.dirty);
-  }, [model.dirty, onDirtyChange]);
-  useEffect(() => {
-    onWorkingChange(model.working);
-  }, [model.working, onWorkingChange]);
-  useEffect(
-    () => () => {
-      onDirtyChange(false);
-      onWorkingChange(false);
-    },
-    [onDirtyChange, onWorkingChange],
-  );
+  useDirtyNotification(model.dirty, onDirtyChange);
+  useDirtyNotification(model.working, onWorkingChange);
   const working = blocked || model.working;
   if (model.state?.readError)
     return (

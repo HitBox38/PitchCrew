@@ -26,7 +26,8 @@ export const ChatParticipants = ({
   const approvals = data.computerApprovals.filter(
     (approval) => approval.status === 'pending' && running.some((run) => run.id === approval.runId),
   );
-  const held = running.filter((run) => heldRuns.includes(run.id));
+  const heldRunSet = new Set(heldRuns);
+  const held = running.filter((run) => heldRunSet.has(run.id));
   const states = participantStates(participants, running, [...questions, ...approvals, ...held]);
   const name = (id: string) => data.roles.find((role) => role.id === id)?.name ?? id;
   const extra = states.length - shown;

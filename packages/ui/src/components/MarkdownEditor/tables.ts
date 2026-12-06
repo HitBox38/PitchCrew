@@ -1,5 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { StateField, type EditorState, type Range } from '@codemirror/state';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import type { SyntaxNodeRef } from '@lezer/common';
 import { showSyntax } from './decorations.ts';

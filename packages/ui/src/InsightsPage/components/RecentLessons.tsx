@@ -10,7 +10,7 @@ const preview = 6;
 /** Lessons by outcome; the first six show, Show all reveals the complete list. */
 export const RecentLessons = ({ lessons }: { lessons: Record<Outcome, InsightLesson[]> }) => {
   const [outcome, setOutcome] = useState<Outcome>(
-    outcomes.find((item) => lessons[item].length) ?? 'positive',
+    () => outcomes.find((item) => lessons[item].length) ?? 'positive',
   );
   const [expanded, setExpanded] = useState(false);
   const list = lessons[outcome];

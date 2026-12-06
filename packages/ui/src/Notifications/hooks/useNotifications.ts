@@ -21,6 +21,14 @@ import {
   subscribeQuestionToastVisibility,
 } from '@/UserQuestions/toast-visibility.ts';
 
+const safeDecodePathname = (value: string) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
 /** Toasts and sounds for new notices; mounted once by the notification center. */
 export const useNotifications = () => {
   useLinkFeedback();
@@ -60,7 +68,7 @@ export const useNotifications = () => {
   }, [sound]);
   useEffect(() => {
     if (!data) return;
-    const pathname = decodeURIComponent(window.location.pathname);
+    const pathname = safeDecodePathname(window.location.pathname);
     const visible = document.visibilityState === 'visible';
     // Read after layout publication, not a render-time snapshot that may precede a new dock.
     const questionToasts = getVisibleQuestionToasts();

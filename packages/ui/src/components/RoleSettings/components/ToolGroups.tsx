@@ -12,12 +12,14 @@ import { ToolRow } from './ToolRow.tsx';
 
 type Capabilities = typeof capabilityDefaults;
 
+const emptyOpen: string[] = [];
+
 /** Tool groups as independent disclosures, each summarising how many of its tools are on. */
 export const ToolGroups = ({
   capabilities,
   data,
   onChange,
-  defaultOpen = [],
+  defaultOpen = emptyOpen,
 }: {
   capabilities: Capabilities;
   data: Pick<Snapshot, 'connectors'>;

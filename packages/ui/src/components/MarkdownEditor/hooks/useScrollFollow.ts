@@ -34,6 +34,7 @@ export const useScrollFollow = (options: {
   useLayoutEffect(() => {
     report.current = onView;
   });
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- Cleanup removes every scroll and touch listener added in the loop.
   useEffect(() => {
     const source = write.current;
     const target = rendered.current;

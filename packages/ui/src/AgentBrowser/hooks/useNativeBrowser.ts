@@ -57,6 +57,7 @@ export const useNativeBrowser = (
       }));
     });
   }, [active, enabled, nativeId, owner]);
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- Cleanup aborts polling, clears the timer, and prevents rescheduling after disposal.
   useEffect(() => {
     if (!active || !enabled || !nativeId) return;
     const controller = new AbortController();

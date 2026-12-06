@@ -67,12 +67,16 @@ export const useReadingPosition = (
   const writeSpot = useRef<Spot | null>(null);
   // Each note's Preview place, kept while the reader scrolls Preview.
   const places = useRef(new Map<string, Spot>());
-  const shown = useRef(identity(documentKey));
+  const shown = useRef<string | undefined>(undefined);
   // Each placement belongs to one note and mode; scrolls it causes are not the reader's.
   const generation = useRef(0);
   const restoring = useRef(false);
   useLayoutEffect(() => {
     const note = identity(documentKey);
+    if (shown.current === undefined) {
+      shown.current = note;
+      return;
+    }
     if (note === shown.current) return;
     shown.current = note;
     const current = ++generation.current;
@@ -126,7 +130,7 @@ export const useReadingPosition = (
       if (restoring.current) return;
       const place = previewSpot(preview, reading.current.view);
       reading.current.previewSpot = place;
-      if (place) places.current.set(shown.current, place);
+      if (place && shown.current !== undefined) places.current.set(shown.current, place);
     };
     restoring.current = true;
     if (mode === 'preview') preview.addEventListener('scroll', listen, { passive: true });

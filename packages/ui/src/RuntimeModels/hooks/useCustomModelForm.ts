@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { type ManagedRuntimeModel, type ReasoningLevel, type RuntimeModel } from '@pitchcrew/core';
 import { customModelProblem } from '@pitchcrew/core/runtime-model-preferences';
+import { useDirtyNotification } from '@/hooks/useDirtyNotification.ts';
 import type { CustomRuntimeModel } from '../types.ts';
 
 export const useCustomModelForm = (
@@ -29,10 +30,7 @@ export const useCustomModelForm = (
   useEffect(() => {
     field.current?.focus();
   }, []);
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-    return () => onDirtyChange?.(false);
-  }, [dirty, onDirtyChange]);
+  useDirtyNotification(dirty, onDirtyChange);
   const validate = (): CustomRuntimeModel | null => {
     const problem = customModelProblem(entry);
     if (problem) {

@@ -1,29 +1,33 @@
 import { AccordionSection } from '@pitchcrew/design-system/accordion';
 import { RefreshCw } from 'lucide-react';
+import type { Card } from '@pitchcrew/core';
 import type { CardDetailsModel } from '../types.ts';
-import { jobRole, launchBlocker } from '../helpers.ts';
+import { packetFitState } from '../packet-fit.ts';
 import { keyedItems } from '@/lib/list-keys.ts';
-import { runtimeLabels } from '@/lib/labels.ts';
 import { PendingButton } from './PendingButton.tsx';
 
+const PacketFitDetails = ({ rated }: { rated: NonNullable<Card['packetFit']> }) => (
+  <>
+    <ul className="feedback">
+      {keyedItems(rated.reasons, (reason) => reason).map(({ item, key }) => (
+        <li key={key}>{item}</li>
+      ))}
+    </ul>
+    {rated.fitReasons.length ? (
+      <AccordionSection heading="Candidate fit reassessment">
+        <ul className="feedback">
+          {keyedItems(rated.fitReasons, (reason) => reason).map(({ item, key }) => (
+            <li key={key}>{item}</li>
+          ))}
+        </ul>
+      </AccordionSection>
+    ) : null}
+  </>
+);
+
 export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
-  const { card, data, busy, brief } = model;
-  const role = jobRole(data, 'scout');
-  const queued = (data.queue?.queues ?? [])
-    .filter((queue) => queue.cardId === card.id)
-    .flatMap((queue) => queue.requests)
-    .some((request) => request.boardAction === 'reevaluate');
-  // A job write rereads the brief, so a missing read is loading (or failed), not unprepared.
-  const blocker = !card.packet
-    ? 'Draft a packet to rate its match to this job.'
-    : !brief.current
-      ? brief.failed
-        ? 'Retry the brief to reevaluate.'
-        : 'Loading the brief…'
-      : !brief.current.context ||
-          brief.current.context.sourceRevision !== brief.current.sourceRevision
-        ? 'Prepare the current job brief before reevaluating.'
-        : launchBlocker(data, role?.id);
+  const { card } = model;
+  const { roleId, queued, disabled, meta } = packetFitState(model);
   const rated = card.packetFit;
   return (
     <section className="detail-packet-fit" aria-label="Packet match to job">
@@ -37,34 +41,17 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
           </span>
         ) : null}
       </h3>
-      {rated ? (
-        <>
-          <ul className="feedback">
-            {keyedItems(rated.reasons, (reason) => reason).map(({ item, key }) => (
-              <li key={key}>{item}</li>
-            ))}
-          </ul>
-          {rated.fitReasons.length ? (
-            <AccordionSection heading="Candidate fit reassessment">
-              <ul className="feedback">
-                {keyedItems(rated.fitReasons, (reason) => reason).map(({ item, key }) => (
-                  <li key={key}>{item}</li>
-                ))}
-              </ul>
-            </AccordionSection>
-          ) : null}
-        </>
-      ) : null}
+      {rated ? <PacketFitDetails rated={rated} /> : null}
       <div className="detail-inline-actions">
         <PendingButton
           variant="ghost"
           size="sm"
-          disabled={busy || brief.editing || queued || !!blocker}
+          disabled={disabled}
           icon={<RefreshCw size={14} />}
           perform={() =>
             model.act(
               '/queue/actions',
-              { cardId: card.id, roleId: role?.id, action: 'reevaluate' },
+              { cardId: card.id, roleId, action: 'reevaluate' },
               'Packet reevaluation queued',
             )
           }
@@ -72,14 +59,7 @@ export const PacketFit = ({ model }: { model: CardDetailsModel }) => {
           {queued ? 'Reevaluation queued' : 'Reevaluate with packet'}
         </PendingButton>
       </div>
-      <p className="detail-run-meta">
-        {blocker ||
-          (brief.editing
-            ? 'Save your brief changes before reevaluating.'
-            : role
-              ? `${role.name} · ${runtimeLabels[role.runtime]}${role.runtime === 'demo' ? ' · No AI calls' : ' · Your account'}`
-              : '')}
-      </p>
+      <p className="detail-run-meta">{meta}</p>
     </section>
   );
 };

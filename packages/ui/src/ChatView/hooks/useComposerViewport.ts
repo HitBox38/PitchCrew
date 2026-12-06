@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from 'react';
 
 /** A new dispatch row must not leave Send below the fold while the user is editing. */
 export const useComposerViewport = (reference: RefObject<HTMLElement | null>, thread: string) => {
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- Cleanup disconnects both observers, cancels the frame, and removes every listener.
   useEffect(() => {
     const composer = reference.current;
     const panel = composer?.closest<HTMLElement>('.chat-panel');

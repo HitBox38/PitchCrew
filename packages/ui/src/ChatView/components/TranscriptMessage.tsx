@@ -1,16 +1,15 @@
 import { TranscriptMessageContent } from './TranscriptMessageContent.tsx';
+import { TranscriptMessageMeta } from './TranscriptMessageMeta.tsx';
 import { MemoryUsed } from './MemoryUsed.tsx';
 import { AnimatedMessage } from '@/ChatView/constants.ts';
 import type { MessageTranscriptProps } from '@/ChatView/types.ts';
 import type { ChatMessage } from '@pitchcrew/core';
-import { RoleAvatar } from '@/components/RoleAvatar/index.tsx';
 import { Button } from '@pitchcrew/design-system/button';
-import { ArrowRight, BriefcaseBusiness, LoaderCircle } from 'lucide-react';
+import { BriefcaseBusiness, LoaderCircle } from 'lucide-react';
 import { ReplyActions } from './ReplyActions.tsx';
-import { MessageTimestamp } from './MessageTimestamp.tsx';
 import { useSendFlightLanding } from '../hooks/useSendFlightLanding.ts';
 import { pendingSendId, transcriptKey } from '../send-flight.ts';
-import { cancelledUnsent } from '../transcript-entry.ts';
+import { transcriptMessagePresentation } from '../transcript-entry.ts';
 
 export const TranscriptMessage = ({
   message,
@@ -31,54 +30,47 @@ export const TranscriptMessage = ({
   /** New since the page opened; saved history never replays an entrance. */
   entering?: boolean;
 }) => {
-  const job = data.cards.find((card) => card.id === message.cardId);
-  const sameJob = data.conversations?.some((item) => item.id === thread && item.cardId === job?.id);
-  const streaming = streamingIds.has(message.id);
+  const pendingFlight = !!pendingSendId(transcriptKey(message.id));
+  const view = transcriptMessagePresentation({
+    message,
+    data,
+    streamingIds,
+    reduced,
+    thread,
+    continued,
+    entering,
+    pendingFlight,
+  });
+  const { job } = view;
   useSendFlightLanding(thread, message.id);
   return (
     <AnimatedMessage
       // A pending copy's entrance is the bubble flying in from the composer.
-      initial={
-        entering && !pendingSendId(transcriptKey(message.id))
-          ? { opacity: 0, y: reduced ? 0 : 8 }
-          : false
-      }
+      initial={view.initial}
       animate={{ opacity: 1, y: 0 }}
-      from={message.from === 'user' ? 'user' : 'assistant'}
-      className={`chat-message ${message.from === 'system' ? 'chat-system' : ''}`}
-      data-continued={continued ? '' : undefined}
+      from={view.from}
+      className={`chat-message ${view.isSystem ? 'chat-system' : ''}`}
+      data-continued={view.dataContinued}
       data-chat-message-id={message.id}
     >
-      <div
-        className={`chat-message-meta flex items-center gap-2 text-detail text-muted-foreground${continued ? ' sr-only' : ''}`}
-      >
-        {message.from !== 'user' && message.from !== 'system' ? (
-          <RoleAvatar agentRole={message.from} size="small" />
-        ) : null}
-        <strong>{name(message.from)}</strong>
-        {thread === 'crew' && message.to !== 'crew' ? (
-          <span className="chat-route inline-flex items-center gap-1.25 text-detail text-muted-foreground">
-            <ArrowRight size={12} /> {name(message.to)}
-          </span>
-        ) : null}
-        {message.from === 'user' || message.from === 'system' ? (
-          <MessageTimestamp createdAt={message.createdAt} timestamp={timestamp} />
-        ) : null}
-      </div>
+      <TranscriptMessageMeta
+        message={message}
+        name={name}
+        thread={thread}
+        continued={continued}
+        timestamp={timestamp}
+        fromAgent={view.fromAgent}
+      />
       <TranscriptMessageContent
         message={message}
         data={data}
-        streaming={streaming}
+        streaming={view.streaming}
         answerQuestion={answerQuestion}
       />
       <MemoryUsed message={message} data={data} />
-      {cancelledUnsent(data, message) ? (
-        <span className="chat-message-delivery">Not sent · cancelled</span>
-      ) : null}
-      {message.from !== 'user' && message.from !== 'system' && !message.userInput && !streaming ? (
-        <ReplyActions message={message} />
-      ) : null}
-      {streaming ? (
+      {view.unsent ? <span className="chat-message-delivery">Not sent · cancelled</span> : null}
+      {view.showReplyActions ? <ReplyActions message={message} /> : null}
+      {view.streaming ? (
         <span className="chat-stream-status ml-7.5 flex items-center gap-1.5 text-detail text-muted-foreground">
           <LoaderCircle size={12} className="spin" /> Replying…
         </span>
@@ -87,7 +79,7 @@ export const TranscriptMessage = ({
         <Button
           variant="ghost"
           className="chat-job-link"
-          data-same-job={sameJob ? '' : undefined}
+          data-same-job={view.sameJob}
           onClick={() => onOpenCard(job.id)}
         >
           <BriefcaseBusiness size={12} /> {job.company} · {job.title}

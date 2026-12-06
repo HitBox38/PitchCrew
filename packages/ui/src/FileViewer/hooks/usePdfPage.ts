@@ -52,6 +52,7 @@ export const usePdfPage = ({
   /** pdf.js scale for canvas and text layer: the zoom in CSS pixels per PDF point. */
   const pixels = scale * pdfToCss;
   useEffect(() => {
+    // react-doctor-disable-next-line react-doctor/no-pass-data-to-parent, react-doctor/no-pass-live-state-to-parent -- Publishes this page's computed fit scale for the viewer zoom menu.
     if (base !== null) onBase(number, base);
   }, [base, number, onBase]);
   const element = useRef<HTMLDivElement>(null);

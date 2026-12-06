@@ -1,13 +1,18 @@
-import { cardLifecycle } from '@pitchcrew/core/lifecycles';
 import { useJobWork } from '@/components/JobWorkStatus/hooks/useJobWork.ts';
 import { useNavigate } from '@tanstack/react-router';
 import type { ApplicationSection, CardDetailsContentProps, JobSection } from '../types.ts';
-import { applicationRows, jobAgents, jobRole, latestJobFailure } from '../helpers.ts';
+import { jobAgents, latestJobFailure } from '../helpers.ts';
+import {
+  addApplicationSection,
+  cardEditBlocker,
+  cardRunRoleId,
+  defaultApplicationSections,
+  dispatchCardAction,
+} from '../details-state.ts';
 import type { Card, Packet } from '@pitchcrew/core';
-import { workflowSeat } from '@pitchcrew/core/states';
 import { useState } from 'react';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges.ts';
-import { packetExported, postSubmissionStates } from '@/lib/job-step.ts';
+import { packetExported } from '@/lib/job-step.ts';
 import { useApplicationBrief } from '@/ApplicationBriefReview/hooks/useApplicationBrief.ts';
 import { useExportChoices } from './useExportChoices.ts';
 
@@ -22,7 +27,8 @@ export const useCardDetails = (props: CardDetailsContentProps) => {
   const [editingCard, setEditingCard] = useState<Card | null>(null);
   // Comparing the brief with the original posting widens the sheet while Application is open.
   const [comparing, setComparing] = useState(false);
-  const guard = useUnsavedChanges(briefDirty || activityDirty);
+  const dirty = briefDirty || activityDirty;
+  const guard = useUnsavedChanges(dirty);
   const [document, setDocument] = useState<keyof Omit<Packet, 'claims'>>('resume');
   // Untouched (null), Application opens on the current step and follows it as the job moves.
   const [sections, setSections] = useState<ApplicationSection[] | null>(
@@ -34,57 +40,27 @@ export const useCardDetails = (props: CardDetailsContentProps) => {
   const run = agents.find(({ run }) => run.status === 'running')?.run;
   // Only work the daemon confirmed blocks the job; a pending request disables just its own control.
   const busy = Boolean(run) || Boolean(card.owner) || work.preparing;
+  const leaveTo = (navigateTo: () => unknown) =>
+    guard.requestLeave(() => {
+      props.onClose();
+      void navigateTo();
+    });
   const brief = useApplicationBrief({
     card,
     roles: data.roles,
     busy,
     onDirtyChange: setBriefDirty,
     onInspection: (threadId) =>
-      guard.requestLeave(() => {
-        props.onClose();
-        void navigate({ to: '/chat/$thread', params: { thread: threadId } });
-      }),
+      leaveTo(() => navigate({ to: '/chat/$thread', params: { thread: threadId } })),
   });
-  const act = (path: string, body?: unknown, success?: string) => {
-    if (path === `/cards/${card.id}/run`) {
-      const roleId = (body as { roleId: string }).roleId;
-      const seat = workflowSeat(data.roles.find((r) => r.id === roleId)!);
-      return action(
-        '/queue/actions',
-        'POST',
-        {
-          cardId: card.id,
-          roleId,
-          action: seat === 'scout' ? 'fit' : seat === 'writer' ? 'draft' : 'review',
-        },
-        'Crew action queued',
-      ).catch(() => {});
-    }
-    return action(path, 'POST', body, success).catch(() => {});
-  };
   const exported = packetExported(card, data.approvals);
-  const current = postSubmissionStates.has(card.state)
-    ? undefined
-    : applicationRows(card, brief.confirmed, exported).find((row) => !row.done)?.id;
-  // While revising, Reviews (what Reviewer asked for) opens beside the documents to change.
-  const revising = card.state === 'changes_requested' && Boolean(card.packet);
-  const openSections =
-    sections ?? (current ? (revising ? [current, 'reviews' as const] : [current]) : []);
+  const openSections = sections ?? defaultApplicationSections(card, brief.confirmed, exported);
   const openApplication = (section: ApplicationSection) => {
     setTab('application');
-    setSections((list) => {
-      const open = list ?? openSections;
-      return open.includes(section) ? open : [...open, section];
-    });
+    setSections((list) => addApplicationSection(list, openSections, section));
     setFocusSection(section);
   };
-  const seat =
-    card.state === 'lead'
-      ? 'scout'
-      : cardLifecycle.is('draftable', card.state)
-        ? 'writer'
-        : 'reviewer';
-  const runRole = seat === 'writer' ? brief.roleId : jobRole(data, seat)?.id;
+  const setEditing = (open: boolean) => setEditingCard(open ? card : null);
   return {
     ...props,
     work,
@@ -105,34 +81,19 @@ export const useCardDetails = (props: CardDetailsContentProps) => {
     run,
     busy,
     editingCard,
-    setEditing: (open: boolean) => setEditingCard(open ? card : null),
+    setEditing,
     comparing: comparing && tab === 'application',
     setComparing,
-    editBlocker: busy
-      ? 'Finish active job work before editing.'
-      : !props.sourceCurrent
-        ? 'Wait for the current posting before editing.'
-        : card.submissionAttempts?.some((attempt) => attempt.status === 'uncertain')
-          ? 'Resolve the uncertain submission before editing.'
-          : briefDirty || activityDirty
-            ? 'Save or discard your other job edits first.'
-            : '',
-    act,
+    editBlocker: cardEditBlocker(card, { busy, sourceCurrent: props.sourceCurrent, dirty }),
+    act: (path: string, body?: unknown, success?: string) =>
+      dispatchCardAction(card.id, data.roles, action, path, body, success),
     exported,
-    runRole,
+    runRole: cardRunRoleId(card, data, brief.roleId),
     failed: latestJobFailure(card.id, data.runs),
     onClose: () => guard.requestLeave(props.onClose),
     openPacket: () => guard.requestLeave(props.onPacket),
-    openQueue: () =>
-      guard.requestLeave(() => {
-        props.onClose();
-        void navigate({ to: '/queue' });
-      }),
-    openWriting: () =>
-      guard.requestLeave(() => {
-        props.onClose();
-        void navigate({ to: '/settings', search: { section: 'writing' } });
-      }),
+    openQueue: () => leaveTo(() => navigate({ to: '/queue' })),
+    openWriting: () => leaveTo(() => navigate({ to: '/settings', search: { section: 'writing' } })),
     openChat: (thread: string, runId: string) =>
       guard.requestLeave(() => props.onChat(thread, runId)),
   };

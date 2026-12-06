@@ -1,4 +1,5 @@
 import { isolateHistory } from '@codemirror/commands';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { Transaction } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { editorText } from './line-endings.ts';

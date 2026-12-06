@@ -198,7 +198,8 @@ export const useChatView = (props: ChatViewProps) => {
     (approval) => approval.status === 'pending' && running.some((run) => run.id === approval.runId),
   );
   const heldRuns = useBrowserPresenceField('heldRuns');
-  const held = running.some((run) => heldRuns.includes(run.id));
+  const heldRunSet = new Set(heldRuns);
+  const held = running.some((run) => heldRunSet.has(run.id));
   const roleState = chatRoleState(data, role, questions, busy, approving, held);
   const name = (id: ChatMessage['from'] | ChatMessage['to']) =>
     id === 'user'

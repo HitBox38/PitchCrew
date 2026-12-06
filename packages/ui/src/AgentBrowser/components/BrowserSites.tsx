@@ -14,6 +14,7 @@ export const BrowserSites = ({
   // Site grants exist only in Autonomous preparation. Grants kept from an earlier run of the same
   // task do nothing in another mode, and the server takes no grant changes there.
   if (session?.mode !== 'autonomous' || !session.runId || !sites.length) return null;
+  const allowed = new Set(session.allowedSites);
   return (
     <AccordionSection
       className="browser-sites"
@@ -22,7 +23,7 @@ export const BrowserSites = ({
       {sites.map((origin) => (
         <div className="flex items-center justify-between gap-2" key={origin}>
           <span className="min-w-0 break-all">
-            {origin} · {session.allowedSites.includes(origin) ? 'Preparation' : 'Browsing'}
+            {origin} · {allowed.has(origin) ? 'Preparation' : 'Browsing'}
           </span>
           <Button
             size="xs"

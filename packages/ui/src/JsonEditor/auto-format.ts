@@ -1,3 +1,4 @@
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
 import { editorText } from './line-endings.ts';
 

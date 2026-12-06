@@ -2,62 +2,32 @@ import type { ChatComposerProps } from '../types.ts';
 import { ComposerStop } from './ComposerStop.tsx';
 import { ConversationSelect } from './ConversationSelect.tsx';
 import { ComposerSubmit } from './ComposerSubmit.tsx';
-import { followUpLabels, queueHoldWording, sendNote } from '../composer-status.ts';
-import { conversationQueueHold } from '../queue-recovery-plan.ts';
-import { composerRetryNote } from '../composer-retry.ts';
+import { composerSendActionState } from '../composer-actions.ts';
 
 export const ComposerSendActions = (props: ChatComposerProps) => {
-  const hasInput = !!props.draft.trim() || !!props.files.length;
-  const canStop = !!props.running.length;
-  const name = (id: string) => props.data.roles.find((role) => role.id === id)?.name ?? id;
-  const status = {
-    hasInput,
-    busy: props.busy,
-    busyElsewhere: props.busyElsewhere,
-    sendMode: props.sendMode,
-    running: props.running
-      .filter((run) => !run.reviewSeatReservation)
-      .map((run) => name(run.roleId)),
-    asking: props.questions.map((question) => name(question.roleId)),
-    queueHold: conversationQueueHold(props.data, props.thread),
-  };
-  const labels = followUpLabels(status);
-  const note = composerRetryNote(props.retryMode) || (props.busy ? '' : sendNote(status));
+  const state = composerSendActionState(props);
   return (
     <div className="chat-send-actions">
-      {props.busy && hasInput && !props.retryMode ? (
+      {state.showFollowUp ? (
         <ConversationSelect
           label="Follow-up action"
           displayValue={
             <>
-              <span className="chat-followup-wide">
-                {props.sendMode === 'queue' ? labels.queue : labels.interrupt}
-              </span>
-              <span className="chat-followup-short">
-                {props.sendMode === 'queue'
-                  ? status.queueHold
-                    ? queueHoldWording(status.queueHold).short
-                    : props.questions.length
-                      ? 'After answer'
-                      : 'After reply'
-                  : 'Interrupt'}
-              </span>
+              <span className="chat-followup-wide">{state.activeLabel}</span>
+              <span className="chat-followup-short">{state.shortLabel}</span>
             </>
           }
-          description={props.sendMode === 'queue' ? labels.queue : labels.interrupt}
+          description={state.activeLabel}
           className="chat-send-note"
           disabled={props.working}
           value={props.sendMode}
-          items={[
-            { value: 'queue', label: labels.queue },
-            { value: 'interrupt', label: labels.interrupt },
-          ]}
+          items={state.items}
           onChange={(value) => props.setSendMode(value as 'queue' | 'interrupt')}
         />
       ) : null}
-      {note ? <span className="chat-send-note">{note}</span> : null}
-      {canStop ? <ComposerStop {...props} /> : null}
-      {!canStop || hasInput ? <ComposerSubmit {...props} hasInput={hasInput} /> : null}
+      {state.note ? <span className="chat-send-note">{state.note}</span> : null}
+      {state.canStop ? <ComposerStop {...props} /> : null}
+      {state.showSubmit ? <ComposerSubmit {...props} hasInput={state.hasInput} /> : null}
     </div>
   );
 };

@@ -5,6 +5,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@pitchcrew/design-system/collapsible';
+import { keyedItems } from '@/lib/list-keys.ts';
 import { acceptedFiles, fieldKind, fieldName, type InspectedField } from '../helpers.ts';
 
 const meta = (field: InspectedField) =>
@@ -45,15 +46,19 @@ export const FormFieldList = ({
         {open ? 'Hide fields' : `Show all ${fields.length} fields`}
       </CollapsibleTrigger>
       <CollapsibleContent render={<ol className="form-field-list" aria-label="Inspected fields" />}>
-        {fields.map((field, index) => (
-          <li key={index}>
-            <span>{fieldName(field, index)}</span>
+        {keyedItems(
+          fields.map((field, position) => ({ field, position })),
+          ({ field, position }) =>
+            `${field.label ?? ''}:${field.type}:${selectors?.[position] ?? ''}`,
+        ).map(({ item: { field, position }, key }) => (
+          <li key={key}>
+            <span>{fieldName(field, position)}</span>
             <small>{meta(field)}</small>
             {field.options.length ? (
               <small className="form-field-note">{field.options.join(', ')}</small>
             ) : null}
-            {!field.label && selectors?.[index] ? (
-              <small className="form-field-note">Page reference: {selectors[index]}</small>
+            {!field.label && selectors?.[position] ? (
+              <small className="form-field-note">Page reference: {selectors[position]}</small>
             ) : null}
             {/* Conditions come from the inspecting agent, not from the page itself. */}
             {field.condition ? (
