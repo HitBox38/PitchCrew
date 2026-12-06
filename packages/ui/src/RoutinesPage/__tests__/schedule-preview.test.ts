@@ -1,7 +1,13 @@
 import { expect, it } from 'vitest';
-import type { Routine } from '@pitchcrew/core';
+import type { Role, Routine, Run, RuntimeInfo } from '@pitchcrew/core';
 import { initialDraft } from '../helpers.ts';
-import { nextRunLine, nextRunPreview } from '../schedule-preview.ts';
+import {
+  nextRunLine,
+  nextRunPreview,
+  routineActivity,
+  routineRunBlock,
+  routineStatus,
+} from '../schedule-preview.ts';
 
 const draft = {
   ...initialDraft(null),
@@ -37,4 +43,70 @@ it('never promises a next run for a paused routine', () => {
   expect(nextRunLine(routine)).toMatch(/^Next .+ · Asia\/Jerusalem$/);
   expect(nextRunLine({ ...routine, enabled: false })).toBe('Paused — no run scheduled');
   expect(nextRunLine({ ...routine, nextRunAt: null })).toBe('No run scheduled');
+});
+
+it('reports runnable, active and blocked states for manual routine runs', () => {
+  const role = {
+    id: 'scout',
+    name: 'Scout',
+    enabled: true,
+    runtime: 'demo',
+    retiredAt: null,
+  } as unknown as Role;
+  const runtime = { id: 'demo', available: true } as RuntimeInfo;
+  const routine = {
+    id: 'routine-1',
+    roleId: 'scout',
+    cardId: null,
+    enabled: false,
+    nextRunAt: null,
+    lastRunId: null,
+    error: '',
+  } as Routine;
+  const baseData = {
+    roles: [role],
+    runtimes: [runtime],
+    cards: [],
+    runs: [] as Run[],
+    tasks: [],
+    chatRequests: [],
+  };
+
+  expect(routineRunBlock(routine, baseData)).toBe('');
+  expect(routineStatus(routine, role, undefined)).toEqual({ label: 'Finished', tone: 'done' });
+
+  const runningData = {
+    ...baseData,
+    runs: [{ id: 'run-1', routineId: 'routine-1', status: 'running' } as Run],
+  };
+  expect(routineActivity(routine, runningData)).toBe('running');
+  expect(routineRunBlock(routine, runningData)).toBe('This routine is already running.');
+  expect(routineStatus(routine, role, undefined, 'running')).toEqual({
+    label: 'Running',
+    tone: 'plum',
+  });
+
+  const queuedData = {
+    ...baseData,
+    chatRequests: [
+      {
+        id: 'req-1',
+        routine: { routineId: 'routine-1', scheduledFor: '2030-01-01T09:00:00.000Z' },
+        deliveries: [{ roleId: 'scout', status: 'queued' as const, runId: null, error: '' }],
+      },
+    ],
+  } as unknown as typeof baseData;
+  expect(routineActivity(routine, queuedData)).toBe('queued');
+  expect(routineRunBlock(routine, queuedData)).toBe('This routine is already queued.');
+  expect(routineStatus(routine, role, undefined, 'queued')).toEqual({
+    label: 'Queued',
+    tone: undefined,
+  });
+
+  expect(routineRunBlock(routine, { ...baseData, roles: [{ ...role, enabled: false }] })).toBe(
+    'Enable Scout in Crew first.',
+  );
+  expect(
+    routineRunBlock(routine, { ...baseData, runtimes: [{ ...runtime, available: false }] }),
+  ).toBe('This runtime is not installed. Check Crew settings.');
 });

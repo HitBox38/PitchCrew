@@ -9,6 +9,9 @@ export const registerRoutinesRoutes = (app: FastifyInstance, service: CrewServic
   app.put<IdRoute>('/api/routines/:id', (req, res) =>
     res.send(service.saveRoutine(req.body, z.uuid().parse(req.params.id))),
   );
+  app.post<IdRoute>('/api/routines/:id/run', async (req, res) =>
+    res.send(await service.runRoutine(z.uuid().parse(req.params.id))),
+  );
   app.delete<IdRoute>('/api/routines/:id', (req, res) =>
     res.send(service.deleteRoutine(z.uuid().parse(req.params.id))),
   );

@@ -20,6 +20,7 @@ import { defaultCapabilities, type Role, type Routine } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 import { nextOccurrence } from './schedule.ts';
 import { routines } from './index.ts';
+import { isRoutineStarting } from './run.ts';
 
 /** Checks at once, so overdue work starts on arming, then every second. */
 export const startScheduler = (context: CrewContext): void => {
@@ -116,7 +117,7 @@ export const tickRoutines = async (context: CrewContext, now = new Date()): Prom
     )) {
       if (context.closing) break;
       const routine = context.board.get<Routine>('routine', candidate.id);
-      if (routine.deletedAt) continue;
+      if (routine.deletedAt || isRoutineStarting(context, routine.id)) continue;
       if (!routine.enabled || !routine.nextRunAt || Date.parse(routine.nextRunAt) > now.getTime())
         continue;
       if (routine.conversationId) {
