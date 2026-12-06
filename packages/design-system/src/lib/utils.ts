@@ -6,12 +6,18 @@ export const cn = (...inputs: ClassValue[]) => {
 };
 
 // Keep custom typography/shadow tokens distinct from text/shadow color utilities.
+export const themeMergeTokens = Object.freeze({
+  text: ['body', 'label', 'caption', 'note', 'detail', 'section', 'prose', 'title'],
+  shadow: ['clay', 'clay-hover', 'sunken', 'glaze', 'switch-thumb', 'sheet', 'pop'],
+  ease: ['material', 'drawer'],
+});
+
 const mergeClasses = extendTailwindMerge({
   extend: {
     theme: {
-      text: ['body', 'label', 'caption', 'note', 'detail'],
-      shadow: ['clay', 'clay-hover', 'sunken', 'glaze', 'switch-thumb', 'sheet', 'pop'],
-      ease: ['material', 'drawer'],
+      text: [...themeMergeTokens.text],
+      shadow: [...themeMergeTokens.shadow],
+      ease: [...themeMergeTokens.ease],
     },
   },
 });

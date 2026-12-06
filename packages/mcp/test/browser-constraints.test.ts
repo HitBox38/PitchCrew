@@ -6,6 +6,69 @@ import { createBrowserDriver } from '../src/computer/driver.ts';
 import { saveAssessment } from '../src/computer/submissions.ts';
 import { assertFormConstraints, formConstraintsHtml } from './fixtures/form-constraints.ts';
 
+it('saves question labels for grouped choices and keeps standalone labels in mixed sections', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  const board = new Board(':memory:');
+  try {
+    const path = 'a20f7704-7cd6-4ee4-8b12-ac0f6a8ea2ac';
+    await page.setContent(`
+      <div data-field-path="${path}" data-field-entry-id="fictional-field">
+        <div><label for="${path}">Can you work weekends?</label></div>
+        <div><label for="different">Other text</label></div>
+        <div>
+          <button aria-pressed="false">Yes</button><button aria-pressed="false">No</button>
+          <input type="checkbox" name="${path}" hidden>
+        </div>
+      </div>
+      <fieldset>
+        <legend>Do you accept the policy?</legend>
+        <div><input type="checkbox" id="ack"><label for="ack">I agree</label></div>
+      </fieldset>
+      <div role="radiogroup" aria-label="Which shift can you work?">
+        <button role="radio" aria-checked="false">Day</button>
+      </div>
+      <fieldset>
+        <legend>Personal information</legend>
+        <label>Name<input></label>
+        <label>Send me updates<input type="checkbox"></label>
+      </fieldset>
+      <div role="group" aria-label="Preferences">
+        <div role="radiogroup" aria-label="How often?">
+          <button role="radio" aria-checked="false">Weekly</button>
+        </div>
+        <label>Send me alerts<input type="checkbox"></label>
+      </div>
+    `);
+    const snapshot = await driver.snapshot({ includeImage: false });
+    const card = board.createCard(cardInput.parse({ company: 'Fictional', title: 'Engineer' }));
+    const assessment = saveAssessment(
+      board,
+      { cardId: card.id, roleId: 'submitter', runId: 'fixture' },
+      snapshot,
+      { fields: snapshot.controls!.map(({ selector }) => ({ selector })) },
+    );
+    const form = inspectedApplicationForm({ formAssessments: [assessment] });
+    expect(form).toMatchObject({
+      fields: [
+        { label: 'Can you work weekends?', options: [], visible: false },
+        { label: 'Do you accept the policy?', options: ['I agree'], visible: true },
+        { label: 'Name', options: [], visible: true },
+        { label: 'Send me updates', options: [], visible: true },
+        { label: 'Send me alerts', options: [], visible: true },
+        { label: 'Can you work weekends?', options: ['Yes'], visible: true },
+        { label: 'Can you work weekends?', options: ['No'], visible: true },
+        { label: 'Which shift can you work?', options: ['Day'], visible: true },
+        { label: 'How often?', options: ['Weekly'], visible: true },
+      ],
+    });
+  } finally {
+    board.close();
+    await driver.close();
+  }
+});
+
 it('inspects bounded declared constraints and semantic groups, persists them without private values', async () => {
   const browser = await chromium.launch({ headless: true });
   const driver = await createBrowserDriver(browser);

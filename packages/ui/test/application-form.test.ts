@@ -82,14 +82,30 @@ test('requires form inspection or explicit manual checking, then confirms the ac
     .getByRole('button', { name: 'Draft application', exact: true })
     .waitFor();
   expect(await form.getByText(/You chose to check the form yourself/).isVisible()).toBe(true);
+  const historical = formAssessment(card.id);
   host.daemon.service.board.updateCard(
     card.id,
-    { formAssessments: [{ ...formAssessment(card.id), id: 'visual-inspection', fields: [] }] },
+    {
+      formAssessments: [
+        {
+          ...historical,
+          id: 'visual-inspection',
+          fields: [{ ...historical.fields[0]!, type: 'hidden', visible: false, required: false }],
+        },
+      ],
+    },
     'submitter',
-    'Inspected a fictional page without structured fields',
+    'Inspected a fictional page with only a hidden token',
   );
-  await form.getByText(/No form fields captured/).waitFor();
-  expect(await form.getByText(/Use Add requirement in the brief editor/).isVisible()).toBe(true);
+  await form
+    .getByText('Form inspection failed. The browser found no application fields.')
+    .waitFor();
+  expect(
+    await form.getByRole('button', { name: 'Inspect application form', exact: true }).isVisible(),
+  ).toBe(true);
+  expect(
+    await dock.getByRole('button', { name: 'Draft application', exact: true }).isVisible(),
+  ).toBe(true);
   host.daemon.service.board.updateCard(
     card.id,
     { formAssessments: [formAssessment(card.id)] },

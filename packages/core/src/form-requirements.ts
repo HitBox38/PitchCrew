@@ -1,6 +1,6 @@
 import type { ApplicationForm } from './application-form.ts';
 import type { Card } from './cards.ts';
-import type { FormAssessment } from './submissions.ts';
+import type { FormAssessment, FormControl } from './submissions.ts';
 
 type InspectedForm = Extract<ApplicationForm, { status: 'inspected' }>;
 type DeclaredConstraints = NonNullable<InspectedForm['fields'][number]['constraints']>;
@@ -8,8 +8,8 @@ const attributeKey = (attribute: DeclaredConstraints['maxLength']) =>
   attribute.status === 'declared' ? [attribute.status, attribute.value] : attribute.status;
 
 /**
- * Employer requirement metadata in a fixed key order, without `missingAnswer`: resolving an answer
- * is preparation progress. The renderer and daemon use this same comparison.
+ * The renderer and daemon compare the inspected URL and control structure in a fixed key order.
+ * Assessment annotations stay in the saved summary and can change between inspections.
  */
 export const formRequirementKey = (form: Omit<InspectedForm, 'status'>) =>
   JSON.stringify([
@@ -35,11 +35,7 @@ export const formRequirementKey = (form: Omit<InspectedForm, 'status'>) =>
         field.constraints.uploadSizeLimit,
       ],
       field.group && [field.group.role, field.group.label, field.group.required],
-      field.assessed,
-      field.condition,
     ]),
-    form.blockers,
-    form.uninspected,
   ]);
 
 /** Select only the requirement metadata that can be saved in the brief. */
@@ -65,19 +61,37 @@ export const inspectedFormRequirements = (assessment: FormAssessment): Inspected
     missingAnswer: field.missingAnswer,
   })),
   blockers: assessment.blockers,
-  uninspected: [
-    ...assessment.uninspected,
-    ...(!assessment.fields.length ? ['No application controls were inspected.'] : []),
-  ],
+  uninspected: assessment.uninspected,
 });
+
+/** Styled upload buttons may delegate to an invisible file input. */
+export const hasApplicationControls = (
+  controls: readonly Pick<FormControl, 'type' | 'visible' | 'disabled'>[],
+) =>
+  controls.some(
+    ({ type, visible, disabled }) =>
+      !disabled &&
+      (visible || type === 'file') &&
+      !['hidden', 'button', 'submit', 'reset', 'image'].includes(type),
+  );
+
+/** Legacy inspections without applicant controls remain readable. */
+export const latestInspectedFormAssessment = (card: Pick<Card, 'formAssessments'>) => {
+  const latest = card.formAssessments?.at(-1);
+  return latest && hasApplicationControls(latest.fields) ? latest : undefined;
+};
 
 export const formChoiceIsCurrent = (
   card: Card,
   readRequirements: (assessment: FormAssessment) => InspectedForm = inspectedFormRequirements,
 ) => {
   const adopted = card.applicationContext?.form;
-  if (!adopted) return !card.url && !card.formAssessments?.length;
-  if (adopted.status === 'manual') return !card.formAssessments?.length;
-  const latest = card.formAssessments?.at(-1);
-  return !!latest && formRequirementKey(adopted) === formRequirementKey(readRequirements(latest));
+  const latest = latestInspectedFormAssessment(card);
+  if (!adopted) return !card.url && !latest;
+  if (adopted.status === 'manual') return !latest;
+  return (
+    !!latest &&
+    hasApplicationControls(adopted.fields) &&
+    formRequirementKey(adopted) === formRequirementKey(readRequirements(latest))
+  );
 };

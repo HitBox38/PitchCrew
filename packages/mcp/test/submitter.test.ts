@@ -119,7 +119,10 @@ it('preserves approval for unchanged requirements and expires it when inspected 
   reviewFixturePacket(board, card.id);
   const approval = board.requestApproval(card.id);
   board.decideApproval(approval.id, true);
-  await manager.assess(scope, { fields: [{ selector: '#resume', missingAnswer: '' }] });
+  await manager.assess(scope, {
+    fields: [{ selector: '#resume', condition: 'Shown after choosing an application method' }],
+    uninspected: ['Questions on the next page'],
+  });
   expect(board.get<{ status: string }>('approval', approval.id).status).toBe('approved');
   expect(board.get<Card>('card', card.id).packetReview).toBeDefined();
   page.controls![0]!.accept = '.docx';
@@ -150,6 +153,41 @@ it('preserves approval for unchanged requirements and expires it when inspected 
   );
   board.rebuild();
   expect(board.get<{ status: string }>('approval', approval.id).status).toBe('rejected');
+});
+
+it('rejects a blank application page before saving an assessment', async () => {
+  const { board, card, manager, scope, driver, page } = await fixture();
+  const token = {
+    ...page.controls![0]!,
+    selector: '#g-recaptcha-response',
+    label: 'Fictional token',
+    required: false,
+    accept: '',
+  };
+  for (const controls of [
+    [],
+    [{ ...token, type: 'hidden' }],
+    [{ ...token, type: 'textarea' }],
+    [{ ...token, type: 'submit', visible: true }],
+    [{ ...token, type: 'text', visible: true, disabled: true }],
+  ]) {
+    driver.snapshot.mockResolvedValueOnce({
+      url: 'https://jobs.ashbyhq.com/fictional/application',
+      title: '',
+      text: '',
+      screenshot: '',
+      digest: 'blank-page',
+      controls,
+    });
+    await expect(
+      manager.assess(scope, { fields: [], blockers: ['The application page rendered blank.'] }),
+    ).rejects.toThrow('No application controls');
+  }
+  expect(board.list('form_assessment')).toEqual([]);
+  expect(board.get<Card>('card', card.id).formAssessments).toBeUndefined();
+  await expect(manager.assess(scope, { fields: [] })).resolves.toMatchObject({
+    fields: [{ selector: '#resume', type: 'file', visible: false, assessed: false }],
+  });
 });
 
 it('persists only server-inspected fields and clearly separates conditional annotations and unknown sections', async () => {

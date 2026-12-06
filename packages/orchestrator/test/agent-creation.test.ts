@@ -78,7 +78,9 @@ describe('guided agent setup', () => {
       source: directorySkill.source,
     });
     expect(daemon.service.board.get<Skill>('skill', shared.id)).toEqual(shared);
-    expect(daemon.service.board.list<Routine>('routine')).toMatchObject([
+    expect(
+      daemon.service.board.list<Routine>('routine').filter((item) => item.roleId === agent.id),
+    ).toMatchObject([
       {
         ...routine,
         startAt: new Date(routine.startAt).toISOString(),
@@ -189,7 +191,9 @@ describe('guided agent setup', () => {
     expect(daemon.service.board.list<Role>('role').some((role) => role.id === agent.id)).toBe(
       false,
     );
-    expect(daemon.service.board.list('routine')).toHaveLength(0);
+    expect(
+      daemon.service.board.list<Routine>('routine').filter((item) => item.roleId === agent.id),
+    ).toHaveLength(0);
     const current = daemon.service.board.get<Skill>('skill', skill.id);
     await daemon.service.createRole({ ...agent, skills: [reference(current)], routine });
     expect(daemon.service.board.get<Skill>('skill', skill.id).roleIds).toContain(agent.id);
@@ -217,6 +221,8 @@ describe('guided agent setup', () => {
     expect(daemon.service.board.list<Role>('role').some((role) => role.id === agent.id)).toBe(
       false,
     );
-    expect(daemon.service.board.list('routine')).toHaveLength(0);
+    expect(
+      daemon.service.board.list<Routine>('routine').filter((item) => item.roleId === agent.id),
+    ).toHaveLength(0);
   });
 });

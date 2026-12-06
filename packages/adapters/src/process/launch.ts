@@ -1,5 +1,6 @@
 import { runtimeUsageLimit } from './usage-limit.ts';
-import { runtimeTimeoutError, watchRuntimeDeadline } from './deadline.ts';
+import { watchRuntimeDeadline } from './deadline.ts';
+import { RuntimeTimeoutError } from '@pitchcrew/core/run-limits';
 import { watchRuntimeClose } from './termination.ts';
 import type { ChatContext, RunContext, RunResult } from '@pitchcrew/core';
 import { chatResultSchema } from '@pitchcrew/core';
@@ -145,7 +146,7 @@ export const runCliText = async (
         return;
       }
       if (timedOut) {
-        reject(runtimeTimeoutError());
+        reject(new RuntimeTimeoutError());
         return;
       }
       if (code !== 0 || reported) {
@@ -186,5 +187,6 @@ export const runCliText = async (
     if (timedOut) return;
     child.stdin.end(prompt);
     context.onMessage('Agent started. Preparing a reply…');
+    context.onPhase?.('Starting runtime…');
   });
 };

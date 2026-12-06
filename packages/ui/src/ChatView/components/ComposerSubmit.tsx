@@ -52,7 +52,7 @@ export const ComposerSubmit = ({
       disabled={!hasInput || props.working || props.sending || !props.available}
     >
       <Send size={15} />
-      <span>{props.retryMode ? 'Retry' : 'Send'}</span>
+      <span>{props.retryMode ? 'Retry' : held ? 'Queue' : 'Send'}</span>
     </PromptInputSubmit>
   );
 };

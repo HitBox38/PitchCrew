@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { FormAssessment, Snapshot, WorkQueueView } from '@pitchcrew/core';
 import { profileProposalLifecycle } from '@pitchcrew/core/lifecycles';
-import { attentionCounts, attentionItems, cachedAttention, recoveryQueue } from '../attention.ts';
+import {
+  attentionCounts,
+  attentionItems,
+  attentionToneClass,
+  cachedAttention,
+  recoveryQueue,
+} from '../attention.ts';
 import { pendingInstructionUpdates } from '../instruction-updates.ts';
 import { pendingSkillUpdates } from '../skill-updates.ts';
 import {
@@ -752,5 +758,15 @@ describe('counts and the shared cache', () => {
       ).length,
     );
     expect(counts.skills).toBe(pendingSkillUpdates(data).length);
+  });
+
+  it('maps attention tones to Bead Law utility classes (rose for failed, ochre for waiting)', () => {
+    expect(attentionToneClass).toEqual({ ochre: 'text-ochre', rose: 'text-rose' });
+    const all = items(everyKind());
+    for (const entry of all) {
+      expect(attentionToneClass[entry.tone]).toBe(
+        entry.tone === 'rose' ? 'text-rose' : 'text-ochre',
+      );
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval, Card, Snapshot } from '@pitchcrew/core';
+import { formAssessment } from '../../../../board/test/fixtures/form.ts';
 import { decisions, jobSignals } from '../signals.ts';
 
 const card = (id: string, fields: Partial<Card> = {}) =>
@@ -25,7 +26,7 @@ describe('clay decisions', () => {
         confirmedRevision: 'b',
         form: { status: 'manual' },
       } as Card['applicationContext'],
-      formAssessments: [{}] as Card['formAssessments'],
+      formAssessments: [formAssessment('changed')],
     };
     const data = snapshot({
       cards: [
@@ -106,7 +107,7 @@ describe('clay decisions', () => {
         confirmedAt: '2026-10-30T09:00:00.000Z',
         form: { status: 'manual' },
       } as Card['applicationContext'],
-      formAssessments: [{}] as Card['formAssessments'],
+      formAssessments: [formAssessment('job')],
       packet: { resume: 'Same packet' } as Card['packet'],
     });
     const approval = {

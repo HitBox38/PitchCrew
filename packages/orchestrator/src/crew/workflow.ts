@@ -299,6 +299,7 @@ const startRunPrepared = async (
     },
   };
   const ai = beginAiRun(crewContext.diagnostics, 'workflow');
+  let failure: unknown;
   void ai
     .observe(() => adapters[role.runtime].run(context), controller.signal)
     .then(async (result) => {
@@ -332,6 +333,7 @@ const startRunPrepared = async (
     })
     .catch((error) => {
       if (endQuestionTurn(crewContext, run)) return;
+      if (!controller.signal.aborted) failure = error;
       ai.fail(error);
       recordOperationalLog(crewContext.diagnostics, {
         code: controller.signal.aborted ? 'runtime_run_cancelled' : 'runtime_run_failed',
@@ -368,7 +370,7 @@ const startRunPrepared = async (
     .finally(async () => {
       const outcome = crewContext.board.get<Run>('run', run.id).status;
       ai.finish(outcome === 'running' ? 'failed' : outcome);
-      await crewContext.computer.stop(run.id);
+      await crewContext.computer.stop(run.id, failure);
       crewContext.board.updateCard(cardId, { owner: null }, 'orchestrator', 'Released application');
       if (
         !packetEvaluation &&

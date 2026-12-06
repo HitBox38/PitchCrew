@@ -63,6 +63,39 @@ it('labels chat steps without the values the action typed or chose', () => {
     expect(label).not.toContain('private');
 });
 
+it.each([
+  ['toggle', 'Yes', 'Can you work weekends?'],
+  ['toggle', 'No', 'Can you work weekends?'],
+  ['radio', 'Email', 'Preferred contact'],
+  ['radio', 'Phone', 'Preferred contact'],
+  ['checkbox', 'I agree', 'Do you accept the policy?'],
+])('includes the %s option %s in the exact approval label', (type, option, question) => {
+  const action = { kind: 'click', selector: '#choice', frame: '#application' } as const;
+  const control = {
+    selector: action.selector,
+    label: question,
+    type,
+    required: false,
+    visible: true,
+    disabled: false,
+    accept: '',
+    options: [option],
+  };
+  const snapshot: BrowserSnapshot = {
+    ...page,
+    elements: [{ ref: 'target', tag: 'input', name: option }],
+    controls: [
+      { ...control, options: ['Unrelated option'] },
+      { ...control, frame: action.frame },
+    ],
+  };
+  expect(browserActionSummary(action, snapshot)).toBe(`Click “${option}” for “${question}”`);
+  expect(browserActionDone(action, snapshot)).toBe(`Clicked “${option}”`);
+  expect(browserActionDone(action, { ...snapshot, elements: [] })).toBe(
+    'Clicked an element on httpbin.org',
+  );
+});
+
 it('names the browser mode or site grant that allowed a step, without its values', () => {
   const fill = { kind: 'fill', selector: 'input', value: 'private answer' } as const;
   const link: BrowserSnapshot = {

@@ -22,7 +22,10 @@ export const ConversationQueue = ({
   action,
   working,
   thread,
-}: Pick<ChatViewModel, 'queued' | 'data' | 'action' | 'working' | 'thread'>) => {
+  queueQuestions = [],
+}: Pick<ChatViewModel, 'queued' | 'data' | 'action' | 'working' | 'thread'> & {
+  queueQuestions?: ChatViewModel['queueQuestions'];
+}) => {
   const has = (status: string) =>
     queued.some((request) => request.deliveries.some((delivery) => delivery.status === status));
   // Rose only when something failed; paused work waits on a person, so it is ochre.
@@ -35,13 +38,7 @@ export const ConversationQueue = ({
   );
   const { selection, selected, edit } = useQueuedEditorSelection(thread, data.chatRequests);
   const count = queueCountLabel(queued, queue);
-  const state = queueStateLabel(
-    queue,
-    queued,
-    data.userInputs?.some(
-      (question) => question.threadId === thread && question.status === 'pending',
-    ),
-  );
+  const state = queueStateLabel(queue, queued, queueQuestions.length > 0);
   const plan = queueRecoveryPlan(queue, queued, thread, data.conversations);
   const explanation =
     plan?.kind === 'chat' || plan?.kind === 'queue' ? plan.explanation : queueExplanation(queue);

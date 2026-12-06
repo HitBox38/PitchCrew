@@ -1,5 +1,6 @@
+import { baseRoutines } from '@pitchcrew/core/base-routines';
 import { expect, it } from 'vitest';
-import { draftInput, initialDraft, instantTime, localTime } from '../helpers.ts';
+import { draftInput, initialDraft, instantTime, localTime, scheduleLabel } from '../helpers.ts';
 
 it('converts wall times in the chosen timezone and rejects nonexistent DST times', () => {
   expect(instantTime('2030-01-01T09:00', 'Asia/Jerusalem')).toBe('2030-01-01T07:00:00.000Z');
@@ -29,4 +30,36 @@ it('turns friendly calendar and elapsed repeats into exact timestamps and limits
   expect(
     draftInput({ ...draft, frequency: 'interval', interval: '3', unit: 'hours' }),
   ).toMatchObject({ cron: null, intervalMinutes: 180 });
+});
+
+it('opens the seeded job-posting routine as a daily schedule in the editor', () => {
+  const starter = baseRoutines[0]!;
+  const routine = {
+    ...starter,
+    cardId: null,
+    conversationId: null,
+    startAt: '2030-01-01T07:00:00.000Z',
+    timezone: 'Asia/Jerusalem',
+    intervalMinutes: null,
+    maxRuns: null,
+    endsAt: null,
+    enabled: false,
+    createdBy: 'user' as const,
+    updatedBy: 'user' as const,
+    createdAt: '2030-01-01T00:00:00.000Z',
+    updatedAt: '2030-01-01T00:00:00.000Z',
+    deletedAt: null,
+    runCount: 0,
+    nextRunAt: '2030-01-01T07:00:00.000Z',
+    lastRunId: null,
+    lastScheduledAt: null,
+    error: '',
+  };
+  expect(scheduleLabel(routine)).toBe('Daily at 09:00');
+  expect(initialDraft(routine)).toMatchObject({
+    name: starter.name,
+    roleId: 'scout',
+    frequency: 'daily',
+    enabled: false,
+  });
 });

@@ -49,6 +49,9 @@ it('lets the current board operate on old shapes and keeps old rows byte-identic
 });
 
 it('reads and replays a card saved at every version 1–44 on a blob-format board', () => {
+  const covered = new Set(versionedEvents.map((fixture) => fixture.version));
+  const expected = Array.from({ length: currentEventVersion - 1 }, (_, index) => index + 1);
+  expect([...covered].toSorted((a, b) => a - b)).toEqual(expected);
   board = new Board(':memory:');
   expect(board.format).toBe(1);
   const insert = board.db.prepare('INSERT INTO events(json) VALUES (?)');

@@ -122,6 +122,21 @@ export const elapsedLabel = (milliseconds: number) => {
   return elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
 };
 
+const genericStartupMessages = new Set(['Preparing a reply…', 'Agent started. Preparing a reply…']);
+
+const liveMessage = (message: string) => {
+  const trimmed = message.trim();
+  return trimmed && !genericStartupMessages.has(trimmed) ? trimmed : 'Working…';
+};
+
+/** Live phase for an active turn while no step is currently running. */
+export const liveTurnPhase = (run: Run, replying: boolean): string | null => {
+  if (run.status !== 'running') return null;
+  if (run.activity?.some((entry) => entry.status === 'running')) return null;
+  if (replying) return 'Replying…';
+  return liveMessage(run.message);
+};
+
 export const turnStatus = (run: Run, replying: boolean) => {
   const presentation = turnPresentation[run.status];
   if (run.status !== 'running') return { ...presentation, status: presentation.label };
@@ -130,7 +145,7 @@ export const turnStatus = (run: Run, replying: boolean) => {
   );
   return {
     ...presentation,
-    status: replying ? 'Replying…' : (phase?.label ?? (run.message || 'Working…')),
+    status: replying ? 'Replying…' : (phase?.label ?? liveMessage(run.message)),
   };
 };
 
