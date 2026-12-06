@@ -75,9 +75,11 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
         queue.pauseKind === 'limit'
           ? queueRuntimeHold(context, queue, { requests, tasks: relatedTasks })
           : undefined;
+      const checkingRuntimes =
+        context.runtimesPending && !relatedRuns.length && !waiting && !queue.paused;
       // Drains wait for the first runtime check after startup; a saved reason may be stale.
       const reason =
-        (context.runtimesPending && !relatedRuns.length ? 'Checking runtimes…' : '') ||
+        (checkingRuntimes ? 'Checking runtimes…' : '') ||
         hold?.limit.detail ||
         queue.reason ||
         relatedTasks.find((task) => task.status === 'queued' && task.error)?.error ||
@@ -106,6 +108,8 @@ export const workspaceQueue = (context: CrewContext): WorkspaceQueue => {
             ? `${card.company}: ${card.title}`
             : conversations.find((c) => c.id === queue.threadId)!.title,
           state,
+          holdsSlot: active.has(queue.id),
+          checkingRuntimes,
           requests,
           runs: relatedRuns,
           tasks: relatedTasks,

@@ -11,6 +11,7 @@ import {
   PopoverDescription,
 } from '@pitchcrew/design-system/popover';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
+import { QueueCapacityMeter } from '@/QueueWidget/components/QueueCapacityMeter.tsx';
 import { slotFact } from '../helpers.ts';
 
 export const QueueCapacity = ({ queue }: { queue: WorkspaceQueue }) => {
@@ -34,13 +35,17 @@ export const QueueCapacity = ({ queue }: { queue: WorkspaceQueue }) => {
         render={<Button variant="ghost" size="sm" className="queue-capacity-trigger" />}
         aria-label={`Capacity settings, ${queue.active} of ${queue.concurrency} slots in use`}
       >
+        <span className="queue-capacity-meter-wrap">
+          <QueueCapacityMeter queue={queue} />
+        </span>
         <span>{slotFact(queue.active, queue.concurrency)}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent className="queue-capacity-popup">
         <PopoverTitle className="queue-capacity-title">Capacity settings</PopoverTitle>
         <PopoverDescription className="queue-capacity-note">
-          Each job or conversation uses one slot. Agents within a job can work together.
+          Each active job, standalone conversation or background routine uses one slot. Agents
+          within the same job share its slot.
         </PopoverDescription>
         <div className="queue-capacity-controls">
           <label htmlFor="queue-concurrency">Concurrent work</label>

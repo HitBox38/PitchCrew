@@ -5,9 +5,16 @@ import type { AgentTask, ChatRequest, Snapshot, WorkQueueView } from '@pitchcrew
 import type { Action } from '@/WorkspaceStore/index.ts';
 
 // Static rendering cannot click, so the buttons hand their handlers to the test by label.
-const { clicks, store } = vi.hoisted(() => ({
+const { clicks, store, nav } = vi.hoisted(() => ({
   clicks: new Map<string, () => void>(),
-  store: { action: vi.fn(async () => undefined), act: vi.fn(), working: false },
+  store: {
+    action: vi.fn(async () => undefined),
+    act: vi.fn(),
+    working: false,
+    setRoleId: vi.fn(),
+    pendingJobActions: {} as Record<string, { path: string }[]>,
+  },
+  nav: { go: vi.fn(), openChat: vi.fn() },
 }));
 vi.mock('@pitchcrew/design-system/button', async () => {
   const { createElement: h } = await import('react');
@@ -22,12 +29,15 @@ vi.mock('@pitchcrew/design-system/button', async () => {
 vi.mock('@/WorkspaceStore/index.ts', () => ({
   useWorkspaceStore: (select: (state: typeof store) => unknown) => select(store),
 }));
-vi.mock('@/workspace-navigation.ts', () => ({ useWorkspaceNavigation: () => ({}) }));
+vi.mock('@/workspace-navigation.ts', () => ({
+  useWorkspaceNavigation: () => nav,
+}));
 
 const { useQueueRequest } = await import('../hooks/useQueueRequest.ts');
 const { QueueRequestRecovery } = await import('../components/QueueRequestRecovery.tsx');
 const { QueueFollowUps } = await import('../components/QueueFollowUps.tsx');
-const { QueueCardHeading } = await import('../components/QueueCardHeading.tsx');
+const { QueueNeedsActions } = await import('../components/QueueNeedsActions.tsx');
+const { QueueNeedsRecovery } = await import('../components/QueueNeedsRecovery.tsx');
 
 const request = {
   id: 'request',
@@ -48,9 +58,11 @@ beforeEach(() => {
   clicks.clear();
   store.action.mockClear();
   store.act.mockClear();
+  store.pendingJobActions = {};
+  nav.go.mockClear();
 });
 
-it('clears the queue card’s effective runtime hold through the existing Retry now action', () => {
+it('clears the queue card’s effective runtime hold through Retry now and omits it without a hold', () => {
   const data = { cards: [] } as unknown as Snapshot;
   const paused = {
     id: 'job:job',
@@ -60,10 +72,14 @@ it('clears the queue card’s effective runtime hold through the existing Retry 
     pauseKind: 'limit',
     runtimeHold: { runtime: 'codex', roleId: 'writer' },
   } as WorkQueueView;
-  const renderHeading = (queue: WorkQueueView) =>
-    renderToStaticMarkup(createElement(QueueCardHeading, { queue, data, moves: {} }));
+  const html = renderToStaticMarkup(
+    createElement(QueueNeedsActions, {
+      entry: { queue: paused, kind: 'limit', tone: 'ochre', detail: 'Limit reached' },
+      data,
+    }),
+  );
 
-  expect(renderHeading(paused)).toContain('Retry now');
+  expect(html).toContain('Retry now');
   clicks.get('Retry now')!();
   expect(store.act).toHaveBeenCalledWith(
     '/runtimes/codex/limit/clear',
@@ -71,9 +87,135 @@ it('clears the queue card’s effective runtime hold through the existing Retry 
     {},
     'Runtime limit cleared',
   );
-  expect(renderHeading({ ...paused, pauseKind: 'user', runtimeHold: undefined })).not.toContain(
-    'Retry now',
+  const withoutHold = renderToStaticMarkup(
+    createElement(QueueNeedsActions, {
+      entry: {
+        queue: { ...paused, runtimeHold: undefined },
+        kind: 'blocked',
+        tone: 'ochre',
+        detail: 'Blocked',
+      },
+      data,
+    }),
   );
+  expect(withoutHold).not.toContain('Retry now');
+});
+
+it('offers Resume queue fallback when a failed or interrupted queue has no stopped request or task', () => {
+  const html = renderToStaticMarkup(createElement(QueueNeedsRecovery, { queueId: 'job:job' }));
+  expect(html).toContain('Resume queue');
+  clicks.get('Resume queue')!();
+  expect(store.action).toHaveBeenCalledWith('/queue/job%3Ajob', 'PUT', { action: 'resume' });
+});
+
+it('routes Can’t start cards to Crew or Settings from StartBlock.target', () => {
+  const data = { cards: [] } as unknown as Snapshot;
+  const queue = { id: 'job:job', title: 'Corvid', state: 'ready' } as WorkQueueView;
+  const crewHtml = renderToStaticMarkup(
+    createElement(QueueNeedsActions, {
+      entry: {
+        queue,
+        kind: 'start',
+        tone: 'ochre',
+        detail: 'Starts after you resume Scout in Crew.',
+        startBlock: {
+          kind: 'unavailable',
+          title: 'Runtime unavailable',
+          until: 'once you choose a supported runtime for Scout in Crew',
+          target: 'crew',
+          roleId: 'scout',
+        },
+      },
+      data,
+    }),
+  );
+  expect(crewHtml).toContain('Open Crew');
+  clicks.get('Open Crew')!();
+  expect(nav.go).toHaveBeenCalledWith('crew');
+
+  clicks.clear();
+  const settingsHtml = renderToStaticMarkup(
+    createElement(QueueNeedsActions, {
+      entry: {
+        queue,
+        kind: 'start',
+        tone: 'ochre',
+        detail: 'Starts once you install Codex in Settings.',
+        startBlock: {
+          kind: 'unavailable',
+          title: 'Runtime unavailable',
+          until: 'once you install Codex in Settings',
+          target: 'settings',
+          roleId: 'scout',
+        },
+      },
+      data,
+    }),
+  );
+  expect(settingsHtml).toContain('Open Settings');
+  clicks.get('Open Settings')!();
+  expect(nav.go).toHaveBeenCalledWith('settings');
+});
+
+it('offers direct Shortlist and Open job on a lead blocked from drafting', () => {
+  const data = { cards: [] } as unknown as Snapshot;
+  const queue = {
+    id: 'job:lead-1',
+    cardId: 'lead-1',
+    title: 'Corvid: Engineer',
+    state: 'blocked',
+    paused: false,
+  } as WorkQueueView;
+  const html = renderToStaticMarkup(
+    createElement(QueueNeedsActions, {
+      entry: {
+        queue,
+        kind: 'blocked',
+        tone: 'ochre',
+        detail: 'Shortlist this job or request changes before drafting.',
+        canShortlist: true,
+      },
+      data,
+    }),
+  );
+  expect(html).toContain('Shortlist');
+  expect(html).toContain('Open job');
+  clicks.get('Shortlist')!();
+  expect(store.act).toHaveBeenCalledWith(
+    '/cards/lead-1/move',
+    'POST',
+    { state: 'shortlisted' },
+    'Shortlisted',
+  );
+  // Disables Shortlist while the move request is already in flight.
+  store.pendingJobActions = { 'lead-1': [{ path: '/cards/lead-1/move' }] };
+  const pendingHtml = renderToStaticMarkup(
+    createElement(QueueNeedsActions, {
+      entry: {
+        queue,
+        kind: 'blocked',
+        tone: 'ochre',
+        detail: 'Shortlist this job or request changes before drafting.',
+        canShortlist: true,
+      },
+      data,
+    }),
+  );
+  expect(pendingHtml).toMatch(/disabled=""[^>]*>Shortlist</);
+
+  const briefHtml = renderToStaticMarkup(
+    createElement(QueueNeedsActions, {
+      entry: {
+        queue,
+        kind: 'blocked',
+        tone: 'ochre',
+        detail: 'Extract or prepare this job’s application brief first.',
+        briefHold: true,
+      },
+      data,
+    }),
+  );
+  expect(briefHtml).toContain('Open brief');
 });
 
 it('retries and skips through the host’s action when given, else the workspace’s', async () => {

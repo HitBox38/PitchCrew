@@ -1,71 +1,99 @@
 import { deliveryLifecycle } from '@pitchcrew/core/lifecycles';
-import { queueRequestHeading } from '../helpers.ts';
-import type { Snapshot, WorkQueueView } from '@pitchcrew/core';
+import type { ChatRequest, Snapshot, WorkQueueView } from '@pitchcrew/core';
 import {
   Accordion,
+  AccordionContent,
   AccordionItem,
   AccordionTrigger,
-  AccordionContent,
 } from '@pitchcrew/design-system/accordion';
-import { Button } from '@pitchcrew/design-system/button';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
+import { requestLabel } from '@/lib/run-labels.ts';
+import { queueIdentity } from '@/lib/work-queue.ts';
+import { isSingleEditable, queueRequestHeading } from '../helpers.ts';
+import { AddQueueAction } from './AddQueueAction.tsx';
+import { QueueFollowUps } from './QueueFollowUps.tsx';
 import { QueueList } from './QueueList.tsx';
 import { QueueRequestRow } from './QueueRequestRow.tsx';
-import { QueueFollowUps } from './QueueFollowUps.tsx';
-import { AddQueueAction } from './AddQueueAction.tsx';
-import { useQueueActions } from '@/hooks/useQueueActions.ts';
 
-/** The card footer: request-count disclosure beside Open, expanding into flat request rows. */
-export const QueueCardRequests = ({ queue, data }: { queue: WorkQueueView; data: Snapshot }) => {
+type Props = {
+  queue: WorkQueueView;
+  data: Snapshot;
+  requests?: ChatRequest[];
+  running?: boolean;
+  previewed?: boolean;
+  recoveredRequestId?: string;
+  recoveredTaskId?: string;
+};
+
+/** Collapsed step disclosure beside a direct Add action button on job queues. */
+export const QueueCardRequests = ({
+  queue,
+  data,
+  requests,
+  running = false,
+  previewed = false,
+  recoveredRequestId,
+  recoveredTaskId,
+}: Props) => {
   const action = useWorkspaceStore((state) => state.action);
-  const { open } = useQueueActions(queue);
-  const running = queue.state === 'running';
-  const hasContent = queue.requests.length || queue.tasks.length || queue.cardId;
-  if (!hasContent && !running) return null;
+  const items = requests ?? queue.requests;
+  const hasSteps = items.length > 0 || queue.tasks.length > 0;
+  if (!hasSteps && !queue.cardId) return null;
+  const addButton = queue.cardId ? <AddQueueAction data={data} cardId={queue.cardId} /> : null;
+  if (!hasSteps) {
+    return (
+      <div className="queue-card-footer" data-empty="">
+        {addButton}
+      </div>
+    );
+  }
+  const editable = isSingleEditable(items, queue.tasks.length);
+  const heading = queueRequestHeading(
+    items.length,
+    queue.tasks.length,
+    running,
+    previewed,
+    editable,
+  );
+  const subject = queueIdentity(queue, data).title;
   return (
-    <Accordion defaultValue={running ? [] : ['requests']}>
+    <Accordion defaultValue={[]}>
       <AccordionItem value="requests">
-        <div className="queue-card-footer" data-running={running}>
-          {hasContent ? (
-            <AccordionTrigger>{queueRequestHeading(queue)}</AccordionTrigger>
-          ) : (
-            <p>No queued requests</p>
-          )}
-          {running ? (
-            <Button variant="outline" size="sm" onClick={open}>
-              Open
-            </Button>
-          ) : null}
+        <div className="queue-card-footer">
+          <AccordionTrigger>{heading}</AccordionTrigger>
+          {addButton}
         </div>
-        {hasContent ? (
-          <AccordionContent keepMounted className="queue-requests">
-            <div className="queue-requests-list">
-              <QueueList
-                items={queue.requests}
-                group={`Requests for ${queue.id}`}
-                movable={(request) =>
-                  !request.deliveries.some((delivery) =>
-                    deliveryLifecycle.is('engaged', delivery.status),
-                  )
-                }
-                commit={(id, beforeId) =>
-                  action(`/queue/requests/${id}/order`, 'PUT', { beforeId })
-                }
-                render={(request, handle, moves) => (
-                  <QueueRequestRow
-                    request={request}
-                    handle={handle}
-                    moves={moves}
-                    queueId={queue.id}
-                    data={data}
-                  />
-                )}
-              />
-              <QueueFollowUps tasks={queue.tasks} queueId={queue.id} data={data} />
-              {queue.cardId ? <AddQueueAction data={data} cardId={queue.cardId} /> : null}
-            </div>
-          </AccordionContent>
-        ) : null}
+        <AccordionContent keepMounted className="queue-requests">
+          <div className="queue-requests-list">
+            <QueueList
+              items={items}
+              group={`Requests for ${queue.id}`}
+              label={`Steps for ${subject}`}
+              labelOf={(request) => requestLabel(request, data)}
+              movable={(request) =>
+                !request.deliveries.some((d) => deliveryLifecycle.is('engaged', d.status))
+              }
+              commit={(id, beforeId) => action(`/queue/requests/${id}/order`, 'PUT', { beforeId })}
+              render={(request, handle, moves, gutter) => (
+                <QueueRequestRow
+                  request={request}
+                  handle={handle}
+                  moves={moves}
+                  gutter={gutter}
+                  hideRecovery={request.id === recoveredRequestId}
+                  queueId={queue.id}
+                  data={data}
+                />
+              )}
+            />
+            <QueueFollowUps
+              tasks={queue.tasks}
+              queueId={queue.id}
+              data={data}
+              recoveredTaskId={recoveredTaskId}
+            />
+          </div>
+        </AccordionContent>
       </AccordionItem>
     </Accordion>
   );

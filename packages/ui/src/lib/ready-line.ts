@@ -39,10 +39,14 @@ export const readyLine = (
   );
   const ready = queue.queues.filter((view) => view.state === 'ready');
   const running = queue.queues.filter((view) => view.state === 'running').length;
-  let kept = queue.active - queue.background - running - ready.filter(launching).length;
+  const knownHeld = ready.filter((view) =>
+    typeof view.holdsSlot === 'boolean' ? view.holdsSlot : launching(view),
+  ).length;
+  let kept = queue.active - queue.background - running - knownHeld;
   let free = Math.max(0, queue.concurrency - queue.active);
   let counted = 0;
   const holds = (view: WorkQueueView) => {
+    if (typeof view.holdsSlot === 'boolean') return view.holdsSlot;
     if (launching(view)) return true;
     if (kept <= 0 || !view.tasks.some((task) => task.status === 'queued')) return false;
     kept -= 1;

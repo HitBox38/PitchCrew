@@ -64,6 +64,10 @@ export interface QueueSettings {
 export interface WorkQueueView extends WorkQueue {
   title: string;
   state: 'running' | 'waiting' | 'paused' | 'blocked' | 'ready';
+  /** True when the daemon currently reserves a workspace slot for this queue (run, launch or chain). */
+  holdsSlot?: boolean;
+  /** True while startup runtime checks are still pending and no run is executing on this queue. */
+  checkingRuntimes?: boolean;
   runtimeHold?: {
     runtime: import('./states.ts').RuntimeId;
     roleId: string;
