@@ -17,10 +17,10 @@ const ignoreMissingDirectory = (error: unknown) => {
   if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
 };
 
-/** Extracts every `.listen(...)` call's argument slice across single or multiple lines. */
+/** Extracts every `.listen(...)` call's receiver and argument slice across single or multiple lines. */
 const listenCalls = (code: string) => {
-  const calls: { index: number; args: string }[] = [];
-  for (const match of code.matchAll(/\.listen\(/g)) {
+  const calls: { index: number; receiver: string; args: string }[] = [];
+  for (const match of code.matchAll(/(?:([$\w]+)\s*)?\.\s*listen\(/g)) {
     const start = (match.index ?? 0) + match[0].length;
     let depth = 1;
     let quote: string | null = null;
@@ -41,7 +41,11 @@ const listenCalls = (code: string) => {
       }
       cursor += 1;
     }
-    calls.push({ index: match.index ?? 0, args: code.slice(start, cursor - 1) });
+    calls.push({
+      index: match.index ?? 0,
+      receiver: match[1] ?? '',
+      args: code.slice(start, cursor - 1),
+    });
   }
   return calls;
 };
@@ -168,7 +172,13 @@ const checkProductionBackend = async (directory: string) => {
       normalized.startsWith('packages/mcp/src/')
     ) {
       for (const call of listenCalls(code)) {
-        if (!call.args.trim()) continue;
+        // `daemon.ts` delegates listening to `boot.listen()`, which binds `127.0.0.1` in `boot.ts`.
+        if (
+          !call.args.trim() &&
+          normalized === 'packages/orchestrator/src/daemon.ts' &&
+          call.receiver === 'boot'
+        )
+          continue;
         if (!call.args.includes("'127.0.0.1'") && !call.args.includes('"127.0.0.1"')) {
           violations.push(
             `${filename}:${lineOf(code, call.index)}: server listeners must bind explicitly to '127.0.0.1'`,
