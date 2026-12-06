@@ -16,6 +16,7 @@ import {
   inspectedApplicationForm,
   type Card,
 } from '@pitchcrew/core';
+import { inspectedFormRequirements } from '@pitchcrew/core/form-requirements';
 import { formAssessment } from './fixtures/form.ts';
 import { reviewFixturePacket } from './fixtures/application-context.ts';
 import { packet } from './fixtures/packet.ts';
@@ -65,26 +66,27 @@ it('requires inspection or an explicit manual choice for linked application draf
   expect(assertConfirmedContext(manual).form).toEqual({ status: 'manual' });
 });
 
-it('rejects legacy empty form adoption and approval while allowing explicit manual checking', () => {
+it.each(['empty', 'hidden-input-only'])('blocks legacy %s forms', (kind) => {
   const { board, card, context, save } = fixture();
-  const inspection = { ...formAssessment(card.id), fields: [] };
-  const empty = board.updateCard(
+  const sample = formAssessment(card.id);
+  const fields =
+    kind === 'empty'
+      ? []
+      : [{ ...sample.fields[0]!, type: 'hidden', visible: false, required: false }];
+  const inspection = { ...sample, fields };
+  const historical = board.updateCard(
     card.id,
     { formAssessments: [inspection] },
     'submitter',
-    'Historical empty inspection',
+    'Historical inspection without applicant controls',
   );
-  const form = {
-    status: 'inspected' as const,
-    url: inspection.page.url,
-    fields: [],
-    blockers: inspection.blockers,
-    uninspected: [...inspection.uninspected, 'No application controls were inspected.'],
-  };
-  expect(inspectedApplicationForm(empty)).toBeUndefined();
+  const form = inspectedFormRequirements(inspection);
+  if (kind === 'empty')
+    form.uninspected = [...form.uninspected, 'No application controls were inspected.'];
+  expect(inspectedApplicationForm(historical)).toBeUndefined();
   expect(() => save({ ...context, form })).toThrow('The inspected form changed');
 
-  // Reproduce a brief and packet review saved before empty assessments were rejected.
+  // Reproduce a brief and packet review saved before this inspection was rejected.
   const sourceRevision = jobSourceRevision(card);
   const revision = createHash('sha256')
     .update(JSON.stringify([sourceRevision, context.brief, [], [], form]))
@@ -93,7 +95,7 @@ it('rejects legacy empty form adoption and approval while allowing explicit manu
   board.record(
     'card',
     {
-      ...empty,
+      ...historical,
       state: 'awaiting_approval',
       applicationContext: {
         ...context,
@@ -116,7 +118,7 @@ it('rejects legacy empty form adoption and approval while allowing explicit manu
       },
     },
     'user',
-    'Historical confirmation against empty form',
+    'Historical confirmation without applicant controls',
   );
   board.record(
     'approval',
@@ -132,7 +134,7 @@ it('rejects legacy empty form adoption and approval while allowing explicit manu
       decidedAt: inspection.createdAt,
     },
     'user',
-    'Historical approval against empty form',
+    'Historical approval without applicant controls',
   );
   board.rebuild();
   expect(board.get<Card>('card', card.id).applicationContext?.form).toEqual(form);

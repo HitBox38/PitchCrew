@@ -18,7 +18,7 @@ Crew handoffs and delegated tasks for Submitter require a current approved or ex
 
 Source and brief revisions send a job awaiting approval back to Changes requested in the same transaction that invalidates its review and unused approvals. A changed form inspection makes the approval unavailable immediately. Saving a brief that adopts the new requirements moves the job back for review. The packet and any completed exports remain available. Existing stale records return no current approval on read. Saving their brief also sends them back to Changes requested if the packet lacks review evidence for that revision.
 
-A legacy brief confirmed against a zero-field form needs a successful inspection or an explicit manual-check choice, then fresh brief confirmation and packet review before the next approval or export.
+A legacy brief confirmed against a form without any usable application controls needs a successful inspection or an explicit manual-check choice, then fresh brief confirmation and packet review before the next approval or export.
 
 ## Opening saved files
 

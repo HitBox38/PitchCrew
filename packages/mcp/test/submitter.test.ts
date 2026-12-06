@@ -153,22 +153,37 @@ it('preserves approval for unchanged requirements and expires it when inspected 
 });
 
 it('rejects a blank application page before saving an assessment', async () => {
-  const { board, card, manager, scope, driver } = await fixture();
-  driver.snapshot.mockResolvedValueOnce({
-    url: 'https://jobs.ashbyhq.com/fictional/application',
-    title: '',
-    text: '',
-    screenshot: '',
-    digest: 'blank-page',
-    controls: [],
-  });
-  await expect(
-    manager.assess(scope, { fields: [], blockers: ['The application page rendered blank.'] }),
-  ).rejects.toThrow('No application controls');
+  const { board, card, manager, scope, driver, page } = await fixture();
+  const token = {
+    ...page.controls![0]!,
+    selector: '#g-recaptcha-response',
+    label: 'Fictional token',
+    required: false,
+    accept: '',
+  };
+  for (const controls of [
+    [],
+    [{ ...token, type: 'hidden' }],
+    [{ ...token, type: 'textarea' }],
+    [{ ...token, type: 'submit', visible: true }],
+    [{ ...token, type: 'text', visible: true, disabled: true }],
+  ]) {
+    driver.snapshot.mockResolvedValueOnce({
+      url: 'https://jobs.ashbyhq.com/fictional/application',
+      title: '',
+      text: '',
+      screenshot: '',
+      digest: 'blank-page',
+      controls,
+    });
+    await expect(
+      manager.assess(scope, { fields: [], blockers: ['The application page rendered blank.'] }),
+    ).rejects.toThrow('No application controls');
+  }
   expect(board.list('form_assessment')).toEqual([]);
   expect(board.get<Card>('card', card.id).formAssessments).toBeUndefined();
   await expect(manager.assess(scope, { fields: [] })).resolves.toMatchObject({
-    fields: [{ selector: '#resume', assessed: false }],
+    fields: [{ selector: '#resume', type: 'file', visible: false, assessed: false }],
   });
 });
 

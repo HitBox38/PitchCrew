@@ -13,6 +13,7 @@ import {
   type RoleId,
   type SubmissionAttempt,
 } from '@pitchcrew/core';
+import { hasApplicationControls } from '@pitchcrew/core/form-requirements';
 import { randomUUID } from 'node:crypto';
 
 const requirementControl = ({ checked: _checked, pressed: _pressed, ...control }: FormControl) =>
@@ -29,7 +30,7 @@ export const saveAssessment = (
     throw new Error('Resolve the browser dialog before assessing form requirements.');
   const input = formAssessmentInput.parse(raw);
   const controls = page.controls ?? [];
-  if (!controls.length)
+  if (!hasApplicationControls(controls))
     throw new Error(
       'No application controls were found. Open the rendered form and try again, or ask the user to check it manually.',
     );

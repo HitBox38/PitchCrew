@@ -1,6 +1,6 @@
 import type { ApplicationForm } from './application-form.ts';
 import type { Card } from './cards.ts';
-import type { FormAssessment } from './submissions.ts';
+import type { FormAssessment, FormControl } from './submissions.ts';
 
 type InspectedForm = Extract<ApplicationForm, { status: 'inspected' }>;
 type DeclaredConstraints = NonNullable<InspectedForm['fields'][number]['constraints']>;
@@ -68,10 +68,21 @@ export const inspectedFormRequirements = (assessment: FormAssessment): Inspected
   uninspected: assessment.uninspected,
 });
 
-/** Legacy empty inspections remain readable but cannot supply current requirements. */
+/** Styled upload buttons may delegate to an invisible file input. */
+export const hasApplicationControls = (
+  controls: readonly Pick<FormControl, 'type' | 'visible' | 'disabled'>[],
+) =>
+  controls.some(
+    ({ type, visible, disabled }) =>
+      !disabled &&
+      (visible || type === 'file') &&
+      !['hidden', 'button', 'submit', 'reset', 'image'].includes(type),
+  );
+
+/** Legacy inspections without applicant controls remain readable. */
 export const latestInspectedFormAssessment = (card: Pick<Card, 'formAssessments'>) => {
   const latest = card.formAssessments?.at(-1);
-  return latest?.fields.length ? latest : undefined;
+  return latest && hasApplicationControls(latest.fields) ? latest : undefined;
 };
 
 export const formChoiceIsCurrent = (
@@ -83,8 +94,8 @@ export const formChoiceIsCurrent = (
   if (!adopted) return !card.url && !latest;
   if (adopted.status === 'manual') return !latest;
   return (
-    adopted.fields.length > 0 &&
     !!latest &&
+    hasApplicationControls(adopted.fields) &&
     formRequirementKey(adopted) === formRequirementKey(readRequirements(latest))
   );
 };

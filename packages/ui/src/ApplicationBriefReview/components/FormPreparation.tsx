@@ -1,5 +1,6 @@
 import { Button } from '@pitchcrew/design-system/button';
 import { Checkbox } from '@pitchcrew/design-system/checkbox';
+import { hasApplicationControls } from '@pitchcrew/core/form-requirements';
 import { FormRequirements } from './FormRequirements.tsx';
 import { FormInspect, InspectAgain } from './FormInspect.tsx';
 import type { useApplicationBrief } from '../hooks/useApplicationBrief.ts';
@@ -28,7 +29,7 @@ export const FormPreparation = ({
           </Button>
         ) : null}
       </div>
-      {latest?.fields.length === 0 ? (
+      {latest && !hasApplicationControls(latest.fields) ? (
         <p className="quiet">Form inspection failed. The browser found no application fields.</p>
       ) : null}
       {/* Without a link nothing can be inspected, so only the add-a-link line applies. */}
