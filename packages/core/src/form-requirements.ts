@@ -8,8 +8,8 @@ const attributeKey = (attribute: DeclaredConstraints['maxLength']) =>
   attribute.status === 'declared' ? [attribute.status, attribute.value] : attribute.status;
 
 /**
- * Employer requirement metadata in a fixed key order, without `missingAnswer`: resolving an answer
- * is preparation progress. The renderer and daemon use this same comparison.
+ * The renderer and daemon compare the inspected URL and control structure in a fixed key order.
+ * Assessment annotations stay in the saved summary and can change between inspections.
  */
 export const formRequirementKey = (form: Omit<InspectedForm, 'status'>) =>
   JSON.stringify([
@@ -35,11 +35,7 @@ export const formRequirementKey = (form: Omit<InspectedForm, 'status'>) =>
         field.constraints.uploadSizeLimit,
       ],
       field.group && [field.group.role, field.group.label, field.group.required],
-      field.assessed,
-      field.condition,
     ]),
-    form.blockers,
-    form.uninspected,
   ]);
 
 /** Select only the requirement metadata that can be saved in the brief. */
