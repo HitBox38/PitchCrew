@@ -119,7 +119,10 @@ it('preserves approval for unchanged requirements and expires it when inspected 
   reviewFixturePacket(board, card.id);
   const approval = board.requestApproval(card.id);
   board.decideApproval(approval.id, true);
-  await manager.assess(scope, { fields: [{ selector: '#resume', missingAnswer: '' }] });
+  await manager.assess(scope, {
+    fields: [{ selector: '#resume', condition: 'Shown after choosing an application method' }],
+    uninspected: ['Questions on the next page'],
+  });
   expect(board.get<{ status: string }>('approval', approval.id).status).toBe('approved');
   expect(board.get<Card>('card', card.id).packetReview).toBeDefined();
   page.controls![0]!.accept = '.docx';

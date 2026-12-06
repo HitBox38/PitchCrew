@@ -1,7 +1,8 @@
 import type { ChatContext, RunContext } from '@pitchcrew/core';
 import { spawn } from 'node:child_process';
 import { runtimeEnvironment } from './process/environment.ts';
-import { runtimeTimeoutError, watchRuntimeDeadline } from './process/deadline.ts';
+import { watchRuntimeDeadline } from './process/deadline.ts';
+import { RuntimeTimeoutError } from '@pitchcrew/core/run-limits';
 import { watchRuntimeClose } from './process/termination.ts';
 import { activityStream, showsActivity } from './activity/index.ts';
 import { acpTools } from './activity/acp-tools.ts';
@@ -224,7 +225,7 @@ export const runAcpText = async (
         );
     };
     clearDeadline = watchRuntimeDeadline(context, () => {
-      if (child.exitCode === null && child.signalCode === null) stop(runtimeTimeoutError());
+      if (child.exitCode === null && child.signalCode === null) stop(new RuntimeTimeoutError());
     });
     if (failure) return;
     send({

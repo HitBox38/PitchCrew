@@ -11,6 +11,7 @@ export const ConversationInput = (props: ChatViewModel) => {
   const composerRef = useRef<HTMLElement>(null);
   useComposerViewport(composerRef, props.thread);
   const questionId = activeQuestion(props.questions, props.activeQuestionId);
+  const pendingId = questionId || props.questions[0]?.id || props.queueQuestions[0]?.id;
   const recoveryWork = !!(
     props.composer.operation ||
     props.composer.notice ||
@@ -53,7 +54,13 @@ export const ConversationInput = (props: ChatViewModel) => {
           </Button>
         </div>
       ) : null}
-      <ChatComposer {...props} hidden={hidden} composerRef={composerRef} />
+      <ChatComposer
+        {...props}
+        questions={props.queueQuestions}
+        hidden={hidden}
+        composerRef={composerRef}
+        openQuestion={pendingId ? () => props.answerQuestion(pendingId) : undefined}
+      />
     </>
   );
 };

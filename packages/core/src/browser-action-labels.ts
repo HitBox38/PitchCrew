@@ -93,20 +93,32 @@ export const publicText = (value: string) => {
 };
 
 /**
- * The element a request names. The approval review may use an inspected control's label; public
- * labels use only the referenced element's name, which the daemon read with credential redaction.
+ * The element a request names. The approval review may use the inspected option and question.
+ * Public labels use the referenced element's name, which the daemon read with credential redaction.
  */
-const browserActionTargetName = (
+const browserActionTargetLabel = (
   action: BrowserAction,
   page?: BrowserSnapshot,
   publicLabel = false,
 ) => {
   if (!('selector' in action)) return '';
   const redacted = page?.elements?.find((item) => item.ref === 'target')?.name.trim() ?? '';
-  if (publicLabel) return redacted.includes('[hidden]') ? '' : publicText(redacted);
-  return (
-    page?.controls?.find((item) => item.selector === action.selector)?.label.trim() || redacted
+  if (publicLabel) {
+    const label = redacted.includes('[hidden]') ? '' : publicText(redacted);
+    return label ? quoted(label, 40) : '';
+  }
+  const control = page?.controls?.find(
+    (item) => item.selector === action.selector && item.frame === action.frame,
   );
+  const question = control?.label.trim();
+  const option =
+    control?.options.length === 1 && ['radio', 'checkbox', 'toggle'].includes(control.type)
+      ? control.options[0]?.trim()
+      : undefined;
+  if (option && question && option !== question)
+    return `${quoted(option, 40)} for ${quoted(question, 40)}`;
+  const label = question || redacted;
+  return label ? quoted(label, 40) : '';
 };
 
 export const browserActionParts = (
@@ -127,9 +139,8 @@ export const browserActionParts = (
     };
   if (action.kind === 'scroll') return { verb: 'Scroll', target: 'the page' };
   if (action.kind === 'press') return { verb: 'Press', target: action.key };
-  const name = browserActionTargetName(action, page, publicLabel);
+  const target = browserActionTargetLabel(action, page, publicLabel);
   const host = where(page?.url, false);
-  const target = name ? quoted(name, 40) : '';
   const element = target || (host ? `an element on ${host}` : 'a page element');
   if (action.kind === 'fill')
     return values

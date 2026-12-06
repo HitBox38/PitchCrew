@@ -1,5 +1,6 @@
 import type { ChatMessage, Snapshot } from '@pitchcrew/core';
 import { expect, it } from 'vitest';
+import { clockLabel } from '../../lib/time.ts';
 import { notificationPresentation } from '../constants.ts';
 import {
   collectNotifications,
@@ -108,6 +109,28 @@ it('never notifies about browser actions the server allowed on its own', () => {
       computerApprovals: [...automatic, asked],
     } as unknown as Snapshot).map((item) => item.id),
   ).toEqual(['computer:asked']);
+});
+
+it('warns of the run deadline even when the browser approval reason is long', () => {
+  const data = {
+    ...snapshot,
+    runs: [{ id: 'run', status: 'running', startedAt: '2026-01-01T00:00:00Z' }],
+    computerApprovals: [
+      {
+        id: 'browser',
+        runId: 'run',
+        roleId: 'scout',
+        status: 'pending',
+        reason: 'Continue the fictional application. '.repeat(20),
+        createdAt: '2026-01-01T00:03:12Z',
+      },
+    ],
+  } as unknown as Snapshot;
+  const notice = collectNotifications(data).find(({ id }) => id === 'computer:browser')!;
+  expect(notificationToastOptions(notice).description).toContain(
+    `Approval expires with the run around ${clockLabel('2026-01-01T00:30:00Z')}.`,
+  );
+  expect(notice.body).toContain(data.computerApprovals[0].reason.trim());
 });
 it('baselines history silently and never repeats alerts on polls, reconnects or removed requests', () => {
   const tracker = new NotificationTracker();

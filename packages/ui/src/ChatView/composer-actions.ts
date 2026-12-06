@@ -98,6 +98,6 @@ export const composerSubmitPresentation = (props: ChatComposerProps, hasInput: b
     ariaLabel: submitAriaLabel(props, held, wording, interruptLabel),
     title: submitTitle(props, held, wording, asking, interruptLabel),
     disabled: !hasInput || props.working || props.sending || !props.available,
-    text: props.retryMode ? 'Retry' : 'Send',
+    text: props.retryMode ? 'Retry' : held ? 'Queue' : 'Send',
   };
 };
