@@ -13,6 +13,7 @@ import type { CrewNotification, NotificationGroupId } from './types.ts';
 export const collectNotifications = (data: Snapshot): CrewNotification[] => {
   const rolesById = new Map(data.roles.map((role) => [role.id, role]));
   const cardsById = new Map(data.cards.map((card) => [card.id, card]));
+  const runsById = new Map((data.runs ?? []).map((run) => [run.id, run]));
   const skillsById = new Map(data.skills.map((skill) => [skill.id, skill]));
   const roleName = (id: string) => rolesById.get(id)?.name ?? id;
   const cardByThread = new Map((data.conversations ?? []).map((item) => [item.id, item.cardId]));
@@ -62,7 +63,7 @@ export const collectNotifications = (data: Snapshot): CrewNotification[] => {
   }
   for (const a of data.computerApprovals.filter((a) => a.status === 'pending')) {
     const company = a.cardId ? cardsById.get(a.cardId)?.company : undefined;
-    const run = data.runs?.find((run) => run.id === a.runId);
+    const run = runsById.get(a.runId);
     notifications.push({
       id: `computer:${a.id}`,
       kind: 'attention',

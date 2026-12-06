@@ -1,8 +1,8 @@
 import { Button } from '@pitchcrew/design-system/button';
 import { Checkbox } from '@pitchcrew/design-system/checkbox';
-import { hasApplicationControls } from '@pitchcrew/core/form-requirements';
 import { FormRequirements } from './FormRequirements.tsx';
 import { FormInspect, InspectAgain } from './FormInspect.tsx';
+import { formPreparationState } from '../brief-state.ts';
 import type { useApplicationBrief } from '../hooks/useApplicationBrief.ts';
 import type { Card } from '@pitchcrew/core';
 
@@ -15,45 +15,47 @@ export const FormPreparation = ({
   card: Card;
   onEditJob?: () => void;
 }) => {
-  const inspected = model.draft.form?.status === 'inspected';
-  const latest = card.formAssessments?.at(-1);
+  const view = formPreparationState({
+    card,
+    draftForm: model.draft.form,
+    loadedForm: model.loaded?.form,
+    editing: model.editing,
+    hasEditJob: Boolean(onEditJob),
+  });
   return (
     <section className="grid gap-3" aria-label="Application form inspection">
       <div className="-my-1 flex min-h-8 items-center justify-between gap-2">
         <h4>Application form</h4>
-        {inspected && card.url && !model.editing ? <InspectAgain model={model} /> : null}
+        {view.showInspectAgain ? <InspectAgain model={model} /> : null}
         {/* Without a link there is nothing to inspect; adding one is the job's own edit. */}
-        {!card.url && onEditJob ? (
+        {view.showAddLink ? (
           <Button variant="ghost" size="sm" onClick={onEditJob}>
             Add application link
           </Button>
         ) : null}
       </div>
-      {latest && !hasApplicationControls(latest.fields) ? (
+      {view.showEmptyFailure ? (
         <p className="quiet">Form inspection failed. The browser found no application fields.</p>
       ) : null}
       {/* Without a link nothing can be inspected, so only the add-a-link line applies. */}
-      {card.url || model.draft.form ? (
+      {view.showRequirements ? (
         <FormRequirements
           form={model.draft.form}
-          checkedAt={latest?.createdAt}
-          selectors={latest?.fields.map((field) => field.selector)}
+          checkedAt={view.latest?.createdAt}
+          selectors={view.selectors}
           reviewing={model.editing}
         />
       ) : null}
-      {card.url ? (
-        inspected ? null : (
-          <FormInspect model={model} />
-        )
-      ) : onEditJob ? null : (
+      {view.showInspect ? <FormInspect model={model} /> : null}
+      {view.showAddLinkNote ? (
         <p className="quiet">Add an application link to inspect its fields and files.</p>
-      )}
-      {model.editing && !model.loaded?.form && card.url ? (
+      ) : null}
+      {view.showManualChoice ? (
         // `.form label` stacks children; `checkbox-label` keeps the box beside its wrapping text.
         <label className="checkbox-label min-h-8 items-start py-1 pointer-coarse:min-h-11">
           <Checkbox
             className="mt-0.5 shrink-0"
-            checked={model.draft.form?.status === 'manual'}
+            checked={view.manualChecked}
             disabled={model.disabled}
             onCheckedChange={(checked) =>
               model.setDraft({ ...model.draft, form: checked ? { status: 'manual' } : undefined })
@@ -65,7 +67,7 @@ export const FormPreparation = ({
           </span>
         </label>
       ) : null}
-      {model.draft.form?.status === 'manual' ? (
+      {view.showManualNote ? (
         <p className="quiet">
           You chose to check the form yourself; packet review does not establish form readiness.
         </p>

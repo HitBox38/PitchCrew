@@ -1,3 +1,4 @@
+import { hasApplicationControls } from '@pitchcrew/core/form-requirements';
 import { briefRevisionConfirmed, snapshotBriefConfirmed } from '@/lib/job-step.ts';
 import { isolatesApplications } from '@/lib/runtimes.ts';
 import type { Card, ExtractedJob, Role, RuntimeInfo } from '@pitchcrew/core';
@@ -92,5 +93,36 @@ export const deriveBriefState = ({
     confirmed,
     error: (failed && readError?.message) || notice || error,
     disabled: busy || !current,
+  };
+};
+
+export const formPreparationState = ({
+  card,
+  draftForm,
+  loadedForm,
+  editing,
+  hasEditJob,
+}: {
+  card: Card;
+  draftForm: ExtractedJob['form'];
+  loadedForm: ExtractedJob['form'] | null;
+  editing: boolean;
+  hasEditJob: boolean;
+}) => {
+  const inspected = draftForm?.status === 'inspected';
+  const latest = card.formAssessments?.at(-1);
+  const hasUrl = Boolean(card.url);
+  return {
+    latest,
+    selectors: latest?.fields.map((field) => field.selector),
+    showInspectAgain: inspected && hasUrl && !editing,
+    showAddLink: !hasUrl && hasEditJob,
+    showEmptyFailure: Boolean(latest && !hasApplicationControls(latest.fields)),
+    showRequirements: hasUrl || Boolean(draftForm),
+    showInspect: hasUrl && !inspected,
+    showAddLinkNote: !hasUrl && !hasEditJob,
+    showManualChoice: editing && !loadedForm && hasUrl,
+    manualChecked: draftForm?.status === 'manual',
+    showManualNote: draftForm?.status === 'manual',
   };
 };

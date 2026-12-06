@@ -1,4 +1,5 @@
-import type { ChatComposerProps } from './types.ts';
+import type { ChatComposerProps, ChatViewModel } from './types.ts';
+import { activeQuestion } from '@/UserQuestions/helpers.ts';
 import { followUpLabels, nameList, queueHoldWording, sendNote } from './composer-status.ts';
 import { conversationQueueHold, type QueueHold } from './queue-recovery-plan.ts';
 import { composerRetryLabel, composerRetryNote } from './composer-retry.ts';
@@ -100,4 +101,33 @@ export const composerSubmitPresentation = (props: ChatComposerProps, hasInput: b
     disabled: !hasInput || props.working || props.sending || !props.available,
     text: props.retryMode ? 'Retry' : held ? 'Queue' : 'Send',
   };
+};
+
+export const conversationInputState = (props: ChatViewModel) => {
+  const questionId = activeQuestion(props.questions, props.activeQuestionId);
+  const pendingId = questionId || props.questions[0]?.id || props.queueQuestions[0]?.id;
+  const recoveryWork = !!(
+    props.composer.operation ||
+    props.composer.notice ||
+    props.composer.refreshNeeded
+  );
+  const answering =
+    !props.readOnly &&
+    !!questionId &&
+    !props.busy &&
+    !props.draft.trim() &&
+    !props.files.length &&
+    !props.draftReferences.length &&
+    !props.composer.kept.length &&
+    !recoveryWork;
+  const draftCount =
+    props.files.length +
+    props.draftReferences.length +
+    props.composer.kept.length +
+    Number(recoveryWork);
+  const readOnlyMessage =
+    props.conversation?.kind === 'agent_dm'
+      ? 'Agent DM · read-only. Start a separate conversation to give either agent direction.'
+      : 'Crew history · read-only. Start a new conversation to continue working.';
+  return { questionId, pendingId, answering, draftCount, readOnlyMessage };
 };
