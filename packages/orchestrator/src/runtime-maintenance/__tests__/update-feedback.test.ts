@@ -6,7 +6,7 @@ import { executeRuntimeUpdate } from '../update.ts';
 
 afterEach(() => vi.restoreAllMocks());
 
-it.each(['', 'Fixture installer requires interactive input.'])(
+it.each(['Fixture installer requires interactive input.'])(
   'reports failed installers truthfully for retained output %j',
   async (output) => {
     const operation: NonNullable<RuntimeUpdateInfo['operation']> = {

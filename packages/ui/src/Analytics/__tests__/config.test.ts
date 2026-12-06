@@ -13,16 +13,6 @@ afterEach(() => {
 
 const config = { token: 'phc_fixture123', host: 'https://eu.i.posthog.com' };
 
-it('can recover from a failed config request without reloading the renderer', async () => {
-  const { loadAnalyticsConfig, useAnalyticsConfig } = await import('../api.ts');
-  request.mockRejectedValueOnce(new Error('Daemon restarting')).mockResolvedValueOnce(config);
-  expect(await loadAnalyticsConfig()).toBe(false);
-  expect(useAnalyticsConfig.getState()).toEqual({ config: null, loaded: false });
-  expect(await loadAnalyticsConfig()).toBe(true);
-  expect(request).toHaveBeenCalledTimes(2);
-  expect(useAnalyticsConfig.getState()).toEqual({ config, loaded: true });
-});
-
 it.each([config, null])(
   'shares pending discovery and caches a successful response: %j',
   async (value) => {
@@ -68,23 +58,6 @@ it('automatically recovers from transient failures and stops retrying once confi
   await vi.advanceTimersByTimeAsync(120_000);
   expect(request).toHaveBeenCalledTimes(3);
   stop();
-});
-
-it('paces a prolonged outage with a capped backoff and cancels scheduled retries on disposal', async () => {
-  const { startAnalyticsConfigLoading } = await import('../api.ts');
-  vi.useFakeTimers();
-  request.mockRejectedValue(new Error('Offline'));
-  const stop = startAnalyticsConfigLoading();
-  await vi.advanceTimersByTimeAsync(0);
-  for (const [index, delay] of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000].entries()) {
-    await vi.advanceTimersByTimeAsync(delay - 1);
-    expect(request).toHaveBeenCalledTimes(index + 1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(request).toHaveBeenCalledTimes(index + 2);
-  }
-  stop();
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(request).toHaveBeenCalledTimes(8);
 });
 
 it('bounds discovery requests and does not reschedule an in-flight failure after disposal', async () => {

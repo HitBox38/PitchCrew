@@ -21,6 +21,8 @@ export interface ViewerSettings {
   pageRequest: number;
   thumbnails: boolean;
 }
+export const downloadNoticeId = (model: { id: string }) => `${model.id}-download`;
+
 export const defaultViewerSettings: ViewerSettings = {
   zoom: 100,
   fit: 'auto',

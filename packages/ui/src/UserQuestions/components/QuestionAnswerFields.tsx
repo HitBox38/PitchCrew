@@ -2,7 +2,7 @@ import type { UserInputRequest } from '@pitchcrew/core';
 import { Textarea } from '@pitchcrew/design-system/textarea';
 import { QuestionOptions } from './QuestionOptions.tsx';
 import type { useQuestionAnswer } from '../hooks/useQuestionAnswer.ts';
-import { submitsAnswer } from '../helpers.ts';
+import { answerFieldMeta, submitAnswerOnKeyDown } from '../helpers.ts';
 import { QuestionChoicesViewport } from './QuestionChoicesViewport.tsx';
 import { QuestionAnswerFeedback } from './QuestionAnswerFeedback.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
@@ -23,22 +23,15 @@ export const QuestionAnswerFields = ({
   form,
   promptOutsideForm,
 }: QuestionAnswerFieldsProps) => {
-  const detail =
-    question.options.length > 0 &&
-    (question.multiSelect || (form.answerOnSubmit && form.selected.length > 0));
-  const proposedContent = question.profileEditConfirmation?.edit.content;
+  const meta = answerFieldMeta(question, form);
   return (
     <>
       <QuestionChoicesViewport>
         {promptOutsideForm ? null : <QuestionPrompt question={question} labelled />}
-        {proposedContent !== undefined ? (
-          <pre className="min-w-0 wrap-anywhere whitespace-pre-wrap">
-            {proposedContent || 'Empty note'}
-          </pre>
+        {meta.proposedNote !== null ? (
+          <pre className="min-w-0 wrap-anywhere whitespace-pre-wrap">{meta.proposedNote}</pre>
         ) : null}
-        {question.multiSelect && question.options.length ? (
-          <small>Choose any that apply.</small>
-        ) : null}
+        {meta.showMultiSelectHint ? <small>Choose any that apply.</small> : null}
         <QuestionOptions
           question={question}
           selected={form.selected}
@@ -48,11 +41,7 @@ export const QuestionAnswerFields = ({
       </QuestionChoicesViewport>
       <div className="user-question-custom">
         <label htmlFor={`answer-${question.id}`} className="user-question-custom-label">
-          {detail
-            ? 'Add detail (optional)'
-            : question.options.length
-              ? 'Or write your own answer'
-              : 'Your answer'}
+          {meta.label}
         </label>
         <Textarea
           id={`answer-${question.id}`}
@@ -62,28 +51,11 @@ export const QuestionAnswerFields = ({
           readOnly={form.disabled}
           aria-readonly={form.disabled}
           aria-invalid={!!form.error}
-          aria-describedby={[
-            `question-title-${question.id}`,
-            question.reason && `question-reason-${question.id}`,
-            form.error && `answer-error-${question.id}`,
-            form.notice && `answer-status-${question.id}`,
-          ]
-            .filter(Boolean)
-            .join(' ')}
+          aria-describedby={meta.describedBy}
           maxLength={8000}
           onChange={(event) => form.setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (!submitsAnswer({ ...event, isComposing: event.nativeEvent.isComposing })) return;
-            event.preventDefault();
-            if (!form.disabled && form.canAnswer) event.currentTarget.form?.requestSubmit();
-          }}
-          placeholder={
-            form.answerOnSubmit && detail
-              ? undefined
-              : question.options.length
-                ? 'Add detail…'
-                : 'Write an answer…'
-          }
+          onKeyDown={(event) => submitAnswerOnKeyDown(event, !form.disabled && form.canAnswer)}
+          placeholder={meta.placeholder}
           rows={1}
         />
         <QuestionAnswerFeedback id={question.id} form={form} />

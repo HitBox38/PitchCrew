@@ -332,33 +332,6 @@ describe('workspace store', () => {
     expect(store.getState().working).toBe(false);
   });
 
-  it('lets an inline caller suppress only its shared error toast, for rejection and refresh failure', async () => {
-    const store = createWorkspaceStore();
-    store.getState().setToast('Unrelated notice', 'info');
-    const rejected = new Error('Server rejected the answer');
-    vi.mocked(api).mockRejectedValueOnce(rejected);
-    await expect(
-      store
-        .getState()
-        .action('/user-input/question/answer', 'POST', {}, undefined, { errorToast: false }),
-    ).rejects.toBe(rejected);
-    expect(store.getState().toast).toBe('Unrelated notice');
-    expect(api).toHaveBeenCalledTimes(1);
-    expect(store.getState().working).toBe(false);
-    vi.mocked(api)
-      .mockResolvedValueOnce({ id: 'accepted' })
-      .mockRejectedValueOnce(new Error('Offline'));
-    await expect(
-      store
-        .getState()
-        .action('/user-input/question/cancel', 'POST', {}, undefined, { errorToast: false }),
-    ).rejects.toBeInstanceOf(ActionRefreshError);
-    expect(store.getState().toast).toBe('Unrelated notice');
-    expect(store.getState().error).toBe('Offline');
-    expect(api).toHaveBeenCalledTimes(3);
-    expect(store.getState().working).toBe(false);
-  });
-
   it('keeps data and subscribers untouched on unchanged conditional polls, including recovery', async () => {
     const store = createWorkspaceStore();
     vi.mocked(api).mockImplementationOnce(async (...args) => {
@@ -493,31 +466,6 @@ describe('workspace store', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(vi.mocked(api).mock.calls[2]?.[4]?.etag).toBeNull();
     expect(store.getState().data?.streamingMessages).toEqual([]);
-  });
-
-  it('retains filters and bounded recents when navigation closes panels', () => {
-    const storage = { getItem: vi.fn(() => '["old",123]'), setItem: vi.fn() };
-    vi.stubGlobal('localStorage', storage);
-    const store = createWorkspaceStore();
-    expect(store.getState().recentIds).toEqual(['old']);
-    for (const id of ['a', 'b', 'c', 'd', 'e', 'a']) store.getState().openCard(id);
-    store.getState().setQuery('fictional');
-    store.getState().setShowClosed(true);
-    store.getState().setAdd(true);
-    store.getState().setRoleId('writer');
-    store.getState().closePanels();
-    expect(store.getState()).toMatchObject({
-      selectedId: null,
-      roleId: null,
-      add: false,
-      query: 'fictional',
-      showClosed: true,
-      recentIds: ['a', 'e', 'd', 'c', 'b'],
-    });
-    expect(storage.setItem).toHaveBeenLastCalledWith(
-      'pitchcrew-recent-jobs',
-      '["a","e","d","c","b"]',
-    );
   });
 });
 

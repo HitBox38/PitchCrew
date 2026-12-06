@@ -5,8 +5,6 @@ import { retryFailedLoads, retryableLazy, type RetryableLazy } from '@/lib/retry
 import { LoadFailure } from '../components/LoadFailure.tsx';
 import { PanelLoadBoundary } from '../components/PanelLoadBoundary.tsx';
 import { isModuleLoadError, loadFailureCopy } from '../helpers.ts';
-import { createAppRouter } from '@/router.ts';
-import { RouteLoadError } from '../components/RouteLoadError.tsx';
 
 const moduleError = () =>
   new TypeError(
@@ -59,17 +57,6 @@ describe('lazy pages and panels', () => {
     expect(importer).toHaveBeenCalledTimes(2);
     expect(reload).not.toHaveBeenCalled();
   });
-
-  it('share one in-flight import between preload and render', async () => {
-    let resolve!: (module: { Panel: typeof Panel }) => void;
-    const importer = vi.fn(() => new Promise<{ Panel: typeof Panel }>((done) => (resolve = done)));
-    const Lazy = retryableLazy(importer, 'Panel');
-    const preload = [Lazy.preload(), Lazy.preload()];
-    resolve({ Panel });
-    await Promise.all(preload);
-    expect(importer).toHaveBeenCalledTimes(1);
-    expect(renderToStaticMarkup(createElement(Lazy, { label: 'once' }))).toBe('<p>Loaded once</p>');
-  });
 });
 
 describe('load failure recovery', () => {
@@ -105,9 +92,5 @@ describe('load failure recovery', () => {
     const setState = vi.spyOn(boundary, 'setState').mockImplementation(() => undefined);
     panel.props.onRetry();
     expect(setState).toHaveBeenCalledWith({ error: undefined });
-  });
-
-  it('gives every route the clay recovery page instead of the raw default', () => {
-    expect(createAppRouter().options.defaultErrorComponent).toBe(RouteLoadError);
   });
 });

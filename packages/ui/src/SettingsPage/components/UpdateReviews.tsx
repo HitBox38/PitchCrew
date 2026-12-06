@@ -17,7 +17,11 @@ export const UpdateReviews = () => {
   const skills = pendingSkillUpdates(data).length;
   const dismissedSkills = availableSkillUpdates(data).length - skills;
   return (
-    <SettingsSection id="agent-instruction-updates-heading" title="Updates to review">
+    <SettingsSection
+      id="agent-instruction-updates-heading"
+      title="Updates to review"
+      scope="This workspace"
+    >
       <div className="settings-list settings-preferences">
         <Link className="settings-row settings-link-row" to="/crew" search={{ updates: true }}>
           <span>

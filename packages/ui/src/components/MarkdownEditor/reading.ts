@@ -1,5 +1,7 @@
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { EditorView } from '@codemirror/view';
 
 /**

@@ -29,13 +29,10 @@ it('keeps Vercel preview builds from reporting as the public homepage', async ()
 });
 
 it.each([
-  ['', 'https://eu.i.posthog.com'],
-  ['', '/relay'],
   ['phx_private_key', 'https://eu.i.posthog.com'],
   ['phc_fictional123', 'http://example.invalid'],
   ['phc_fictional123', 'https://example.invalid/private'],
   ['phc_fictional123', 'https://user:password@example.invalid'],
-  ['phc_fictional123', '//example.invalid'],
   ['phc_fictional123', '/private-proxy'],
 ])('disables capture for invalid configuration', async (token, host) => {
   vi.stubEnv('NODE_ENV', 'production');

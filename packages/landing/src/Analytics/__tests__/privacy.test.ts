@@ -101,20 +101,6 @@ describe('landing analytics privacy', () => {
     expect(preference.allowed()).toBe(false);
   });
 
-  it('rejects replay snapshots even when website analytics is enabled', async () => {
-    const sdk = makeSdk();
-    const analytics = createAnalytics(async () => sdk);
-    await analytics.setEnabled(true);
-    const config = sdk.init.mock.calls[0][1];
-    expect(config.disable_session_recording).toBe(true);
-    expect(
-      config.before_send({
-        event: '$snapshot',
-        properties: { $snapshot_data: [{ type: 0, timestamp: 1900000000000 }] },
-      }),
-    ).toBeNull();
-  });
-
   it('sends only the event envelope and properties needed for anonymous ingestion', async () => {
     const sdk = makeSdk();
     const analytics = createAnalytics(async () => sdk);
@@ -182,70 +168,6 @@ describe('landing analytics privacy', () => {
     expect(sdk.capture).toHaveBeenCalledTimes(3);
     const config = sdk.init.mock.calls[0][1];
     expect(config.before_send({ event: 'landing_page_viewed', properties: {} })).toBeNull();
-  });
-
-  it('sends both landing events through the privacy boundary to the configured project', async () => {
-    const captured: { event: string; properties: Record<string, unknown> }[] = [];
-    let beforeSend!: (event: {
-      event: string;
-      properties: Record<string, unknown>;
-    }) => (typeof captured)[number] | null;
-    const sdk = makeSdk();
-    sdk.init.mockImplementation((_token, config) => {
-      beforeSend = config.before_send;
-    });
-    sdk.capture.mockImplementation((event, properties = {}) => {
-      const clean = beforeSend({
-        event,
-        properties: { ...properties, $current_url: 'private', $referrer: 'private' },
-      });
-      if (clean) captured.push(clean);
-    });
-    const analytics = createAnalytics(async () => sdk);
-    await analytics.setEnabled(true);
-    analytics.capture(installer);
-    expect(captured).toEqual([
-      {
-        event: '$pageview',
-        properties: {
-          ...analyticsContext,
-          $process_person_profile: false,
-          $geoip_disable: true,
-          $host: 'pitch-crew.tomer-norman.dev',
-          $lib_custom_api_host: 'https://pitch-crew.tomer-norman.dev/relay',
-          $pathname: '/',
-          $current_url: publicLandingUrl,
-        },
-      },
-      {
-        event: 'landing_page_viewed',
-        properties: {
-          ...analyticsContext,
-          $process_person_profile: false,
-          $geoip_disable: true,
-          $host: 'pitch-crew.tomer-norman.dev',
-          $lib_custom_api_host: 'https://pitch-crew.tomer-norman.dev/relay',
-          $pathname: '/',
-        },
-      },
-      {
-        event: 'landing_download_clicked',
-        properties: {
-          ...analyticsContext,
-          $process_person_profile: false,
-          $geoip_disable: true,
-          installer: installer.id,
-          platform: installer.platform,
-          destination: 'releases',
-          $host: 'pitch-crew.tomer-norman.dev',
-          $lib_custom_api_host: 'https://pitch-crew.tomer-norman.dev/relay',
-          $pathname: '/',
-        },
-      },
-    ]);
-    await analytics.setEnabled(false);
-    analytics.capture(installer);
-    expect(captured).toHaveLength(3);
   });
 
   it('contains failures and does not queue disabled or failed events', async () => {

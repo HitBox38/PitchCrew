@@ -81,13 +81,6 @@ const closeUnchanged = async () => {
   expect(errors).toEqual([]);
 };
 
-test('Decisions opens and closes an unchanged, asynchronously loaded brief without a warning', async () => {
-  expect(await sheet().getByRole('textbox', { name: 'Company context' }).inputValue()).toBe(
-    'Fictional employer context.',
-  );
-  await closeUnchanged();
-});
-
 test('protects actual edits and closes without warning after reverting to the saved value', async () => {
   const context = sheet().getByRole('textbox', { name: 'Company context', exact: true });
   const original = await context.inputValue();

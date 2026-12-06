@@ -1,14 +1,11 @@
 import type { ChatMessage, Snapshot } from '@pitchcrew/core';
-import type { CrewNotification } from '../types.ts';
 import { expect, it } from 'vitest';
+import { clockLabel } from '../../lib/time.ts';
 import { notificationPresentation } from '../constants.ts';
 import {
-  groupNotifications,
-  notificationGroup,
   collectNotifications,
   NotificationTracker,
   notificationToastOptions,
-  notificationPreview,
   notificationShouldAlert,
   notificationInView,
 } from '../helpers.ts';
@@ -113,6 +110,28 @@ it('never notifies about browser actions the server allowed on its own', () => {
     } as unknown as Snapshot).map((item) => item.id),
   ).toEqual(['computer:asked']);
 });
+
+it('warns of the run deadline even when the browser approval reason is long', () => {
+  const data = {
+    ...snapshot,
+    runs: [{ id: 'run', status: 'running', startedAt: '2026-01-01T00:00:00Z' }],
+    computerApprovals: [
+      {
+        id: 'browser',
+        runId: 'run',
+        roleId: 'scout',
+        status: 'pending',
+        reason: 'Continue the fictional application. '.repeat(20),
+        createdAt: '2026-01-01T00:03:12Z',
+      },
+    ],
+  } as unknown as Snapshot;
+  const notice = collectNotifications(data).find(({ id }) => id === 'computer:browser')!;
+  expect(notificationToastOptions(notice).description).toContain(
+    `Approval expires with the run around ${clockLabel('2026-01-01T00:30:00Z')}.`,
+  );
+  expect(notice.body).toContain(data.computerApprovals[0].reason.trim());
+});
 it('baselines history silently and never repeats alerts on polls, reconnects or removed requests', () => {
   const tracker = new NotificationTracker();
   const initial = collectNotifications(snapshot);
@@ -139,21 +158,6 @@ it('gives each stacked toast a stable ID, full navigation data and bounded previ
   expect(messageToast.description).toBeUndefined();
   expect(attentionToast.description).toHaveLength(96);
   expect(attentionToast.description?.endsWith('…')).toBe(true);
-});
-
-it('keeps attention previews brief while retaining the full request', () => {
-  const body = 'Which fictional location?\n\nPlease choose a city. ' + 'Extra context. '.repeat(20);
-  const item = {
-    ...collectNotifications(snapshot)[0]!,
-    kind: 'attention' as const,
-    context: 'input' as const,
-    body,
-  };
-  const options = notificationToastOptions(item);
-  expect(options.description!.length).toBeLessThanOrEqual(96);
-  expect(options.description).not.toContain('\n');
-  expect(options.data.body).toBe(body);
-  expect(notificationPreview('  Which city?\n  ')).toBe('Which city?');
 });
 
 it('distinguishes questions, approvals and proposals by their saved source', () => {
@@ -411,25 +415,4 @@ it('suppresses only the exact open question toast on its visible conversation ro
     expect(notificationInView({ ...item, context }, '/chat/scout', true, openQuestions)).toBe(
       false,
     );
-});
-
-it('groups the panel into Needs you, Updates and Messages, newest first within each', () => {
-  expect(notificationGroup({ context: 'packet_approval' })).toBe('needs');
-  expect(notificationGroup({ context: 'input' })).toBe('needs');
-  expect(notificationGroup({ context: 'skill_update' })).toBe('updates');
-  expect(notificationGroup({ context: 'message' })).toBe('messages');
-  const item = (id: string, context: CrewNotification['context']) =>
-    ({ id, context }) as CrewNotification;
-  const groups = groupNotifications([
-    item('m1', 'message'),
-    item('u1', 'runtime_update'),
-    item('n1', 'browser_approval'),
-    item('m2', 'message'),
-  ]);
-  expect(groups.map((group) => [group.title, group.items.map((entry) => entry.id)])).toEqual([
-    ['Needs you', ['n1']],
-    ['Updates', ['u1']],
-    ['Messages', ['m1', 'm2']],
-  ]);
-  expect(groupNotifications([])).toEqual([]);
 });

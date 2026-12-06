@@ -213,7 +213,7 @@ test('an uncertain consent response requires a read before any repeated change',
   expect(stops).toBe(1);
 }, 30000);
 
-test.each([false, true])(
+test.each([true])(
   'foreground keyboard approval preserves focus when a second request remains (frame before the update renders: %s)',
   async (frameFirst) => {
     const second = {

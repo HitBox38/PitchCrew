@@ -1,14 +1,14 @@
 import { Collapsible } from '@pitchcrew/design-system/collapsible';
 import { BriefActions } from './components/BriefActions.tsx';
-import { BriefTools } from './components/BriefTools.tsx';
 import { CompareTrigger, OriginalPosting } from './components/OriginalPosting.tsx';
-import { ConfirmBrief } from './components/ConfirmBrief.tsx';
 import { FlaggedSource } from './components/FlaggedSource.tsx';
 import { BriefFields } from './components/BriefFields.tsx';
+import { BriefFooter } from './components/BriefFooter.tsx';
+import { BriefReviewHeader } from './components/BriefReviewHeader.tsx';
 import { BriefSummary } from './components/BriefSummary.tsx';
 import { RequirementFields } from './components/RequirementFields.tsx';
 import { FormPreparation } from './components/FormPreparation.tsx';
-import { briefIntro, revealComparison } from './helpers.ts';
+import { briefReviewSections, revealComparison } from './helpers.ts';
 import type { ApplicationBriefReviewProps } from './types.ts';
 
 /**
@@ -25,12 +25,15 @@ export const ApplicationBriefReview = ({
   posting,
 }: ApplicationBriefReviewProps) => {
   const { draft, setDraft, loaded, editing, confirmed } = model;
-  // Without a brief, the agent path leads; manual preparation stays one click away.
-  const extractFirst = Boolean(loaded && !loaded.context && !editing);
-  const intro = briefIntro({ editing, confirmed, extracted: Boolean(loaded?.context) });
-  // Comparing needs a brief (or one being written) to set beside the posting.
-  const compare =
-    onCompare && (loaded?.context || editing) ? <CompareTrigger comparing={comparing} /> : null;
+  const sections = briefReviewSections({
+    loaded,
+    editing,
+    confirmed,
+    hasAvailableRole: model.available.length > 0,
+    hasCompare: Boolean(onCompare),
+  });
+  const compare = sections.canCompare ? <CompareTrigger comparing={comparing} /> : null;
+  const toolsCompare = sections.intro ? null : compare;
   return (
     <Collapsible
       open={comparing}
@@ -44,20 +47,10 @@ export const ApplicationBriefReview = ({
       <section className="brief-review form grid gap-3" aria-label="Application brief review">
         {/* The Application step row titles this section; the heading keeps it navigable. */}
         <h3 className="sr-only">Application brief</h3>
-        {model.error ? (
-          <p className="form-error" role="alert">
-            {model.error}
-          </p>
-        ) : null}
-        {intro ? (
-          <div className="brief-intro">
-            <p>{intro}</p>
-            {compare}
-          </div>
-        ) : null}
-        {loaded?.context && !editing ? <BriefSummary value={draft} /> : null}
+        <BriefReviewHeader error={model.error} intro={sections.intro} compare={compare} />
+        {sections.showSummary ? <BriefSummary value={draft} /> : null}
         <FlaggedSource items={draft.flagged} />
-        {extractFirst ? (
+        {sections.extractFirst ? (
           <BriefActions model={model} card={card} dockExtracts={dockOffers?.extract} />
         ) : null}
         {editing ? (
@@ -71,19 +64,13 @@ export const ApplicationBriefReview = ({
         ) : null}
         {/* Brief, requirements, then the form: the order confirmation adopts them in. */}
         <FormPreparation model={model} card={card} onEditJob={onEditJob} />
-        {editing ? (
-          <ConfirmBrief model={model} />
-        ) : (
-          <BriefTools
-            model={model}
-            card={card}
-            compare={intro ? null : compare}
-            dockWrites={dockOffers?.write}
-          />
-        )}
-        {loaded?.context && !model.available.length ? (
-          <BriefActions model={model} card={card} />
-        ) : null}
+        <BriefFooter
+          card={card}
+          model={model}
+          compare={toolsCompare}
+          dockWrites={dockOffers?.write}
+          showFallbackActions={sections.showFallbackActions}
+        />
       </section>
     </Collapsible>
   );

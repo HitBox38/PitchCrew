@@ -1,6 +1,5 @@
 import type { ChatContext, RuntimeActivity, RuntimeId } from '@pitchcrew/core';
 import { describe, expect, it, vi } from 'vitest';
-import type { NativeToolEvent } from '../src/activity/native-tools.ts';
 import { nativeToolParsers } from '../src/activity/parsers.ts';
 import { chatEventStream, partialReply } from '../src/streaming.ts';
 
@@ -60,12 +59,22 @@ const cases: [RuntimeId, Record<string, unknown>[], Record<string, unknown>][] =
     { type: 'item.completed', item: { type: 'reasoning', text: 'private' } },
   ],
   [
-    'gemini-cli',
+    'antigravity-cli',
     [
-      { type: 'message', role: 'assistant', delta: true, content: '{"reply":"Hello' },
-      { type: 'message', role: 'assistant', delta: true, content: ' world"}' },
+      {
+        event: 'step_update',
+        step_update: {
+          step_type: 'agent_response',
+          state: 'ACTIVE',
+          text_delta: '{"reply":"Hello',
+        },
+      },
+      {
+        event: 'step_update',
+        step_update: { step_type: 'agent_response', state: 'DONE', text_delta: ' world"}' },
+      },
     ],
-    { type: 'message', role: 'user', content: 'private' },
+    { event: 'step_update', step_update: { step_type: 'user_input', state: 'DONE' } },
   ],
   [
     'copilot-cli',
@@ -74,27 +83,6 @@ const cases: [RuntimeId, Record<string, unknown>[], Record<string, unknown>][] =
       { type: 'assistant.message_delta', data: { deltaContent: ' world"}' } },
     ],
     { type: 'assistant.reasoning_delta', data: { deltaContent: 'private' } },
-  ],
-  [
-    'cursor-agent',
-    [
-      {
-        type: 'assistant',
-        timestamp_ms: 1,
-        message: { content: [{ type: 'text', text: '{"reply":"Hello' }] },
-      },
-      {
-        type: 'assistant',
-        timestamp_ms: 2,
-        message: { content: [{ type: 'text', text: ' world"}' }] },
-      },
-    ],
-    {
-      type: 'assistant',
-      timestamp_ms: 3,
-      model_call_id: 'flush',
-      message: { content: [{ type: 'text', text: '{"reply":"Hello world"}' }] },
-    },
   ],
   [
     'goose',
@@ -324,38 +312,6 @@ describe('reasoning that arrives in the same message as a call', () => {
   });
 });
 
-it('hands the tool parser each event exactly once on every path', () => {
-  const original = nativeToolParsers['claude-code'];
-  const parse = vi.fn<(event: Record<string, unknown>) => NativeToolEvent[]>(() => []);
-  nativeToolParsers['claude-code'] = () => parse;
-  try {
-    const events = [
-      { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'x' }] } },
-      { type: 'assistant', parent_tool_use_id: 'toolu_parent', message: { content: [] } },
-      {
-        type: 'stream_event',
-        event: { type: 'content_block_start', content_block: { type: 'tool_use' } },
-      },
-      { type: 'result', result: '{"reply":"Done."}' },
-    ];
-    // A chat turn, where sub-agent events return early, and a deep-review stage.
-    for (const shape of [{ messages: [] }, { deepReview: { id: 'fixture' } }]) {
-      parse.mockClear();
-      const stream = chatEventStream({
-        role: { runtime: 'claude-code' },
-        directory: '/fixture-run',
-        signal: new AbortController().signal,
-        onActivity: vi.fn(),
-        ...shape,
-      } as unknown as ChatContext);
-      for (const event of events) stream.event(event);
-      expect(parse.mock.calls.map(([event]) => event)).toEqual(events);
-    }
-  } finally {
-    nativeToolParsers['claude-code'] = original;
-  }
-});
-
 it('keeps the reply and later steps when a tool parser throws', () => {
   const original = nativeToolParsers.codex;
   nativeToolParsers.codex = () => () => {
@@ -381,4 +337,177 @@ it('keeps the reply and later steps when a tool parser throws', () => {
   } finally {
     nativeToolParsers.codex = original;
   }
+});
+
+describe('live turn phase and thinking signals', () => {
+  it('emits live connection, turn and tool-preparation phases without leaking arguments', () => {
+    const phasesFor = (runtime: RuntimeId, events: Record<string, unknown>[]) => {
+      const onPhase = vi.fn<(phase: string) => void>();
+      const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
+      const stream = chatEventStream({
+        role: { runtime },
+        messages: [],
+        signal: new AbortController().signal,
+        onPhase,
+        onActivity,
+      } as unknown as ChatContext);
+      for (const event of events) stream.event(event);
+      return {
+        phases: onPhase.mock.calls.map(([phase]) => phase),
+        activity: onActivity.mock.calls.map(([entry]) => entry),
+      };
+    };
+
+    const claude = phasesFor('claude-code', [
+      { type: 'system', subtype: 'init' },
+      { type: 'stream_event', event: { type: 'message_start' } },
+      {
+        type: 'stream_event',
+        event: {
+          type: 'content_block_start',
+          content_block: {
+            type: 'tool_use',
+            id: 'tu_1',
+            name: 'mcp__pitchcrew__pitchcrew_read_profile',
+          },
+        },
+      },
+      {
+        type: 'stream_event',
+        event: {
+          type: 'content_block_start',
+          content_block: { type: 'tool_use', id: 'tu_2', name: 'Read' },
+        },
+      },
+    ]);
+    expect(claude.phases).toEqual([
+      'Connected. Waiting for response…',
+      'Waiting for response…',
+      'Reading profile…',
+      'Preparing tool call…',
+    ]);
+
+    const codex = phasesFor('codex', [
+      { type: 'thread.started' },
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { id: 'r1', type: 'reasoning', text: 'PRIVATE_THOUGHT' } },
+      {
+        type: 'item.started',
+        item: {
+          id: 't1',
+          type: 'mcp_tool_call',
+          server: 'pitchcrew',
+          tool: 'pitchcrew_get_card',
+          arguments: { secret: 'PRIVATE_ARG' },
+        },
+      },
+    ]);
+    expect(codex.phases).toEqual([
+      'Connected. Starting turn…',
+      'Thinking…',
+      'Reading job details…',
+    ]);
+    expect(codex.activity).toEqual([
+      expect.objectContaining({ kind: 'reasoning', status: 'running' }),
+      expect.objectContaining({ kind: 'reasoning', status: 'completed' }),
+    ]);
+    expect(JSON.stringify(codex)).not.toContain('PRIVATE');
+
+    const agy = phasesFor('antigravity-cli', [
+      { event: 'init' },
+      { event: 'step_update', step_update: { step_type: 'user_input', state: 'DONE' } },
+      { event: 'step_update', step_update: { step_type: 'thinking', state: 'ACTIVE' } },
+      { event: 'step_update', step_update: { step_type: 'thinking', state: 'DONE' } },
+      {
+        event: 'step_update',
+        step_update: {
+          step_index: 1,
+          step_type: 'tool',
+          state: 'ACTIVE',
+          tool_name: 'mcp_pitchcrew_pitchcrew_read_profile',
+        },
+      },
+    ]);
+    expect(agy.phases).toEqual([
+      'Connected. Waiting for response…',
+      'Thinking…',
+      'Reading profile…',
+    ]);
+    expect(agy.activity).toEqual([
+      expect.objectContaining({ kind: 'reasoning', status: 'running' }),
+      expect.objectContaining({ kind: 'reasoning', status: 'completed' }),
+    ]);
+
+    const opencode = phasesFor('opencode', [
+      { type: 'step_start' },
+      { type: 'reasoning', part: { type: 'reasoning', text: 'PRIVATE' } },
+    ]);
+    expect(opencode.phases).toEqual(['Thinking…']);
+    expect(opencode.activity).toEqual([
+      expect.objectContaining({ kind: 'reasoning', status: 'running' }),
+    ]);
+    expect(JSON.stringify(opencode)).not.toContain('PRIVATE');
+
+    const pi = phasesFor('pi', [
+      { type: 'turn_start' },
+      {
+        type: 'message_update',
+        assistantMessageEvent: { type: 'thinking_start' },
+        message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'PRIVATE' }] },
+      },
+      {
+        type: 'message_update',
+        assistantMessageEvent: { type: 'thinking_end' },
+        message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'PRIVATE' }] },
+      },
+      {
+        type: 'message_update',
+        assistantMessageEvent: { type: 'text_delta' },
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'PRIVATE' },
+            { type: 'text', text: '{"reply":"Hi' },
+          ],
+        },
+      },
+      {
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'PRIVATE' },
+            { type: 'text', text: '{"reply":"Hi"}' },
+          ],
+        },
+      },
+      { type: 'tool_execution_end' },
+    ]);
+    expect(pi.phases).toEqual(['Thinking…', 'Waiting for response…']);
+    expect(pi.activity).toEqual([
+      expect.objectContaining({ id: 'thinking-1', kind: 'reasoning', status: 'running' }),
+      expect.objectContaining({ id: 'thinking-1', kind: 'reasoning', status: 'completed' }),
+    ]);
+    expect(JSON.stringify(pi)).not.toContain('PRIVATE');
+
+    expect(
+      phasesFor('copilot-cli', [
+        { type: 'assistant.turn_start' },
+        { type: 'tool.execution_complete' },
+      ]).phases,
+    ).toEqual(['Thinking…', 'Waiting for response…']);
+    expect(
+      phasesFor('goose', [
+        { type: 'message', message: { role: 'user', content: [{ type: 'toolResponse' }] } },
+      ]).phases,
+    ).toEqual(['Waiting for response…']);
+    expect(phasesFor('grok', [{ type: 'start' }, { type: 'tool_result' }]).phases).toEqual([
+      'Thinking…',
+      'Waiting for response…',
+    ]);
+    expect(phasesFor('hermes', [{ type: 'turn_start' }, { type: 'tool_result' }]).phases).toEqual([
+      'Thinking…',
+      'Waiting for response…',
+    ]);
+  });
 });

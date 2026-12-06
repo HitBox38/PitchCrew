@@ -16,7 +16,7 @@ export const NumericRuleField = ({
   const problem = numericProblem(rule, field);
   const id = ruleFormKey(index, field);
   return (
-    <div>
+    <div className="field">
       <label htmlFor={id}>{label}</label>
       <Input
         id={id}
@@ -31,7 +31,7 @@ export const NumericRuleField = ({
         }
       />
       {problem ? (
-        <p id={`${id}-error`} className="form-error" role="alert">
+        <p id={`${id}-error`} className="form-error font-normal" role="alert">
           {problem}
         </p>
       ) : null}

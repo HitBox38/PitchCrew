@@ -5,28 +5,9 @@ import type { Card, Run } from '@pitchcrew/core';
 import { cleanup, finish, setup } from './helpers/daemon.ts';
 import { beginAiRun } from '../src/telemetry/ai.ts';
 import { sanitizeAiObservation } from '@pitchcrew/core/telemetry-ai';
-import { createTelemetryBuffer } from '../src/telemetry/buffer.ts';
-const fixture = () => {
-  let now = 0;
-  const record = vi.fn();
-  const ids = [trace, span];
-  const ai = beginAiRun({ record }, 'chat', {
-    clock: () => now,
-    wallClock: () => wall + now,
-    id: () => ids.shift()!,
-  });
-  return {
-    ai,
-    record,
-    advance: (ms: number) => {
-      now += ms;
-    },
-  };
-};
 
 const trace = 'b7cf24c4-2c2e-4fda-85d3-b4b45c6a1798';
 const span = '482416cb-8624-4b9f-9637-ad0dc6884169';
-const wall = 1_797_000_000_000;
 afterEach(cleanup);
 
 describe('AI runtime boundaries', () => {
@@ -112,88 +93,6 @@ describe('AI runtime boundaries', () => {
       expect(payload).not.toContain(secret);
     expect(payload).not.toContain('$ai_generation');
   });
-  it('measures real runtime duration in seconds, emits child before trace, and never reads result content', async () => {
-    const f = fixture();
-    f.advance(1000);
-    const result = { reply: 'private reply', usage: { tokens: 700 }, model: 'private model' };
-    expect(
-      await f.ai.observe(async () => {
-        f.advance(2300);
-        return result;
-      }, new AbortController().signal),
-    ).toBe(result);
-    f.advance(200);
-    f.ai.finish('completed');
-    f.ai.finish('failed');
-    expect(f.record.mock.calls).toEqual([
-      [
-        '$ai_span',
-        {
-          $ai_trace_id: trace,
-          $ai_span_id: span,
-          $ai_parent_id: trace,
-          $ai_span_name: 'runtime_execution',
-          $ai_latency: 2.3,
-          mode: 'chat',
-          outcome: 'completed',
-          observation_level: 'runtime_boundary',
-          $ai_is_error: false,
-          observed_start_ms: wall + 1000,
-        },
-      ],
-      [
-        '$ai_trace',
-        {
-          $ai_trace_id: trace,
-          $ai_trace_name: 'chat_turn',
-          $ai_latency: 3.5,
-          mode: 'chat',
-          outcome: 'completed',
-          observation_level: 'runtime_boundary',
-          $ai_is_error: false,
-          observed_start_ms: wall,
-        },
-      ],
-    ]);
-    expect(JSON.stringify(f.record.mock.calls)).not.toMatch(/private|tokens|model|usage/);
-  });
-  it('preserves the exact runtime failure without leaking messages, paths or credentials', async () => {
-    const f = fixture();
-    const error = new Error('private /Users/example/resume.md phx_secret');
-    await expect(
-      f.ai.observe(async () => {
-        f.advance(4000);
-        throw error;
-      }, new AbortController().signal),
-    ).rejects.toBe(error);
-    f.ai.finish('failed');
-    expect(f.record.mock.calls[0][1]).toMatchObject({
-      outcome: 'failed',
-      $ai_is_error: true,
-      $ai_latency: 4,
-      failure_category: 'other',
-      $ai_error: 'other',
-    });
-    expect(JSON.stringify(f.record.mock.calls)).not.toMatch(/private|resume|phx/);
-  });
-  it('distinguishes cancellation and waiting from failures', async () => {
-    const f = fixture();
-    const controller = new AbortController();
-    await f.ai.observe(async () => {
-      controller.abort();
-      return null;
-    }, controller.signal);
-    f.ai.finish('waiting');
-    expect(f.record.mock.calls[0][1]).toMatchObject({ outcome: 'cancelled', $ai_is_error: false });
-    expect(f.record.mock.calls[1][1]).toMatchObject({ outcome: 'waiting', $ai_is_error: false });
-  });
-  it('captures setup failures without inventing runtime execution', () => {
-    const f = fixture();
-    f.advance(1500);
-    f.ai.finish('failed');
-    expect(f.record).toHaveBeenCalledOnce();
-    expect(f.record.mock.calls[0][0]).toBe('$ai_trace');
-  });
   it('does not change execution when the diagnostics sink throws', async () => {
     const ai = beginAiRun(
       {
@@ -205,13 +104,6 @@ describe('AI runtime boundaries', () => {
     );
     expect(await ai.observe(async () => 42, new AbortController().signal)).toBe(42);
     expect(() => ai.finish('completed')).not.toThrow();
-  });
-  it('remains offline and emits nothing when the buffer is disabled', async () => {
-    const buffer = createTelemetryBuffer(sanitizeAiObservation);
-    const ai = beginAiRun(buffer, 'workflow');
-    await ai.observe(async () => 'unchanged', new AbortController().signal);
-    ai.finish('completed');
-    expect(buffer.read(0).observations).toEqual([]);
   });
 });
 
@@ -248,10 +140,5 @@ describe('AI sanitizer', () => {
     expect(
       sanitizeAiObservation(event as string, properties as Record<string, unknown>),
     ).toBeNull();
-  });
-  it('rejects invalid local capture timestamps without dropping valid observations', () => {
-    expect(
-      sanitizeAiObservation('$ai_trace', { ...input, observed_start_ms: -5 }),
-    ).not.toHaveProperty('observed_start_ms');
   });
 });

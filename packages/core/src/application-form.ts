@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { formChoiceIsCurrent, inspectedFormRequirements } from './form-requirements.ts';
+import {
+  formChoiceIsCurrent,
+  inspectedFormRequirements,
+  latestInspectedFormAssessment,
+} from './form-requirements.ts';
 import type { FormAssessment } from './submissions.ts';
 import type { Card } from './cards.ts';
 import { formControlEvidence } from './form-constraints.ts';
@@ -57,7 +61,7 @@ const validatedRequirements = (assessment: FormAssessment) =>
 export const inspectedApplicationForm = (
   card: Pick<Card, 'formAssessments'>,
 ): ApplicationForm | undefined => {
-  const latest = card.formAssessments?.at(-1);
+  const latest = latestInspectedFormAssessment(card);
   return latest && validatedRequirements(latest);
 };
 

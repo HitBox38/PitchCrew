@@ -3,8 +3,14 @@
 .remote-mcp-requests,
 .remote-mcp-clients {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+}
+.remote-mcp-requests > h4,
+.remote-mcp-clients > h4 {
+  margin: 0;
+  color: var(--ink);
+  font: 600 14px/20px var(--font-sans);
 }
 .remote-mcp-actions {
   display: flex;
@@ -34,8 +40,11 @@
   cursor: pointer;
   font-size: var(--text-label);
 }
-.remote-mcp-request [role='checkbox'] {
-  border: 1px solid color-mix(in srgb, var(--ink) 55%, transparent);
+.remote-mcp-request [role='checkbox']:not([data-checked]) {
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    var(--clay-sunken);
 }
 .remote-mcp-code {
   font-weight: 600;

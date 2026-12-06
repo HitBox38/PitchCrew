@@ -1,4 +1,5 @@
 import type { ExtractedJob } from '@pitchcrew/core';
+import { keyedItems } from '@/lib/list-keys.ts';
 import { acceptedFiles, formFindings } from '../helpers.ts';
 import { Finding } from './FormFinding.tsx';
 
@@ -17,8 +18,8 @@ export const FormFindings = ({ form }: { form: InspectedForm }) => {
     <dl className="form-findings">
       {form.blockers.length ? (
         <Finding label="Blocked" tone="rose">
-          {form.blockers.map((item, index) => (
-            <li key={index}>{item}</li>
+          {keyedItems(form.blockers, (item) => item).map(({ item, key }) => (
+            <li key={key}>{item}</li>
           ))}
         </Finding>
       ) : null}
@@ -62,8 +63,8 @@ export const FormFindings = ({ form }: { form: InspectedForm }) => {
       ) : null}
       {unchecked ? (
         <Finding label="Not checked">
-          {form.uninspected.map((item, index) => (
-            <li key={index}>{item}</li>
+          {keyedItems(form.uninspected, (item) => item).map(({ item, key }) => (
+            <li key={key}>{item}</li>
           ))}
           {found.uncertain ? (
             <li>

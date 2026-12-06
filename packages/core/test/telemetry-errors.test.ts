@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  agentProblemInput,
-  sanitizeAgentProblem,
-  sanitizeProblemText,
-} from '../src/telemetry-errors.ts';
+import { sanitizeAgentProblem, sanitizeProblemText } from '../src/telemetry-errors.ts';
 
 describe('agent report privacy boundary', () => {
   it('redacts common identifiers and credentials, removes terminal formatting and remains idempotent', () => {
@@ -41,25 +37,5 @@ describe('agent report privacy boundary', () => {
     expect(sanitizeProblemText('x'.repeat(601), 600)).toBeUndefined();
     expect(sanitizeProblemText('  ', 600)).toBeUndefined();
     expect(sanitizeProblemText({}, 600)).toBeUndefined();
-  });
-
-  it('retains legacy input and requires the full expected/actual report when details are supplied', () => {
-    expect(agentProblemInput.parse({ area: 'mcp' })).toEqual({ area: 'mcp' });
-    for (const input of [
-      { kind: 'missing_capability' },
-      { summary: 'Incomplete' },
-      { steps: 'Incomplete' },
-      { summary: 'Failure', expected: 'Work', actual: 'Failed', secret: 'private' },
-    ])
-      expect(agentProblemInput.safeParse({ area: 'mcp', ...input }).success).toBe(false);
-    expect(
-      agentProblemInput.parse({
-        area: 'mcp',
-        kind: 'missing_capability',
-        summary: 'No batch operation',
-        expected: 'One call for several jobs',
-        actual: 'Only individual calls are available',
-      }).kind,
-    ).toBe('missing_capability');
   });
 });

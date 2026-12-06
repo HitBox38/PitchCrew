@@ -1,7 +1,50 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { runtimeIds } from '@pitchcrew/core';
+import { retiredRuntimeIds, runtimeIds } from '@pitchcrew/core';
+
+const retired = new Set<string>(retiredRuntimeIds);
+const stripRetired = (raw: unknown): unknown => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const record = raw as Record<string, unknown>;
+  const dropObject = (value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).filter(([key]) => !retired.has(key)))
+      : value;
+  const dropLimits = (value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).filter(
+            ([key, entry]) =>
+              !retired.has(key) &&
+              !(
+                entry &&
+                typeof entry === 'object' &&
+                retired.has(String((entry as { runtime?: unknown }).runtime))
+              ),
+          ),
+        )
+      : value;
+  return {
+    ...record,
+    ...(Array.isArray(record.updates)
+      ? {
+          updates: record.updates.filter(
+            (entry) =>
+              !(
+                entry &&
+                typeof entry === 'object' &&
+                retired.has(String((entry as { id?: unknown }).id))
+              ),
+          ),
+        }
+      : {}),
+    ...('limits' in record ? { limits: dropLimits(record.limits) } : {}),
+    ...('running' in record ? { running: dropObject(record.running) } : {}),
+    ...('identities' in record ? { identities: dropObject(record.identities) } : {}),
+    ...('lastHealth' in record ? { lastHealth: dropObject(record.lastHealth) } : {}),
+  };
+};
 
 const update = z.object({
   id: z.enum(runtimeIds),
@@ -72,7 +115,7 @@ export class RuntimeMaintenanceStore {
     this.path = join(directory, 'runtime-maintenance.json');
     if (!existsSync(this.path)) return;
     try {
-      this.state = schema.parse(JSON.parse(readFileSync(this.path, 'utf8')));
+      this.state = schema.parse(stripRetired(JSON.parse(readFileSync(this.path, 'utf8'))));
     } catch {
       /* Rebuild invalid metadata on the next check. */
     }

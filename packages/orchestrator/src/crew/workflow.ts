@@ -33,6 +33,8 @@ import { adapters } from '@pitchcrew/adapters';
 import { beginAiRun } from '../telemetry/ai.ts';
 import {
   cardLifecycle,
+  isRetiredRuntime,
+  retiredRuntimeMessage,
   runResultSchema,
   workflowSeat,
   type AgentTask,
@@ -93,6 +95,7 @@ const startRunPrepared = async (
     ? crewContext.board.get<ChatMessage>('message', correction.messageId).content
     : undefined;
   if (!role.enabled) throw new Error('Enable this role in Crew first.');
+  if (isRetiredRuntime(role.runtime)) throw new Error(retiredRuntimeMessage(role.runtime));
   if (!crewContext.runtimes.find((r) => r.id === role.runtime)?.available)
     throw new Error('This runtime is not installed. Check Crew settings.');
   if (crewContext.board.hasActiveRun(cardId))
@@ -296,6 +299,7 @@ const startRunPrepared = async (
     },
   };
   const ai = beginAiRun(crewContext.diagnostics, 'workflow');
+  let failure: unknown;
   void ai
     .observe(() => adapters[role.runtime].run(context), controller.signal)
     .then(async (result) => {
@@ -329,6 +333,7 @@ const startRunPrepared = async (
     })
     .catch((error) => {
       if (endQuestionTurn(crewContext, run)) return;
+      if (!controller.signal.aborted) failure = error;
       ai.fail(error);
       recordOperationalLog(crewContext.diagnostics, {
         code: controller.signal.aborted ? 'runtime_run_cancelled' : 'runtime_run_failed',
@@ -365,7 +370,7 @@ const startRunPrepared = async (
     .finally(async () => {
       const outcome = crewContext.board.get<Run>('run', run.id).status;
       ai.finish(outcome === 'running' ? 'failed' : outcome);
-      await crewContext.computer.stop(run.id);
+      await crewContext.computer.stop(run.id, failure);
       crewContext.board.updateCard(cardId, { owner: null }, 'orchestrator', 'Released application');
       if (
         !packetEvaluation &&

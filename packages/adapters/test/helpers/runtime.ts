@@ -5,10 +5,9 @@ import { join, resolve } from 'node:path';
 import { vi } from 'vitest';
 export const contextFor = async (
   runtime:
-    | 'gemini-cli'
+    | 'antigravity-cli'
     | 'opencode'
     | 'copilot-cli'
-    | 'cursor-agent'
     | 'goose'
     | 'kiro-cli'
     | 'grok'
@@ -64,6 +63,7 @@ export const requestFor = async (context: RunContext) => {
     prompt: string;
     environment: Record<string, string>;
     mcpConfig?: { path: string; mode: number; content: unknown };
+    settingsConfig?: { path: string; mode: number; content: unknown };
   };
 };
 

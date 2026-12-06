@@ -113,12 +113,14 @@ export const useDesk = (items: readonly AttentionItem[], tray: RefObject<HTMLEle
       // A call that moved its item in place (an approved packet now to choose how to apply).
       if (landed) focus.settle(false);
     };
-    const stops = [
-      useWorkspaceStore.subscribe(check),
-      deskRecords.store.subscribe(check),
-      useNotificationStore.subscribe(check),
-    ];
-    return () => stops.forEach((stop) => stop());
+    const stopWorkspace = useWorkspaceStore.subscribe(check);
+    const stopRecords = deskRecords.store.subscribe(check);
+    const stopNotifications = useNotificationStore.subscribe(check);
+    return () => {
+      stopWorkspace();
+      stopRecords();
+      stopNotifications();
+    };
   }, [commit, focus, guard, say]);
   const tools = useMemo(
     () => ({

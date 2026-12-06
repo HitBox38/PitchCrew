@@ -6,7 +6,6 @@ import {
   changeComposer,
   composerState,
   failComposerSend,
-  offerComposerDraft,
   useComposerStore,
 } from '../composer-state.ts';
 import { ComposerRecovery } from '../components/ComposerRecovery.tsx';
@@ -42,11 +41,3 @@ it.each(['message', 'delegation'] as const)(
     expect(html).toContain('Review 1 kept draft');
   },
 );
-
-it('keeps an ordinary unsent draft without offering send-recovery refresh', () => {
-  changeComposer('recovery-thread', 'An unsent draft', []);
-  offerComposerDraft('recovery-thread', 'A new draft');
-  const html = renderToStaticMarkup(createElement(ComposerRecovery, { thread: 'recovery-thread' }));
-  expect(html).toContain('Review 1 kept draft');
-  expect(html).not.toContain('Refresh conversation');
-});

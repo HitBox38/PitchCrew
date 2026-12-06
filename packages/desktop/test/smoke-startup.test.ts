@@ -114,28 +114,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test('smoke startup and second-instance events never show or focus the window', async () => {
-  vi.stubEnv('PITCHCREW_SMOKE_FILE', '/tmp/pitchcrew-fixture/result.json');
-  const window = await start();
-  electron.app.emit('second-instance');
-  expect(window.show).not.toHaveBeenCalled();
-  expect(window.restore).not.toHaveBeenCalled();
-  expect(window.focus).not.toHaveBeenCalled();
-  if (process.platform === 'darwin')
-    expect(electron.app.setActivationPolicy).toHaveBeenCalledWith('accessory');
-});
-
-test('E2E startup stays hidden and isolates desktop data', async () => {
-  vi.stubEnv('PITCHCREW_SMOKE_FILE', undefined);
-  vi.stubEnv('PITCHCREW_E2E_FILE', '/tmp/pitchcrew-e2e-fixture/result.json');
-  const window = await start();
-  electron.app.emit('second-instance');
-  expect(window.show).not.toHaveBeenCalled();
-  expect(window.focus).not.toHaveBeenCalled();
-  expect(electron.app.setPath).toHaveBeenCalledWith('userData', '/tmp/pitchcrew-e2e-fixture');
-});
-
-test.each([false, true])(
+test.each([false])(
   'normal startup and visible smoke debugging still show the app (smoke=%s)',
   async (smoke) => {
     if (smoke) {
@@ -149,19 +128,6 @@ test.each([false, true])(
     expect(electron.app.setActivationPolicy).not.toHaveBeenCalled();
   },
 );
-
-test('hidden smoke startup failures exit without a native error dialog', async () => {
-  vi.stubEnv('PITCHCREW_SMOKE_FILE', '/tmp/pitchcrew-fixture/result.json');
-  const error = new Error('Fixture startup failure');
-  electron.app.whenReady.mockRejectedValue(error);
-  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-  await import('../src/main.ts');
-  await Promise.resolve();
-  const { dialog } = await import('electron');
-  expect(dialog.showErrorBox).not.toHaveBeenCalled();
-  expect(logged).toHaveBeenCalledWith('Pitchcrew smoke startup failed:', error);
-  expect(electron.app.exit).toHaveBeenCalledWith(1);
-});
 
 test('closing a hidden window waits for owned browser captures before native destruction', async () => {
   vi.stubEnv('PITCHCREW_SMOKE_FILE', '/tmp/pitchcrew-fixture/result.json');

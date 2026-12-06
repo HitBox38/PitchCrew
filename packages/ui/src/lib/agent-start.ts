@@ -6,7 +6,8 @@ import type {
   Snapshot,
   WorkQueueView,
 } from '@pitchcrew/core';
-import { runtimeLabels } from './labels.ts';
+import { isRetiredRuntime } from '@pitchcrew/core/states';
+import { runtimeLabel } from './labels.ts';
 import { isolatesApplications, runtimeUsable } from './runtimes.ts';
 
 // Why an agent cannot start the work assigned to it, whatever the work slots say. The server makes
@@ -32,6 +33,8 @@ export type StartBlock = {
   title: string;
   /** What starts the work, after "Starts" or "All 3 start": "after you resume Scout in Crew". */
   until: string;
+  /** Which workspace page resolves this block. */
+  target: 'crew' | 'settings';
 };
 
 /** Whether the latest sign-in check of this runtime (and model) found no account. */
@@ -60,24 +63,32 @@ export const startBlock = (
   configuration: Partial<RuntimeConfiguration> = {},
   application = false,
 ): StartBlock | undefined => {
-  const block = (kind: StartBlockKind, until: string) => ({
+  const block = (kind: StartBlockKind, until: string, target: 'crew' | 'settings') => ({
     kind,
     title: startBlockTitles[kind],
     until,
+    target,
   });
   if (!role.enabled || role.retiredAt)
-    return block('paused', `after you resume ${role.name} in Crew`);
+    return block('paused', `after you resume ${role.name} in Crew`, 'crew');
   const runtime = configuration.runtime ?? role.runtime;
-  const name = runtimeLabels[runtime] ?? runtime;
+  const name = runtimeLabel(runtime);
+  if (isRetiredRuntime(runtime))
+    return block(
+      'unavailable',
+      `once you choose a supported runtime for ${role.name} in Crew`,
+      'crew',
+    );
   if (!runtimeUsable(data.runtimes, runtime))
-    return block('unavailable', `once you install ${name} in Settings`);
+    return block('unavailable', `once you install ${name} in Settings`, 'settings');
   if (application && !isolatesApplications(data.runtimes, runtime))
     return block(
       'isolation',
       `once you choose an isolated application runtime for ${role.name} in Crew`,
+      'crew',
     );
   if (signInMissing(data, runtime, configuration.model ?? role.model))
-    return block('signin', `once you sign in to ${name} in Settings`);
+    return block('signin', `once you sign in to ${name} in Settings`, 'settings');
   return undefined;
 };
 

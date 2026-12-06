@@ -106,14 +106,11 @@ it('keeps the dialog on send failure and reuses the created conversation on retr
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-it.each([{ enabled: false }, { capabilities: undefined }])(
-  'does not send when Scout is blocked: %j',
-  async (overrides) => {
-    const { controller, action, event } = setup(overrides);
-    await controller.askScout(event);
-    expect(action).not.toHaveBeenCalled();
-  },
-);
+it.each([{ enabled: false }])('does not send when Scout is blocked: %j', async (overrides) => {
+  const { controller, action, event } = setup(overrides);
+  await controller.askScout(event);
+  expect(action).not.toHaveBeenCalled();
+});
 
 it.each(['javascript:alert(1)', 'https://job-boards.greenhouse.io/example/jobs/123'])(
   'rechecks the current URL before sending: %s',

@@ -1,12 +1,6 @@
 import type { RunContext } from '@pitchcrew/core';
 import { runtimeTimeLimit } from './environment.ts';
 
-export const runtimeTimeoutError = () =>
-  Object.assign(
-    new Error(`Pitchcrew stopped the runtime after its ${runtimeTimeLimit / 60000}-minute limit.`),
-    { code: 'ETIMEDOUT' },
-  );
-
 /** Recheck a shared deadline at expiry so parent extensions reach already-running children. */
 export const watchRuntimeDeadline = (
   context: Pick<RunContext, 'deadline'>,

@@ -30,6 +30,9 @@ export const cliEnvironment = (env: Record<string, string | undefined> = {}) => 
     ...new Set([
       ...(environment[pathKey]?.split(delimiter) ?? []),
       join(homedir(), '.local', 'bin'),
+      ...(process.platform === 'win32'
+        ? [join(environment.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'agy', 'bin')]
+        : []),
       join(homedir(), '.grok', 'bin'),
       join(homedir(), '.opencode', 'bin'),
     ]),

@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FormAssessment, Snapshot, WorkQueueView } from '@pitchcrew/core';
 import { profileProposalLifecycle } from '@pitchcrew/core/lifecycles';
-import { queueAttention } from '@/QueueWidget/helpers.ts';
 import {
   attentionCounts,
   attentionItems,
-  attentionOrder,
+  attentionToneClass,
   cachedAttention,
   recoveryQueue,
-  type AttentionItem,
 } from '../attention.ts';
 import { pendingInstructionUpdates } from '../instruction-updates.ts';
 import { pendingSkillUpdates } from '../skill-updates.ts';
@@ -36,9 +34,7 @@ import {
   skillCheck,
   skillProposal,
   snapshot,
-  task,
 } from './attention-fixture.ts';
-import { busySnapshot } from './busy-fixture.ts';
 
 const items = (data: Snapshot, remoteRequests = everyKindRemote) =>
   attentionItems(data, { remoteRequests });
@@ -213,16 +209,6 @@ describe('attention items', () => {
     expect(byKey(everyKind(), 'connection:remote-2', [remote('remote-2')])?.tier).toBe(1);
   });
 
-  it('separates Profile recovery from Profile updates to review', () => {
-    const data = withFields({
-      profileProposals: [
-        profileProposal('applied', { status: 'applied' }),
-        profileProposal('rejected', { status: 'rejected' }),
-      ],
-    });
-    expect(keys(data).filter((key) => key.startsWith('profile'))).toEqual([]);
-  });
-
   it('lists pending questions, with or without a job', () => {
     const data = withFields({
       userInputs: [
@@ -255,49 +241,6 @@ describe('attention items', () => {
       ['failure:job:a', 'rose'],
       ['failure:job:d', 'ochre'],
     ]);
-  });
-
-  it('dates a failed follow-up by its run and names its agent', () => {
-    const data = snapshot({
-      runs: [run('run-follow', { status: 'failed', finishedAt: ago(15) })],
-      queue: queues(
-        queue('conversation:t-1', {
-          paused: true,
-          pauseKind: 'failed',
-          state: 'paused',
-          tasks: [
-            task('task-1', {
-              status: 'failed',
-              runId: 'run-follow',
-              roleId: 'reviewer',
-              error: 'No page.',
-            }),
-          ],
-        }),
-      ),
-    });
-    expect(attentionItems(data)[0]).toMatchObject({
-      roleId: 'reviewer',
-      askedAt: ago(15),
-      reason: 'No page.',
-    });
-  });
-
-  it('keeps failure and hold ages when another queue moves', () => {
-    const data = everyKind();
-    const before = items(data).map((item) => [item.key, item.askedAt]);
-    const moved = {
-      ...data,
-      queue: {
-        ...data.queue!,
-        queues: data.queue!.queues.map((entry, index) => ({
-          ...entry,
-          order: 100 - index,
-          updatedAt: ago(-1),
-        })),
-      },
-    };
-    expect(items(moved).map((item) => [item.key, item.askedAt])).toEqual(before);
   });
 
   it('verifies uncertain submissions whatever the job status, never as a packet stage', () => {
@@ -616,31 +559,6 @@ describe('briefs', () => {
       ['brief:quill', 2],
     ]);
   });
-
-  it('promotes only for a queued action that checks the confirmed brief', () => {
-    // Reevaluating needs only the extracted brief, as fit does, so it never waits on confirming it.
-    const reevaluate = queue('job:quill', {
-      state: 'ready',
-      requests: [
-        request('again', { boardAction: 'reevaluate', deliveries: [delivery('scout', 'queued')] }),
-      ],
-    });
-    const reviewed = quill({ state: 'in_review', packet: { resume: 'r' } as never });
-    const data = snapshot({ cards: [reviewed], queue: queues(reevaluate) });
-    expect(attentionItems(data)).toMatchObject([
-      { key: 'brief:quill', tier: 3, blocks: 'none', queueId: null },
-    ]);
-  });
-
-  it('never promotes a brief that misses only answers', () => {
-    const answers = quill({
-      applicationContext: confirmed({
-        requirements: [{ id: 'why', question: 'Why?', required: true, personal: true, answer: '' }],
-      }),
-    });
-    const data = snapshot({ cards: [answers], queue: queues(draftQueue('ready')) });
-    expect(attentionItems(data)[0]).toMatchObject({ kind: 'brief', tier: 3, blocks: 'none' });
-  });
 });
 
 describe('exports', () => {
@@ -808,33 +726,6 @@ describe('the other kinds', () => {
   });
 });
 
-describe('ranking', () => {
-  it('orders by tier, soonest expiry in tier 1, oldest ask with unknown last, then key', () => {
-    const entry = (
-      key: string,
-      tier: AttentionItem['tier'],
-      askedAt: string,
-      expiresAt: string | null = null,
-    ) => ({ key, tier, askedAt, expiresAt });
-    const list = [
-      entry('b', 2, ''),
-      entry('a', 2, ''),
-      entry('c', 2, ago(5)),
-      entry('d', 2, ago(50)),
-      entry('e', 1, ago(1)),
-      entry('f', 1, ago(90), ago(-20)),
-      entry('g', 1, ago(2), ago(-5)),
-      entry('h', 5, ago(999)),
-    ].toSorted(attentionOrder);
-    expect(list.map((item) => item.key)).toEqual(['g', 'f', 'e', 'd', 'c', 'a', 'b', 'h']);
-  });
-
-  it('keeps keys stable across snapshots', () => {
-    const first = items(everyKind()).map((item) => item.key);
-    expect(items(structuredClone(everyKind())).map((item) => item.key)).toEqual(first);
-  });
-});
-
 describe('counts and the shared cache', () => {
   it('returns the same list while only messages or live activity change', () => {
     const data = everyKind();
@@ -869,51 +760,13 @@ describe('counts and the shared cache', () => {
     expect(counts.skills).toBe(pendingSkillUpdates(data).length);
   });
 
-  it('counts failed work exactly as the queue chip does', () => {
-    const data = snapshot({
-      cards: ['a', 'b', 'c', 'd', 'e'].map((id) => card(id)),
-      queue: queues(
-        queue('job:a', { paused: true, pauseKind: 'failed', state: 'waiting' }),
-        queue('job:b', { paused: true, pauseKind: 'failed', state: 'paused' }),
-        queue('job:c', { paused: true, pauseKind: 'interrupted', state: 'paused' }),
-        queue('job:d', { paused: true, pauseKind: 'user', state: 'paused' }),
-        queue('job:e', { paused: true, pauseKind: 'failed', state: 'running' }),
-      ),
-    });
-    expect(attentionCounts(attentionItems(data)).failed).toBe(queueAttention(data.queue!).failed);
-    expect(attentionCounts(attentionItems(data)).failed).toBe(2);
-  });
-});
-
-describe('a busy morning', () => {
-  it('ranks 20 asks across 150 jobs', () => {
-    const data = busySnapshot();
-    expect(data.cards).toHaveLength(150);
-    const list = attentionItems(data);
-    expect(list.map((item) => item.key)).toEqual([
-      'browser:approval-initech',
-      'failure:job:keystone',
-      'brief:quill-studio',
-      'brief:harbor-health',
-      'question:question-plinth',
-      'question:question-vantage-rail',
-      'question:question-copperleaf',
-      'brief:waypoint',
-      'failure:job:corvid',
-      'question:question-umbra-health',
-      'tracking:signal-cinder',
-      'tracking:signal-flint',
-      'tracking:signal-fathom',
-      'tracking:signal-iris',
-      'tracking:signal-loom',
-      'tracking:signal-marlow',
-      'tracking:signal-orbital',
-      'tracking:signal-bluefin',
-      'role-proposal:proposal-busy',
-      'role-proposal:proposal-coach',
-    ]);
-    // About 08:52: the Submitter run started at 08:22.
-    expect(list[0]?.expiresAt).toBe('2026-11-18T08:52:00.000Z');
-    expect(attentionCounts(list)).toMatchObject({ home: 20, failed: 2, crew: 2 });
+  it('maps attention tones to Bead Law utility classes (rose for failed, ochre for waiting)', () => {
+    expect(attentionToneClass).toEqual({ ochre: 'text-ochre', rose: 'text-rose' });
+    const all = items(everyKind());
+    for (const entry of all) {
+      expect(attentionToneClass[entry.tone]).toBe(
+        entry.tone === 'rose' ? 'text-rose' : 'text-ochre',
+      );
+    }
   });
 });

@@ -1,5 +1,13 @@
 import { adapters } from '@pitchcrew/adapters';
-import type { AgentTask, Approval, Card, ChatRequest, ExtractedJob, Run } from '@pitchcrew/core';
+import type {
+  AgentTask,
+  Approval,
+  Card,
+  ChatRequest,
+  ExtractedJob,
+  Run,
+  UserInputRequest,
+} from '@pitchcrew/core';
 import { chatPromptFor, promptFor } from '../../adapters/src/process.ts';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { formAssessment } from '../../board/test/fixtures/form.ts';
@@ -15,6 +23,7 @@ import {
 } from './helpers/daemon.ts';
 import * as documents from '../src/quality/documents.ts';
 import { reviewSummary } from './helpers/review-summary.ts';
+import { heldTurns } from './helpers/held-turns.ts';
 
 afterEach(cleanup);
 
@@ -211,6 +220,86 @@ it('saves chat Reviewer blocking feedback for the same-context Writer revision o
   expect(result.result.error).toContain('current confirmed brief');
   expect(board.get<Card>('card', card.id)).toEqual(staleBefore);
   stale.end();
+});
+
+it('runs a queued Writer revision while the Documenter’s job-linked profile approval is pending', async () => {
+  const { daemon, request } = await setup();
+  const { service } = daemon;
+  const { board } = service;
+  const profile = [{ name: 'profile.md', content: 'Built React interfaces.' }];
+  await service.saveProfile(profile[0].name, profile[0].content);
+  const card = service.createCard({ company: 'Fixture', title: 'Engineer' });
+  service.moveCard(card.id, 'shortlisted');
+  await confirmFixtureApplication(request, card.id);
+  board.move(card.id, 'drafting', 'user');
+  await service.applyResult(
+    card.id,
+    board.get('role', 'writer'),
+    { role: 'writer', packet },
+    profile,
+  );
+  const thread = service.createConversation({
+    title: 'Application',
+    participants: ['reviewer'],
+    cardId: card.id,
+  });
+  const turns = heldTurns();
+  vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue({
+    reports: [],
+    errors: [],
+    warnings: [],
+    repairable: [],
+  });
+  vi.spyOn(adapters.demo, 'run').mockResolvedValue({ role: 'writer', packet });
+  await request(`/conversations/${thread.id}/messages`, 'POST', {
+    content: '@reviewer Review the packet.',
+  });
+  await expect.poll(() => turns.length).toBe(1);
+  const reviewer = turns[0]!;
+  const feedback = ['Lead with the React work.'];
+  await service.agentCall(reviewer.token, 'workflow', {
+    state: 'changes_requested',
+    reason: feedback[0],
+    review: { feedback },
+  });
+  await service.agentCall(reviewer.token, 'message', {
+    roleId: 'documenter',
+    content: 'Save a note about the React work.',
+  });
+  const { task: revision } = (await service.agentCall(reviewer.token, 'invoke', {
+    roleId: 'writer',
+    mode: 'workflow',
+    content: 'Revise the packet using the saved feedback.',
+  })) as { task: AgentTask };
+  reviewer.complete();
+  await expect.poll(() => turns.length).toBe(2);
+  const documenter = turns[1]!;
+  expect(documenter.context.role.id).toBe('documenter');
+  const { question } = (await service.agentCall(documenter.token, 'update_profile', {
+    input: {
+      action: 'save',
+      name: 'about-me-fictional.md',
+      baseline: null,
+      content: 'Built React interfaces.',
+      requestConfirmation: true,
+    },
+  })) as { question: UserInputRequest };
+  expect(question).toMatchObject({
+    cardId: card.id,
+    status: 'pending',
+    profileEditConfirmation: { edit: { name: 'about-me-fictional.md' } },
+  });
+  expect(board.get<AgentTask>('task', revision.id).status).toBe('queued');
+  documenter.complete();
+
+  await expect.poll(() => board.get<AgentTask>('task', revision.id).status).toBe('completed');
+  expect(board.get<Card>('card', card.id).state).toBe('in_review');
+  expect(board.get<UserInputRequest>('user_input', question.id).status).toBe('pending');
+  expect(board.get<Run>('run', question.runId).status).toBe('waiting');
+  const settled = await waitForSnapshot(request, (snapshot) =>
+    snapshot.tasks.some((task) => task.id === revision.id && task.status === 'completed'),
+  );
+  expect(settled.queue?.queues.find((queue) => queue.cardId === card.id)?.state).toBe('waiting');
 });
 
 const verdicts = ['changes requested', 'agreed'] as const;

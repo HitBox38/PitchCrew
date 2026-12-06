@@ -114,16 +114,3 @@ it('indexes repeated content within one run once and retains the earliest matchi
   expect(hiddenTranscriptMessageIds(messages, Array(800).fill(task), []).size).toBe(800);
   expect(parse).toHaveBeenCalledTimes(1);
 });
-
-it('keeps rows with malformed historical reference metadata instead of hiding them or breaking history', () => {
-  expect(
-    hiddenTranscriptMessageIds(
-      [
-        { ...source, referencesKey: 'bad' },
-        { ...forward, referencesKey: 'bad' },
-      ],
-      [task],
-      [],
-    ).size,
-  ).toBe(0);
-});

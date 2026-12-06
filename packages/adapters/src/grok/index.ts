@@ -10,6 +10,7 @@ import {
   withChat,
 } from '../process.ts';
 import type { RunContext } from '@pitchcrew/core';
+import { RuntimeTimeoutError } from '@pitchcrew/core/run-limits';
 import { withWorkspaceGrokCredentials } from '../process/auth-credentials.ts';
 import { watchRuntimeDeadline } from '../process/deadline.ts';
 
@@ -69,10 +70,14 @@ const writeConfiguration = async (home: string, directory: string, mcp?: RunCont
 
 export const grok = withChat({
   id: 'grok',
+  customReasoning: true,
   // https://docs.x.ai/build/settings
   models: [
-    { value: 'grok-build', label: 'Grok Build' },
     { value: 'grok-4.7', label: 'Grok 4.7' },
+    { value: 'grok-4.7-build-fast', label: 'Grok 4.7 Build Fast' },
+    { value: 'grok-4.6', label: 'Grok 4.6' },
+    { value: 'grok-4.5', label: 'Grok 4.5' },
+    { value: 'grok-build', label: 'Grok Build' },
   ],
   detect: async () => requireCliVersion(await detectCli('grok', 'grok'), [1, 0, 45], 'grok'),
   listModels: async (signal) => {
@@ -136,6 +141,7 @@ export const grok = withChat({
             '--disable-web-search',
           ];
           if (context.role.model) args.push('--model', context.role.model);
+          if (context.role.reasoning) args.push('--reasoning-effort', context.role.reasoning);
           let assistant = '',
             failed = false;
           return runCliText(
@@ -158,13 +164,7 @@ export const grok = withChat({
         },
       );
     } catch (error) {
-      if (timedOut && !context.signal.aborted)
-        throw Object.assign(
-          new Error(
-            `Pitchcrew stopped the runtime after its ${runtimeTimeLimit / 60000}-minute limit.`,
-          ),
-          { code: 'ETIMEDOUT' },
-        );
+      if (timedOut && !context.signal.aborted) throw new RuntimeTimeoutError();
       throw error;
     } finally {
       stopDeadline();

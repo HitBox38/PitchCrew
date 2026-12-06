@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from 'react';
 import type { BrowserFrame } from '@pitchcrew/core';
 import type { AgentBrowserProps, BrowserControl } from '../types.ts';
 import type { useBrowserSize } from '../hooks/useBrowserSize.ts';
@@ -20,6 +21,20 @@ export const BrowserPage = ({
   zoom: number;
   panView: boolean;
 }) => {
+  const restoreFocus = useRef(false);
+  const showView = Boolean(frame?.screenshot && !isBlankBrowserPage(frame.url, frame.title));
+  const takeFocus = useCallback(() => {
+    if (!restoreFocus.current) return false;
+    restoreFocus.current = false;
+    return true;
+  }, []);
+  const rememberFocus = useCallback((focused: boolean) => {
+    restoreFocus.current = focused;
+  }, []);
+  useEffect(() => {
+    if (!showView && (!control.leaseId || panView || frame?.status !== 'loading'))
+      restoreFocus.current = false;
+  }, [showView, control.leaseId, panView, frame?.status]);
   return (
     <div className="browser-panel-body">
       <BrowserWarning warning={frame?.warning} control={control} />
@@ -27,7 +42,7 @@ export const BrowserPage = ({
         <output className="quiet block px-4">Browser view is updating at a reduced rate.</output>
       ) : null}
       <div className="browser-live-view" ref={attach}>
-        {frame?.screenshot && !isBlankBrowserPage(frame.url, frame.title) ? (
+        {showView && frame ? (
           <BrowserView
             size={size}
             frame={frame}
@@ -36,6 +51,8 @@ export const BrowserPage = ({
             name={browserPanel.role!.name}
             zoom={zoom}
             panView={panView}
+            takeFocus={takeFocus}
+            rememberFocus={rememberFocus}
           />
         ) : (
           <BrowserPlaceholder

@@ -1,4 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import {
   ChangeSet,
   EditorSelection,

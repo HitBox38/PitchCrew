@@ -212,7 +212,7 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
     const routineId = (scheduled.structuredContent as { routine: { id: string } }).routine.id;
     const routineList = await client.callTool({ name: 'pitchcrew_list_routines', arguments: {} });
     expect(routineList.structuredContent).toMatchObject({
-      routines: [expect.objectContaining({ id: routineId })],
+      routines: expect.arrayContaining([expect.objectContaining({ id: routineId })]),
     });
     const edited = await client.callTool({
       name: 'pitchcrew_save_routine',
@@ -228,7 +228,7 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
       (await client.callTool({ name: 'pitchcrew_delete_routine', arguments: { routineId } }))
         .structuredContent,
     ).toMatchObject({ ok: true });
-    expect(daemon.service.routines()).toEqual([]);
+    expect(daemon.service.routines().some((routine) => routine.id === routineId)).toBe(false);
     const notified = await client.callTool({
       name: 'pitchcrew_notify_user',
       arguments: { kind: 'attention', content: 'Which fictional profile should I review?' },

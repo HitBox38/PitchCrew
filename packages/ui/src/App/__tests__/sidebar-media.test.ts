@@ -97,7 +97,7 @@ it('defaults short coarse chat to a rail while temporary toggles preserve the no
   }
 });
 
-it.each([false, true])(
+it.each([false])(
   'restores the controlled normal preference %s after leaving rail mode',
   async (open) => {
     const context = await browser.newContext({

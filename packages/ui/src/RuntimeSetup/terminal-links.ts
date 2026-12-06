@@ -1,12 +1,18 @@
 import type { RuntimeId } from '@pitchcrew/core';
 
-const hosts: Partial<Record<RuntimeId, readonly string[]>> = {
-  codex: ['auth.openai.com', 'chatgpt.com'],
-  'claude-code': ['claude.ai', 'console.anthropic.com', 'platform.claude.com'],
-  'cursor-agent': ['cursor.com', 'www.cursor.com', 'auth.cursor.com', 'auth.cursor.sh'],
-  'copilot-cli': ['github.com', 'login.microsoftonline.com', 'microsoft.com'],
-  grok: ['accounts.x.ai', 'auth.x.ai', 'x.ai', 'grok.com', 'www.grok.com'],
-  opencode: [
+const hosts: Partial<Record<RuntimeId, ReadonlySet<string>>> = {
+  codex: new Set(['auth.openai.com', 'chatgpt.com']),
+  'claude-code': new Set(['claude.ai', 'console.anthropic.com', 'platform.claude.com']),
+  'copilot-cli': new Set(['github.com', 'login.microsoftonline.com', 'microsoft.com']),
+  grok: new Set([
+    'accounts.spacexsi.com',
+    'accounts.x.ai',
+    'auth.x.ai',
+    'x.ai',
+    'grok.com',
+    'www.grok.com',
+  ]),
+  opencode: new Set([
     'opencode.ai',
     'auth.openai.com',
     'chatgpt.com',
@@ -15,7 +21,7 @@ const hosts: Partial<Record<RuntimeId, readonly string[]>> = {
     'platform.claude.com',
     'accounts.google.com',
     'github.com',
-  ],
+  ]),
 };
 
 const terminalPlainText = (output: string) =>
@@ -26,11 +32,12 @@ const terminalPlainText = (output: string) =>
 export const terminalSignInActions = (runtime: RuntimeId, output: string) => {
   const plain = terminalPlainText(output);
   const links = new Set<string>();
+  const allowedHosts = hosts[runtime];
   // eslint-disable-next-line no-control-regex -- Control bytes must terminate a native terminal URL.
   for (const match of plain.matchAll(/https:\/\/[^\s<>"'\u0000-\u001f]+/g)) {
     try {
       const url = new URL(match[0].replace(/[),.;]+$/, ''));
-      if (hosts[runtime]?.includes(url.hostname) && !url.username && !url.password && !url.port)
+      if (allowedHosts?.has(url.hostname) && !url.username && !url.password && !url.port)
         links.add(url.href);
     } catch {
       /* Incomplete native output is not a link. */

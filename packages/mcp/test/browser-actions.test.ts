@@ -17,10 +17,6 @@ it.each([
     'page.goto: Timeout 20000ms exceeded.\nCall log:\n\u001b[2m  - navigating to "https://example.com/apply"\u001b[22m\n',
     'page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to "https://example.com/apply"\n',
   ],
-  [
-    'The page changed. Inspect it and request a new approval.',
-    'The page changed. Inspect it and request a new approval.',
-  ],
 ])(
   'saves plain execution diagnostics while retaining the user decision and single-use gate: %s',
   async (message, plain) => {

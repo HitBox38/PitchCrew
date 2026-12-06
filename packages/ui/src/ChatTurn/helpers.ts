@@ -1,10 +1,13 @@
 import { codeTargetKinds, stepIcons, turnPresentation } from './constants.ts';
-import { runtimeLabels } from '../lib/labels.ts';
+import { runtimeLabel } from '../lib/labels.ts';
 import { reasoningLabels } from '../lib/reasoning.ts';
+import { browserActionPublic } from '@pitchcrew/core/browser-action-labels';
 import { isRuntimeStep } from '@pitchcrew/core/tool-activity';
 import { transcriptOrder } from '@pitchcrew/core/transcript-order';
+import { activitySummary } from './activity-summary.ts';
 import { visibleTranscriptMessages } from './transcript-messages.ts';
-import type { AgentTask, ChatRequest } from '@pitchcrew/core';
+import type { BeadStatus } from '@/ClayInterface/helpers.ts';
+import type { AgentTask, ChatRequest, ComputerApproval } from '@pitchcrew/core';
 import type { ChatMessage, Run, RunActivity, RuntimeModel, TranscriptItem } from '@pitchcrew/core';
 export type { TranscriptItem } from '@pitchcrew/core';
 
@@ -122,6 +125,21 @@ export const elapsedLabel = (milliseconds: number) => {
   return elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
 };
 
+const genericStartupMessages = new Set(['Preparing a reply…', 'Agent started. Preparing a reply…']);
+
+const liveMessage = (message: string) => {
+  const trimmed = message.trim();
+  return trimmed && !genericStartupMessages.has(trimmed) ? trimmed : 'Working…';
+};
+
+/** Live phase for an active turn while no step is currently running. */
+export const liveTurnPhase = (run: Run, replying: boolean): string | null => {
+  if (run.status !== 'running') return null;
+  if (run.activity?.some((entry) => entry.status === 'running')) return null;
+  if (replying) return 'Replying…';
+  return liveMessage(run.message);
+};
+
 export const turnStatus = (run: Run, replying: boolean) => {
   const presentation = turnPresentation[run.status];
   if (run.status !== 'running') return { ...presentation, status: presentation.label };
@@ -130,7 +148,7 @@ export const turnStatus = (run: Run, replying: boolean) => {
   );
   return {
     ...presentation,
-    status: replying ? 'Replying…' : (phase?.label ?? (run.message || 'Working…')),
+    status: replying ? 'Replying…' : (phase?.label ?? liveMessage(run.message)),
   };
 };
 
@@ -144,7 +162,46 @@ export const runModel = (run: Run, models?: readonly RuntimeModel[]) => {
   const model = run.model || role?.model;
   const reasoning = run.reasoning ?? role?.reasoning;
   const label = model && (models?.find((item) => item.value === model)?.label || model);
-  return [label || runtimeLabels[run.runtime], reasoning && reasoningLabels[reasoning]]
+  return [label || runtimeLabel(run.runtime), reasoning && reasoningLabels[reasoning]]
     .filter(Boolean)
     .join(' · ');
+};
+
+const turnTriggerOutcomes: Record<Run['status'], string> = {
+  completed: 'Worked',
+  running: 'Working',
+  waiting: 'Waiting for you',
+  failed: 'Run failed',
+  cancelled: 'Stopped',
+};
+
+export const turnTriggerPresentation = (
+  run: Run,
+  wait: {
+    answered: boolean;
+    approval?: Pick<ComputerApproval, 'action' | 'page'>;
+    held: boolean;
+    waiting: boolean;
+    replying: boolean;
+  },
+) => {
+  const handedOff = run.status === 'waiting' && wait.answered;
+  const status: BeadStatus = handedOff ? 'queued' : wait.waiting ? 'waiting' : run.status;
+  const entries = run.activity ?? [];
+  const failed = entries.some((entry) => entry.status === 'failed');
+  const livePhase = wait.waiting ? null : liveTurnPhase(run, wait.replying);
+  let label = turnTriggerOutcomes[run.status];
+  if (handedOff) label = 'Answer saved';
+  else if (wait.approval) label = 'Waiting for your OK';
+  else if (wait.held) label = 'Paused · you have control';
+  else if (run.status === 'running' && wait.replying) label = 'Replying';
+  else if (livePhase) label = livePhase.replace(/…$/, '');
+  return {
+    status,
+    label,
+    waitText: wait.approval ? browserActionPublic(wait.approval.action, wait.approval.page) : null,
+    showDuration: !wait.approval && !wait.held,
+    summary: activitySummary(entries),
+    failed: failed || undefined,
+  };
 };

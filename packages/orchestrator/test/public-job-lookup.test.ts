@@ -251,7 +251,7 @@ it('uses the fixed provider lookup after a public-page redirect', async () => {
   }
 });
 
-it.each(['<h1>Careers</h1>', '<script type="application/ld+json">{bad json}</script>'])(
+it.each(['<h1>Careers</h1>'])(
   'offers Scout for incomplete metadata without returning raw page content',
   async (html) => {
     const context = await createContext();

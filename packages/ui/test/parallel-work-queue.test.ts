@@ -34,10 +34,9 @@ afterAll(async () => {
   await browser?.close();
   await cleanup();
 });
-test('distinguishes slots from parallel agent runs, background routines and queues on hold', async () => {
-  const working = page.getByRole('region', { name: 'Running work', exact: true });
-  await working.getByRole('article').first().waitFor();
-  expect(await working.getByRole('article').count()).toBe(3);
+test('distinguishes slots from parallel agent runs, background routines, ready and paused queues', async () => {
+  const working = page.getByRole('region', { name: /^Working now/ });
+  await expect.poll(() => working.getByRole('article').count()).toBe(3);
   expect(await working.locator('.queue-agent-run').count()).toBe(5);
   expect(await working.textContent()).toContain('5 agent runs');
   expect(await page.getByRole('button', { name: /^Capacity settings,/ }).textContent()).toContain(
@@ -46,12 +45,11 @@ test('distinguishes slots from parallel agent runs, background routines and queu
   expect(await page.locator('.queue-background-note').textContent()).toContain(
     '1 background routine',
   );
-  expect(await page.getByRole('region', { name: 'Ready work' }).textContent()).toContain(
+  expect(await page.getByRole('region', { name: /^Up next/ }).textContent()).toContain(
     'Maple Systems',
   );
-  expect(await page.getByRole('region', { name: 'Work on hold' }).textContent()).toContain(
-    'Offer comparison',
-  );
+  const paused = page.getByRole('region', { name: /^Paused/ });
+  expect(await paused.textContent()).toContain('Offer comparison');
   expect(
     await working
       .getByRole('article', { name: 'Northstar Labs: Product Engineer' })
@@ -60,6 +58,18 @@ test('distinguishes slots from parallel agent runs, background routines and queu
   ).toContain(`run=${fixture.scout.id}`);
   expect(await page.getByText('Reserved review seat', { exact: true }).count()).toBe(0);
   await page.screenshot({ path: '/tmp/pitchcrew-parallel-queue-desktop.png' });
+  // Capture dark mode and mobile views of Working now + Up next + Paused.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  await page.screenshot({ path: '/tmp/pitchcrew-parallel-queue-dark.png' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+  await page.screenshot({ path: '/tmp/pitchcrew-parallel-queue-mobile.png' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
 });
 test('edits capacity from the header without interrupting active work and returns focus', async () => {
   const trigger = page.getByRole('button', { name: /^Capacity settings,/ });
@@ -120,51 +130,6 @@ test('scopes Pause, Resume and Stop in the running-card menu to the selected que
     ).toBe(true);
   }
 });
-test('opens a bounded widget with each simultaneous agent run and restores keyboard focus', async () => {
-  const trigger = page.getByRole('button', { name: /^Work queue:/ });
-  await trigger.focus();
-  await page.keyboard.press('Enter');
-  const panel = page.getByRole('dialog', { name: 'Work queue' });
-  await panel.waitFor();
-  await expect.poll(() => panel.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
-  expect(await panel.textContent()).toContain('5 agent runs across 3 active queues');
-  expect(await panel.locator('.queue-widget-agent').count()).toBe(5);
-  expect(await panel.textContent()).toContain('1 background routine running');
-  expect(await panel.textContent()).toContain('Offer comparison');
-  await page.screenshot({ path: '/tmp/pitchcrew-parallel-queue-widget.png' });
-  await page.keyboard.press('Escape');
-  await expect
-    .poll(() => trigger.evaluate((element) => element === document.activeElement))
-    .toBe(true);
-});
-test('keeps page and widget within a narrow viewport in dark mode and reduced motion', async () => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-  await page.setViewportSize({ width: 390, height: 844 });
-  // Phones reach the slot tray's queue widget through the navigation drawer.
-  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-  await page.getByRole('button', { name: /^Work queue:/ }).click();
-  const panel = page.getByRole('dialog', { name: 'Work queue' });
-  await panel.waitFor();
-  await expect.poll(() => panel.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
-  const bounds = await panel.boundingBox();
-  expect(bounds!.x).toBeGreaterThanOrEqual(0);
-  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: '/tmp/pitchcrew-parallel-queue-mobile.png' });
-  await page.keyboard.press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Work queue:/ }).waitFor({ state: 'hidden' });
-  await page.screenshot({ path: '/tmp/pitchcrew-quiet-queue-mobile.png' });
-  await page.getByRole('button', { name: /^Capacity settings,/ }).click();
-  const capacity = page.getByRole('dialog', { name: 'Capacity settings', exact: true });
-  const capacityBounds = await capacity.boundingBox();
-  expect(capacityBounds!.x).toBeGreaterThanOrEqual(0);
-  expect(capacityBounds!.x + capacityBounds!.width).toBeLessThanOrEqual(390);
-  await page.keyboard.press('Escape');
-  expect(errors).toEqual([]);
-});
 
 test('shows ready queues in the widget and opens a selected job or exact agent activity', async () => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -189,16 +154,18 @@ test('shows ready queues in the widget and opens a selected job or exact agent a
   await activity.click();
   await page.waitForURL(`**/chat/${fixture.first.threadId}?run=${fixture.scout.id}`);
   await page.goto(`${host.daemon.url}/queue`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('region', { name: 'Running work', exact: true }).waitFor();
+  await page.getByRole('region', { name: /^Working now/ }).waitFor();
 });
 
-test('opens the conversation containing a forwarded question without using another slot', async () => {
+test('surfaces a forwarded question in Needs you above Working now without using another slot', async () => {
   const answerThread = fixture.addWaitingQuestion();
-  const card = page.getByRole('article', { name: 'Willow Robotics: Product Engineer' });
+  const needs = page.getByRole('region', { name: /^Needs you/ });
+  const card = needs.getByRole('article', { name: 'Willow Robotics: Product Engineer' });
   await card.waitFor();
-  expect(await page.getByRole('region', { name: 'Work on hold' }).textContent()).toContain(
-    'Willow Robotics',
-  );
+  expect(await card.textContent()).toContain('Which location would you prefer?');
+  const working = page.getByRole('region', { name: /^Working now/ });
+  const [needsBox, workingBox] = await Promise.all([needs.boundingBox(), working.boundingBox()]);
+  expect(needsBox!.y).toBeLessThan(workingBox!.y);
   expect(await page.getByRole('button', { name: /^Capacity settings,/ }).textContent()).toContain(
     '4 of 4',
   );
@@ -210,7 +177,9 @@ test('opens the conversation containing a forwarded question without using anoth
 test('edits and removes a queued request from its menu while preserving keyboard focus', async () => {
   await page.goto(`${host.daemon.url}/queue`, { waitUntil: 'domcontentloaded' });
   const card = page.getByRole('article', { name: 'Offer comparison', exact: true });
+  await card.getByRole('button', { name: 'Edit step', exact: true }).click();
   const request = card.locator('.queue-request');
+  await request.waitFor({ state: 'visible' });
   const trigger = request.getByRole('button', { name: 'Queued request actions', exact: true });
   await request.locator('.queue-request-title').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit message', exact: true }).click();

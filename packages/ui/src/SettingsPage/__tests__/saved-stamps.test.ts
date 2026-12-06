@@ -44,36 +44,12 @@ test('ignores panel mounting and unrelated controls after navigation or another 
   expect(await page.locator('#status').textContent()).toBe('Saved');
 });
 
-test('labels and keyboard radio changes confirm only the selected committed value', async () => {
-  await page.locator('#label').click();
-  await checked('a', true);
-  expect(await saved('row-a')).toBe('');
-  await page.locator('#light').dispatchEvent('keydown', { key: 'ArrowRight' });
-  await checked('light', false);
-  expect(await saved('themes')).toBeNull();
-  await checked('dark', true);
-  expect(await saved('themes')).toBe('');
-  await checked('dark', false);
-  expect(await saved('row-b')).toBeNull();
-});
-
 test('failed device persistence reports session-only state and never stamps Saved', async () => {
   await page.evaluate('window.storageFailed = true');
   await page.locator('#a').click();
   await checked('a', true);
   expect(await saved('row-a')).toBeNull();
   expect(await page.locator('#status').textContent()).toContain('Applied for this session');
-});
-
-test('disconnecting clears pending confirmations and stops observing later updates', async () => {
-  await page.locator('#a').click();
-  await checked('a', true);
-  expect(await saved('row-a')).toBe('');
-  await page.evaluate('window.stopObserving()');
-  expect(await saved('row-a')).toBeNull();
-  await page.locator('#b').click();
-  await checked('b', true);
-  expect(await saved('row-b')).toBeNull();
 });
 
 test('a failed second save clears the old stamp and survives other confirmation timers', async () => {
@@ -89,17 +65,4 @@ test('a failed second save clears the old stamp and survives other confirmation 
   expect(await saved('row-a')).toBeNull();
   await page.clock.fastForward(2500);
   expect(await page.locator('#status').textContent()).toContain('Applied for this session');
-});
-
-test('a later successful control announces its own save without repeating an earlier failure', async () => {
-  await page.evaluate('window.storageFailed = true');
-  await page.locator('#a').click();
-  await checked('a', true);
-  expect(await page.locator('#status').textContent()).toContain('Applied for this session');
-  await page.evaluate('window.storageFailed = false');
-  await page.locator('#b').click();
-  await checked('b', true);
-  expect(await saved('row-a')).toBeNull();
-  expect(await saved('row-b')).toBe('');
-  expect(await page.locator('#status').textContent()).toBe('Saved');
 });

@@ -2,12 +2,16 @@ import type {
   Approval,
   ChatRequest,
   RemoteMcpRequest,
-  Run,
   Snapshot,
   WorkQueueView,
 } from '@pitchcrew/core';
+import {
+  briefHoldReasonList,
+  profileUpdateHoldReason,
+  verifySubmissionHoldReason,
+} from '@pitchcrew/core/hold-reasons';
 import { cardLifecycle } from '@pitchcrew/core/lifecycles';
-import { runtimeTimeLimit } from '@pitchcrew/core/run-limits';
+import { browserApprovalExpiry } from './browser-approval-expiry.ts';
 import { packetNeedsAction } from './inbox.ts';
 import { pendingInstructionUpdates } from './instruction-updates.ts';
 import { jobStep, snapshotStepFacts } from './job-step.ts';
@@ -118,6 +122,14 @@ export interface AttentionItem {
   name?: string;
 }
 
+/** Typed Bead Law text-color classes: rose strictly for failed work, ochre for waiting/user decisions. */
+export const attentionToneClass: Readonly<
+  Record<AttentionItem['tone'], 'text-ochre' | 'text-rose'>
+> = Object.freeze({
+  ochre: 'text-ochre',
+  rose: 'text-rose',
+});
+
 /** A lane stopped for recovery that is not still executing (the app-bar chip's held-and-failed rule). */
 export const recoveryQueue = (queue: Pick<WorkQueueView, 'paused' | 'pauseKind' | 'state'>) =>
   queue.paused &&
@@ -151,24 +163,9 @@ export const stoppedDelivery = (
 export const failedFollowUp = (queue: Pick<WorkQueueView, 'tasks'>) =>
   queue.tasks.find((task) => task.status === 'failed');
 
-// Fixed server hold messages that another item already explains, copied verbatim (typographic
-// apostrophes included). A blocked queue is dropped only on an exact match with its explaining
-// item present; if the server wording ever changes, both items show and no hold is hidden.
-const briefHolds = [
-  // packages/board/src/board/application-context.ts:48
-  'Extract or prepare this job’s application brief first.',
-  // packages/board/src/board/application-context.ts:59
-  'Inspect the application form and confirm its requirements, or explicitly choose to check the form yourself.',
-  // packages/board/src/board/application-context.ts:56
-  'Review the latest form inspection in the application brief, then confirm the brief to use its findings.',
-  // packages/board/src/board/application-context.ts:63
-  'Review and confirm this job’s application brief before drafting.',
-];
-// packages/orchestrator/src/crew/queue/requests.ts:127
-const verifyHold = 'Verify the previous submission outcome first.';
-// packages/orchestrator/src/profile-sources/mutation.ts:12
-const profileHold =
-  'Finish the approved profile update on Profile before starting runs or editing notes.';
+const briefHolds = briefHoldReasonList;
+const verifyHold = verifySubmissionHoldReason;
+const profileHold = profileUpdateHoldReason;
 
 /** Queued actions that check the confirmed brief and form before they start. */
 const briefActions = new Set(['draft', 'review', 'deep-review']);
@@ -228,11 +225,6 @@ const laneIn = (index: Index, cardId: string | null, threadId?: string | null) =
 const finishedAt = (index: Index, runId: string | null | undefined) =>
   (runId ? index.runs.get(runId)?.finishedAt : null) || null;
 
-const runEnds = (run: Run | undefined) => {
-  const ends = run?.status === 'running' ? Date.parse(run.startedAt) + runtimeTimeLimit : NaN;
-  return Number.isNaN(ends) ? null : new Date(ends).toISOString();
-};
-
 const browserItems = (index: Index) =>
   index.data.computerApprovals
     // Approved records still executing wait on the agent; automatic ones were never asked.
@@ -250,7 +242,7 @@ const browserItems = (index: Index) =>
           (run && index.queueOfRun.get(run.id)?.id) ??
           (run ? laneIn(index, run.cardId, run.threadId) : null),
         askedAt: approval.createdAt,
-        expiresAt: runEnds(run),
+        expiresAt: browserApprovalExpiry(run),
         holdsSlot: run?.status === 'running',
         blocks: 'run',
         decides: 'in-place',
@@ -666,15 +658,26 @@ export const attentionItems = (
   ].sort(attentionOrder);
 };
 
-const count = (items: readonly AttentionItem[], kinds: readonly AttentionKind[]) =>
-  items.filter((entry) => kinds.includes(entry.kind)).length;
+const count = (items: readonly AttentionItem[], kinds: ReadonlySet<AttentionKind>) =>
+  items.filter((entry) => kinds.has(entry.kind)).length;
+
+const crewAttentionKinds: ReadonlySet<AttentionKind> = new Set([
+  'role-proposal',
+  'skill-proposal',
+  'instruction-update',
+]);
+const profileAttentionKinds: ReadonlySet<AttentionKind> = new Set([
+  'profile-proposal',
+  'profile-recovery',
+]);
+const skillAttentionKinds: ReadonlySet<AttentionKind> = new Set(['skill-update']);
 
 /** Every Needs you count from the one list: Home's badge, fact and heading, and the others. */
 export const attentionCounts = (items: readonly AttentionItem[]) => ({
   home: items.length,
-  crew: count(items, ['role-proposal', 'skill-proposal', 'instruction-update']),
-  profile: count(items, ['profile-proposal', 'profile-recovery']),
-  skills: count(items, ['skill-update']),
+  crew: count(items, crewAttentionKinds),
+  profile: count(items, profileAttentionKinds),
+  skills: count(items, skillAttentionKinds),
   failed: items.filter((entry) => entry.tone === 'rose').length,
 });
 

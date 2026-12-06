@@ -9,9 +9,12 @@ export const NativeProfileCreate = ({ model }: { model: NativeProfilesModel }) =
       const form = event.currentTarget;
       const name = String(new FormData(form).get('name') ?? '').trim();
       if (name)
-        void model.run({ kind: 'create', name }).then((saved) => {
-          if (saved) form.reset();
-        });
+        void model
+          .run({ kind: 'create', name })
+          .then((saved) => {
+            if (saved) form.reset();
+          })
+          .catch(() => {});
     }}
   >
     <Input

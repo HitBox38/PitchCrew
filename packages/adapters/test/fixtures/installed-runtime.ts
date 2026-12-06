@@ -27,7 +27,6 @@ if (command === 'codex' && args.includes('app-server')) {
 } else if (args.includes('models') || args.includes('--list-models')) {
   const catalogs: Record<string, string> = {
     opencode: 'example/fixture-model',
-    'cursor-agent': 'fixture-model - Fixture Model',
     'kiro-cli': JSON.stringify({
       models: [{ model_id: 'fixture-model', model_name: 'Fixture Model' }],
     }),

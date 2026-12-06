@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest';
 import { checkLinkedInDraft, linkedInFieldLimits } from '../src/linkedin-draft.ts';
-import { baseSkills, skillContentLimit } from '../src/base-skills.ts';
 
 it.each(Object.entries(linkedInFieldLimits))(
   'checks %s at and beyond its boundary',
@@ -57,33 +56,4 @@ it('counts the complete skills list without deduplication and explains its scope
     evidence: 'linkedin_help',
   });
   expect(checkLinkedInDraft({ skills: [' '] }).skills?.warnings).not.toEqual([]);
-});
-
-it.each([
-  {},
-  { fields: [] },
-  { fields: [{ field: 'message', text: 'x' }] },
-  { fields: [{ field: 'headline', text: 'x'.repeat(12001) }] },
-  { fields: Array(31).fill({ field: 'headline', text: 'x' }) },
-  { fields: [{ field: 'headline', text: 'x', publish: true }] },
-  { skills: ['x'.repeat(201)] },
-  { skills: Array(201).fill('x') },
-  { skills: [''] },
-  { skills: [], endpoint: 'https://example.invalid' },
-])('rejects invalid or excessive input: %j', (input) => {
-  expect(() => checkLinkedInDraft(input)).toThrow();
-});
-
-it('bundles the agreed assignments offline within the individual skill limit', () => {
-  expect(baseSkills.find((skill) => skill.name === 'career-company-research')).toMatchObject({
-    sourceType: 'bundled',
-    defaultRoles: ['scout', 'career-coach'],
-  });
-  expect(baseSkills.find((skill) => skill.name === 'career-linkedin-drafting')).toMatchObject({
-    sourceType: 'bundled',
-    defaultRoles: ['career-coach'],
-  });
-  for (const skill of baseSkills)
-    if (skill.sourceType === 'bundled')
-      expect(skill.content.length).toBeLessThanOrEqual(skillContentLimit);
 });

@@ -1,25 +1,11 @@
 import { useDirtyNotification } from '@/hooks/useDirtyNotification.ts';
 import { api } from '@/api.ts';
-import { briefRevisionConfirmed, snapshotBriefConfirmed } from '@/lib/job-step.ts';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
-import { isolatesApplications } from '@/lib/runtimes.ts';
 import type { ExtractedJob } from '@pitchcrew/core';
 import { useEffect, useRef, useState } from 'react';
-import {
-  briefConfirmationBlocker,
-  briefFromContext,
-  cardVersion,
-  emptyBrief,
-  normalizedBrief,
-  readVersion,
-} from '../helpers.ts';
+import { briefContent, briefRoles, deriveBriefState } from '../brief-state.ts';
+import { briefFromContext, cardVersion, emptyBrief, normalizedBrief } from '../helpers.ts';
 import type { ApplicationBriefProps, ContextResponse } from '../types.ts';
-
-/** What the editor works from, without the version: a tag edit rereads the same brief. */
-const briefContent = (read: ContextResponse | null) =>
-  JSON.stringify(
-    read && { ...read, updatedAt: null, storedRevision: null, formAssessmentId: null },
-  );
 
 export const useApplicationBrief = ({
   card,
@@ -49,32 +35,24 @@ export const useApplicationBrief = ({
   useEffect(() => {
     loadedRef.current = loaded;
   }, [loaded]);
-  const dirty = Boolean(
-    editing &&
-    loaded &&
-    JSON.stringify(normalizedBrief(draft)) !==
-      JSON.stringify(normalizedBrief(briefFromContext(loaded))),
+  const state = deriveBriefState({
+    card,
+    version,
+    latest,
+    loaded,
+    draft,
+    editing,
+    busy,
+    readError,
+    error,
+  });
+  useDirtyNotification(state.dirty, onDirtyChange);
+  const { available, formAgents, defaultRoleId, defaultFormRoleId, reviewer } = briefRoles(
+    roles,
+    runtimes,
   );
-  useDirtyNotification(dirty, onDirtyChange);
-  const available = roles.filter(
-    (role) => role.enabled && !role.retiredAt && isolatesApplications(runtimes ?? [], role.runtime),
-  );
-  const [roleId, setRoleId] = useState(
-    () =>
-      available.find((role) => role.workflow === 'writer' || role.id === 'writer')?.id ??
-      available[0]?.id ??
-      '',
-  );
-  const formAgents = roles.filter(
-    (role) =>
-      role.enabled &&
-      !role.retiredAt &&
-      role.capabilities?.computerUse &&
-      role.capabilities.assessForms,
-  );
-  const [formRoleId, setFormRoleId] = useState(
-    () => formAgents.find((role) => role.id === 'submitter')?.id ?? formAgents[0]?.id ?? '',
-  );
+  const [roleId, setRoleId] = useState(defaultRoleId);
+  const [formRoleId, setFormRoleId] = useState(defaultFormRoleId);
   // One read per saved version (and per Retry or save); a newer request cancels an older one.
   useEffect(() => {
     let cancelled = false;
@@ -114,39 +92,29 @@ export const useApplicationBrief = ({
       retry((value) => value + 1);
     }
   };
-  // Only a read of the saved version is used; until one arrives the brief is loading.
-  const current = latest && readVersion(latest) === version ? latest : null;
-  const failed = !current && readError?.version === version;
-  const changed = editing && !busy && !!current && briefContent(current) !== briefContent(loaded);
-  const notice = changed
-    ? 'The brief changed while you were editing. Cancel editing to load its current version.'
-    : '';
-  const confirmationHint =
-    (changed && 'Cancel editing to load the current brief.') ||
-    briefConfirmationBlocker({ loaded: current, draft, busy, linked: Boolean(card.url) });
   // Footer and inline buttons share this action; a second press during a save is ignored.
   const confirm = () =>
-    current &&
-    !confirmationHint &&
+    state.current &&
+    !state.confirmationHint &&
     !savingRef.current &&
     perform(
       'application-context/confirm',
       {
-        sourceRevision: current.sourceRevision,
-        expectedRevision: current.context?.revision ?? null,
+        sourceRevision: state.current.sourceRevision,
+        expectedRevision: state.current.context?.revision ?? null,
         context: normalizedBrief(draft),
       },
       'Application brief confirmed',
     );
   const extract = () =>
     perform('application-context/extract', { roleId }, 'Source extraction started');
-  const inspectForm = async (roleId: string = formRoleId) => {
+  const inspectForm = async (nextRoleId: string = formRoleId) => {
     setError('');
     try {
       const result = (await action(
         `/cards/${card.id}/application-form/inspect`,
         'POST',
-        { roleId },
+        { roleId: nextRoleId },
         'Form inspection queued',
       )) as { threadId: string };
       onInspection?.(result.threadId);
@@ -161,9 +129,6 @@ export const useApplicationBrief = ({
       { cardId: card.id, roleId, action: 'draft' },
       'Application draft queued',
     );
-  const reviewer = available.find(
-    (role) => role.workflow === 'reviewer' || (!role.workflow && role.id === 'reviewer'),
-  );
   const reviewPacket = () =>
     reviewer &&
     action(
@@ -172,21 +137,13 @@ export const useApplicationBrief = ({
       { cardId: card.id, roleId: reviewer.id, action: 'review' },
       'Packet review queued',
     );
-  // Until a current brief loads, the saved card answers as it does on the board.
-  const confirmed = current
-    ? Boolean(
-        current.formCurrent &&
-        current.context?.sourceRevision === current.sourceRevision &&
-        briefRevisionConfirmed(current.context),
-      )
-    : snapshotBriefConfirmed(card);
   return {
     draft,
     setDraft,
     loaded,
-    current,
-    error: (failed && readError?.message) || notice || error,
-    failed,
+    current: state.current,
+    error: state.error,
+    failed: state.failed,
     retry: () => {
       setError('');
       setReadError(null);
@@ -209,13 +166,13 @@ export const useApplicationBrief = ({
     roleId,
     setRoleId,
     confirm,
-    confirmDisabled: Boolean(confirmationHint),
-    confirmationHint,
+    confirmDisabled: state.confirmDisabled,
+    confirmationHint: state.confirmationHint,
     extract,
     startDraft,
     reviewPacket,
     reviewer,
-    confirmed,
-    disabled: busy || !current,
+    confirmed: state.confirmed,
+    disabled: state.disabled,
   };
 };

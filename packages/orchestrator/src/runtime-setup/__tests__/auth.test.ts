@@ -131,8 +131,9 @@ it('reports completed but unverified when a native auth command finishes without
 });
 
 it('declares supported native methods without exposing a general command launcher', () => {
-  expect(manager.methods('cursor-agent')).toMatchObject([{ id: 'cursor', kind: 'browser' }]);
+  expect(manager.methods('codex')).toMatchObject([{ id: 'chatgpt', kind: 'browser' }]);
   expect(manager.methods('opencode')).toMatchObject([{ id: 'native', kind: 'terminal' }]);
+  expect(manager.methods('antigravity-cli')).toEqual([]);
   expect(manager.methods('pi')).toEqual([]);
   expect(() => manager.start('codex', 'untrusted-command')).toThrow('CLI sign-in');
   expect(start).not.toHaveBeenCalled();
@@ -201,17 +202,6 @@ it('routes bounded terminal input only to the current flow and rejects overlappi
   manager.respondInteraction('codex', state.id!, 'fixture-terminal', response);
   expect(process.respondInteraction).toHaveBeenCalledWith(response);
   expect(JSON.stringify(manager.current('codex'))).not.toContain('fixture-secret');
-  finish();
-  await context.runtimeMaintenance.active.get('codex');
-});
-
-it('scopes sign-in and account checks through the selected runtime connection', async () => {
-  const environment = vi.fn((_runtime: unknown, action: () => unknown) => action());
-  context.runtimeConnections = {
-    withEnvironment: environment,
-  } as unknown as CrewContext['runtimeConnections'];
-  await waiting();
-  expect(environment).toHaveBeenCalledWith('codex', expect.any(Function));
   finish();
   await context.runtimeMaintenance.active.get('codex');
 });

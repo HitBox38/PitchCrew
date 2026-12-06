@@ -44,9 +44,9 @@ const serviceLabels = {
  */
 export const serviceAccess = (roles: Role[], connector: ConnectorStatus) => {
   const services = connector.id === 'github' ? (['github'] as const) : googleServices;
+  const grantedServices = new Set(connector.services);
   return services.map((service) => {
-    const granted =
-      connector.connected && (service === 'github' || connector.services.includes(service));
+    const granted = connector.connected && (service === 'github' || grantedServices.has(service));
     const agents = roles
       .filter((role) => !role.retiredAt && role.capabilities?.[service])
       .map((role) => role.name);

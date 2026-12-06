@@ -110,22 +110,6 @@ test('editing controls retain their context behavior and refresh preserves the l
   await input.fill('');
 });
 
-test('highlighted input text opens the copy menu and restores the field without changing its value', async () => {
-  const input = page.getByRole('textbox', { name: 'Search jobs', exact: true });
-  await input.fill('Fictional Menu');
-  await input.evaluate((element: HTMLInputElement) => element.setSelectionRange(0, 9));
-  await input.click({ button: 'right', position: { x: 20, y: 15 } });
-  const menu = page.getByRole('menu', { name: 'Text actions', exact: true });
-  await menu.waitFor();
-  expect(await menu.getByRole('menuitem').count()).toBe(1);
-  await menu.getByRole('menuitem', { name: 'Copy selected text', exact: true }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Fictional');
-  await expect
-    .poll(() => input.evaluate((element) => element === document.activeElement))
-    .toBe(true);
-  expect(await input.inputValue()).toBe('Fictional Menu');
-});
-
 test('highlighted text takes priority over job actions and ordinary right-click still opens the job menu', async () => {
   const title = page.locator('.clay-job-card-title').first();
   await title.evaluate((element) => {

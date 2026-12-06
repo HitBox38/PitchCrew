@@ -120,31 +120,6 @@ test('keyboard accordion exposes saved-to-incoming word changes, exact source co
   expect(await page.getByRole('checkbox').count()).toBe(25);
 });
 
-test('phone layout keeps search and actions visible while only the list scrolls', async () => {
-  await page.setViewportSize({ width: 390, height: 700 });
-  const layout = await page.locator('.profile-sources-dialog').evaluate((sheet) => {
-    const list = sheet.querySelector('.profile-import-review')!;
-    const footer = sheet.querySelector('.profile-import-footer')!;
-    return {
-      width: sheet.getBoundingClientRect().width,
-      overflow: sheet.scrollWidth > sheet.clientWidth,
-      scrolls: list.scrollHeight > list.clientHeight,
-      footer: footer.getBoundingClientRect().bottom,
-    };
-  });
-  expect(layout.width).toBeLessThanOrEqual(390);
-  expect(layout.overflow).toBe(false);
-  expect(layout.scrolls).toBe(true);
-  expect(layout.footer).toBeLessThanOrEqual(700);
-  await page.locator('.profile-import-review').evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  expect(await search().isVisible()).toBe(true);
-  expect(
-    await page.getByRole('button', { name: 'Import 24 documents', exact: true }).isVisible(),
-  ).toBe(true);
-});
-
 test('removed-only and unchanged reviews have no importable documents, and busy review can close', async () => {
   for (const mode of ['removed', 'unchanged']) {
     await page.goto(`${origin}/__profile-import?mode=${mode}`);

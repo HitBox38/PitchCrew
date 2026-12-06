@@ -20,6 +20,7 @@ import {
   userDeclinedError,
 } from '@pitchcrew/core';
 import { legacyExportFileName, packetExportFileName } from '@pitchcrew/core/packet-files';
+import { RuntimeTimeoutError, runtimeTimeLimit } from '@pitchcrew/core/run-limits';
 import { assertReviewedContext, digestPacket, digestArtifacts } from '@pitchcrew/board';
 import { digestBytes, verifiedArtifact } from '@pitchcrew/packet';
 import {
@@ -849,9 +850,14 @@ export class ComputerManager {
     })();
     return next;
   };
-  stop = async (runId: string) => {
+  stop = async (runId: string, failure?: unknown) => {
     this.stopped.add(runId);
-    this.expire(runId, 'Run ended; browser approval expired.');
+    this.expire(
+      runId,
+      failure instanceof RuntimeTimeoutError
+        ? `Browser approval expired when the run reached its ${runtimeTimeLimit / 60_000}-minute limit.`
+        : 'Run ended; browser approval expired.',
+    );
     this.sessions.delete(runId);
     this.browsers.stop(runId);
   };

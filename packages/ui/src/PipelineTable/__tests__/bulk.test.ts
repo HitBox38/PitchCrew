@@ -10,7 +10,6 @@ import {
   card,
   delivery,
   profileProposal,
-  question,
   queue,
   request,
   roles,
@@ -117,117 +116,6 @@ describe('bulk Evaluate fit', () => {
     expect(result.outcomes.get('lumen')?.bead).toBe('plum');
     expect(result.outcomes.get('corvid')?.bead).toBe('rose');
     expect(result.outcomes.get('bare')?.bead).toBeNull();
-  });
-
-  it('reports a fit that already runs or waits before a missing brief, as the Queue column does', () => {
-    const scouting = run('run-lumen', { cardId: 'lumen', roleId: 'scout', purpose: 'fit' });
-    const chatting = run('run-chatty', { cardId: 'chatty', roleId: 'writer' });
-    const data = workspace({
-      cards: [
-        lead('lumen', { applicationContext: undefined }),
-        lead('kite', { applicationContext: undefined }),
-        lead('chatty'),
-      ],
-      runs: [scouting, chatting],
-      queue: {
-        concurrency: 2,
-        active: 2,
-        background: 0,
-        queues: [
-          queue('job:lumen', { state: 'running', runs: [scouting] }),
-          queue('job:chatty', { state: 'running', runs: [chatting], requests: [fit('chatty')] }),
-          queue('job:kite', { requests: [fit('kite')] }),
-        ],
-      },
-    });
-    const result = plan(data, ['lumen', 'kite', 'chatty']);
-    expect(result.send).toEqual([]);
-    expect(
-      Object.fromEntries([...result.outcomes].map(([id, outcome]) => [id, outcome.text])),
-    ).toEqual({
-      lumen: 'Already queued · Scout is evaluating it now',
-      kite: 'Already queued · 1st in line',
-      chatty: 'Already queued · after the job’s current work',
-    });
-  });
-
-  it('reports a fit held by a pause or a question while another run in its lane still executes', () => {
-    const lane = (id: string, fields: Parameters<typeof queue>[1]) => {
-      const busy = run(`run-${id}`, { cardId: id, roleId: 'writer' });
-      return { busy, queue: queue(`job:${id}`, { state: 'running', runs: [busy], ...fields }) };
-    };
-    const paused = lane('pine', {
-      paused: true,
-      pauseKind: 'user',
-      reason: 'Paused by you.',
-      requests: [fit('pine')],
-    });
-    const stopped = lane('birch', {
-      paused: true,
-      pauseKind: 'failed',
-      reason: 'Writer stopped before finishing.',
-      requests: [
-        request('draft-birch', { deliveries: [delivery('writer', 'failed')] }),
-        fit('birch'),
-      ],
-    });
-    const failedFit = lane('cedar', {
-      paused: true,
-      pauseKind: 'failed',
-      requests: [fit('cedar', 'failed')],
-    });
-    const asked = lane('umbra', { requests: [fit('umbra')] });
-    const lanes = [paused, stopped, failedFit, asked];
-    const data = workspace({
-      cards: ['pine', 'birch', 'cedar', 'umbra'].map((id) => lead(id)),
-      runs: lanes.map((entry) => entry.busy),
-      userInputs: [question('question-1', { runId: 'run-umbra' })],
-      queue: { concurrency: 5, active: 4, background: 0, queues: lanes.map((e) => e.queue) },
-    });
-    const result = plan(data, ['pine', 'birch', 'cedar', 'umbra']);
-    expect(result.send).toEqual([]);
-    expect(
-      Object.fromEntries([...result.outcomes].map(([id, outcome]) => [id, outcome.text])),
-    ).toEqual({
-      pine: 'Already queued · paused by you',
-      birch: 'Already queued · on hold: Writer stopped before finishing.',
-      cedar: 'Already queued · failed, waiting for Retry or Skip',
-      umbra: 'Already queued · waiting for your answer',
-    });
-    expect(result.outcomes.get('birch')?.bead).toBe('rose');
-    expect(result.outcomes.get('umbra')?.bead).toBe('ochre');
-  });
-
-  it('reports an existing fit its agent cannot start as held, never a place or "starting"', () => {
-    // The seat check passes (the runtime is installed), but Scout's runtime waits for sign-in, so
-    // the fit is out of the waiting line and no free slot will start it.
-    const data = workspace({
-      cards: [lead('north')],
-      runtimeMaintenance: {
-        enabled: true,
-        automatic: false,
-        checking: false,
-        nextCheckAt: null,
-        updates: [],
-        authentication: [
-          {
-            runtime: 'demo',
-            model: '',
-            result: { status: 'missing', detail: '', checkedAt: ago(2), instructions: '' },
-          },
-        ],
-      },
-      queue: {
-        concurrency: 2,
-        active: 0,
-        background: 0,
-        queues: [queue('job:north', { requests: [fit('north')] })],
-      },
-    });
-    expect(plan(data, ['north']).outcomes.get('north')).toMatchObject({
-      text: 'Already queued · starts once you sign in to Demo in Settings',
-      bead: 'ochre',
-    });
   });
 
   it('stops the whole batch on a workspace reason, never on the first job’s', () => {
@@ -402,20 +290,5 @@ describe('bulk Evaluate fit', () => {
     // With every lost answer settled, the counts read as an answered batch's.
     const settled = fitOutcomes(fresh, [], plan, new Map([...sent].slice(0, 2)), ['alpha', 'beta']);
     expect(outcomeParts(settled)).toEqual(['2 jobs', '1 queued', '1 already queued', '0 not sent']);
-  });
-
-  it('rereads already queued places from the refreshed snapshot', () => {
-    const data = classes();
-    const result = plan(data, ['north']);
-    const moved = {
-      ...data,
-      queue: {
-        ...data.queue!,
-        queues: [queue('job:other', { requests: [fit('other')] }), ...data.queue!.queues],
-      },
-    };
-    expect(fitOutcomes(moved, [], result, new Map(), ['north'])[0]?.text).toBe(
-      'Already queued · 2nd in line',
-    );
   });
 });

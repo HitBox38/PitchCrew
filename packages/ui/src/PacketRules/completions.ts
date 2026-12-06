@@ -55,15 +55,16 @@ export const completePacketRules = (context: CompletionContext): CompletionResul
           ...(fieldsByKind[kind] ?? Object.keys(ruleFields)),
         ].map((field) => [field, ruleFields[field]!]),
       );
+  const existingSet = new Set(existing);
   const current = name && pos <= name.to ? propertyName(state, property!) : '';
   const options: Completion[] = Object.entries(fields)
-    .filter(([field]) => !existing.includes(field) || field === current)
+    .filter(([field]) => !existingSet.has(field) || field === current)
     .filter(
       ([field]) =>
         !(
           kind === 'pattern' &&
-          ((field === 'equals' && existing.includes('maxCount')) ||
-            (field === 'maxCount' && existing.includes('equals')))
+          ((field === 'equals' && existingSet.has('maxCount')) ||
+            (field === 'maxCount' && existingSet.has('equals')))
         ),
     )
     .map(([field, description]) => ({

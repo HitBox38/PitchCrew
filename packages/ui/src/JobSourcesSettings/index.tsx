@@ -16,6 +16,7 @@ export const JobSourcesSettings = () => {
     <SettingsSection
       id="job-sources-heading"
       title="Saved job boards"
+      scope="This workspace"
       count={model.sources.length ? `${watching} of ${model.sources.length} watched` : undefined}
       description={
         full

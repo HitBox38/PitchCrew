@@ -109,6 +109,7 @@ const withMcpStartupRetry = async <Context extends RunContext | ChatContext, Res
     )
       throw error;
     let retryStarted = false;
+    let skippedInitialPhase = false;
     return launch(
       {
         ...attemptContext,
@@ -116,6 +117,13 @@ const withMcpStartupRetry = async <Context extends RunContext | ChatContext, Res
           const status = retryStarted ? message : 'Pitchcrew MCP startup timed out. Retrying once.';
           retryStarted = true;
           context.onMessage(status);
+        },
+        onPhase: (phase) => {
+          if (!skippedInitialPhase && phase === 'Starting runtime…') {
+            skippedInitialPhase = true;
+            return;
+          }
+          context.onPhase?.(phase);
         },
       },
       read,

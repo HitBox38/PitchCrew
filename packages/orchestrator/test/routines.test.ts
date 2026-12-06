@@ -1,4 +1,4 @@
-import { currentEventVersion } from '@pitchcrew/core';
+import { baseRoutines, currentEventVersion } from '@pitchcrew/core';
 import { adapters } from '@pitchcrew/adapters';
 import {
   defaultCapabilities,
@@ -130,13 +130,6 @@ it('runs a pass on arming that dispatches an overdue routine, then checks every 
     context.schedulerTimer = undefined;
     vi.useRealTimers();
   }
-});
-
-it('dispatches an overdue routine on the first pass', async () => {
-  const { context, check, launches, start } = await gateFixture();
-  routineAt(context, start - 60_000);
-  await check(0);
-  expect(launches).toHaveBeenCalledTimes(1);
 });
 
 it('wakes for every input change that can admit queued work', async () => {
@@ -562,7 +555,9 @@ it('uses run-scoped chat tools for self and cross-agent CRUD and rechecks revoke
     input: { ...input, roleId: 'writer', name: 'Edited by another agent' },
   });
   expect(await call('routines')).toMatchObject({
-    routines: [expect.objectContaining({ name: 'Edited by another agent' })],
+    routines: expect.arrayContaining([
+      expect.objectContaining({ id: routine.id, name: 'Edited by another agent' }),
+    ]),
     now: expect.any(String),
     timezone: expect.any(String),
   });
@@ -574,7 +569,9 @@ it('uses run-scoped chat tools for self and cross-agent CRUD and rechecks revoke
   daemon.service.board.record('role', restricted, 'user', 'Revoked fixture capabilities');
   await expect(call('save_routine', { input })).rejects.toThrow('disabled');
   await expect(call('delete_routine', { routineId: routine.id })).rejects.toThrow('disabled');
-  expect(await call('routines')).toMatchObject({ routines: [] });
+  expect((await call('routines')).routines).toEqual(
+    expect.not.arrayContaining([expect.objectContaining({ id: routine.id })]),
+  );
   await daemon.service.tickRoutines(at('09:00'));
   expect(stored(daemon, routine.id).runCount).toBe(0);
   daemon.service.board.record(
@@ -632,7 +629,7 @@ it('persists schedules across restart and never replays an already dispatched oc
     seedSkills: false,
   });
   resources.push({ daemon: restarted, directory });
-  expect(restarted.service.routines()).toHaveLength(2);
+  expect(restarted.service.routines()).toHaveLength(baseRoutines.length + 2);
   await restarted.service.tickRoutines(at('09:30'));
   expect(chat).toHaveBeenCalledTimes(2);
   await restarted.service.tickRoutines(at('12:30'));
@@ -678,5 +675,97 @@ it('does not launch paused or unavailable roles and does not cancel active runs 
   complete({ reply: 'Finished the existing action.' });
   await finish(request, runId);
   expect(stored(daemon, routine.id).deletedAt).not.toBeNull();
-  expect(daemon.service.routines()).toEqual([]);
+  expect(daemon.service.routines().some((item) => item.id === routine.id)).toBe(false);
+});
+
+it('seeds the initial job-posting check paused, runs when enabled, and preserves edits and deletion', async () => {
+  const chat = vi
+    .spyOn(adapters.demo, 'chat')
+    .mockResolvedValue({ reply: 'Fictional posting check complete.' });
+  const { daemon, directory, request, port } = await setup();
+  const starter = baseRoutines[0]!;
+  const initial = daemon.service.routines().find((item) => item.id === starter.id)!;
+  expect(initial).toMatchObject({
+    id: starter.id,
+    name: starter.name,
+    roleId: 'scout',
+    content: starter.content,
+    cron: starter.cron,
+    cardId: null,
+    conversationId: null,
+    enabled: false,
+    createdBy: 'user',
+    updatedBy: 'user',
+    runCount: 0,
+    deletedAt: null,
+  });
+  expect(initial.nextRunAt).toBe(initial.startAt);
+  // Stays paused even when its scheduled time passes.
+  await daemon.service.tickRoutines(new Date(Date.parse(initial.nextRunAt!) + 60_000));
+  expect(chat).not.toHaveBeenCalled();
+  expect(stored(daemon, starter.id).runCount).toBe(0);
+  // Editing, renaming and enabling persist and dispatch cleanly.
+  const edited = (
+    await request<Routine>(`/routines/${starter.id}`, 'PUT', {
+      name: 'My daily posting check',
+      roleId: initial.roleId,
+      content: initial.content,
+      cardId: null,
+      conversationId: null,
+      startAt: initial.startAt,
+      timezone: initial.timezone,
+      cron: initial.cron,
+      intervalMinutes: null,
+      maxRuns: null,
+      endsAt: null,
+      enabled: true,
+    })
+  ).result;
+  expect(edited.name).toBe('My daily posting check');
+  await daemon.service.tickRoutines(new Date(Date.parse(edited.nextRunAt!) + 60_000));
+  await finish(request, stored(daemon, starter.id).lastRunId!);
+  expect(chat).toHaveBeenCalledTimes(1);
+  // Restart and rebuild never overwrite edits or append duplicate starter events.
+  daemon.service.board.rebuild();
+  await daemon.service.initialize(false);
+  expect(daemon.service.routines().filter((item) => item.id === starter.id)).toHaveLength(1);
+  expect(stored(daemon, starter.id).name).toBe('My daily posting check');
+  expect(
+    daemon.service.board
+      .events()
+      .filter((event) => event.message.startsWith('Added starter routine')),
+  ).toHaveLength(baseRoutines.length);
+  // Deleting leaves a tombstone that survives restart and replay.
+  await request(`/routines/${starter.id}`, 'DELETE');
+  await daemon.close();
+  resources.pop();
+  const restarted = await createDaemon({
+    dev: true,
+    ui: false,
+    directory,
+    port,
+    seedSkills: false,
+  });
+  resources.push({ daemon: restarted, directory });
+  expect(restarted.service.routines().some((item) => item.id === starter.id)).toBe(false);
+  expect(stored(restarted, starter.id).deletedAt).not.toBeNull();
+  restarted.service.board.rebuild();
+  await restarted.service.initialize(false);
+  expect(restarted.service.routines().some((item) => item.id === starter.id)).toBe(false);
+});
+
+it('skips seeding a starter routine when its target role is retired', async () => {
+  const { daemon } = await setup();
+  const starter = baseRoutines[0]!;
+  // Clear seeded routines and retire Scout before re-running startup seeding.
+  daemon.service.board.db.prepare("DELETE FROM entities WHERE kind = 'routine'").run();
+  const scout = daemon.service.board.get<Role>('role', 'scout');
+  daemon.service.board.record(
+    'role',
+    { ...scout, enabled: false, retiredAt: '2030-01-01T00:00:00.000Z' },
+    'user',
+    'Retired scout fixture',
+  );
+  await daemon.service.initialize(false);
+  expect(daemon.service.routines().some((item) => item.id === starter.id)).toBe(false);
 });

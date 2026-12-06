@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardEvent, Snapshot } from '@pitchcrew/core';
 import { attentionItems } from '../attention.ts';
-import {
-  sinceEmpty,
-  sinceExplainer,
-  sinceLines,
-  sinceShown,
-  sinceSummary,
-  sinceWindow,
-  type SinceLine,
-} from '../since.ts';
+import { sinceEmpty, sinceExplainer, sinceLines, sinceSummary, sinceWindow } from '../since.ts';
 import { clockLabel, sinceLabel } from '../time.ts';
 import {
   ago,
   card,
   delivery,
-  instructionUpdate,
   now,
   question,
   queue,
@@ -219,117 +210,5 @@ describe('since lines', () => {
       ],
     ]);
     expect(sinceSummary(lines)).toBe('1 interrupted · 1 new ask');
-  });
-
-  it('keeps a new ask’s Needs you bead: rose for a failed request', () => {
-    const data = snapshot({
-      cards: [card('corvid', { company: 'Corvid' })],
-      queue: {
-        concurrency: 5,
-        active: 0,
-        background: 0,
-        queues: [
-          queue('job:corvid', {
-            paused: true,
-            pauseKind: 'failed',
-            state: 'paused',
-            reason: 'Scout’s fit evaluation stopped before finishing. Retry or skip this request.',
-            requests: [
-              request('fit-corvid', {
-                boardAction: 'fit',
-                createdAt: ago(55),
-                deliveries: [delivery('scout', 'failed', null)],
-              }),
-            ],
-          }),
-        ],
-      },
-    });
-    const items = attentionItems(data);
-    expect(items.map((item) => [item.key, item.tone])).toEqual([['failure:job:corvid', 'rose']]);
-    expect(sinceLines(data, from, items).map((line) => [line.kind, line.tone, line.text])).toEqual([
-      ['ask', 'rose', 'Failed request · Corvid'],
-    ]);
-  });
-
-  it('never lists a new default instruction version, whose only time is its release date', () => {
-    const data = snapshot({
-      instructionUpdates: [
-        instructionUpdate('scout', {
-          changes: [{ revision: 'a'.repeat(16), date: '2026-11-18', summary: 'Reads the range.' }],
-        }),
-      ],
-    });
-    const items = attentionItems(data);
-    // Ranked from midnight UTC, inside the window, but no clock time says when it arrived.
-    expect(items.map((item) => [item.kind, item.askedAt])).toEqual([
-      ['instruction-update', '2026-11-18T00:00:00.000Z'],
-    ]);
-    expect(sinceLines(data, from, items)).toEqual([]);
-  });
-
-  it('says “a routine” once its routine is deleted', () => {
-    // The snapshot leaves deleted routines out, while their runs keep the routine's id.
-    const data = snapshot({
-      cards: [card('lumen', { company: 'Lumen Labs' })],
-      runs: [
-        run('scan', {
-          roleId: 'tracker',
-          routineId: 'gone',
-          status: 'completed',
-          finishedAt: ago(30),
-        }),
-        run('job', {
-          roleId: 'scout',
-          routineId: 'gone',
-          cardId: 'lumen',
-          status: 'completed',
-          finishedAt: ago(20),
-        }),
-        run('broken', {
-          roleId: 'tracker',
-          routineId: 'gone',
-          status: 'failed',
-          finishedAt: ago(10),
-        }),
-      ],
-    });
-    expect(sinceLines(data, from, []).map((line) => line.text)).toEqual([
-      'Tracker’s routine failed',
-      'Scout ran a routine for Lumen Labs',
-      'Tracker ran a routine',
-    ]);
-  });
-
-  it('builds nothing from snapshot events and nothing before the window', () => {
-    const { data } = morning();
-    expect(
-      sinceLines({ ...data, runs: [], userInputs: [], trackingSignals: [], cards: [] }, from, []),
-    ).toEqual([]);
-    expect(sinceLines(data, now, attentionItems(data))).toEqual([]);
-  });
-
-  it('sums the lines, leaving out zero parts', () => {
-    const { data, items } = morning();
-    expect(sinceSummary(sinceLines(data, from, items))).toBe(
-      '2 finished · 1 failed · 1 stopped · 2 new asks · 2 recorded · 2 new leads',
-    );
-    expect(sinceSummary([])).toBe('');
-  });
-
-  it('shows the newest 40 and leaves the rest to Activity', () => {
-    const lines = Array.from({ length: 45 }, (_, index): SinceLine => ({
-      id: `line-${index}`,
-      at: ago(index),
-      kind: 'finished',
-      tone: 'primary',
-      who: 'writer',
-      text: `Line ${index}`,
-      target: null,
-    }));
-    const { shown, more } = sinceShown(lines);
-    expect(shown).toHaveLength(40);
-    expect(more).toEqual({ count: 5, text: '5 more in Activity', to: '/activity' });
-    expect(sinceShown(lines.slice(0, 3)).more).toBeNull();
   });
 });

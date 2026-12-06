@@ -317,8 +317,8 @@ Browser permission mode that extends Accept edits to routine clicks and keys the
 _Avoid_: Autonomous preparation, autopilot, automatic approval (when referring to the mode itself)
 
 **Full access**:
-Browser permission mode in which the server approves every browser action, including moving multi-step forms to their next step, except a final submission the agent marks, what the server recognizes as sending or posting an application, message, post or invitation, and any element it cannot read; those still require the user's exact-action approval. The server's recognition of sending is best effort.
-_Avoid_: Unrestricted browsing, autonomous submission, blanket browser permission, a runtime CLI's own permission mode
+Browser permission mode in which the server automatically approves every valid browser interaction, including moving multi-step forms forward, sending, marked final submissions and bound dialog continuations. Each action still receives a per-action approval record, scheduled routines and external-MCP runs cannot use it (they remain Supervised), and submission verification remains a separate user determination.
+_Avoid_: Unrestricted browsing, blanket browser permission, a runtime CLI's own permission mode
 
 **Browser action approval**:
 Authorization for one exact agent interaction in its reviewed application and page context: the user's decision, or an automatic approval the gateway records under the run's browser mode or task site grant. A browser mode never replaces this per-action record. It is distinct from permission to prepare on a task site.

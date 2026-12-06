@@ -218,54 +218,6 @@ it('protects browser frames, manual input and task permissions with the user ses
   expect(driver.close).toHaveBeenCalledOnce();
   expect(service.controllers.get(run.id)?.signal.aborted).toBe(true);
 });
-it('keeps scheduled routines supervised and applies conversation browser overrides only to future runs', async () => {
-  const { service, run } = await fixture();
-  await service.computer.stop(run.id);
-  service.board.record(
-    'run',
-    { ...run, id: 'routine-browser', routineId: 'fictional-routine' },
-    'user',
-    'Routine fixture',
-  );
-  service.capabilities.set('routine-token', {
-    runId: 'routine-browser',
-    roleId: 'writer',
-    cardId: null,
-  });
-  await service.agentCall('routine-token', 'computer_inspect', {});
-  expect(service.computer.browsers.list()[0].mode).toBe('supervised');
-  await service.computer.stop('routine-browser');
-  const current = service.board.get<Role>('role', 'writer');
-  service.board.record(
-    'run',
-    {
-      ...run,
-      id: 'captured-browser',
-      configuration: {
-        role: { ...current, browserMode: 'supervised' },
-        revision: '',
-        skills: [],
-        skillsRevision: '',
-      },
-    },
-    'user',
-    'Captured configuration fixture',
-  );
-  service.capabilities.set('captured-token', {
-    runId: 'captured-browser',
-    roleId: 'writer',
-    cardId: null,
-  });
-  const conversation = service.board.get<Conversation>('conversation', 'writer');
-  service.board.record(
-    'conversation',
-    { ...conversation, configurations: { writer: { browserMode: 'autonomous' } } },
-    'user',
-    'Change next turn mode',
-  );
-  await service.agentCall('captured-token', 'computer_inspect', {});
-  expect(service.computer.browsers.list()[0].mode).toBe('supervised');
-});
 
 it('captures the originating conversation browser mode for a workflow follow-up', async () => {
   const { service, run, request } = await fixture();

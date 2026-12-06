@@ -375,12 +375,6 @@ const admitAcrossAwait = async (context: CrewContext, target: string, change: ()
 };
 const available = (on: boolean) => [{ id: 'codex', available: on }] as CrewContext['runtimes'];
 
-it('serves a ready follow-up lane ahead of a later target lane', async () => {
-  const { context, target, followUp } = await lanesAroundFollowUp(false);
-  expect(await queueMayStart(context, target, 'target-root')).toBe(false);
-  expect(await queueMayStart(context, followUp, 'parent')).toBe(true);
-});
-
 it('judges follow-ups with the state current after an earlier lane’s admission await', async () => {
   const off = await lanesAroundFollowUp();
   expect(

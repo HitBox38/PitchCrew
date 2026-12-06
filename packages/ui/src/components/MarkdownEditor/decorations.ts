@@ -1,5 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { Facet, type EditorState, type Range } from '@codemirror/state';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import {
   Decoration,
   ViewPlugin,

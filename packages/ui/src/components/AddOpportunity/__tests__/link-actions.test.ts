@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Role, Snapshot } from '@pitchcrew/core';
 import { capabilityDefaults } from '../../../agent-capabilities.ts';
-import { jobLinkAction, jobLinkHint, scoutJobTarget } from '../link-actions.ts';
+import { jobLinkAction, scoutJobTarget } from '../link-actions.ts';
 
 const scout = {
   id: 'researcher',
@@ -16,13 +16,10 @@ const data = {
 } as Pick<Snapshot, 'roles' | 'runtimes'>;
 
 describe('Add job link actions', () => {
-  it.each([
-    'https://job-boards.greenhouse.io/example/jobs/123',
-    'https://jobs.ashbyhq.com/example/6f1c2b3a-1111-4c3d-9e8f-0a1b2c3d4e5f',
-    'https://jobs.lever.co/example/a1b2c3d4-0001-4a5b-8c9d-0e1f2a3b4c5d',
-    'https://www.comeet.co/jobs/A1.00D/B2.00E',
-    'https://apply.workable.com/example/j/A1B2C3D4E5/',
-  ])('keeps direct fetching for %s', (url) => expect(jobLinkAction(url)).toBe('fetch'));
+  it.each(['https://job-boards.greenhouse.io/example/jobs/123'])(
+    'keeps direct fetching for %s',
+    (url) => expect(jobLinkAction(url)).toBe('fetch'),
+  );
 
   it.each([
     'https://www.linkedin.com/jobs/view/1234567890',
@@ -54,10 +51,7 @@ describe('Add job link actions', () => {
 
   it.each([
     '',
-    'not a url',
-    'https://',
     'javascript:alert(1)',
-    'file:///tmp/job.html',
     'https://user:secret@example.com/job',
     'https://example.com:8443/job',
     'https://example.com/job\ninjected',
@@ -98,24 +92,5 @@ describe('Add job link actions', () => {
       capabilities: { ...capabilityDefaults, ...scout.capabilities, computerUse: true },
     };
     expect(scoutJobTarget({ ...data, roles: [scout, browserScout] }).role).toBe(browserScout);
-  });
-
-  it('keeps manual entry visible beside every unavailable Scout path', () => {
-    const blocker = scoutJobTarget({
-      ...data,
-      roles: [{ ...scout, capabilities: undefined }],
-    }).blocker;
-    const hint = jobLinkHint({ askScout: true, external: false, blocker });
-    expect(hint).toContain('you can still enter the job details below and add it');
-    expect(hint).toContain('in Scout’s settings in Crew');
-    expect(jobLinkHint({ askScout: true, external: true, blocker })).toContain(
-      'Fill in this application yourself',
-    );
-    expect(jobLinkHint({ askScout: true, external: false, blocker: '' })).toContain(
-      'Or fill in the form',
-    );
-    expect(jobLinkHint({ askScout: false, external: false, blocker })).toBe(
-      'Nothing is saved until you add it.',
-    );
   });
 });

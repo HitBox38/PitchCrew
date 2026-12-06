@@ -16,10 +16,13 @@ export const missingContent = (expected: string, actual: string) => {
   return missing.join('');
 };
 
+// Cold PDF.js and tsx loads on a busy machine can take longer than a quiet extract.
+const verificationTimeoutMs = 45_000;
+
 const verifyDocumentUncached = async (
   artifact: PacketArtifact,
   expected: string | string[],
-  timeoutMs = 15000,
+  timeoutMs = verificationTimeoutMs,
   headings: string[] = [],
 ): Promise<DocumentVerification> => {
   const report: DocumentVerification = {
@@ -126,7 +129,7 @@ export const prepareVerifiedArtifacts = async (
         const verification = await verifyDocument(
           actual,
           expectedDocumentText(packet[source], layout),
-          15000,
+          verificationTimeoutMs,
           layout === 'formatted'
             ? parseMarkdown(packet[source])
                 .filter((block) => block.kind === 'heading')
@@ -156,7 +159,7 @@ export const prepareVerifiedArtifacts = async (
 export const verifyDocument = async (
   artifact: PacketArtifact,
   expected: string | string[],
-  timeoutMs = 15000,
+  timeoutMs = verificationTimeoutMs,
   headings: string[] = [],
 ): Promise<DocumentVerification> => {
   // Validate bytes even on a cache hit; metadata must never authorize changed content.

@@ -15,7 +15,7 @@ export const RuleFormBasics = ({ rule, index, change }: RuleFormProps) => {
   return (
     <>
       <div className="settings-field-grid">
-        <div>
+        <div className="field">
           <label htmlFor={ruleFormKey(index, 'id')}>Rule name</label>
           <Input
             id={ruleFormKey(index, 'id')}
@@ -26,7 +26,7 @@ export const RuleFormBasics = ({ rule, index, change }: RuleFormProps) => {
             maxLength={64}
             aria-describedby={ruleFormKey(index, 'id-help')}
           />
-          <p id={ruleFormKey(index, 'id-help')} className="quiet mt-1">
+          <p id={ruleFormKey(index, 'id-help')} className="quiet font-normal">
             Use lowercase words separated by dashes.
           </p>
         </div>
@@ -43,7 +43,7 @@ export const RuleFormBasics = ({ rule, index, change }: RuleFormProps) => {
       </div>
       <fieldset>
         <legend className="settings-legend">Apply to</legend>
-        <div className="flex flex-wrap gap-x-5 gap-y-3">
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
           {Object.entries(packetDocumentLabels).map(([value, label]) => (
             <label className="checkbox-label" key={value}>
               <Checkbox

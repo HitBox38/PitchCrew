@@ -42,18 +42,15 @@ describe('Hermes scoped one-shot turns', () => {
     expect(request.args.slice(-2)).toEqual(['--provider', 'anthropic']);
     expect(request.args).not.toContain('--model');
   });
-  it.each([
-    'copilot-acp:fixture-model',
-    'auto:fixture-model',
-    'moa:preset',
-    'openrouter:',
-    'openrouter:moa:preset',
-  ])('rejects unsupported selector %s before launching', async (model) => {
-    const context = await contextFor('hermes');
-    context.role.model = model;
-    await expect(adapters.hermes.run(context)).rejects.toThrow('Choose a Hermes provider:model');
-    expect(runCliText).not.toHaveBeenCalled();
-  });
+  it.each(['copilot-acp:fixture-model', 'openrouter:', 'openrouter:moa:preset'])(
+    'rejects unsupported selector %s before launching',
+    async (model) => {
+      const context = await contextFor('hermes');
+      context.role.model = model;
+      await expect(adapters.hermes.run(context)).rejects.toThrow('Choose a Hermes provider:model');
+      expect(runCliText).not.toHaveBeenCalled();
+    },
+  );
   it('rejects ambient agent CLI providers', async () => {
     vi.stubEnv('HERMES_INFERENCE_PROVIDER', 'copilot-acp');
     await expect(adapters.hermes.run(await contextFor('hermes'))).rejects.toThrow(

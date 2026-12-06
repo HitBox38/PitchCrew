@@ -13,6 +13,7 @@ import {
   type RoleId,
   type SubmissionAttempt,
 } from '@pitchcrew/core';
+import { hasApplicationControls } from '@pitchcrew/core/form-requirements';
 import { randomUUID } from 'node:crypto';
 
 const requirementControl = ({ checked: _checked, pressed: _pressed, ...control }: FormControl) =>
@@ -28,19 +29,23 @@ export const saveAssessment = (
   if (page.dialog)
     throw new Error('Resolve the browser dialog before assessing form requirements.');
   const input = formAssessmentInput.parse(raw);
+  const controls = page.controls ?? [];
+  if (!hasApplicationControls(controls))
+    throw new Error(
+      'No application controls were found. Open the rendered form and try again, or ask the user to check it manually.',
+    );
   const seen = new Set<string>();
   for (const field of input.fields) {
     const key = JSON.stringify([field.frame, field.selector]);
     if (seen.has(key)) throw new Error('Duplicate form control reference.');
     seen.add(key);
-    const matches =
-      page.controls?.filter(
-        (control) => control.selector === field.selector && control.frame === field.frame,
-      ) ?? [];
+    const matches = controls.filter(
+      (control) => control.selector === field.selector && control.frame === field.frame,
+    );
     if (matches.length !== 1)
       throw new Error('Assessment fields must reference exactly one server-inspected control.');
   }
-  const fields = (page.controls ?? []).map(requirementControl).map((control) => {
+  const fields = controls.map(requirementControl).map((control) => {
     const annotation = input.fields.find(
       (field) => field.selector === control.selector && field.frame === control.frame,
     );
@@ -55,7 +60,7 @@ export const saveAssessment = (
     id: randomUUID(),
     ...scope,
     cardId: scope.cardId,
-    page: pageEvidence({ ...page, controls: page.controls?.map(requirementControl) }),
+    page: pageEvidence({ ...page, controls: controls.map(requirementControl) }),
     fields,
     blockers: input.blockers,
     uninspected: [...(page.uninspected ?? []), ...input.uninspected],

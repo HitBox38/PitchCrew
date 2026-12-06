@@ -38,7 +38,7 @@ export const RuleForm = (
         <RulePatternFields {...props} />
       )}
       {rule.kind !== 'word_limit' ? (
-        <div className="packet-rule-flags">
+        <div className="field packet-rule-flags">
           <label htmlFor={ruleFormKey(index, 'flags')}>Pattern flags (optional)</label>
           <Input
             id={ruleFormKey(index, 'flags')}
@@ -49,7 +49,7 @@ export const RuleForm = (
             spellCheck={false}
             aria-describedby={ruleFormKey(index, 'flags-help')}
           />
-          <p id={ruleFormKey(index, 'flags-help')} className="quiet mt-1">
+          <p id={ruleFormKey(index, 'flags-help')} className="quiet font-normal">
             i ignores case; m matches line boundaries; s includes line breaks; u enables Unicode.
           </p>
         </div>

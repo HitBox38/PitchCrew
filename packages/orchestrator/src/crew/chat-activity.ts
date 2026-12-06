@@ -4,6 +4,7 @@ import {
   compactRun,
   isActivityToolKind,
   isReviewedMcpTool,
+  isRuntimeStep,
   type ActivityToolKind,
   type Run,
   type RunActivity,
@@ -45,12 +46,37 @@ export const activityRuns = (context: CrewContext, includeSaved = false): Run[] 
     : [...context.runActivities.keys()].map((id) => context.board.get<Run>('run', id));
   return runs.map((run) => {
     const live = context.runActivities.get(run.id);
+    const hasEntries = !!live && (live.entries.length > 0 || live.truncated);
     // Skill/instruction snapshots stay out of live frames; only the effective model remains.
     return {
       ...compactRun(run),
-      ...(live ? { activity: live.entries, activityTruncated: live.truncated } : {}),
+      ...(live?.phase && run.status === 'running' ? { message: live.phase } : {}),
+      ...(hasEntries ? { activity: live.entries, activityTruncated: live.truncated } : {}),
     };
   });
+};
+
+/**
+ * Records a transient live phase for a running chat turn (startup, MCP connection, model turn,
+ * preparing a tool call) without appending a board event or checkpointing SQLite.
+ */
+export const recordRunPhase = (context: CrewContext, runId: string, phase: string): void => {
+  const run = context.board.get<Run>('run', runId);
+  if (
+    !run.threadId ||
+    run.reviewSeatReservation ||
+    run.status !== 'running' ||
+    context.closing ||
+    context.controllers.get(runId)?.signal.aborted
+  )
+    return;
+  const trimmed = phase.trim().slice(0, activityLimits.label);
+  if (!trimmed) return;
+  const state = context.runActivities.get(runId) ?? { entries: [], truncated: false };
+  if (state.phase === trimmed) return;
+  state.phase = trimmed;
+  context.runActivities.set(runId, state);
+  context.publishChat();
 };
 
 /**
@@ -73,8 +99,11 @@ export const recordChatActivity = (
   context: CrewContext,
   runId: string,
   update: RuntimeActivity,
-  { latest = false }: { latest?: boolean } = {},
+  { latest = false, runtime = false }: { latest?: boolean; runtime?: boolean } = {},
 ): RunActivity | undefined => {
+  const id = update.id.slice(0, activityLimits.id);
+  if (!runtime && isRuntimeStep({ id }))
+    throw new Error(`Activity step id "${id}" uses the reserved native- runtime prefix.`);
   const run = context.board.get<Run>('run', runId);
   if (
     !run.threadId ||
@@ -85,7 +114,6 @@ export const recordChatActivity = (
   )
     return;
   const state = context.runActivities.get(runId) ?? { entries: [], truncated: false };
-  const id = update.id.slice(0, activityLimits.id);
   const existing = state.entries.find((entry) => entry.id === id);
   const forgotten = evictedStarts.get(context)?.get(runId);
   const observedStart = forgotten?.get(id);
@@ -121,6 +149,9 @@ export const recordChatActivity = (
     existing && !latest
       ? state.entries.map((current) => (current === existing ? entry : current))
       : [...state.entries.filter((current) => current !== existing), entry];
+  if (entry.status === 'running') state.phase = undefined;
+  else if (entry.kind === 'tool' && !state.entries.some((item) => item.status === 'running'))
+    state.phase = 'Waiting for response…';
   context.runActivities.set(runId, state);
   checkpointActivity(context, runId);
   context.publishChat();
@@ -155,7 +186,7 @@ export const recordRuntimeActivity = (
   token: string,
   { failure, ...update }: RuntimeActivity,
 ) => {
-  const step = recordChatActivity(context, runId, update);
+  const step = recordChatActivity(context, runId, update, { runtime: true });
   const capability = context.capabilities.get(token);
   if (step?.status !== 'failed' || !failure || !capability) return;
   recordToolFailure(context, capability, runtimeFailure(failure, step.tool ?? 'other'));
@@ -186,19 +217,21 @@ export const reportRuntimeFailure = (
 export const finishChatActivity = (context: CrewContext, runId: string) => {
   const state = context.runActivities.get(runId);
   if (state) {
-    const run = context.board.get<Run>('run', runId);
-    const now = new Date().toISOString();
-    const activity = state.entries.map((entry) =>
-      entry.status === 'running'
-        ? { ...entry, status: 'interrupted' as const, finishedAt: now }
-        : entry,
-    );
-    context.board.record(
-      'run',
-      { ...run, activity, activityTruncated: state.truncated },
-      run.roleId,
-      'Saved turn activity',
-    );
+    if (state.entries.length || state.truncated) {
+      const run = context.board.get<Run>('run', runId);
+      const now = new Date().toISOString();
+      const activity = state.entries.map((entry) =>
+        entry.status === 'running'
+          ? { ...entry, status: 'interrupted' as const, finishedAt: now }
+          : entry,
+      );
+      context.board.record(
+        'run',
+        { ...run, activity, activityTruncated: state.truncated },
+        run.roleId,
+        'Saved turn activity',
+      );
+    }
     context.runActivities.delete(runId);
   }
   clearActivityCheckpoint(context, runId);

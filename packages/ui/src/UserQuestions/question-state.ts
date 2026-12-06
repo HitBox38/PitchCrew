@@ -49,12 +49,13 @@ export const useQuestionState = create<QuestionState>(() => ({
 export const sameQuestionAnswer = (
   left: QuestionAnswerSnapshot | undefined,
   right: QuestionAnswerSnapshot | undefined,
-) =>
-  !!left &&
-  !!right &&
-  left.text.trim() === right.text.trim() &&
-  left.selected.length === right.selected.length &&
-  left.selected.every((id) => right.selected.includes(id));
+) => {
+  if (!left || !right) return false;
+  if (left.text.trim() !== right.text.trim() || left.selected.length !== right.selected.length)
+    return false;
+  const rightSelected = new Set(right.selected);
+  return left.selected.every((id) => rightSelected.has(id));
+};
 
 export const pendingQuestionId = (
   questions: readonly { id: string }[],

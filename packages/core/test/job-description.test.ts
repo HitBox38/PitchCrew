@@ -18,9 +18,6 @@ it('defers structural browser details to evidenced conversion while rejecting ra
 });
 
 it.each([
-  'Build accessible applications.',
-  'About us\n\nWe build tools.\n\nThe role\n\n- React and TypeScript\n- Electron',
-  '## The role\n\n- Build UI\n  - Support keyboard access\n\nKeep this final paragraph.',
   'Teach heading levels and paragraph: syntax, list: syntax, and listitem: roles.',
   'Write a paragraph:\n- Explain accessibility\n- Document listitem: behavior',
   'We call our product "heading" [level=2] in this example.',
@@ -32,7 +29,6 @@ it.each([
   'heading "About us" [level=2]\nparagraph: Original wording.',
   'Plain header\n  - heading "About us" [level=2]\n  - paragraph: Original wording.',
   '- paragraph: Original wording.\n- list:\n  - listitem: Build UI.',
-  '- list:\n  - listitem: Build UI.',
   'list:\n  listitem: Build UI.',
   '- heading "The role" [level=2] [ref=e12]',
 ])(

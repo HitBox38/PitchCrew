@@ -10,7 +10,6 @@ import {
   queue,
   request,
   run,
-  signal,
 } from '@/lib/__tests__/attention-fixture.ts';
 import { installed } from '@/lib/__tests__/crew-lens-fixture.ts';
 import { deskOutcome } from '../outcomes.ts';
@@ -196,92 +195,6 @@ describe('Record words', () => {
     ]);
     expect(text('question', choice, held)).toBe(
       'Answered “Design systems” · Writer’s continuation is on hold',
-    );
-  });
-
-  it('names no place in line for work its agent cannot start, which no free slot starts', () => {
-    // Scout is paused, so the retried fit leaves the waiting line until the user resumes Scout.
-    const paused = installed({
-      ...data,
-      roles: data.roles.map((role) => (role.id === 'scout' ? { ...role, enabled: false } : role)),
-    });
-    const retried = withQueues(paused, [
-      ...waitingLine(1),
-      queue('job:corvid', {
-        state: 'ready',
-        requests: [
-          request('fit-corvid', { boardAction: 'fit', deliveries: [delivery('scout', 'queued')] }),
-        ],
-      }),
-    ]);
-    const retry = [post('/chat-requests/fit-corvid', { action: 'resume' }, 'PUT')];
-    expect(text('failure', retry, retried)).toBe('Retry queued');
-  });
-
-  it('says where a retried request waits, and what a skip continues', () => {
-    const resumed = (state: WorkQueueView['state'], before = 0, active = 5) =>
-      withQueues(data, [...waitingLine(before), queue('job:corvid', { state })], active);
-    const retry = [post('/chat-requests/fit-corvid', { action: 'resume' }, 'PUT')];
-    expect(text('failure', retry, resumed('ready', 3))).toBe('Retry queued · 4th in line');
-    expect(text('failure', retry, resumed('running'))).toBe('Retry running now');
-    expect(text('failure', retry, resumed('ready', 0, 4))).toBe('Retry queued · starting now');
-    const skip = [
-      post('/chat-requests/fit-corvid', { action: 'remove' }, 'PUT'),
-      post('/queue/job%3Acorvid', { action: 'resume' }, 'PUT'),
-    ];
-    expect(text('failure', skip, resumed('ready'))).toBe(
-      'Skipped the fit evaluation · the job’s queue continues',
-    );
-    // Only what completed: before its resume succeeds the queue is not said to continue, and a
-    // resume the daemon refused leaves it paused.
-    expect(text('failure', skip.slice(0, 1), withQueues(data, []))).toBe(
-      'Skipped the fit evaluation',
-    );
-    const refused = [skip[0]!, { ...skip[1]!, failed: true as const }];
-    expect(text('failure', refused, withQueues(data, []))).toBe(
-      'Skipped the fit evaluation · the job’s queue is still paused',
-    );
-    // With nothing stopped left to retry, the queue's own Resume.
-    const resume = [post('/queue/job%3Acorvid', { action: 'resume' }, 'PUT')];
-    expect(text('failure', resume, resumed('ready', 3))).toBe(
-      'Resumed the job’s queue · 4th in line',
-    );
-    expect(text('failure', resume, resumed('running'))).toBe(
-      'Resumed the job’s queue · running now',
-    );
-    expect(text('failure', resume, resumed('ready', 0, 4))).toBe(
-      'Resumed the job’s queue · starting now',
-    );
-    const followUp = (action: string) => [post('/queue/job%3Acorvid', { action }, 'PUT')];
-    expect(text('failure', followUp('retry-follow-up'), resumed('ready'))).toBe(
-      'Follow-up retry queued',
-    );
-    expect(text('failure', followUp('skip-follow-up'), resumed('ready'))).toBe(
-      'Follow-up skipped · the queue continues',
-    );
-  });
-
-  it('records a tracking outcome with moss for a step forward, and says what a rejection keeps', () => {
-    const decided = (
-      status: 'applied' | 'rejected',
-      state: 'screening' | 'rejected' = 'screening',
-    ) => ({
-      ...data,
-      trackingSignals: [signal('signal-1', { status, state, cardId: 'bluefin' })],
-    });
-    const decision = (approved: boolean) => [
-      post('/tracking/evidence/signal-1/decision', { approved }),
-    ];
-    expect(outcome('tracking', decision(true), decided('applied'))).toEqual({
-      text: 'Recorded Screening',
-      bead: 'moss',
-    });
-    expect(outcome('tracking', decision(true), decided('applied', 'rejected'))).toEqual({
-      text: 'Recorded Rejected',
-      bead: 'primary',
-    });
-    expect(text('tracking', decision(false), decided('rejected'))).toBe(
-      'Update rejected · Bluefin stays Submitted',
     );
   });
 

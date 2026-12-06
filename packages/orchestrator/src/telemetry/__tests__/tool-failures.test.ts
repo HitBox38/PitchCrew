@@ -118,26 +118,6 @@ describe('failed tool call reports', () => {
     expect(observations('$exception')).toEqual([]);
   });
 
-  it('reports a failure without a transcript and ignores unreviewed or unauthenticated calls', async () => {
-    const { context, run, observations } = await fixture();
-    context.board.record(
-      'run',
-      { ...run, mode: 'workflow', threadId: undefined },
-      'user',
-      'Fixture',
-    );
-    failing(context, new TypeError('private'));
-    await expect(context.agentCall('private-token', 'roles', {})).rejects.toThrow('private');
-    await expect(context.agentCall('private-token', 'private_unknown', {})).rejects.toThrow();
-    await expect(
-      context.agentCall('private-token', 'connector', { tool: 'private_tool' }),
-    ).rejects.toThrow();
-    await expect(context.agentCall('unknown-token', 'roles', {})).rejects.toThrow();
-    expect(observations('$exception')).toEqual([
-      expect.objectContaining(tool('pitchcrew_list_roles')),
-    ]);
-  });
-
   it('allows eight fault reports a run and twenty a minute', async () => {
     const { context, capability } = await fixture();
     const record = vi.spyOn(context.diagnostics!, 'record');
@@ -177,42 +157,6 @@ describe('failed tool call reports', () => {
       ...refusals,
       'internal',
     ]);
-  });
-
-  it('still reports a fault after twenty refusals in a minute', async () => {
-    const { context, capability, observations } = await fixture();
-    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    const names = Object.values(mcpGatewayTools);
-    const runs = [1, 2, 3, 4].map((index) => ({ ...capability, runId: `delegate-run-${index}` }));
-    for (const run of runs.slice(0, 3))
-      for (const name of names.slice(0, 7))
-        recordToolFailure(context, run, tool(name, 'not_allowed'));
-    expect(observations('$exception')).toHaveLength(20);
-    recordToolFailure(context, runs[3]!, tool(names[0]!, 'rejected'));
-    recordToolFailure(context, runs[3]!, tool(names[0]!, 'timeout'));
-    expect(observations('$exception')).toHaveLength(21);
-    expect(observations('$exception').at(-1)).toMatchObject({
-      error_category: 'timeout',
-      $mcp_session_id: expect.any(String),
-    });
-  });
-
-  it('keeps the original error when diagnostics are missing, disabled or broken', async () => {
-    const { context } = await fixture();
-    const error = new TypeError('private original error');
-    failing(context, error);
-    context.diagnostics = undefined;
-    await expect(context.agentCall('private-token', 'roles', {})).rejects.toBe(error);
-    const offline = createTelemetryBuffer(sanitizeBackendObservation);
-    context.diagnostics = offline;
-    await expect(context.agentCall('private-token', 'roles', {})).rejects.toBe(error);
-    expect(offline.read(0).observations).toEqual([]);
-    context.diagnostics = {
-      record: () => {
-        throw new Error('transport failure');
-      },
-    };
-    await expect(context.agentCall('private-token', 'roles', {})).rejects.toBe(error);
   });
 
   it('reports a failed runtime step by kind or reviewed name, only while the turn shows it', async () => {

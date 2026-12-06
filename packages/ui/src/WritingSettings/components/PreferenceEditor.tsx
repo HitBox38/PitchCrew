@@ -58,15 +58,17 @@ export const PreferenceEditor = ({
               title={preference ? 'Edit writing preference' : 'Add writing preference'}
               onClose={requestClose}
             />
-            <label htmlFor="writing-preference-text">Preference</label>
-            <Textarea
-              id="writing-preference-text"
-              rows={5}
-              maxLength={1000}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              required
-            />
+            <div className="field">
+              <label htmlFor="writing-preference-text">Preference</label>
+              <Textarea
+                id="writing-preference-text"
+                rows={5}
+                maxLength={1000}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                required
+              />
+            </div>
             <FormSelect
               label="Applies to"
               value={scope}
@@ -74,10 +76,10 @@ export const PreferenceEditor = ({
               options={Object.entries(writingScopes).map(([value, label]) => ({ value, label }))}
             />
             <div className="mt-auto flex justify-end gap-2">
-              <Button className="button" disabled={working} onClick={requestClose}>
+              <Button variant="ghost" disabled={working} onClick={requestClose}>
                 Cancel
               </Button>
-              <Button className="button primary" type="submit" disabled={working || !text.trim()}>
+              <Button type="submit" disabled={working || !text.trim()}>
                 Save preference
               </Button>
             </div>

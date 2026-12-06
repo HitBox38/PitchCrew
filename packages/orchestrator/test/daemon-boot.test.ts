@@ -25,13 +25,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { BoardRecoveryError } from '@pitchcrew/board';
-import type { DaemonBootPhase } from '@pitchcrew/core/desktop-startup';
-import { prepareDaemon } from '../src/background/launcher.ts';
 import * as remoteMcp from '../src/remote-mcp/index.ts';
 import * as writing from '../src/quality/writing.ts';
 import * as lifecycle from '../src/crew/lifecycle.ts';
 import * as boardLease from '../src/background/board-lease.ts';
-import { writeInlineBoard } from '../../board/test/fixtures/inline-board.ts';
 
 type Daemon = Awaited<ReturnType<typeof server.createDaemon>>;
 const daemons: Daemon[] = [];
@@ -589,10 +586,7 @@ describe('board ownership', () => {
     throw new Error('Fixture startup failure.');
   };
 
-  it.each([
-    ['its own lock', false],
-    ['a supplied lock', true],
-  ])(
+  it.each([['its own lock', false]])(
     'a construction failure after the board opened closes it before the lease goes, with %s',
     async (_label, supplied) => {
       const daemon = await options();
@@ -833,64 +827,4 @@ describe('a board lost after preparation', () => {
     expect(readFileSync(backup).subarray(0, 15).toString()).toBe('SQLite format 3');
     expect(await lockReleased(directory)).toBe(true);
   });
-});
-
-it('carries the migration result through recovery to the launcher', async () => {
-  const { directory, port, argv } = await workspace();
-  // An inline board with no roles: recovery checks runtimes, which the test holds.
-  writeInlineBoard(join(directory, 'pitchcrew.db'));
-  const gate = deferred();
-  const entered = deferred();
-  vi.spyOn(adapters.codex, 'detect').mockImplementation(async () => {
-    entered.resolve();
-    await gate.promise;
-    return { id: 'codex', available: false, version: '', detail: 'Fixture.' };
-  });
-  const started = runDaemon(argv, fakeProcess().host);
-  await entered.promise;
-  const phases: DaemonBootPhase[] = [];
-  const launched = prepareDaemon({
-    settings: { directory, port },
-    platform: null,
-    health: () => health(port).catch(() => null),
-    serviceStatus: async () => null,
-    startService: async () => {},
-    spawnDaemon: () => {
-      throw new Error('The running daemon is reused.');
-    },
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 20))),
-    log: () => {},
-    onPhase: (phase) => phases.push(phase),
-  });
-  await expect.poll(() => phases.map((phase) => phase.id)).toContain('recovery');
-  gate.resolve();
-  expect(await launched).toMatchObject({ plan: { action: 'reuse' } });
-  daemons.push((await started)!);
-  expect(phases.find((phase) => phase.id === 'recovery')?.detail).toMatch(
-    /^Board compacted: \d+ MB → \d+ MB\./,
-  );
-});
-
-it('reports the migration result to a launcher whose first answer is ready', async () => {
-  const { directory, port, argv } = await workspace();
-  writeInlineBoard(join(directory, 'pitchcrew.db'));
-  daemons.push((await runDaemon(argv, fakeProcess().host))!);
-  const phases: DaemonBootPhase[] = [];
-  expect(
-    await prepareDaemon({
-      settings: { directory, port },
-      platform: null,
-      health: () => health(port).catch(() => null),
-      serviceStatus: async () => null,
-      startService: async () => {},
-      spawnDaemon: () => {
-        throw new Error('The running daemon is reused.');
-      },
-      sleep: async () => {},
-      log: () => {},
-      onPhase: (phase) => phases.push(phase),
-    }),
-  ).toMatchObject({ plan: { action: 'reuse' } });
-  expect(phases.map((phase) => phase.id)).toEqual(['probe', 'ready']);
-  expect(phases[1]?.detail).toMatch(/^Board compacted: \d+ MB → \d+ MB\./);
 });

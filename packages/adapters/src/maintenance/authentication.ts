@@ -120,29 +120,6 @@ export const checkRuntimeAuthentication = async (
       if (status.loggedIn === false && !alternate)
         return missing('Claude requires native sign-in or supported provider authentication.');
     }
-    if (runtime === 'cursor-agent') {
-      const result = await runMaintenanceCommand(
-        { file: executable, args: ['status'] },
-        { signal },
-      );
-      const text = `${result.stdout}\n${result.stderr}`.toLowerCase();
-      if (
-        /not authenticated|not logged in|logged out/.test(text) &&
-        !environment.CURSOR_API_KEY &&
-        !environment.CURSOR_AUTH_TOKEN
-      )
-        return missing('Cursor requires sign-in.');
-      if (
-        result.code === 0 &&
-        /authenticated|logged in|login successful/.test(text) &&
-        !/not authenticated|not logged in/.test(text)
-      )
-        return {
-          ...base,
-          status: 'authenticated',
-          detail: 'Cursor reports native authentication.',
-        };
-    }
   } catch {
     /* Probe failures are unknown, never proof of missing credentials. */
   }

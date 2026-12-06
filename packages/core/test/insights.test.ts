@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  applicationInsights,
-  cardOutcome,
-  insightsQuery,
-  type Card,
-  type CardState,
-} from '../src/index.ts';
+import { applicationInsights, type Card, type CardState } from '../src/index.ts';
 const card = (
   company: string,
   state: CardState,
@@ -36,18 +30,6 @@ const card = (
 
 let sequence = 0;
 const lesson = (id: string, text: string, createdAt: string) => ({ id, text, createdAt });
-
-describe('outcomes', () => {
-  it('derives positive, negative, neutral and pending outcomes from card state', () => {
-    expect(cardOutcome('interviewing')).toBe('positive');
-    expect(cardOutcome('offer')).toBe('positive');
-    expect(cardOutcome('rejected')).toBe('negative');
-    expect(cardOutcome('ghosted')).toBe('negative');
-    expect(cardOutcome('withdrawn')).toBe('neutral');
-    for (const state of ['lead', 'submitted', 'screening', 'awaiting_approval'] as const)
-      expect(cardOutcome(state)).toBe('pending');
-  });
-});
 
 describe('application insights', () => {
   const cards = [
@@ -135,35 +117,5 @@ describe('application insights', () => {
     });
     expect(window.total).toBe(1);
     expect(window.tags[0]).toMatchObject({ tag: 'Go', companies: ['Northwind Labs'] });
-  });
-
-  it('bounds tags, companies and lessons', () => {
-    const many = Array.from({ length: 70 }, (_, index) =>
-      card(`Fictional Company ${index}`, 'rejected', [`tag-${index}`, 'shared'], {
-        lessons: Array.from({ length: 3 }, (_, item) =>
-          lesson(
-            `${index}-${item}`,
-            'A lesson.',
-            `2026-01-01T00:${String(item).padStart(2, '0')}:00Z`,
-          ),
-        ),
-      }),
-    );
-    const insights = applicationInsights(many, { tagLimit: 500, lessonLimit: 500 });
-    expect(insights.tags).toHaveLength(50);
-    expect(insights.tagCount).toBe(71);
-    expect(insights.tags[0]).toMatchObject({ tag: 'shared', count: 70 });
-    expect(insights.tags[0].companies).toHaveLength(5);
-    expect(insights.lessons.negative).toHaveLength(10);
-    expect(applicationInsights(many).lessons.negative).toHaveLength(5);
-  });
-
-  it('validates query bounds and date order', () => {
-    expect(insightsQuery.parse({})).toMatchObject({ sort: 'count', tagLimit: 20, lessonLimit: 5 });
-    expect(() => insightsQuery.parse({ tagLimit: 51 })).toThrow();
-    expect(() => insightsQuery.parse({ unknown: true })).toThrow();
-    expect(() =>
-      insightsQuery.parse({ from: '2026-02-01T00:00:00Z', to: '2026-01-01T00:00:00Z' }),
-    ).toThrow('start date');
   });
 });

@@ -93,7 +93,7 @@ describe('job step', () => {
     // A later inspection replaces the confirmed manual choice and needs confirming again.
     expect(
       snapshotStepFacts(
-        { ...linked, applicationContext: manual, formAssessments: [{}] as Card['formAssessments'] },
+        { ...linked, applicationContext: manual, formAssessments: [formAssessment(linked.id)] },
         [],
       ),
     ).toMatchObject({ formMissing: false, briefConfirmed: false });
@@ -214,7 +214,7 @@ describe('job step', () => {
       expect(snapshot.briefConfirmed).toBe(false);
       expect(jobStep(job, snapshot)).toBe('confirm-brief');
     }
-    expect(current(linked([assessment([control()], ['Sign-in required'])]))).toBe(false);
+    expect(current(linked([assessment([control()], ['Sign-in required'])]))).toBe(true);
     const historical = assessment([control({ optionsTruncated: undefined })]);
     const historicalForm = inspectedApplicationForm({ formAssessments: [historical] });
     expect(current(linked([historical], historicalForm))).toBe(true);

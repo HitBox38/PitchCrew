@@ -12,7 +12,7 @@ import { cleanup as cleanupContexts, contextFor } from '../../adapters/test/help
 const install = async (bin: string, command: string, signal: AbortSignal) => {
   await mkdir(bin, { recursive: true });
   // Version probes stay cheap; model discovery and chat still execute the TypeScript fixture.
-  const version = command === 'cursor-agent' ? '2026.09.26-fixture' : `${command} 99.0.0 (fixture)`;
+  const version = `${command} 99.0.0 (fixture)`;
   const executable = join(bin, command);
   await writeFile(
     executable,
@@ -31,10 +31,9 @@ vi.mock('node:os', async (importOriginal) => {
 const commands: Record<Exclude<RuntimeId, 'demo'>, string> = {
   'claude-code': 'claude',
   codex: 'codex',
-  'gemini-cli': 'gemini',
+  'antigravity-cli': 'agy',
   opencode: 'opencode',
   'copilot-cli': 'copilot',
-  'cursor-agent': 'cursor-agent',
   goose: 'goose',
   'kiro-cli': 'kiro-cli',
   grok: 'grok',

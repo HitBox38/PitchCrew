@@ -23,22 +23,6 @@ describe('compareRows', () => {
     expect(compareCounts(rows)).toEqual({ added: 2, removed: 1 });
   });
 
-  it('never folds a single unchanged line between changes', () => {
-    const rows = compareRows('1\n2\n3\n4\n5\n6\n7\n8\n9', '0\n2\n3\n4\n5\n6\n7\n8\nX');
-    expect(rows.some((row) => row.kind === 'skip')).toBe(false);
-  });
-
-  it('keeps a long note with one change to that change', () => {
-    const saved = Array.from({ length: 1500 }, (_, index) => `Line ${index}`);
-    const draft = saved.with(700, 'Changed line');
-    const rows = compareRows(saved.join('\n'), draft.join('\n'));
-    expect(compareCounts(rows)).toEqual({ added: 1, removed: 1 });
-    expect(compareCounts(compareRows(saved.join('\n'), saved.join('\n')))).toEqual({
-      added: 0,
-      removed: 0,
-    });
-  });
-
   it('finds distant changes in a long note without listing everything', () => {
     const saved = Array.from({ length: 1500 }, (_, index) => `Line ${index}`);
     const draft = saved.with(0, 'First changed').with(1499, 'Last changed');

@@ -1,10 +1,21 @@
 import type { Snapshot, WorkQueueView } from '@pitchcrew/core';
-import { queueIdentity, queueStateLabels, queueTone } from '@/lib/work-queue.ts';
+import { queueIdentity } from '@/lib/work-queue.ts';
 
-/** Company and role (or conversation), with the queue's state bead and words. */
-export const QueueIdentity = ({ queue, data }: { queue: WorkQueueView; data: Snapshot }) => {
+/** Company and role (or conversation), with a single status bead following bead law. */
+export const QueueIdentity = ({
+  queue,
+  data,
+  tone,
+  live = false,
+  note,
+}: {
+  queue: WorkQueueView;
+  data: Snapshot;
+  tone?: 'plum' | 'ochre' | 'rose';
+  live?: boolean;
+  note?: string;
+}) => {
   const identity = queueIdentity(queue, data);
-  const tone = queueTone(queue);
   return (
     <div className="queue-identity">
       <span
@@ -12,16 +23,18 @@ export const QueueIdentity = ({ queue, data }: { queue: WorkQueueView; data: Sna
         data-size="sm"
         data-tone={tone}
         data-empty={tone ? undefined : ''}
-        data-live={queue.state === 'running' ? '' : undefined}
+        data-live={live ? '' : undefined}
         aria-hidden="true"
       />
       <div className="min-w-0">
         <h3 aria-label={queue.title}>{identity.title}</h3>
-        <p>
-          {identity.subtitle}
-          <span className={`queue-state queue-state-${queue.state}`}>
-            {queueStateLabels[queue.state]}
-          </span>
+        <p className="queue-identity-sub">
+          <span>{identity.subtitle}</span>
+          {note ? (
+            <span className="queue-identity-note" data-tone={tone}>
+              {note}
+            </span>
+          ) : null}
         </p>
       </div>
     </div>

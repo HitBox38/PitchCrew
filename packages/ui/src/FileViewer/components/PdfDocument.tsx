@@ -29,7 +29,11 @@ const PdfDocument = (props: PdfDocumentProps) => {
     [],
   );
   const shownBase = bases[props.current] ?? fit;
+  // react-doctor-disable-next-line react-doctor/no-pass-data-to-parent, react-doctor/no-pass-live-state-to-parent -- Publishes DOM-measured PDF fit scale for the viewer zoom controls.
   useEffect(() => onScale(shownBase), [shownBase, onScale]);
+  const pageNumbers = document
+    ? Array.from({ length: document.numPages }, (_, offset) => offset + 1)
+    : [];
   return (
     <div ref={container} className="file-pdf-document">
       {error ? (
@@ -51,11 +55,11 @@ const PdfDocument = (props: PdfDocumentProps) => {
             />
           ) : null}
           <div className="file-pdf-pages">
-            {Array.from({ length: document.numPages }, (_, index) => (
+            {pageNumbers.map((pageNumber) => (
               <PdfPage
-                key={index + 1}
+                key={pageNumber}
                 document={document}
-                number={index + 1}
+                number={pageNumber}
                 fit={settings.fit}
                 room={room}
                 zoom={settings.zoom}

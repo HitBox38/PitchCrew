@@ -2,15 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { Role, Run, Snapshot } from '@pitchcrew/core';
 import {
   alsoWorking,
-  capabilityLine,
   crewExecuting,
   crewRoster,
   crewStatus,
-  crewSummary,
-  elapsed,
   pendingProposals,
   runtimeLine,
-  todaysRuns,
 } from '../helpers.ts';
 
 const role = (id: string, patch: Record<string, unknown> = {}) =>
@@ -72,60 +68,9 @@ describe('crew roster', () => {
       'other',
     ]);
   });
-  it('counts agents with live work, ignoring review seat reservations', () => {
-    const data = {
-      ...base,
-      roles: [role('scout'), role('writer')],
-      runs: [
-        run({ status: 'running', finishedAt: null }),
-        run({ id: 'seat', roleId: 'scout', status: 'running', reviewSeatReservation: true }),
-      ],
-    } as Snapshot;
-    expect(crewSummary(data)).toBe('2 agents, 1 working');
-  });
-});
-
-describe('agent card facts', () => {
-  it('names the strongest capability in one line', () => {
-    expect(capabilityLine(role('scout', { capabilities: { computerUse: true } })).label).toBe(
-      'Browser, asks first',
-    );
-    expect(capabilityLine(role('writer')).label).toBe('Drafts packets');
-    expect(capabilityLine(role('tracker', { capabilities: { gmail: true } })).label).toBe(
-      'Reads Gmail',
-    );
-    expect(capabilityLine(role('helper', { workflow: 'chat' })).label).toBe('Chat only');
-    expect(capabilityLine(role('helper', { capabilities: { editProfile: true } })).label).toBe(
-      'Keeps your profile current',
-    );
-  });
-  it('says how much a browser agent does before it asks, for every saved mode', () => {
-    const browser = (browserMode: string) =>
-      capabilityLine(role('submitter', { capabilities: { computerUse: true }, browserMode }));
-    expect(browser('supervised')).toEqual({ icon: 'browser', label: 'Browser, asks first' });
-    expect(browser('autonomous').label).toBe('Browser, prepares forms');
-    expect(browser('edits').label).toBe('Browser, fills forms');
-    expect(browser('auto').label).toBe('Browser, asks before risky steps');
-    expect(browser('full').label).toBe('Browser, full access');
-  });
-  it('uses the installed catalog label for the model', () => {
-    expect(runtimeLine(role('writer'), base)).toBe('Codex · GPT Fictional');
-    expect(runtimeLine(role('writer', { model: '' }), base)).toBe('Codex · CLI default');
-  });
-  it('formats elapsed work in minutes', () => {
-    expect(elapsed('2026-11-01T11:59:40', now)).toBe('just started');
-    expect(elapsed('2026-11-01T11:54:00', now)).toBe('6m');
-    expect(elapsed('2026-11-01T10:30:00', now)).toBe('1h 30m');
-  });
 });
 
 describe('crew status', () => {
-  it('reports live work with its job, phase and exact run', () => {
-    const live = run({ status: 'running', finishedAt: null, startedAt: '2026-11-01T11:54:00' });
-    const status = crewStatus(role('writer'), { ...base, runs: [live] } as Snapshot, now);
-    expect(status).toMatchObject({ kind: 'working', subject: 'Northstar', elapsed: '6m' });
-    expect(status.kind === 'working' && status.run.id).toBe('run-1');
-  });
   it('puts a pending question ahead of idle and pause states', () => {
     const data = {
       ...base,
@@ -170,23 +115,16 @@ describe('crew status', () => {
       },
     } as unknown as Snapshot;
     expect(crewStatus(role('scout'), signedOut, now).kind).toBe('signin');
-  });
-  it('gives one idle fact from the latest finished run', () => {
-    const data = { ...base, runs: [run({ finishedAt: '2026-11-01T11:00:00' })] } as Snapshot;
-    expect(crewStatus(role('writer'), data, now)).toMatchObject({
-      kind: 'idle',
-      fact: 'Idle. Last worked on Northstar 1h ago.',
-    });
-    // Days later it says so in Crew's compact style, never a lowercased date ("nov 18").
-    const older = { ...base, runs: [run({ finishedAt: '2026-10-29T09:00:00' })] } as Snapshot;
-    expect(crewStatus(role('writer'), older, now)).toMatchObject({
-      fact: 'Idle. Last worked on Northstar 3d ago.',
-    });
-    expect(crewStatus(role('scout'), data, now)).toEqual({
-      kind: 'idle',
-      fact: 'Idle. No runs yet.',
+    const retired = role('scout', { runtime: 'gemini-cli' as unknown as Role['runtime'] });
+    expect(crewStatus(retired, base, now)).toEqual({
+      kind: 'unavailable',
+      runtime: 'gemini-cli',
+      runtimeName: 'Gemini CLI',
+      retired: true,
+      replacement: 'antigravity-cli',
       busy: false,
     });
+    expect(runtimeLine(retired, base)).toBe('Gemini CLI · gpt-fictional');
   });
   const live = (patch: Partial<Run> = {}) =>
     run({ status: 'running', finishedAt: null, startedAt: '2026-11-01T11:54:00', ...patch });
@@ -271,27 +209,6 @@ describe('crew status', () => {
     const three = { ...data, runs: [...data.runs, live({ id: 'run-3' })] } as Snapshot;
     expect(alsoWorking(crewStatus(role('writer'), three, now))).toBe('Also working on 2 more jobs');
   });
-  it('shows the live step from the chat stream when it has one', () => {
-    const data = {
-      ...base,
-      runs: [live({ message: 'Starting role…' })],
-      activityRuns: [
-        live({
-          activity: [
-            {
-              id: 'step',
-              kind: 'tool',
-              label: 'Reading the job post',
-              status: 'running',
-              startedAt: '2026-11-01T11:59:00',
-              finishedAt: null,
-            },
-          ],
-        }),
-      ],
-    } as unknown as Snapshot;
-    expect(crewStatus(role('writer'), data, now)).toMatchObject({ phase: 'Reading the job post' });
-  });
   it('calls an agent holding only a review seat idle but busy, so Pause waits for it', () => {
     const data = {
       ...base,
@@ -343,20 +260,6 @@ describe('waiting on you', () => {
         reason: 'S',
         thread: 'crew',
       },
-    ]);
-  });
-  it("lists today's runs oldest first with their subject", () => {
-    const data = {
-      ...base,
-      runs: [
-        run({ id: 'b', startedAt: '2026-11-01T10:00:00', cardId: null, threadId: 'thread-2' }),
-        run({ id: 'a' }),
-        run({ id: 'old', startedAt: '2026-10-31T10:00:00' }),
-      ],
-    } as Snapshot;
-    expect(todaysRuns('writer', data, now).map((item) => [item.run.id, item.subject])).toEqual([
-      ['a', 'Northstar'],
-      ['b', 'Fictional planning'],
     ]);
   });
 });

@@ -1,4 +1,5 @@
 import { useRef, type RefObject } from 'react';
+import { Button } from '@pitchcrew/design-system/button';
 import { chatPanelPresence } from '../presence.ts';
 import type { ComposerSuggestion } from '@/ChatComposer/types.ts';
 import { ComposerInput } from './ComposerInput.tsx';
@@ -7,14 +8,20 @@ import { ComposerContext } from './ComposerContext.tsx';
 import { ComposerHint } from '@/ChatView/components/ComposerHint.tsx';
 import type { ChatComposerProps } from '@/ChatView/types.ts';
 import { PromptInput } from '@/components/ai-elements/prompt-input/components/PromptInput.tsx';
-import { runtimeLabels } from '@/lib/labels.ts';
+import { isRetiredRuntime, retiredRuntimeMessage } from '@pitchcrew/core/states';
+import { runtimeLabel } from '@/lib/labels.ts';
 import { ComposerRecovery } from './ComposerRecovery.tsx';
 import { composerSubmitMode } from '../composer-retry.ts';
 
 export const ChatComposer = ({
   composerRef,
+  openQuestion,
   ...props
-}: ChatComposerProps & { hidden?: boolean; composerRef: RefObject<HTMLElement | null> }) => {
+}: ChatComposerProps & {
+  hidden?: boolean;
+  composerRef: RefObject<HTMLElement | null>;
+  openQuestion?: () => void;
+}) => {
   chatPanelPresence.usePresent('composer-hidden', !!props.hidden);
   const { role, available, error, send, addFiles } = props;
   const disabled = !available;
@@ -37,7 +44,9 @@ export const ChatComposer = ({
             ? `${role.name} is retired. Its conversation is kept for reference.`
             : !role.enabled
               ? `${role.name} is paused. Enable this role in its settings to chat.`
-              : `${runtimeLabels[role.runtime]} is not available. Choose an installed runtime in role settings.`}
+              : isRetiredRuntime(role.runtime)
+                ? retiredRuntimeMessage(role.runtime)
+                : `${runtimeLabel(role.runtime)} is not available. Choose an installed runtime in role settings.`}
         </p>
       ) : null}
       {error ? (
@@ -58,6 +67,19 @@ export const ChatComposer = ({
           if (!disabled) addFiles(Array.from(event.dataTransfer.files));
         }}
       >
+        {openQuestion ? (
+          <div className="flex w-full justify-end px-2 pt-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="max-md:min-h-11 pointer-coarse:min-h-11"
+              onClick={openQuestion}
+            >
+              Answer pending question
+            </Button>
+          </div>
+        ) : null}
         <ComposerContext {...props} />
         <ComposerInput
           {...props}

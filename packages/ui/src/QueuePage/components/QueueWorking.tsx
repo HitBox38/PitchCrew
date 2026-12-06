@@ -1,40 +1,27 @@
-import type { Snapshot, WorkspaceQueue, WorkQueueView } from '@pitchcrew/core';
-import { backgroundLine } from '../helpers.ts';
-import { QueueCard } from './QueueCard.tsx';
+import type { Snapshot } from '@pitchcrew/core';
+import { QueueRunningCard } from './QueueRunningCard.tsx';
 import { QueueSection } from './QueueSection.tsx';
+import type { QueueWorkingEntry } from '../types.ts';
 
 export const QueueWorking = ({
-  running,
+  working,
   agents,
-  queue,
   data,
 }: {
-  running: WorkQueueView[];
+  working: QueueWorkingEntry[];
   agents: number;
-  queue: WorkspaceQueue;
   data: Snapshot;
 }) => (
-  <QueueSection
-    label="Running work"
-    title="Working now"
-    count={running.length}
-    empty="Nothing is running."
-  >
+  <QueueSection title="Working now" count={working.length} empty="Nothing is running right now.">
     <p className="sr-only">
-      {agents} agent runs across {running.length} active queues.
+      {agents} agent runs across {working.length} active queues.
     </p>
-    {running.length ? (
-      <div className="queue-grid ui-tray">
-        {running.map((q) => (
-          <QueueCard key={q.id} queue={q} data={data} />
+    {working.length ? (
+      <div className="queue-stack ui-tray">
+        {working.map((entry) => (
+          <QueueRunningCard key={entry.queue.id} entry={entry} data={data} />
         ))}
       </div>
-    ) : null}
-    {queue.background ? (
-      <p className="queue-background-note">
-        <span className="clay-bead" data-size="sm" data-tone="plum" aria-hidden="true" />
-        {backgroundLine(queue.background)}, outside these queues
-      </p>
     ) : null}
   </QueueSection>
 );

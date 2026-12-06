@@ -96,11 +96,33 @@ const returnControl = async () => {
 test('takes private control, presents typed changes through the real HTTP stream and resumes cleanly', async () => {
   await takeControl();
   await page.getByRole('button', { name: 'Return to agent', exact: true }).waitFor();
-  await vi.waitFor(() => expect(website.viewportSize()!.width).toBeLessThan(1000));
+  await page.locator('.browser-manual-input').waitFor();
+  // Taking control mounts the manual-input bar, shrinking the panel height and queuing a resize.
+  await vi.waitFor(async () => {
+    const expected = await page.locator('.browser-live-view').evaluate((element) => ({
+      width: Math.max(240, Math.min(2560, (element as HTMLElement).offsetWidth - 2)),
+      height: Math.max(160, Math.min(2160, (element as HTMLElement).offsetHeight - 2)),
+    }));
+    expect(expected.width).toBeLessThan(1000);
+    expect(website.viewportSize()).toEqual(expected);
+  });
   const target = (await website.locator('#name').boundingBox())!;
-  // Resizing the page for the panel replaces its frames, so the screen can be briefly absent.
+  // Resizing the page for the panel replaces its frames, so wait for the resized screen frame.
   const surface = page.locator('.browser-screen');
   await surface.waitFor();
+  await vi.waitFor(async () => {
+    const expected = website.viewportSize()!;
+    const actual = await surface.locator('img').evaluate((element) => {
+      const image = element as HTMLImageElement;
+      return image.complete && image.naturalWidth > 0
+        ? {
+            width: Number(image.getAttribute('width')),
+            height: Number(image.getAttribute('height')),
+          }
+        : null;
+    });
+    expect(actual).toEqual(expected);
+  });
   const bounds = (await surface.boundingBox())!;
   const scale = bounds.width / website.viewportSize()!.width;
   await surface.click({ position: { x: (target.x + 20) * scale, y: (target.y + 10) * scale } });
@@ -168,22 +190,5 @@ test('suspends viewing while the app document is hidden without releasing privat
   await page.locator('.browser-live-view img').waitFor();
   await vi.waitFor(() => expect(subscriptions).toBe(1));
   await returnControl();
-  expect(errors).toEqual([]);
-});
-
-test('shows blank-page guidance over an empty streamed tab', async () => {
-  await website.goto('about:blank');
-  await page.getByRole('heading', { name: 'New tab', exact: true }).waitFor();
-  expect(await page.locator('.browser-screen').count()).toBe(0);
-  const placeholder = page.locator('.browser-placeholder');
-  // The agent is idle, so the address works without a separate takeover step.
-  expect(await placeholder.getByRole('button', { name: 'Take control', exact: true }).count()).toBe(
-    0,
-  );
-  // The address field above is the action; no button repeats it.
-  expect(await placeholder.getByRole('button').count()).toBe(0);
-  expect(
-    await page.getByRole('textbox', { name: 'Browser address' }).getAttribute('readonly'),
-  ).toBeNull();
   expect(errors).toEqual([]);
 });

@@ -39,8 +39,9 @@ export const findComposerReceipt = async (thread: string, clientRequestId: strin
 /** Read-only reconciliation retires only the same saved drafts checked by this batch. */
 export const reconcileComposerReceipts = async (thread?: string): Promise<void> => {
   if (!thread) {
-    for (const id of Object.keys(useComposerStore.getState().threads))
-      await reconcileComposerReceipts(id);
+    await Promise.all(
+      Object.keys(useComposerStore.getState().threads).map((id) => reconcileComposerReceipts(id)),
+    );
     return;
   }
   const active = checking.get(thread);
@@ -61,6 +62,7 @@ export const reconcileComposerReceipts = async (thread?: string): Promise<void> 
         while (next < selected.length) {
           const draft = selected[next++];
           const id = draft.payload.submission!.id;
+          // react-doctor-disable-next-line react-doctor/async-await-in-loop -- Runs inside a 2-worker bounded-concurrency pool.
           if (await findComposerReceipt(thread, id)) accepted.set(draft.id, id);
         }
       }),

@@ -53,7 +53,8 @@ export const usePendingSend = (
       references: pending.references,
     },
   };
-  const last = items.findLastIndex((item) => pending.before.includes(item.id));
+  const before = new Set(pending.before);
+  const last = items.findLastIndex((item) => before.has(item.id));
   const at = last >= 0 ? last + 1 : pending.before.length ? items.length : 0;
   return [...items.slice(0, at), copy, ...items.slice(at)];
 };

@@ -2,8 +2,11 @@ import {
   isWritableProfileFilename,
   maxEditedProfileFilenameLength,
 } from '@pitchcrew/core/profile-filenames';
+import { markdownOutline, proseWordCount } from '@/components/MarkdownEditor/helpers.ts';
+import { profileNoteLimit } from './layout.ts';
+import type { ProfileSectionProps } from './types.ts';
 
-export { proseWordCount as wordCount } from '@/components/MarkdownEditor/helpers.ts';
+export { proseWordCount as wordCount };
 
 /** Profile notes are written only while no agent run is active (the daemon enforces it). */
 export const saveBlocker = (runs: { status: string }[], proposals: { status: string }[] = []) => {
@@ -111,3 +114,41 @@ export const filenameFor = (title: string, taken: string[]) => {
 /** How a note is named in the app: its filename read as words ("Work-history.md" → "Work history"). */
 export const noteLabel = (name: string) =>
   name.replace(/\.md$/i, '').replace(/[-_]+/g, ' ').trim() || name;
+
+/** The id of a row's tree item, so its search passage can label it (and open it on a click). */
+export const treeItemId = (key: string) => `profile-tree-${key.replace(/[^\w-]/g, '_')}`;
+
+/** Removes a trailing case-insensitive suffix (such as `.md`) from a profile name. */
+export const stripSuffix = (value: string, suffix: string) =>
+  suffix && value.toLowerCase().endsWith(suffix) ? value.slice(0, -suffix.length) : value;
+
+/** Pure status bar formatting for the open profile note: section, caret, length, and save state. */
+export const profileStatusBarState = ({
+  controller: c,
+  tree,
+  workspace: w,
+}: Pick<ProfileSectionProps, 'controller' | 'tree' | 'workspace'>) => {
+  const words = proseWordCount(c.content);
+  const near = c.content.length > profileNoteLimit * 0.9;
+  const manual = c.dirty && (!c.autosave || !!c.error) && !c.active?.conflict;
+  // The section in view while scrolling (Write or Preview), otherwise the caret's.
+  const line = w.viewLine ?? w.cursor?.line ?? 0;
+  const section = markdownOutline(c.content).findLast((entry) => entry.line <= line)?.text ?? null;
+  const caret =
+    w.cursor && w.mode !== 'preview'
+      ? `Ln ${w.cursor.line}, Col ${w.cursor.column}${w.cursor.selected ? ` (${w.cursor.selected.toLocaleString()} selected)` : ''}`
+      : null;
+  const lengthLabel = near
+    ? `${c.content.length.toLocaleString()} / ${profileNoteLimit.toLocaleString()} characters`
+    : `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`;
+  return {
+    location: tree.location(c.activeSavedName),
+    section,
+    caret,
+    near,
+    lengthLabel,
+    showSave: manual,
+    saveDisabled: !!c.blocker || c.active?.saving !== null,
+    saveLabel: c.error ? 'Retry' : 'Save',
+  };
+};

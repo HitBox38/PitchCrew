@@ -169,8 +169,9 @@ export const planFits = (
   const send: string[] = [];
   const unsent = (cardId: string, reason: string) =>
     outcomes.set(cardId, line(data, cardId, 'unsent', `Not sent · ${reason}`, null));
+  const cardsById = new Map(data.cards.map((entry) => [entry.id, entry]));
   for (const cardId of cardIds) {
-    const card = data.cards.find((entry) => entry.id === cardId);
+    const card = cardsById.get(cardId);
     if (!card) continue;
     const runs = data.runs.filter((run) => run.cardId === cardId && run.status === 'running');
     if (card.state !== 'lead') unsent(cardId, notLead);
@@ -197,9 +198,10 @@ export const fitOutcomes = (
   order: readonly string[],
 ): BulkOutcome[] => {
   const chosen = new Set([...plan.outcomes.keys(), ...sent.keys()]);
+  const orderSet = new Set(order);
   const ordered = [
     ...order.filter((id) => chosen.has(id)),
-    ...[...chosen].filter((id) => !order.includes(id)),
+    ...[...chosen].filter((id) => !orderSet.has(id)),
   ];
   return ordered.map((cardId) => {
     const result = sent.get(cardId);

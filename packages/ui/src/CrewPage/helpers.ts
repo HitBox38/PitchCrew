@@ -1,7 +1,8 @@
 import type { BrowserMode, Role, Run, Snapshot } from '@pitchcrew/core';
+import { isRetiredRuntime, retiredRuntimeReplacement } from '@pitchcrew/core/states';
 import { savedBrowserMode } from '../lib/browser-modes.ts';
 import { signInMissing } from '../lib/agent-start.ts';
-import { runtimeLabels } from '../lib/labels.ts';
+import { runtimeLabel } from '../lib/labels.ts';
 import { ageLabel, durationLabel } from '../lib/time.ts';
 import { runActivityLabel } from '../lib/work-queue.ts';
 import type { CapabilityLine, CrewStatus } from './types.ts';
@@ -169,19 +170,42 @@ export const crewStatus = (role: Role, data: Snapshot, now: number): CrewStatus 
     };
   }
   const runtime = data.runtimes.find((item) => item.id === role.runtime);
-  const runtimeName = runtimeLabels[role.runtime] ?? role.runtime;
+  const runtimeName = runtimeLabel(role.runtime);
+  const retired = isRetiredRuntime(role.runtime);
+  const replacement = retired
+    ? retiredRuntimeReplacement[role.runtime as unknown as keyof typeof retiredRuntimeReplacement]
+    : undefined;
   const account = missingAccount(role, data);
   if (!role.enabled)
     return {
       kind: 'paused',
-      cause: !runtime?.available
-        ? { text: `Install ${runtimeName} to run it.`, section: 'runtimes', runtime: role.runtime }
-        : account
+      cause: retired
+        ? {
+            text: `${runtimeName} has been retired. Choose another runtime in Crew.`,
+            section: 'runtimes',
+            runtime: replacement,
+          }
+        : !runtime?.available
           ? {
-              text: `Connect ${account === 'github' ? 'GitHub' : 'Google'} for ${services[account]}.`,
-              section: 'accounts',
+              text: `Install ${runtimeName} to run it.`,
+              section: 'runtimes',
+              runtime: role.runtime,
             }
-          : undefined,
+          : account
+            ? {
+                text: `Connect ${account === 'github' ? 'GitHub' : 'Google'} for ${services[account]}.`,
+                section: 'accounts',
+              }
+            : undefined,
+      busy,
+    };
+  if (retired)
+    return {
+      kind: 'unavailable',
+      runtime: role.runtime,
+      runtimeName,
+      retired: true,
+      replacement,
       busy,
     };
   if (!runtime?.available) return { kind: 'unavailable', runtime: role.runtime, runtimeName, busy };
@@ -267,7 +291,7 @@ export const pendingProposals = (data: Snapshot) => [
 
 /** "Codex · GPT-6.1 Sol", using the installed catalog's label when it has one. */
 export const runtimeLine = (role: Role, data: Snapshot) => {
-  const runtime = runtimeLabels[role.runtime] ?? role.runtime;
+  const runtime = runtimeLabel(role.runtime);
   if (role.runtime === 'demo') return `${runtime} · Scripted`;
   const model = data.runtimes
     .find((item) => item.id === role.runtime)

@@ -48,21 +48,6 @@ describe('role runtime recommendations', () => {
     expect(runtimes).toEqual(before);
   });
 
-  it('retains role-specific choices from an older native catalog', () => {
-    const previousSol = { ...sol, value: 'gpt-6.1-sol' };
-    const previousAstra = { ...astra, value: 'gpt-6-astra' };
-    const runtimes = [runtime('codex', [luna, previousAstra, previousSol])];
-    expect(recommendRuntime('scout', runtimes).model).toBe(previousSol.value);
-    expect(recommendRuntime('reviewer', runtimes).model).toBe(previousAstra.value);
-  });
-
-  it('uses Sol for Submitter when the catalog omits Terra', () => {
-    expect(recommendRuntime('submitter', [runtime('codex', [astra, sol])])).toMatchObject({
-      model: sol.value,
-      reasoning: 'medium',
-    });
-  });
-
   it('uses the preferred model through another installed runtime before a weaker model', () => {
     expect(
       recommendRuntime('reviewer', [
@@ -88,24 +73,6 @@ describe('role runtime recommendations', () => {
       model: '',
       reasoning: null,
     });
-  });
-
-  it('uses the role presets in Copilot suggestions when native discovery fails', () => {
-    const fallback = { ...runtime('copilot-cli'), ...suggestedModels(adapters['copilot-cli']) };
-    for (const [role, model] of [
-      ['scout', sol.value],
-      ['writer', 'claude-sonnet-5.5'],
-      ['reviewer', astra.value],
-      ['submitter', terra.value],
-      ['tracker', luna.value],
-    ]) {
-      expect(recommendRuntime(role, [fallback])).toMatchObject({
-        runtime: 'copilot-cli',
-        model,
-        modelSource: 'fallback',
-        reasoning: null,
-      });
-    }
   });
 
   it('never invents unsupported reasoning or selects an unknown first model', () => {
@@ -143,8 +110,7 @@ describe('role runtime recommendations', () => {
     ['claude-code', 'opus'],
     ['opencode', 'openai/gpt-6-astra'],
     ['copilot-cli', 'claude-opus-5.5'],
-    ['cursor-agent', 'claude-opus-5-5-high'],
-    ['gemini-cli', 'pro'],
+    ['antigravity-cli', 'gemini-4-neon'],
     ['kiro-cli', 'claude-opus-4.6'],
     ['pi', 'anthropic/claude-opus-5-5'],
     ['oh-my-pi', 'openai/gpt-6-astra'],
@@ -155,16 +121,5 @@ describe('role runtime recommendations', () => {
     expect(
       recommendRuntime('reviewer', [runtime(id, [{ value, label: 'Fixture' }])]),
     ).toMatchObject({ runtime: id, model: value, reasoning: null, available: true });
-  });
-
-  it('preserves the matching Cursor reasoning preset and qualified selectors exactly', () => {
-    expect(
-      recommendRuntime('writer', [
-        runtime('cursor-agent', [
-          { value: 'claude-sonnet-5-5-medium', label: 'Medium' },
-          { value: 'claude-sonnet-5-5-high', label: 'High' },
-        ]),
-      ]),
-    ).toMatchObject({ model: 'claude-sonnet-5-5-high', reasoning: null });
   });
 });

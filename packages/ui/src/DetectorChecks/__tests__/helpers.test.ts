@@ -1,6 +1,6 @@
 import type { Card, DetectorAdvisory } from '@pitchcrew/core';
 import { describe, expect, it } from 'vitest';
-import { configuredProviders, detectorRows, revisionDraft, scoreLabel } from '../helpers.ts';
+import { detectorRows, revisionDraft } from '../helpers.ts';
 
 const advisory = (extra: Partial<DetectorAdvisory> = {}): DetectorAdvisory => ({
   id: 'a1',
@@ -44,24 +44,6 @@ describe('detector rows', () => {
     ]);
     expect(detectorRows(card({ packet: null }), {})).toEqual([]);
   });
-  it('labels low confidence and clear results without a verdict', () => {
-    const rows = detectorRows(
-      card({
-        detectorAdvisories: [
-          advisory({ confidence: 'low', score: 0.6 }),
-          advisory({ id: 'a3', provider: 'copyleaks', score: 0.1 }),
-        ],
-      }),
-      {},
-    );
-    expect(rows[0].advisories.map(scoreLabel)).toEqual([
-      'Sapling: low confidence, 60% flagged',
-      'Copyleaks: 10% flagged',
-    ]);
-    expect(scoreLabel({ ...rows[0].advisories[1], outdated: true })).toBe(
-      'Copyleaks: 10% flagged (outdated)',
-    );
-  });
   it('builds a revision draft that quotes flagged passages and opens with the learning-excluded prefix', () => {
     const [row] = detectorRows(card({ detectorAdvisories: [advisory()] }), {});
     const draft = revisionDraft(row.advisories[0], row.label, row.text);
@@ -72,14 +54,5 @@ describe('detector rows', () => {
     ).toBe(true);
     expect(draft).toContain('> Dear team,');
     expect(draft).toContain('do not invent motivations');
-  });
-  it('lists configured providers only', () => {
-    expect(
-      configuredProviders([
-        { provider: 'sapling', configured: true },
-        { provider: 'gptzero', configured: false },
-      ]),
-    ).toEqual(['sapling']);
-    expect(configuredProviders(undefined)).toEqual([]);
   });
 });

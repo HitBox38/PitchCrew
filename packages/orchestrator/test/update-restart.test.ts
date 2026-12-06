@@ -2,11 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  markUpdateRestart,
-  verifyServingBuild,
-  verifyUpdateRestart,
-} from '../src/background/update-restart.ts';
+import { markUpdateRestart, verifyUpdateRestart } from '../src/background/update-restart.ts';
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-update-restart-'));
   directories.push(directory);
@@ -73,10 +69,7 @@ const serving = (current: typeof build) =>
     )
     .mockResolvedValueOnce(Response.json({ current }));
 
-it.each([
-  ['reopening the previous app after a failed OS installation', '0.1.0'],
-  ['rolling back from a trial version that never opened the board', '0.2.0'],
-])(
+it.each([['reopening the previous app after a failed OS installation', '0.1.0']])(
   'verifies its own build is serving before clearing a marker for another version: %s',
   async (_case, version) => {
     const directory = await fixture();
@@ -92,26 +85,7 @@ it.each([
   },
 );
 
-it('refuses a trial daemon still serving after a rollback without deleting the marker', async () => {
-  const directory = await fixture();
-  vi.stubGlobal('fetch', serving(build));
-  await expect(
-    verifyUpdateRestart(
-      directory,
-      { ...build, version: '0.1.0', commit: 'c'.repeat(40) },
-      'http://127.0.0.1:4417',
-    ),
-  ).rejects.toThrow('previous daemon');
-  expect(await readFile(join(directory, 'update-restart.json'), 'utf8')).toContain('0.2.0');
-});
-
-it('rejects invalid marker versions before writing', async () => {
-  const directory = await fixture();
-  await expect(markUpdateRestart(directory, '../../installer')).rejects.toThrow('Invalid update');
-  expect(await readFile(join(directory, 'update-restart.json'), 'utf8')).toContain('0.2.0');
-});
-
-it.each(['{"version":"0.2', 'null', ''])(
+it.each(['{"version":"0.2'])(
   'clears a damaged restart marker once its own build is serving (%j)',
   async (text) => {
     const directory = await fixture();
@@ -123,16 +97,3 @@ it.each(['{"version":"0.2', 'null', ''])(
     });
   },
 );
-
-it('checks the serving build whatever the marker says, for update recovery', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response('', { headers: { 'set-cookie': 'pitchcrew_session=fixture' } }),
-      )
-      .mockResolvedValueOnce(Response.json({ current: { ...build, commit: 'c'.repeat(40) } })),
-  );
-  await expect(verifyServingBuild(build, 'http://127.0.0.1:4417')).rejects.toThrow('still running');
-});

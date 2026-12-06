@@ -174,10 +174,14 @@ export const useProfileView = ({ data, action, working }: ProfileViewProps) => {
     /** Closes several tabs; drafts save first with autosave, otherwise they stay open. */
     closeMany: async (ids: string[]) => {
       const kept: string[] = [];
+      const byId = new Map(
+        documents.ref.current.documents.map((document) => [document.id, document]),
+      );
       for (const id of ids) {
-        const note = documents.ref.current.documents.find((document) => document.id === id);
+        const note = byId.get(id);
         if (!note) continue;
         const canSave = autosave && !blocker && !note.conflict;
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- Saves serialize through the profile write queue in tab order.
         if (!documentDirty(note) || (canSave && (await saving.save(id)))) documents.close(id);
         else kept.push(note.name);
       }

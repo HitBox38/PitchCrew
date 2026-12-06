@@ -12,7 +12,9 @@ export const briefFromContext = (loaded: ContextResponse): ExtractedJob =>
         brief: loaded.context.brief,
         requirements: loaded.context.requirements,
         flagged: loaded.context.flagged,
-        form: loaded.form ?? loaded.context.form,
+        form:
+          loaded.form ??
+          (loaded.context.form?.status === 'manual' ? loaded.context.form : undefined),
       }
     : { ...emptyBrief(), flagged: loaded.flagged, form: loaded.form ?? undefined };
 const briefKey = (context: Card['applicationContext'] | null | undefined) =>
@@ -144,6 +146,32 @@ export const briefIntro = (state: { editing: boolean; confirmed: boolean; extrac
   return state.editing || (state.extracted && !state.confirmed)
     ? 'Check it against the posting: Pitchcrew can’t tell if its saved copy is complete.'
     : '';
+};
+
+export const briefReviewSections = ({
+  loaded,
+  editing,
+  confirmed,
+  hasAvailableRole,
+  hasCompare,
+}: {
+  loaded: ContextResponse | null;
+  editing: boolean;
+  confirmed: boolean;
+  hasAvailableRole: boolean;
+  hasCompare: boolean;
+}) => {
+  const hasContext = Boolean(loaded?.context);
+  const intro = briefIntro({ editing, confirmed, extracted: hasContext });
+  return {
+    intro,
+    // Comparing needs a brief (or one being written) to set beside the posting.
+    canCompare: hasCompare && (hasContext || editing),
+    showSummary: hasContext && !editing,
+    // Without a brief, the agent path leads; manual preparation stays one click away.
+    extractFirst: Boolean(loaded && !hasContext && !editing),
+    showFallbackActions: hasContext && !hasAvailableRole,
+  };
 };
 
 /**

@@ -1,6 +1,7 @@
-import type { BoardEvent, RuntimeId } from '@pitchcrew/core';
+import type { BoardEvent } from '@pitchcrew/core';
 import { browserModeLabels } from '@pitchcrew/core/browser-modes';
-import { runtimeLabels, stateLabels } from '../lib/labels.ts';
+import { isRetiredRuntime } from '@pitchcrew/core/states';
+import { runtimeLabel, runtimeLabels, stateLabels } from '../lib/labels.ts';
 
 /** Resolves a stored actor or role ID (or a conversation ID) to the name the user knows. */
 export type NameOf = (id: string) => string | undefined;
@@ -91,8 +92,12 @@ export const activitySentence = (
   if (allowed && event.kind === 'computer_approval' && modeLabels.has(allowed[1]))
     return `Allowed a browser action under your ${allowed[1]} mode`;
   const started = /^Started (.+) on (\S+)$/.exec(message);
-  if (started && event.kind === 'run' && started[2] in runtimeLabels)
-    return `Started ${started[1]} with ${runtimeLabels[started[2] as RuntimeId]}`;
+  if (
+    started &&
+    event.kind === 'run' &&
+    (started[2] in runtimeLabels || isRetiredRuntime(started[2]))
+  )
+    return `Started ${started[1]} with ${runtimeLabel(started[2])}`;
   if (event.kind === 'role' && message.startsWith('Initialized '))
     return `Added ${message.slice(12)} to the crew`;
   if (event.kind === 'conversation' && message.startsWith('Created '))

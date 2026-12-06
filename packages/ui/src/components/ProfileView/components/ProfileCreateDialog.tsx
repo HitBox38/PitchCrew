@@ -35,7 +35,11 @@ export const ProfileCreateDialog = ({
     event.stopPropagation();
     if (!title.trim() || busy) return;
     setBusy(true);
-    if (!(await create(title, folder))) setBusy(false);
+    try {
+      if (!(await create(title, folder))) setBusy(false);
+    } catch {
+      setBusy(false);
+    }
   };
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>

@@ -1,5 +1,6 @@
 import type { RemoteMcpInfo } from '@pitchcrew/core';
 import { useEffect, useRef, useState } from 'react';
+// react-doctor-disable-next-line react-doctor/no-flush-sync -- Commits updated remote MCP state before returning so callers can move focus to rendered controls.
 import { flushSync } from 'react-dom';
 import { changeRemoteMcp, loadRemoteMcp } from '../api.ts';
 
@@ -22,8 +23,10 @@ export const useRemoteMcp = () => {
     recoverFocus.current = false;
     document.getElementById('remote-mcp-check')?.focus({ preventScroll: true });
   }, [uncertain, busy]);
+  // react-doctor-disable-next-line react-doctor/no-set-state-after-await-in-effect -- Cleanup aborts requests and gates all state updates behind cancelled and generation checks.
   useEffect(() => {
     mounted.current = true;
+    let cancelled = false;
     const controller = new AbortController();
     const version = generation.current;
     let reading = false;
@@ -34,17 +37,17 @@ export const useRemoteMcp = () => {
         const result = await loadRemoteMcp(
           AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
         );
-        if (controller.signal.aborted || version !== generation.current) return;
+        if (cancelled || controller.signal.aborted || version !== generation.current) return;
         setInfo(result);
         setError('');
         setUncertain(false);
         blocked.current = false;
       } catch {
-        if (!controller.signal.aborted && version === generation.current)
+        if (!cancelled && !controller.signal.aborted && version === generation.current)
           setError('Could not refresh remote connections. Check status to try again.');
       } finally {
         reading = false;
-        if (!controller.signal.aborted) setLoading(false);
+        if (!cancelled && !controller.signal.aborted) setLoading(false);
       }
     };
     void load();
@@ -52,6 +55,7 @@ export const useRemoteMcp = () => {
       if (document.visibilityState === 'visible' && !blocked.current) void load();
     }, 2500);
     return () => {
+      cancelled = true;
       mounted.current = false;
       controller.abort();
       clearInterval(timer);

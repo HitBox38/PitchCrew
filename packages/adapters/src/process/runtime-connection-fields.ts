@@ -14,13 +14,14 @@ const choices: Record<string, readonly string[]> = {
   CLAUDE_CODE_USE_BEDROCK: ['0', '1'],
   CLAUDE_CODE_USE_VERTEX: ['0', '1'],
   CLAUDE_CODE_USE_FOUNDRY: ['0', '1'],
-  GOOGLE_GENAI_USE_VERTEXAI: ['false', 'true', '0', '1'],
+  AGY_ADC_AUTH: ['false', 'true'],
 };
 
-const secret = (name: string, label: string): RuntimeConnectionField => ({
+const secret = (name: string, label: string, description?: string): RuntimeConnectionField => ({
   name,
   label,
   secret: true,
+  ...(description ? { description } : {}),
 });
 const setting = (name: string, label: string, description?: string): RuntimeConnectionField => ({
   name,
@@ -68,14 +69,23 @@ const fields: Record<RuntimeId, readonly RuntimeConnectionField[]> = {
       'Set to 1 to use native Foundry authentication.',
     ),
   ],
-  'gemini-cli': [
-    ...google,
-    setting(
-      'GOOGLE_GENAI_USE_VERTEXAI',
-      'Use Vertex AI',
-      'Set to true to select native Vertex authentication.',
+  'antigravity-cli': [
+    secret(
+      'GEMINI_API_KEY',
+      'Gemini API key',
+      'Requires "modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json; setting the key alone has no effect.',
     ),
-    setting('GOOGLE_CLOUD_PROJECT', 'Google Cloud project'),
+    setting(
+      'GOOGLE_GEMINI_BASE_URL',
+      'Gemini API base URL',
+      'Optional Gemini-compatible endpoint used with modelProvider set to gemini.',
+    ),
+    setting(
+      'AGY_ADC_AUTH',
+      'Use Application Default Credentials',
+      'Set to true to authenticate with Google Cloud Application Default Credentials.',
+    ),
+    setting('GOOGLE_CLOUD_QUOTA_PROJECT', 'Google Cloud quota project'),
     setting('GOOGLE_CLOUD_LOCATION', 'Google Cloud location'),
   ],
   opencode: providerKeys,
@@ -83,10 +93,6 @@ const fields: Record<RuntimeId, readonly RuntimeConnectionField[]> = {
     secret('COPILOT_GITHUB_TOKEN', 'Copilot GitHub token'),
     secret('GH_TOKEN', 'GitHub CLI token'),
     secret('GITHUB_TOKEN', 'GitHub token'),
-  ],
-  'cursor-agent': [
-    secret('CURSOR_API_KEY', 'Cursor API key'),
-    secret('CURSOR_AUTH_TOKEN', 'Cursor auth token'),
   ],
   goose: [
     ...providerKeys,

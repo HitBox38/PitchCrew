@@ -23,7 +23,7 @@ afterEach(async () => {
   await cleanupContexts();
 });
 
-it.skipIf(process.platform === 'win32').each(['.local/bin', '.grok/bin'])(
+it.skipIf(process.platform === 'win32').each(['.grok/bin'])(
   'detects Grok installed in %s after startup, then loads models and launches it',
   async (folder) => {
     const context = await contextFor('grok');

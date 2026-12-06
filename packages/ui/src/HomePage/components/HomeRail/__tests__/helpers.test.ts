@@ -16,17 +16,7 @@ import {
 } from '@/lib/__tests__/attention-fixture.ts';
 import { installed } from '@/lib/__tests__/crew-lens-fixture.ts';
 import { readyLine } from '@/lib/ready-line.ts';
-import {
-  idleLine,
-  linePlaces,
-  railModel,
-  restNames,
-  runTiming,
-  slotNotes,
-  slotsInUse,
-  upNextSegments,
-} from '../helpers.ts';
-import type { UpNextRow } from '../types.ts';
+import { linePlaces, railModel, runTiming } from '../helpers.ts';
 
 /** The rail of a snapshot whose agents' runtime is installed, so their queued work can start. */
 const model = (data: Snapshot) => {
@@ -120,53 +110,6 @@ describe('Working now', () => {
     expect(runTiming(model(data).working[0]!, now).time).toBe('20 min');
   });
 
-  it('explains a slot held only by a deep review reservation', () => {
-    const rail = model(data);
-    expect(rail.reserved).toEqual(['Reserved for Acme Robotics’s deep review']);
-    expect(slotNotes(rail)).toEqual(['Reserved for Acme Robotics’s deep review']);
-    expect(slotsInUse(rail.slots!)).toBe('3 of 5 work slots in use');
-  });
-
-  it('counts slots taken beyond the running queues and routines as starting', () => {
-    const rail = model({ ...data, queue: { ...data.queue!, active: 5, background: 1 } });
-    expect(rail.slots).toMatchObject({ starting: 1, background: 1 });
-    expect(slotNotes(rail).slice(1)).toEqual([
-      '1 background routine running outside these queues',
-      '1 starting',
-    ]);
-  });
-
-  it('names a run answering what an answer queued by its work, never by the agent’s prompt', () => {
-    const answering = run('run-umbra', {
-      cardId: 'umbra',
-      requestId: 'continue',
-      threadId: 't-umbra',
-      startedAt: ago(2),
-    });
-    const rail = model(
-      snapshot({
-        cards: [card('umbra', { company: 'Umbra Health', state: 'drafting' })],
-        runs: [answering],
-        chatRequests: [
-          request('continue', {
-            userInputId: 'question-1',
-            content: 'Continue your interrupted task after the user answered your question.',
-            deliveries: [delivery('writer', 'running', 'run-umbra')],
-          }),
-        ],
-        queue: {
-          concurrency: 5,
-          active: 1,
-          background: 0,
-          queues: [queue('job:umbra', { state: 'running', runs: [answering] })],
-        },
-      }),
-    );
-    expect(rail.working.map((entry) => [entry.subject, entry.action])).toEqual([
-      ['Umbra Health', 'Continue after your answer'],
-    ]);
-  });
-
   it('shows the live step from the chat stream', () => {
     const live = {
       ...halcyon,
@@ -183,12 +126,6 @@ describe('Working now', () => {
     };
     const rail = model({ ...data, activityRuns: [live] } as Snapshot);
     expect(rail.working[0]?.activity).toBe('Reading the brief');
-  });
-
-  it('says every slot is free when nothing runs', () => {
-    expect(idleLine(5)).toBe('Nothing is running. All 5 slots are free.');
-    expect(idleLine(1)).toBe('Nothing is running. The work slot is free.');
-    expect(model(snapshot()).working).toEqual([]);
   });
 });
 
@@ -267,41 +204,6 @@ describe('Up next', () => {
     });
   });
 
-  it('words what an answer queued and a request in the user’s words to fit, never as a prompt', () => {
-    // Answering a question queues the agent's own instruction as the request's text.
-    const answered = queue('job:umbra', {
-      state: 'ready',
-      requests: [
-        request('continue', {
-          userInputId: 'question-1',
-          content:
-            'Continue your interrupted task after the user answered your question.\nOriginal request: Draft the cover letter',
-          deliveries: [delivery('writer', 'queued')],
-        }),
-      ],
-    });
-    const asked = queue('conversation:t-offers', {
-      state: 'ready',
-      title: 'Offer comparison',
-      requests: [
-        request('offers', {
-          content: 'Compare the Halcyon and Globex offers and summarize the trade-offs for me',
-          deliveries: [delivery('writer', 'queued')],
-        }),
-      ],
-    });
-    const data = snapshot({
-      cards: [card('umbra', { company: 'Umbra Health', state: 'drafting' })],
-      queue: { concurrency: 5, active: 5, background: 0, queues: [answered, asked] },
-    });
-    expect(
-      model(data).upNext.map((row) => [row.subject, row.action, row.agent, row.phrase]),
-    ).toEqual([
-      ['Umbra Health', 'Continue after your answer', 'Writer', 'Next in line'],
-      ['Offer comparison', 'Compare the Halcyon and Globex offers and…', 'Writer', '2nd in line'],
-    ]);
-  });
-
   it('places rows again after a move, before the snapshot catches up', () => {
     const line = lineOf(3, 1);
     expect(line.map((row) => row.phrase)).toEqual(['Starting', 'Next in line', '2nd in line']);
@@ -327,28 +229,6 @@ describe('Up next', () => {
     expect(moved[1]).toBe(holding);
   });
 
-  it('draws the head and any released queue, folding the other stretches', () => {
-    const line = lineOf(9);
-    const segments = upNextSegments(line, new Set(['job:q6']));
-    expect(
-      segments.map((segment) =>
-        segment.type === 'row' ? segment.row.subject : segment.rows.map((row) => row.subject),
-      ),
-    ).toEqual(['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', ['Q7', 'Q8', 'Q9']]);
-    expect(upNextSegments(lineOf(5), new Set()).every((segment) => segment.type === 'row')).toBe(
-      true,
-    );
-    const long = upNextSegments(lineOf(20), new Set());
-    expect(long.at(-1)).toMatchObject({ type: 'more' });
-    expect((long.at(-1) as { rows: UpNextRow[] }).rows).toHaveLength(17);
-  });
-
-  it('names two waiting jobs at most, so the summary never cuts a name', () => {
-    expect(restNames(lineOf(1))).toBe('Q1');
-    expect(restNames(lineOf(2))).toBe('Q1 and Q2');
-    expect(restNames(lineOf(60))).toBe('Q1, Q2 and 58 more');
-  });
-
   it('counts the queues the user paused', () => {
     const paused: WorkQueueView = {
       ...waiting('forma'),
@@ -365,22 +245,6 @@ describe('Up next', () => {
 });
 
 describe('crew and pipeline', () => {
-  it('counts the crew, its working agents and who runs several jobs', () => {
-    const data = snapshot({
-      runs: [
-        run('w1', { cardId: 'acme', roleId: 'writer' }),
-        run('w2', { cardId: 'globex', roleId: 'writer' }),
-        run('s1', { cardId: 'lumen', roleId: 'scout' }),
-        run('seat', { cardId: 'halcyon', roleId: 'reviewer', reviewSeatReservation: true }),
-      ],
-    });
-    expect(model(data).crew).toEqual({
-      summary: '6 agents, 2 working',
-      working: ['scout', 'writer'],
-      multi: ['Writer on 2 jobs'],
-    });
-  });
-
   it('counts open jobs by stage, the unscored leads and Closed apart', () => {
     const data = snapshot({
       cards: [

@@ -1,5 +1,7 @@
 import { openSearchPanel } from '@codemirror/search';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { ChangeSet, EditorSelection, EditorState, type StateEffect } from '@codemirror/state';
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- Loaded on demand inside the React.lazy editor surface chunk.
 import { EditorView } from '@codemirror/view';
 import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from 'react';
 import { markdownEdits } from '../commands.ts';

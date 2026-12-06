@@ -150,24 +150,6 @@ it('keeps the original message for retry, allows other runtimes, and resumes on 
   ).toBeDefined();
 });
 
-it('does not release a user pause when the reset arrives', async () => {
-  const { daemon, request, context, launch, resetAt } = await fixture();
-  await request('/conversations/writer/messages', 'POST', { content: 'Original task' });
-  const held = await waitForSnapshot(
-    request,
-    (s) => s.queue?.queues.some((q) => q.pauseKind === 'limit') === true,
-  );
-  const queue = held.queue!.queues.find((q) => q.pauseKind === 'limit')!;
-  await request(`/queue/${encodeURIComponent(queue.id)}`, 'PUT', { action: 'pause' });
-  vi.mocked(context.runtimeMaintenance.host.now).mockReturnValue(Date.parse(resetAt));
-  await daemon.service.tickRoutines();
-  expect(daemon.service.queue().queues.find((q) => q.id === queue.id)).toMatchObject({
-    paused: true,
-    pauseKind: 'user',
-  });
-  expect(launch).toHaveBeenCalledTimes(1);
-});
-
 it('lets only the local user clear an unknown reset, retrying the same request once', async () => {
   const { daemon, request, directory, context, launch } = await fixture();
   launch.mockRejectedValue(

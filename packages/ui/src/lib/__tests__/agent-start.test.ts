@@ -30,6 +30,7 @@ describe('startBlock', () => {
       kind: 'paused',
       title: 'Paused',
       until: 'after you resume Scout in Crew',
+      target: 'crew',
     });
     expect(startBlock(data, { ...scout, retiredAt: ago(5) })?.kind).toBe('paused');
     // A runtime this workspace does not list is not installed, as the roster says.
@@ -37,6 +38,7 @@ describe('startBlock', () => {
       kind: 'unavailable',
       title: 'Runtime unavailable',
       until: 'once you install Demo in Settings',
+      target: 'settings',
     });
     expect(startBlock(snapshot({ runtimes: [runtime('demo', false)] }), scout)?.kind).toBe(
       'unavailable',
@@ -45,6 +47,7 @@ describe('startBlock', () => {
       kind: 'signin',
       title: 'Needs sign-in',
       until: 'once you sign in to Demo in Settings',
+      target: 'settings',
     });
     // A sign-in check for another model says nothing about this one.
     expect(startBlock({ ...data, runtimeMaintenance: signedOut('other') }, scout)).toBeUndefined();
@@ -77,6 +80,7 @@ describe('startBlock', () => {
       kind: 'isolation',
       title: 'Needs an isolated runtime',
       until: 'once you choose an isolated application runtime for Scout in Crew',
+      target: 'crew',
     });
     expect(requestStartBlock(data, { threadId: 't-chat' }, 'scout')).toBeUndefined();
     expect(startBlock(data, scout)).toBeUndefined();

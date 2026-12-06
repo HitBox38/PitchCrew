@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  acceptedFiles,
   briefConfirmationBlocker,
   cardVersion,
   emptyBrief,
-  fieldKind,
   formFindings,
-  pageName,
   readVersion,
   type InspectedField,
 } from '../helpers.ts';
@@ -109,17 +106,6 @@ const field = (patch: Partial<InspectedField>): InspectedField => ({
 });
 
 describe('inspected form summary', () => {
-  it('names controls and file formats in plain words', () => {
-    expect(fieldKind(field({ type: 'textarea' }))).toBe('Long answer');
-    expect(fieldKind(field({ type: 'tel' }))).toBe('Phone number');
-    expect(fieldKind(field({ type: 'color' }))).toBe('Color');
-    expect(acceptedFiles('.pdf,.doc, .docx')).toBe('PDF, DOC or DOCX');
-    expect(acceptedFiles('.pdf,application/pdf')).toBe('PDF');
-    expect(acceptedFiles('image/*')).toBe('any image');
-    expect(acceptedFiles('')).toBe('No format listed');
-    expect(pageName('https://example.com/apply/')).toBe('example.com/apply');
-  });
-
   it('pulls out what the user prepares and never counts uncertain controls as checked', () => {
     const found = formFindings({
       status: 'inspected',

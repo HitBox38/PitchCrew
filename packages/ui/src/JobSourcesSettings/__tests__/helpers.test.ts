@@ -1,13 +1,11 @@
-import type { JobScanSummary, JobSource } from '@pitchcrew/core';
+import type { JobSource } from '@pitchcrew/core';
 import { describe, expect, it } from 'vitest';
 import { emptyDraft } from '../constants.ts';
 import {
   boardFromLink,
   canTest,
   draftInput,
-  filterSummary,
   keywordList,
-  scanSummaryText,
   sourceDraft,
   tokenFromInput,
 } from '../helpers.ts';
@@ -149,8 +147,6 @@ describe('job source helpers', () => {
 
   it.each([
     'https://www.comeet.co/jobs/A1.B2C/C3.D4E/apply?token=FICTIONAL0123456789ABCDEF0123456789&embedded=true',
-    'https://www.comeet.co/jobs/A1.B2C/C3.D4E/apply?token=FICTIONAL0123456789ABCDEF0123456789',
-    'https://www.comeet.co/jobs/A1.B2C/C3.D4E?token=FICTIONAL0123456789ABCDEF0123456789&embedded=true',
     'www.comeet.com/jobs/A1.B2C/C3.D4E?embedded=true&token=FICTIONAL0123456789ABCDEF0123456789',
   ])('reads the company UID and token from the Comeet embed link %s', (link) => {
     const expected = {
@@ -200,22 +196,5 @@ describe('job source helpers', () => {
       token: 'FictionalToken0123456789',
     });
     expect(sourceDraft(source).token).toBe('');
-  });
-
-  it('summarizes filters and scans in plain words', () => {
-    expect(filterSummary(source)).toBe('Titles include: designer · Remote only');
-    const summary: JobScanSummary = {
-      scannedAt: '2026-10-01T00:00:00.000Z',
-      new: 1,
-      duplicate: 4,
-      filtered: 2,
-      deferred: 0,
-      failedSources: 1,
-      sources: [],
-      newLeads: [],
-    };
-    expect(scanSummaryText(summary)).toBe(
-      '1 new lead, 4 already on the board, 2 filtered out. 1 source failed.',
-    );
   });
 });

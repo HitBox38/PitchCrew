@@ -10,6 +10,7 @@ export type {
 export * from './detectors.ts';
 export * from './work-queue.ts';
 export * from './lifecycles.ts';
+export * from './hold-reasons.ts';
 export * from './skill-updates.ts';
 export * from './application-context.ts';
 export * from './application-form.ts';
@@ -83,6 +84,8 @@ export * from './tool-failures.ts';
 export * from './telemetry-tool-failures.ts';
 export { routineInput } from './routines.ts';
 export type { Routine, RoutineInput } from './routines.ts';
+export { baseRoutines } from './base-routines.ts';
+export type { BaseRoutine } from './base-routines.ts';
 export type {
   ChatContext,
   RunContext,

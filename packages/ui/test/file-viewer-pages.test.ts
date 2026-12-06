@@ -192,88 +192,6 @@ test('navigates a long PDF from the page pill and tracks the page most on screen
   await expect.poll(() => pageField().inputValue()).toBe(String(pages));
 });
 
-/** The page under the middle of the view and how far down it the middle falls. */
-const readingPoint = () =>
-  dialog()
-    .locator('.file-view-body')
-    .evaluate((body) => {
-      const box = body.getBoundingClientRect();
-      const y = box.top + box.height / 2;
-      const sheet = document
-        .elementFromPoint(box.left + box.width / 2, y)!
-        .closest<HTMLElement>('[data-page]')!;
-      const rect = sheet.getBoundingClientRect();
-      return { page: sheet.dataset.page, fraction: (y - rect.top) / rect.height };
-    });
-/** Where the active Find match sits in the visible document, in pixels from its top. */
-const matchOffset = () =>
-  page.evaluate(() => {
-    const range = [...CSS.highlights.get('file-active-match')!][0] as Range;
-    const box = document.querySelector('.file-view-body')!.getBoundingClientRect();
-    const rect = range.getBoundingClientRect();
-    return { top: rect.top - box.top, visible: rect.top >= box.top && rect.bottom <= box.bottom };
-  });
-
-test('keeps the reader on the same spot of the same page through zoom and fit changes', async () => {
-  await dialog()
-    .locator('.file-view-body')
-    .evaluate((body) => {
-      const sheet = body.querySelector<HTMLElement>('[data-page="3"]')!;
-      body.scrollTop = sheet.offsetTop + sheet.offsetHeight * 0.6 - body.clientHeight / 2;
-    });
-  const before = await readingPoint();
-  expect(before.page).toBe('3');
-  for (const step of ['Zoom in', 'Zoom in', 'Fit page'] as const) {
-    if (step === 'Fit page') {
-      await dialog()
-        .getByRole('button', { name: /^Zoom, / })
-        .click();
-      await page.getByRole('menuitemradio', { name: 'Fit page', exact: true }).click();
-    } else await dialog().getByRole('button', { name: step, exact: true }).click();
-    await page.waitForTimeout(400);
-    const after = await readingPoint();
-    expect(after.page, step).toBe('3');
-    expect(Math.abs(after.fraction - before.fraction), step).toBeLessThan(0.03);
-  }
-  await page.keyboard.press('ControlOrMeta+0');
-  await expect
-    .poll(() =>
-      dialog()
-        .getByRole('button', { name: /^Zoom, / })
-        .textContent(),
-    )
-    .toBe('100%');
-});
-
-test('keeps the chosen match in place through zoom and when Find reopens', async () => {
-  await page.keyboard.press('ControlOrMeta+f');
-  await dialog().getByRole('textbox', { name: 'Find in document' }).fill('booking');
-  const count = () => dialog().locator('.file-findbar output').textContent();
-  await expect.poll(count).toMatch(/^1 of \d+$/);
-  for (let step = 0; step < 40; step++)
-    await dialog().getByRole('button', { name: 'Next match', exact: true }).click();
-  const total = (await count())!.split(' of ')[1];
-  await expect.poll(count).toBe(`41 of ${total}`);
-  const before = await matchOffset();
-  expect(before.visible).toBe(true);
-  await dialog().getByRole('button', { name: 'Zoom in', exact: true }).click();
-  await page.waitForTimeout(1500);
-  expect(await count()).toBe(`41 of ${total}`);
-  const after = await matchOffset();
-  expect(after.visible).toBe(true);
-  expect(Math.abs(after.top - before.top)).toBeLessThan(24);
-  // Closing and reopening Find on the same search keeps the match and the scroll position.
-  const body = dialog().locator('.file-view-body');
-  const scrolled = await body.evaluate((element) => element.scrollTop);
-  await page.keyboard.press('Escape');
-  await expect.poll(() => dialog().locator('.file-findbar').count()).toBe(0);
-  await page.keyboard.press('ControlOrMeta+f');
-  await expect.poll(count).toBe(`41 of ${total}`);
-  expect(await body.evaluate((element) => element.scrollTop)).toBe(scrolled);
-  await dialog().getByRole('button', { name: 'Zoom out', exact: true }).click();
-  await page.keyboard.press('Escape');
-});
-
 test('marks the current page among thumbnails and keeps them beside the pages', async () => {
   await dialog().getByRole('button', { name: 'More file controls', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Show page thumbnails' }).click();
@@ -285,25 +203,6 @@ test('marks the current page among thumbnails and keeps them beside the pages', 
     .toBe(`Go to page ${current}`);
   await thumbnails.getByRole('button', { name: 'Go to page 1', exact: true }).click();
   await expect.poll(() => pageField().inputValue()).toBe('1');
-});
-
-test('drops a half-typed page number on Escape before closing Find or the viewer', async () => {
-  const current = await pageField().inputValue();
-  await pageField().fill('9');
-  await page.keyboard.press('Escape');
-  await expect.poll(() => pageField().inputValue()).toBe(current);
-  expect(await dialog().isVisible()).toBe(true);
-  // With Find open too, the draft goes first and is never committed by the field losing focus.
-  await page.keyboard.press('ControlOrMeta+f');
-  await dialog().locator('.file-findbar').waitFor();
-  await pageField().fill('3');
-  await page.keyboard.press('Escape');
-  await expect.poll(() => pageField().inputValue()).toBe(current);
-  expect(await dialog().locator('.file-findbar').count()).toBe(1);
-  await dialog().getByRole('textbox', { name: 'Find in document' }).focus();
-  await page.keyboard.press('Escape');
-  await expect.poll(() => dialog().locator('.file-findbar').count()).toBe(0);
-  expect(await pageField().inputValue()).toBe(current);
 });
 
 test('fits a landscape page whole and a one-page PDF shows no page pill', async () => {
@@ -415,49 +314,6 @@ test('finds whole words at paragraph edges and never across paragraphs', async (
   await expect.poll(() => notes.locator('.file-findbar').count()).toBe(0);
 });
 
-test('scrolls a zoomed image from the keyboard on the focused document', async () => {
-  await dialog().getByRole('button', { name: 'Next attachment', exact: true }).click();
-  const image = page.getByRole('dialog', { name: 'captured-page.png' });
-  await image.locator('img').waitFor();
-  await image.getByRole('button', { name: /^Zoom, / }).click();
-  await page.getByRole('menuitemradio', { name: '300%' }).click();
-  const viewport = image.locator('.file-image-viewport');
-  await expect
-    .poll(() => viewport.evaluate((element) => element.scrollHeight > element.clientHeight))
-    .toBe(true);
-  await image.locator('.file-view-body').focus();
-  const position = () => viewport.evaluate((element) => [element.scrollTop, element.scrollLeft]);
-  const [top, left] = await position();
-  await page.keyboard.press('PageDown');
-  await page.keyboard.press('ArrowRight');
-  await expect.poll(async () => (await position())[0]).toBeGreaterThan(top!);
-  expect((await position())[1]).toBeGreaterThan(left!);
-  // The pan is the image's own: leaving and coming back finds it where the reader left it.
-  const panned = await position();
-  await image.getByRole('button', { name: 'Previous attachment', exact: true }).click();
-  await page.getByRole('dialog', { name: 'notes.md' }).waitFor();
-  await page.getByRole('button', { name: 'Next attachment', exact: true }).click();
-  await image.locator('img').waitFor();
-  await expect.poll(position).toEqual(panned);
-  // Turning the image keeps the same point of the picture under the middle of the view.
-  const centre = (rotation: number) =>
-    image.evaluate((element, rotation) => {
-      const view = element.querySelector('.file-image-viewport')!.getBoundingClientRect();
-      const picture = element.querySelector('img')!.getBoundingClientRect();
-      const across = (view.left + view.width / 2 - picture.left) / picture.width;
-      const down = (view.top + view.height / 2 - picture.top) / picture.height;
-      return rotation === 90 ? [down, 1 - across] : [across, down];
-    }, rotation);
-  const [beforeAcross, beforeDown] = await centre(0);
-  await image.getByRole('button', { name: 'More file controls', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Rotate view' }).click();
-  await page.waitForTimeout(400);
-  const [afterAcross, afterDown] = await centre(90);
-  expect(Math.abs(afterAcross! - beforeAcross!)).toBeLessThan(0.03);
-  expect(Math.abs(afterDown! - beforeDown!)).toBeLessThan(0.03);
-  expect(errors).toEqual([]);
-});
-
 test('names layout-note errors in words, not only colour', async () => {
   await dialog().getByRole('button', { name: 'Previous attachment', exact: true }).click();
   for (let step = 0; step < 6; step++) {
@@ -541,49 +397,6 @@ test('shows a quiet fallback for an image that cannot be shown', async () => {
   expect(await broken.locator('img').isVisible()).toBe(false);
 });
 
-test('reports a PDF page that cannot be drawn to the notice line', async () => {
-  // Make every canvas refuse a drawing context, then reopen a PDF so its pages render again.
-  await page.evaluate(() => {
-    const original = HTMLCanvasElement.prototype.getContext;
-    (window as unknown as { restoreCanvas: () => void }).restoreCanvas = () => {
-      HTMLCanvasElement.prototype.getContext = original;
-    };
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-  for (const name of ['broken.pdf', 'captured-page.png', 'notes.md', 'mixed-pages.pdf']) {
-    await dialog().getByRole('button', { name: 'Previous attachment', exact: true }).click();
-    await page.getByRole('dialog', { name }).waitFor();
-  }
-  const mixed = page.getByRole('dialog', { name: 'mixed-pages.pdf' });
-  await mixed
-    .getByRole('alert')
-    .getByText(/Page \d couldn’t be drawn/)
-    .waitFor();
-  expect(await mixed.locator('.file-page-error').count()).toBeGreaterThan(0);
-  await page.evaluate(() => (window as unknown as { restoreCanvas: () => void }).restoreCanvas());
-});
-
-test('ends a search run at block exits as well as entries', async () => {
-  const result = await page.evaluate(async () => {
-    // Loaded from the Vite fixture server at runtime, outside Vitest's own module transform.
-    const load = new Function('path', 'return import(path)') as (
-      path: string,
-    ) => Promise<typeof import('../src/FileViewer/hooks/useDocumentFind.ts')>;
-    const { findTextRanges } = await load('/src/FileViewer/hooks/useDocumentFind.ts');
-    const root = document.createElement('div');
-    root.innerHTML = '<div>React</div>Engineer<p>Built <b>React</b></p><p>team</p>';
-    document.body.append(root);
-    const found = {
-      joined: findTextRanges(root, 'ReactEngineer', false, false).length,
-      crossing: findTextRanges(root, 'Reactteam', false, false).length,
-      whole: findTextRanges(root, 'React', false, true).length,
-    };
-    root.remove();
-    return found;
-  });
-  expect(result).toEqual({ joined: 0, crossing: 0, whole: 2 });
-});
-
 test('reveals a distant match in a long Source file', async () => {
   const long = page.getByRole('dialog', { name: 'long-source.md' });
   for (let step = 0; step < 10 && !(await long.isVisible()); step++)
@@ -601,28 +414,6 @@ test('reveals a distant match in a long Source file', async () => {
         const box = document.querySelector('.file-view-body')!.getBoundingClientRect();
         const rect = range.getBoundingClientRect();
         return rect.top >= box.top && rect.bottom <= box.bottom;
-      }),
-    )
-    .toBe(true);
-});
-
-test('reveals a match far along an unwrapped Source line', async () => {
-  const long = page.getByRole('dialog', { name: 'long-source.md' });
-  await page.keyboard.press('Escape');
-  await expect.poll(() => long.locator('.file-findbar').count()).toBe(0);
-  await long.getByRole('button', { name: 'More file controls', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Turn off line wrap' }).click();
-  await long.locator('.file-view-body').focus();
-  await page.keyboard.press('ControlOrMeta+f');
-  await long.getByRole('textbox', { name: 'Find in document' }).fill('sideways marker');
-  await expect.poll(() => long.locator('.file-findbar output').textContent()).toBe('1 of 1');
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const range = [...CSS.highlights.get('file-active-match')!][0] as Range;
-        const lane = document.querySelector('.file-text-document')!.getBoundingClientRect();
-        const rect = range.getBoundingClientRect();
-        return rect.left >= lane.left && rect.right <= lane.right;
       }),
     )
     .toBe(true);

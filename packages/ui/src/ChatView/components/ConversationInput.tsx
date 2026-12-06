@@ -1,49 +1,25 @@
-import { Button } from '@pitchcrew/design-system/button';
-import { activeQuestion } from '@/UserQuestions/helpers.ts';
-import type { ChatViewModel } from '../types.ts';
-import { ChatComposer } from './ChatComposer.tsx';
 import { useRef } from 'react';
+import { Button } from '@pitchcrew/design-system/button';
 import { useQuestionComposer } from '@/UserQuestions/hooks/useQuestionComposer.ts';
 import { useComposerViewport } from '@/ChatView/hooks/useComposerViewport.ts';
+import { conversationInputState } from '../composer-actions.ts';
+import type { ChatViewModel } from '../types.ts';
+import { ChatComposer } from './ChatComposer.tsx';
 
 /** The question is the current input; ordinary drafts remain mounted and keep their files. */
 export const ConversationInput = (props: ChatViewModel) => {
   const composerRef = useRef<HTMLElement>(null);
   useComposerViewport(composerRef, props.thread);
-  const questionId = activeQuestion(props.questions, props.activeQuestionId);
-  const recoveryWork = !!(
-    props.composer.operation ||
-    props.composer.notice ||
-    props.composer.refreshNeeded
-  );
-  const answering =
-    !props.readOnly &&
-    !!questionId &&
-    !props.busy &&
-    !props.draft.trim() &&
-    !props.files.length &&
-    !props.draftReferences.length &&
-    !props.composer.kept.length &&
-    !recoveryWork;
+  const view = conversationInputState(props);
   const hidden = useQuestionComposer(
     composerRef,
-    answering,
-    questionId,
+    view.answering,
+    view.questionId,
     props.draft,
     props.thread,
-    props.files.length +
-      props.draftReferences.length +
-      props.composer.kept.length +
-      Number(recoveryWork),
+    view.draftCount,
   );
-  if (props.readOnly)
-    return (
-      <div className="chat-readonly">
-        {props.conversation?.kind === 'agent_dm'
-          ? 'Agent DM · read-only. Start a separate conversation to give either agent direction.'
-          : 'Crew history · read-only. Start a new conversation to continue working.'}
-      </div>
-    );
+  if (props.readOnly) return <div className="chat-readonly">{view.readOnlyMessage}</div>;
   return (
     <>
       {hidden ? (
@@ -53,7 +29,13 @@ export const ConversationInput = (props: ChatViewModel) => {
           </Button>
         </div>
       ) : null}
-      <ChatComposer {...props} hidden={hidden} composerRef={composerRef} />
+      <ChatComposer
+        {...props}
+        questions={props.queueQuestions}
+        hidden={hidden}
+        composerRef={composerRef}
+        openQuestion={view.pendingId ? () => props.answerQuestion(view.pendingId!) : undefined}
+      />
     </>
   );
 };

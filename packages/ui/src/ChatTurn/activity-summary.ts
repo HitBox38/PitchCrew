@@ -90,13 +90,14 @@ export const blockedSteps = (
   const browser = entries.filter(
     (entry) => entry.kind === 'tool' && (entry.tool ?? 'browser') === 'browser',
   );
+  const labelSet = new Set(labels ?? []);
   const running = browser.filter(
-    (entry) => entry.status === 'running' && labels?.includes(entry.label),
+    (entry) => entry.status === 'running' && labelSet.has(entry.label),
   );
   if (running.length) return new Set(running.map((entry) => entry.id));
-  const asked = (labels ?? []).filter((label) => label.startsWith('Asked to '));
+  const asked = new Set((labels ?? []).filter((label) => label.startsWith('Asked to ')));
   const latest = browser.findLast(
-    (entry) => entry.status === 'completed' && asked.includes(entry.label),
+    (entry) => entry.status === 'completed' && asked.has(entry.label),
   );
   return new Set(latest ? [latest.id] : []);
 };

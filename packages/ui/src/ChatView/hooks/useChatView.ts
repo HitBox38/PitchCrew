@@ -9,13 +9,14 @@ import { useChatPreferences } from './useChatPreferences.ts';
 import { useAppReducedMotion } from '@/AppMotion/hooks/useAppReducedMotion.ts';
 import type { ChatViewProps } from '@/ChatView/types.ts';
 import type { ChatMessage } from '@pitchcrew/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusAfterReveal, questionReturnFocus } from '@/UserQuestions/focus.ts';
 import type { QuestionFocusIntent } from '@/UserQuestions/types.ts';
 import {
   collapseQuestions,
   emptyQuestionSelection,
   pendingQuestionId,
+  selectQuestion,
   useQuestionState,
 } from '@/UserQuestions/question-state.ts';
 import { useQuestionSelection } from '@/UserQuestions/hooks/useQuestionSelection.ts';
@@ -63,10 +64,25 @@ export const useChatView = (props: ChatViewProps) => {
   const [errorState, setErrorState] = useState({ thread, value: '' });
   const error = errorState.thread === thread ? errorState.value : '';
   const setError = useCallback((value: string) => setErrorState({ thread, value }), [thread]);
-  const questions = (data.userInputs ?? []).filter(
-    (question) => question.threadId === thread && question.status === 'pending',
+  const { conversation, participants, roleId, role } = chatRole(data, thread, recipient);
+  const cardId = conversation?.cardId ?? '';
+  const queueQuestions = (data.userInputs ?? []).filter(
+    (question) =>
+      question.status === 'pending' &&
+      (question.threadId === thread || (!!cardId && question.cardId === cardId)),
   );
+  const questions = queueQuestions.filter((question) => question.threadId === thread);
   const { activeQuestionId, setActiveQuestionId } = useQuestionSelection(thread, questions);
+  const answerFocus = useRef<{ thread: string; id: string; previous: Element | null } | null>(null);
+  useLayoutEffect(() => {
+    const next = answerFocus.current;
+    answerFocus.current = null;
+    if (
+      next?.thread === thread &&
+      (document.activeElement === next.previous || document.activeElement === document.body)
+    )
+      focusAfterReveal(() => document.getElementById(`answer-${next.id}`));
+  }, [thread]);
   const writeMessage = () => {
     setPane('conversation');
     collapseQuestions(
@@ -101,12 +117,19 @@ export const useChatView = (props: ChatViewProps) => {
     });
   };
   const answerQuestion = (id: string) => {
-    setPane('conversation');
-    setActiveQuestionId(id);
-    focusAfterReveal(() => document.getElementById(`answer-${id}`));
+    const targetThread = queueQuestions.find((question) => question.id === id)?.threadId;
+    if (!targetThread) return;
+    selectQuestion(targetThread, id);
+    setPanes((current) => ({ ...current, [targetThread]: 'conversation' }));
+    if (targetThread === thread) {
+      answerFocus.current = null;
+      focusAfterReveal(() => document.getElementById(`answer-${id}`));
+      return;
+    }
+    answerFocus.current = { thread: targetThread, id, previous: document.activeElement };
+    props.onThread(targetThread);
   };
   const preferences = useChatPreferences(thread, data);
-  const { conversation, participants, roleId, role } = chatRole(data, thread, recipient);
   const attachments = useChatAttachments(thread, setError);
   const readOnly = conversation?.kind === 'history' || conversation?.kind === 'agent_dm';
   const browserPanel = useBrowserPanel(data, thread, participants, !!readOnly, roleId);
@@ -142,7 +165,6 @@ export const useChatView = (props: ChatViewProps) => {
       runtimeUsable(data.runtimes, config.runtime)
     );
   });
-  const cardId = conversation?.cardId ?? '';
   const attached = data.cards.find((card) => card.id === cardId);
   const queued = queuedChatRequests(data.chatRequests ?? [], thread);
   const participantIds = new Set(participants);
@@ -176,7 +198,8 @@ export const useChatView = (props: ChatViewProps) => {
     (approval) => approval.status === 'pending' && running.some((run) => run.id === approval.runId),
   );
   const heldRuns = useBrowserPresenceField('heldRuns');
-  const held = running.some((run) => heldRuns.includes(run.id));
+  const heldRunSet = new Set(heldRuns);
+  const held = running.some((run) => heldRunSet.has(run.id));
   const roleState = chatRoleState(data, role, questions, busy, approving, held);
   const name = (id: ChatMessage['from'] | ChatMessage['to']) =>
     id === 'user'
@@ -216,7 +239,8 @@ export const useChatView = (props: ChatViewProps) => {
     setPane('conversation');
     setError('');
     // Only a send that dispatches now lands in the transcript; a held one waits in the queue.
-    const flies = !reduced && !busy && !questions.length && !conversationQueueHold(data, thread);
+    const flies =
+      !reduced && !busy && !queueQuestions.length && !conversationQueueHold(data, thread);
     const origin = flies ? sendFlightOrigin(inputRef.current) : undefined;
     const before = composerState(thread).operation;
     const sending = sendComposerDraft(thread, action, { intent });
@@ -255,6 +279,7 @@ export const useChatView = (props: ChatViewProps) => {
     data,
     browserPanel,
     questions,
+    queueQuestions,
     activeQuestionId,
     setActiveQuestionId,
     answerQuestion,

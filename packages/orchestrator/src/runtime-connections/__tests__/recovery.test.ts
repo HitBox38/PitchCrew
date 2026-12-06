@@ -149,7 +149,7 @@ test.each(['running-work', 'setup'] as const)(
     const { connections, context, active, record, bytes } = await fixture();
     if (busy === 'running-work')
       vi.mocked(context.runtimeMaintenance.busy).mockImplementation((id) =>
-        id === 'cursor-agent' ? ['A fictional Cursor turn is active.'] : [],
+        id === 'antigravity-cli' ? ['A fictional Antigravity turn is active.'] : [],
       );
     else active.set('pi', Promise.resolve());
     expect(() => connections.recover('codex')).toThrow('Wait for runtime work');
@@ -197,4 +197,27 @@ test('acknowledges a committed reset even if the following installation health r
   expect(await readFile(join(connections.store.folder, recovered.backup), 'utf8')).toBe(bytes);
   await expect(stat(connections.store.path)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(active.size).toBe(0);
+});
+
+test('ignores retired gemini-cli and cursor-agent entries in saved credential files without requiring recovery', async () => {
+  const { connections } = await fixture(false);
+  const saved = JSON.parse(await readFile(connections.store.path, 'utf8')) as {
+    version: 1;
+    runtimes: Record<string, { revision: string; values: Record<string, string> }>;
+  };
+  saved.runtimes['gemini-cli'] = {
+    revision: '11111111-1111-4111-8111-111111111111',
+    values: { GEMINI_API_KEY: 'fictional-retired-gemini-key' },
+  };
+  saved.runtimes['cursor-agent'] = {
+    revision: '22222222-2222-4222-8222-222222222222',
+    values: { CURSOR_API_KEY: 'fictional-retired-cursor-key' },
+  };
+  await writeFile(connections.store.path, JSON.stringify(saved), { mode: 0o600 });
+  const status = connections.status('codex');
+  expect(status.readError).toBeUndefined();
+  expect(status.fields.find((field) => field.name === 'CODEX_API_KEY')).toMatchObject({
+    source: 'saved',
+    configured: true,
+  });
 });

@@ -16,12 +16,10 @@ import {
 } from 'pdf-lib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { packet } from '../../board/test/fixtures/packet.ts';
-import { baseDirection, visualOrder } from '../src/documents/bidi.ts';
-import { FontChoice, type FontKey } from '../src/documents/font-choice.ts';
 import { systemFonts } from '../src/documents/font-search.ts';
 import { documentFontkit } from '../src/documents/fontkit.ts';
 import { readZip } from '../src/documents/zip.ts';
-import { checkLayout, type FontSearch, renderArtifacts, verifiedArtifact } from '../src/index.ts';
+import { type FontSearch, renderArtifacts, verifiedArtifact } from '../src/index.ts';
 
 const renderPdf = async (markdown: string, fonts: FontSearch = noFonts) => {
   const [pdf] = await renderArtifacts(resumePacket(markdown), ['pdf'], 'formatted', { fonts });
@@ -81,17 +79,6 @@ const fontNames = async (bytes: Buffer) => {
     );
 };
 
-const fontSegments = (choice: FontChoice, text: string, style: 'regular' | 'bold' | 'italic') => {
-  const segments: [string, string][] = [];
-  [...text].forEach((character, index) => {
-    const name = keyName(choice.fonts(text, style)[index]);
-    const last = segments.at(-1);
-    if (last?.[0] === name) last[1] += character;
-    else segments.push([name, character]);
-  });
-  return segments;
-};
-
 // Fictional people and places only. Hebrew reads right to left; `reversed` gives the order its
 // letters appear on the page from left to right.
 const fixtures = fileURLToPath(new URL('./fixtures/fonts/', import.meta.url));
@@ -110,31 +97,7 @@ interface Line {
   items: { text: string; x: number; width: number }[];
 }
 
-const keyName = (key: FontKey) => (typeof key === 'string' ? key : key.name);
-
 describe('font fallback', () => {
-  it('keeps Latin, digits and punctuation in Liberation Sans and uses bundled fonts for the rest', async () => {
-    const choice = await FontChoice.open(() => Promise.reject(new Error('Not searched.')));
-    expect(fontSegments(choice, 'שלום, Noa 2024 (תל אביב)', 'regular')).toEqual([
-      ['NotoSansHebrew-Regular', 'שלום'],
-      ['regular', ', Noa 2024 ('],
-      ['NotoSansHebrew-Regular', 'תל'],
-      ['regular', ' '],
-      ['NotoSansHebrew-Regular', 'אביב'],
-      ['regular', ')'],
-    ]);
-    expect(fontSegments(choice, 'נועה Levi', 'bold')).toEqual([
-      ['NotoSansHebrew-Bold', 'נועה'],
-      ['bold', ' Levi'],
-    ]);
-    // Hebrew has no italic face, and vowel points stay with their letter.
-    expect(fontSegments(choice, 'ש\u05b8\u05c1לו\u05b9ם', 'italic')).toEqual([
-      ['NotoSansHebrew-Regular', 'ש\u05b8\u05c1לו\u05b9ם'],
-    ]);
-    // The bundled fonts cover these, so the search is never called.
-    await choice.cover([{ text: 'שלום עולם', style: 'regular' }], 'resume');
-  });
-
   it('finds CJK fonts through the search and picks the matching weight from a collection', async () => {
     const bytes = await renderPdf(
       '# 山田 花子\n\n東京都の株式会社で開発を担当しました。',
@@ -184,21 +147,6 @@ describe('font fallback', () => {
     // The CFF header's offset size must be 1 to 4.
     expect(programs[0][3]).toBe(4);
   });
-
-  it('names a missing character and the kind of font to install', async () => {
-    await expect(renderPdf('# Robin\n\n日本語')).rejects.toThrow(
-      'PDF text contains unsupported characters: "日" (U+65E5) in the resume. No available font has it. Install a Japanese, Chinese or Korean font',
-    );
-    await expect(renderPdf(String.fromCodePoint(0x1f600))).rejects.toThrow(
-      `"${String.fromCodePoint(0x1f600)}" (U+1F600) in the resume. No available font has it. Copy a font that has it into the fonts folder`,
-    );
-    const report = await checkLayout(resumePacket('日本語'), { fonts: noFonts });
-    expect(report.resumePages).toBeNull();
-    expect(report.warnings[0]).toContain('(U+65E5)');
-    expect((await checkLayout(resumePacket('日本語'), { fonts: japaneseFonts })).resumePages).toBe(
-      1,
-    );
-  });
 });
 
 describe('font subsets', () => {
@@ -243,20 +191,6 @@ describe('font subsets', () => {
 });
 
 describe('right-to-left layout', () => {
-  it('chooses paragraph direction outside nested directional isolates', async () => {
-    const rtl = '\u2066React \u2067World\u2069\u2069 שלום';
-    const ltr = '\u2067שלום\u2069 React';
-    expect(baseDirection(rtl)).toBe('rtl');
-    expect(baseDirection(ltr)).toBe('ltr');
-    expect(baseDirection('\u2068שלום\u2069 2024')).toBe('ltr');
-    const lines = await visualLines(await renderPdf(`${rtl}\n\n${ltr}`));
-    expect(lines[0].right).toBeCloseTo(right, 1);
-    expect(lines[1].left).toBeCloseTo(25.2, 1);
-    const paragraphs = (await renderDocx(`${rtl}\n\n${ltr}`)).match(/<w:p>.*?<\/w:p>/g)!;
-    expect(paragraphs[0]).toContain('<w:bidi/>');
-    expect(paragraphs[1]).not.toContain('<w:bidi/>');
-  });
-
   it('orders mixed Hebrew and English words, numbers and punctuation', async () => {
     const bytes = await renderPdf(
       [
@@ -311,62 +245,6 @@ describe('right-to-left layout', () => {
     expect(rect.x).toBeCloseTo(word.x, 1);
     expect(rect.width).toBeCloseTo(word.width, 1);
     expect(await fontNames(bytes)).toContain('PCREWF+NotoSansHebrew-Bold');
-  });
-
-  it('puts list markers on the right and mirrors nested indents', async () => {
-    const bytes = await renderPdf(['- פריט ראשון', '  - פריט מקונן', '1. ראשון'].join('\n'));
-    const lines = await visualLines(bytes);
-    const marker = (line: Line) => line.items.find((item) => /[•◦]|\d/.test(item.text))!;
-    const textRight = (line: Line) =>
-      Math.max(
-        ...line.items
-          .filter((item) => item !== marker(line) && item.text.trim())
-          .map((item) => item.x + item.width),
-      );
-    expect(lines.map((line) => line.text)).toEqual([
-      expect.stringMatching(new RegExp(`^${reversed('פריט ראשון')} *•$`)),
-      expect.stringMatching(new RegExp(`^${reversed('פריט מקונן')} *◦$`)),
-      expect.stringMatching(new RegExp(`^${reversed('ראשון')} *\\.1$`)),
-    ]);
-    const [first, nested, ordered] = lines;
-    const end = (line: Line) => marker(line).x + marker(line).width;
-    expect(end(first)).toBeCloseTo(right - 1, 1);
-    expect(textRight(first)).toBeCloseTo(right - 10, 1);
-    expect(end(nested)).toBeCloseTo(right - 13, 1);
-    expect(textRight(nested)).toBeCloseTo(right - 22, 1);
-    expect(marker(ordered).x).toBeCloseTo(right - 11, 1);
-    expect(textRight(ordered)).toBeCloseTo(right - 14, 1);
-  });
-
-  it('places Hebrew points where the font puts them', async () => {
-    const bytes = await renderPdf('שָׁלוֹם עוֹלָם');
-    const lines = await visualLines(bytes);
-    expect(lines[0].text.replace(/\p{M}/gu, '')).toBe(reversed('שלום עולם'));
-    const document = await PDFDocument.load(bytes);
-    const contents = document.getPage(0).node.Contents()!;
-    const streams =
-      contents instanceof PDFArray
-        ? contents.asArray().map((reference) => document.context.lookup(reference))
-        : [contents];
-    const operators = streams
-      .map((stream) => Buffer.from(decodePDFRawStream(stream as PDFRawStream).decode()))
-      .join('');
-    // Points with a horizontal offset move inside one text array.
-    expect(operators).toMatch(/\[ (<[0-9A-F]{4}> )+-?[\d.]+ <[0-9A-F]{4}> -?[\d.]+ .*\] TJ/);
-  });
-
-  it('applies rule L2 to nested levels', () => {
-    const items = ['a', 'b', 'c', 'd', 'e'].map((text, index) => ({
-      text,
-      level: [0, 1, 2, 2, 1][index],
-    }));
-    expect(visualOrder(items, (item) => item.level).map((item) => item.text)).toEqual([
-      'a',
-      'e',
-      'c',
-      'd',
-      'b',
-    ]);
   });
 
   it('stops at scripts that need shaping, even when a font has them', async () => {

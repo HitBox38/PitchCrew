@@ -83,12 +83,14 @@ export const useDocumentFind = (root: HTMLElement | null, identity: string) => {
   const scrolled = useRef('');
   /** The last search run, so reopening Find with it keeps the reader's match. */
   const searched = useRef('');
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- Cleanup cancels pending timers, marks disposal, and disconnects the observer.
   useEffect(() => {
     if (!root) {
       // Reopening Find brings the active match back into view.
       scrolled.current = '';
       return;
     }
+    let disposed = false;
     let settle: ReturnType<typeof setTimeout> | undefined;
     let accepted = 0;
     // A new search starts at its first match. Files are frozen, so later changes are re-renders:
@@ -96,8 +98,10 @@ export const useDocumentFind = (root: HTMLElement | null, identity: string) => {
     // while layers arrive; a dip means pages are mid-swap, so the reader's place is kept until
     // the document has been quiet long enough to accept it.
     const update = (mode: 'fresh' | 'change' | 'settled') => {
+      if (disposed) return;
       const found = findTextRanges(root, query, matchCase, wholeWord);
       if (mode === 'change' && found.length < accepted) {
+        clearTimeout(settle);
         settle = setTimeout(() => update('settled'), 1000);
         return;
       }
@@ -116,6 +120,7 @@ export const useDocumentFind = (root: HTMLElement | null, identity: string) => {
     });
     observer.observe(root, { childList: true, subtree: true, characterData: true });
     return () => {
+      disposed = true;
       clearTimeout(settle);
       observer.disconnect();
     };

@@ -1,4 +1,5 @@
 import { runsWithStatus } from '@pitchcrew/board';
+import { profileUpdateHoldReason } from '@pitchcrew/core';
 import type { CrewContext } from '../crew/types.ts';
 
 export const profileUpdateInterrupted = (context: CrewContext) => {
@@ -7,10 +8,7 @@ export const profileUpdateInterrupted = (context: CrewContext) => {
     .some((proposal) => proposal.status === 'applying');
 };
 export const assertProfileReady = (context: CrewContext) => {
-  if (profileUpdateInterrupted(context))
-    throw new Error(
-      'Finish the approved profile update on Profile before starting runs or editing notes.',
-    );
+  if (profileUpdateInterrupted(context)) throw new Error(profileUpdateHoldReason);
 };
 
 const writes = new WeakMap<CrewContext, Promise<unknown>>();

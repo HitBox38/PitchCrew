@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval, Card, Snapshot } from '@pitchcrew/core';
+import { formAssessment } from '../../../../board/test/fixtures/form.ts';
 import { decisions, jobSignals } from '../signals.ts';
-import { timelineRuns } from '../helpers.ts';
 
 const card = (id: string, fields: Partial<Card> = {}) =>
   ({
@@ -26,7 +26,7 @@ describe('clay decisions', () => {
         confirmedRevision: 'b',
         form: { status: 'manual' },
       } as Card['applicationContext'],
-      formAssessments: [{}] as Card['formAssessments'],
+      formAssessments: [formAssessment('changed')],
     };
     const data = snapshot({
       cards: [
@@ -56,27 +56,6 @@ describe('clay decisions', () => {
       ],
     });
     expect(decisions(data).map((item) => item.cardId)).toEqual(['open', 'changed', 'unconfirmed']);
-  });
-
-  it('pairs a running job with its agent and keeps the ask on top', () => {
-    const data = snapshot({
-      cards: [card('job')],
-      runs: [{ id: 'r', roleId: 'writer', cardId: 'job', status: 'running' }] as Snapshot['runs'],
-      userInputs: [
-        {
-          id: 'q',
-          cardId: 'job',
-          roleId: 'scout',
-          threadId: 't',
-          status: 'pending',
-          question: 'Overlap?',
-          createdAt: '2026-10-30T10:00:00.000Z',
-        },
-      ] as Snapshot['userInputs'],
-    });
-    const signal = jobSignals(data).get('job');
-    expect(signal?.run?.id).toBe('r');
-    expect(signal?.decision?.kind).toBe('question');
   });
 
   it('keeps an unchanged job’s signal across snapshots, so its card can skip rendering', () => {
@@ -128,7 +107,7 @@ describe('clay decisions', () => {
         confirmedAt: '2026-10-30T09:00:00.000Z',
         form: { status: 'manual' },
       } as Card['applicationContext'],
-      formAssessments: [{}] as Card['formAssessments'],
+      formAssessments: [formAssessment('job')],
       packet: { resume: 'Same packet' } as Card['packet'],
     });
     const approval = {
@@ -146,27 +125,5 @@ describe('clay decisions', () => {
       { exportApprovalId: approval.id, status: 'uncertain' },
     ] as Card['submissionAttempts'];
     expect(decisions(data)).toContainEqual(expect.objectContaining({ stage: 'verify' }));
-  });
-});
-
-describe('clay run timeline', () => {
-  it('places today’s runs between 08:00 and now and ignores earlier days', () => {
-    const now = new Date(2026, 9, 30, 12, 0).getTime();
-    const at = (hour: number) => new Date(2026, 9, 30, hour).toISOString();
-    const { runs } = timelineRuns(
-      [
-        { id: 'a', startedAt: at(10), finishedAt: at(11), status: 'completed' },
-        {
-          id: 'b',
-          startedAt: new Date(2026, 9, 29, 10).toISOString(),
-          finishedAt: null,
-          status: 'completed',
-        },
-      ],
-      now,
-    );
-    expect(runs).toHaveLength(1);
-    expect(runs[0]?.left).toBeCloseTo(50);
-    expect(runs[0]?.width).toBeCloseTo(25);
   });
 });

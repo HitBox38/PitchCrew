@@ -37,12 +37,13 @@ export const ProfileTrashNote = (c: ProfileViewModel) => {
     if (!element) return;
     const hold = () => setHeld(true);
     const release = () => setHeld(element.matches(':hover, :focus-within'));
-    const events = ['pointerenter', 'focusin'] as const;
-    for (const name of events) element.addEventListener(name, hold);
+    element.addEventListener('pointerenter', hold);
+    element.addEventListener('focusin', hold);
     element.addEventListener('pointerleave', release);
     element.addEventListener('focusout', release);
     return () => {
-      for (const name of events) element.removeEventListener(name, hold);
+      element.removeEventListener('pointerenter', hold);
+      element.removeEventListener('focusin', hold);
       element.removeEventListener('pointerleave', release);
       element.removeEventListener('focusout', release);
     };

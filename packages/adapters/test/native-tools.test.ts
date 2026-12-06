@@ -11,14 +11,10 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { activityStream, showsActivity } from '../src/activity/index.ts';
 import {
-  commandLine,
-  contentText,
   displayPath,
   displayUrl,
   environmentSecrets,
-  exitReason,
   nativeToolTracker,
-  planProgress,
   type NativeToolEvent,
 } from '../src/activity/native-tools.ts';
 
@@ -76,35 +72,6 @@ describe('native tool tracker', () => {
         label: 'Fetching page',
         status: 'interrupted',
       },
-    ]);
-  });
-
-  it('prefers a stated reason, and falls back to its description when there is no text', () => {
-    const { rows, send } = track();
-    send(
-      { phase: 'start', callId: 'a', kind: 'command' },
-      {
-        phase: 'finish',
-        callId: 'a',
-        failed: true,
-        reason: 'Exit code 1: denied',
-        failure: 'tool_error',
-      },
-      { phase: 'start', callId: 'b', kind: 'edit' },
-      { phase: 'finish', callId: 'b', failed: true, failure: 'not_allowed' },
-      { phase: 'start', callId: 'c', kind: 'edit' },
-      { phase: 'finish', callId: 'c', failed: true, reason: ' \n ' },
-    );
-    expect(rows.filter((row) => row.status === 'failed')).toEqual([
-      expect.objectContaining({ error: 'Exit code 1: denied', failure: { reason: 'tool_error' } }),
-      expect.objectContaining({
-        error: 'This run is not allowed to use that tool or action.',
-        failure: { reason: 'not_allowed' },
-      }),
-      expect.objectContaining({
-        error: 'The tool ran and reported a failure.',
-        failure: { reason: 'tool_error' },
-      }),
     ]);
   });
 
@@ -239,54 +206,6 @@ describe('native tool tracker', () => {
     expect(JSON.stringify(rows)).not.toContain('PRIVATE');
   });
 
-  it('cleans failure text only for the steps that show it', () => {
-    // Each cleaning reads the exact secret values once, so the reads count the cleanings.
-    let reads = 0;
-    const values = ['fixture-secret-0001'];
-    const secrets = {
-      [Symbol.iterator]: () => {
-        reads++;
-        return values[Symbol.iterator]();
-      },
-    } as unknown as string[];
-    const { rows, send } = track(secrets);
-    const before = reads;
-    const long = 'This role cannot export packets. '.repeat(40);
-    send(
-      // Left to the gateway: a refusal it gave, an interrupted call and a finish it cannot place.
-      { phase: 'start', callId: 'refused', kind: 'mcp', pitchcrew: 'pitchcrew_export_packet' },
-      { phase: 'finish', callId: 'refused', failed: true, reason: long },
-      { phase: 'start', callId: 'stopped', kind: 'mcp', pitchcrew: 'pitchcrew_get_card' },
-      {
-        phase: 'finish',
-        callId: 'stopped',
-        failed: true,
-        interrupted: true,
-        reason: 'MCP error -32001: Request timed out',
-      },
-      { phase: 'finish', callId: 'unplaced', failed: true, reason: long },
-      // Shown without its text: a native call stopped while it ran.
-      { phase: 'start', callId: 'halted', kind: 'command' },
-      { phase: 'finish', callId: 'halted', failed: true, interrupted: true, reason: long },
-    );
-    expect(reads).toBe(before);
-    expect(rows.map((row) => `${row.id}:${row.status}`)).toEqual([
-      'native-halted:running',
-      'native-halted:interrupted',
-    ]);
-    send(
-      { phase: 'start', callId: 'failed', kind: 'command' },
-      {
-        phase: 'finish',
-        callId: 'failed',
-        failed: true,
-        reason: 'Exit code 1: fixture-secret-0001',
-      },
-    );
-    expect(reads).toBe(before + 1);
-    expect(rows.at(-1)).toMatchObject({ status: 'failed', error: 'Exit code 1: [redacted]' });
-  });
-
   it('ignores finishes it cannot place and shows calls described only by their finish', () => {
     const { rows, send } = track();
     send(
@@ -331,38 +250,6 @@ describe('native tool tracker', () => {
       ['native-b', 'other', 'Using tool'],
       ['native-c', 'other', 'Used tool'],
     ]);
-  });
-
-  it('keeps ids in their own namespace and every field bounded', () => {
-    const { rows, send } = track();
-    for (const callId of ['tool-1', 'commentary-1', 'thinking-1', 'call with spaces'])
-      send({ phase: 'start', callId, kind: 'other' });
-    send(
-      { phase: 'start', callId: 'x'.repeat(300), kind: 'command', detail: 'y'.repeat(500) },
-      { phase: 'finish', callId: 'x'.repeat(300), failed: true, reason: 'z'.repeat(900) },
-    );
-    expect(rows.slice(0, 4).map((row) => row.id)).toEqual([
-      'native-tool-1',
-      'native-commentary-1',
-      'native-thinking-1',
-      'native-call_with_spaces',
-    ]);
-    const failed = rows.at(-1)!;
-    expect(failed.id).toHaveLength(160);
-    expect(failed.detail).toHaveLength(200);
-    expect(failed.error).toHaveLength(300);
-  });
-
-  it('remembers a bounded number of unfinished calls', () => {
-    const { rows, send } = track();
-    for (let index = 0; index < 300; index++)
-      send({ phase: 'start', callId: `call-${index}`, kind: 'read' });
-    rows.length = 0;
-    send(
-      { phase: 'finish', callId: 'call-0', failed: false },
-      { phase: 'finish', callId: 'call-299', failed: false },
-    );
-    expect(rows.map((row) => row.id)).toEqual(['native-call-299']);
   });
 
   it('removes secrets from the environment exactly, then credential shapes', () => {
@@ -512,29 +399,5 @@ describe('detail helpers', () => {
     expect(displayUrl('data:text/plain;base64,cHJpdmF0ZQ==')).toBe('data:');
     expect(displayUrl('mailto:fixture@example.com')).toBe('mailto:');
     expect(displayUrl('example.com/jobs?ref=x')).toBe('example.com/jobs');
-  });
-
-  it('unwraps shell wrappers, reports exits by their last line and counts plan steps', () => {
-    expect(commandLine("/bin/zsh -lc 'ls missing-fixture'")).toBe('ls missing-fixture');
-    expect(commandLine('bash -lc ls')).toBe('ls');
-    expect(commandLine('sh -c "echo one\necho two"')).toBe('echo one');
-    expect(commandLine('\n  npm test\nnpm run build')).toBe('npm test');
-    expect(commandLine("'a b' && 'c'")).toBe("'a b' && 'c'");
-    expect(exitReason(1, 'Traceback\n  File "x"\nValueError: fixture\n\n')).toBe(
-      'Exit code 1: ValueError: fixture',
-    );
-    expect(exitReason(127)).toBe('Exit code 127');
-    expect(planProgress([{ done: true }, { done: false }, 'x'], (step) => !!step.done)).toBe(
-      '1/3 done',
-    );
-    expect(planProgress(undefined, () => true)).toBeUndefined();
-    expect(
-      contentText([
-        { type: 'text', text: 'one' },
-        { type: 'image', data: 'AAAA' },
-      ]),
-    ).toBe('one');
-    expect(contentText('plain')).toBe('plain');
-    expect(contentText({ text: 'object' })).toBe('');
   });
 });

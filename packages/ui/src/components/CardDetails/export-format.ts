@@ -46,7 +46,8 @@ export const suggestedExportFormat = (card: Card): { format: ExportFormat; reaso
   const takesPdf = (field: Upload) => acceptsFile(field.accept, pdf);
   const takesDocx = (field: Upload) => acceptsFile(field.accept, docx);
   const supported = uploads.filter((field) => takesPdf(field) || takesDocx(field));
-  const unsupported = uploads.filter((field) => !supported.includes(field));
+  const supportedSet = new Set(supported);
+  const unsupported = uploads.filter((field) => !supportedSet.has(field));
   const caveat = unsupported.length
     ? ` ${unsupported.map((field) => `${field.label} (${field.accept})`).join(', ')} accepts neither PDF nor Word; check the form.`
     : '';

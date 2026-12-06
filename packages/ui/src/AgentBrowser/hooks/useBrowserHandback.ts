@@ -34,6 +34,7 @@ export const useBrowserHandback = (
   // Reconcile rather than react to a transition: a lease acquired after the run started, or a
   // panel mounted mid-run, still hands back. Wait for in-flight page commands (a restored tab's
   // create-then-navigate) so the handback never revokes the lease underneath them.
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- Cleanup cancels pending retry scheduling and clears any active timer.
   useEffect(() => {
     const busy = control.working;
     if (
@@ -41,16 +42,20 @@ export const useBrowserHandback = (
     )
       return;
     handedBack.current = leaseId;
+    let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     void latest.current.release().then(() => {
       // release() reports failures itself; a lease still held means it did not go through.
-      if (latest.current.currentLease() !== leaseId) return;
+      if (cancelled || latest.current.currentLease() !== leaseId) return;
       retry = setTimeout(() => {
         handedBack.current = undefined;
         setAttempt((count) => count + 1);
       }, 2000);
     });
-    return () => clearTimeout(retry);
+    return () => {
+      cancelled = true;
+      clearTimeout(retry);
+    };
   }, [runId, leaseId, implicit, control.working, attempt]);
   useEffect(() => {
     if (!nudged) return;

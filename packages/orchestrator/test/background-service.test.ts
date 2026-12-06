@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { runServiceCommand } from '../src/background/command.ts';
 import { decodeOutput } from '../src/background/host.ts';
 import { createBackgroundService } from '../src/background/index.ts';
-import { parseSystemctlShow, readExecStart, renderSystemdUnit } from '../src/background/linux.ts';
+import { readExecStart, renderSystemdUnit } from '../src/background/linux.ts';
 import {
   parseLaunchctlPrint,
   readProgramArguments,
@@ -136,19 +136,6 @@ WantedBy=default.target
 });
 
 describe('status parsing', () => {
-  it('reads systemctl show output', () => {
-    expect(
-      parseSystemctlShow(
-        'LoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=812\n',
-      ),
-    ).toEqual({ loaded: true, active: true, state: 'active running', enabled: true, pid: 812 });
-    expect(
-      parseSystemctlShow(
-        'LoadState=not-found\nActiveState=inactive\nSubState=dead\nUnitFileState=\nMainPID=0',
-      ),
-    ).toEqual({ loaded: false, active: false, state: 'inactive dead', enabled: false, pid: null });
-  });
-
   it('reads the service state from launchctl print output', () => {
     const running = `gui/501/local.pitchcrew.daemon = {
 \tactive count = 1

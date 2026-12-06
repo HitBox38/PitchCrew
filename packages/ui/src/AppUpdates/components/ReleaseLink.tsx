@@ -4,7 +4,9 @@ import { ExternalLink } from 'lucide-react';
 export const ReleaseLink = ({ url }: { url: string }) => {
   return (
     <Button
-      className="button"
+      variant="outline"
+      size="sm"
+      className="justify-self-start"
       nativeButton={false}
       render={
         <a
@@ -15,7 +17,7 @@ export const ReleaseLink = ({ url }: { url: string }) => {
         />
       }
     >
-      <ExternalLink size={15} aria-hidden="true" /> View release & download
+      <ExternalLink size={14} aria-hidden="true" /> View release & download
     </Button>
   );
 };

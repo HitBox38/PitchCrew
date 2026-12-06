@@ -1,15 +1,27 @@
 import { preferredRuntimeModels } from '@pitchcrew/core/runtime-model-preferences';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   type RuntimeId,
+  type RuntimeModelCatalog,
   type RuntimeModelPreferences,
   type RuntimeModelPreferencesState,
 } from '@pitchcrew/core';
 import { loadRuntimeModels, refreshRuntimeModels, saveRuntimeModels } from '../api.ts';
 import { ApiHttpError } from '@/api.ts';
 
-export const useRuntimeModels = (id: RuntimeId) => {
+export const useRuntimeModels = (
+  id: RuntimeId,
+  onCatalogChange?: (catalog: RuntimeModelCatalog) => void,
+) => {
   const [state, setState] = useState<RuntimeModelPreferencesState | null>(null);
+  const catalogListener = useRef(onCatalogChange);
+  useLayoutEffect(() => {
+    catalogListener.current = onCatalogChange;
+  });
+  const publishState = (value: RuntimeModelPreferencesState) => {
+    setState(value);
+    catalogListener.current?.(value.catalog);
+  };
   const [error, setError] = useState('');
   const [conflictReloaded, setConflictReloaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +49,7 @@ export const useRuntimeModels = (id: RuntimeId) => {
             generation === mutation.current &&
             read === reads.current
           ) {
-            setState(value);
+            publishState(value);
             setError('');
             setConflictReloaded(false);
           }
@@ -94,7 +106,7 @@ export const useRuntimeModels = (id: RuntimeId) => {
         noticeTimer.current = setTimeout(() => setNotice(''), 2000);
       } catch (failure) {
         if (failure instanceof ApiHttpError && failure.status === 409) {
-          setState(await loadRuntimeModels(id));
+          publishState(await loadRuntimeModels(id));
           setConflictReloaded(true);
         }
         throw failure;
@@ -103,7 +115,7 @@ export const useRuntimeModels = (id: RuntimeId) => {
   const refresh = () =>
     perform(async () => {
       await refreshRuntimeModels(id);
-      setState(await loadRuntimeModels(id));
+      publishState(await loadRuntimeModels(id));
     });
   const toggle = (field: 'favorite' | 'hidden', value: string) => {
     if (!state) return;
@@ -143,7 +155,7 @@ export const useRuntimeModels = (id: RuntimeId) => {
   };
   const reload = () =>
     perform(async () => {
-      setState(await loadRuntimeModels(id));
+      publishState(await loadRuntimeModels(id));
     });
   return {
     id,

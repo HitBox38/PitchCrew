@@ -20,14 +20,6 @@ const methods: Partial<Record<RuntimeId, RuntimeAuthMethod[]>> = {
         'Uses the native Claude account. Configured API keys or alternate providers can take precedence.',
     },
   ],
-  'cursor-agent': [
-    {
-      id: 'cursor',
-      label: 'Sign in with Cursor',
-      kind: 'browser',
-      description: 'A configured Cursor API key takes precedence over browser sign-in.',
-    },
-  ],
   opencode: [
     {
       id: 'native',

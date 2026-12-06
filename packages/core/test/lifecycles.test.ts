@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { renderStateMachines, stateMachinesPath } from '../../../scripts/state-machines.ts';
 import {
   approvalLifecycle,
   cardLifecycle,
@@ -10,7 +11,6 @@ import {
   runLifecycle,
 } from '../src/lifecycles.ts';
 import { states, transitions } from '../src/states.ts';
-import { renderStateMachines, stateMachinesPath } from '../../../scripts/state-machines.ts';
 
 it('answers guards, next moves and final statuses from one table', () => {
   const door = defineLifecycle('Door', {
@@ -75,9 +75,6 @@ it('shares the job workflow graph with the board', () => {
   ).toEqual([...states].toSorted());
 });
 
-it('keeps docs/state-machines.md generated from the tables', () => {
-  expect(
-    readFileSync(stateMachinesPath, 'utf8'),
-    'Run `bun run docs:state-machines` after changing a lifecycle table.',
-  ).toBe(renderStateMachines());
+it('keeps docs/state-machines.md synchronized with the lifecycle tables', () => {
+  expect(readFileSync(stateMachinesPath, 'utf8')).toBe(renderStateMachines());
 });

@@ -7,6 +7,8 @@ import { HeadingMenu } from './HeadingMenu.tsx';
 import { editorKeys } from '../shortcuts.ts';
 import type { MarkdownEditorHandle, MarkdownFormat } from '../types.ts';
 
+const emptyActive: readonly MarkdownFormat[] = [];
+
 /**
  * Formatting for people who do not write Markdown by heart; every tool has a shortcut too, and
  * the formats around the caret show pressed. In Preview the band stays (so the note does not
@@ -16,7 +18,7 @@ export const MarkdownToolbar = ({
   handle,
   disabled,
   preview = false,
-  active = [],
+  active = emptyActive,
   onFind,
   end,
 }: {

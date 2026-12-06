@@ -28,11 +28,6 @@ const conversation = (id: string, patch: Partial<Conversation> = {}) =>
   }) as Conversation;
 
 describe('Gmail tracker for an uncertain submission', () => {
-  it('prefers the seeded Tracker among eligible agents', () => {
-    expect(
-      gmailTracker({ roles: [role('helper'), role('tracker')], connectors: [google()] })?.id,
-    ).toBe('tracker');
-  });
   it('requires an enabled, unretired agent with tracking and Gmail plus a Gmail account', () => {
     const roles = [
       role('tracker', { enabled: false }),

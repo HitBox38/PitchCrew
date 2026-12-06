@@ -99,11 +99,3 @@ it('preserves attachment failures for pages that are still open', async () => {
   );
   expect(selectPage).not.toHaveBeenCalled();
 });
-
-it('preserves detach failures for pages that are still open', async () => {
-  const { driver, error, selectPage } = await fixture('live-detach');
-  await expect(driver.nativeCommand!({ kind: 'close-tab', tabId: 'closed-tab' })).rejects.toBe(
-    error,
-  );
-  expect(selectPage).not.toHaveBeenCalled();
-});

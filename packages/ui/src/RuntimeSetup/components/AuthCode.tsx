@@ -34,11 +34,13 @@ export const AuthCode = ({
           interactionId
             ? { flowId, interactionId, response: { type: 'code', code } }
             : { flowId, code },
-        ).then((saved) => {
-          if (saved) {
-            setCode('');
-          }
-        });
+        )
+          .then((saved) => {
+            if (saved) {
+              setCode('');
+            }
+          })
+          .catch(() => {});
       }}
     >
       <label htmlFor="runtime-auth-code">{label ?? 'Code from the sign-in page'}</label>

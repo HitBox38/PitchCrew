@@ -77,3 +77,54 @@ export const updateStatusMessage = (
   if (loading) return 'Checking for updates…';
   return native?.enabled ? native.message : info?.message;
 };
+
+const automaticUpdatesDescription = (
+  info: AppUpdateInfo | null,
+  automatic: boolean,
+  automaticAvailable: boolean,
+) => {
+  if (automaticAvailable)
+    return 'Check GitHub when you open Pitchcrew and once an hour. Downloads and installation are your choice.';
+  if (!info) return 'Checking whether automatic updates are available…';
+  const reason =
+    info.status === 'disabled'
+      ? info.message
+      : 'Automatic checks are inactive in development; you can check manually.';
+  return `${reason} Your saved preference is ${automatic ? 'on' : 'off'}.`;
+};
+
+export const updateSettingsView = ({
+  info,
+  native,
+  loading,
+  error,
+  automatic,
+}: {
+  info: AppUpdateInfo | null;
+  native: DesktopUpdateState | null;
+  loading: boolean;
+  error: string | null;
+  automatic: boolean;
+}) => {
+  const automaticAvailable = !!info?.automatic && info.status !== 'disabled';
+  const releaseUrl =
+    info?.latest && (info.status === 'available' || info.status === 'unknown')
+      ? info.latest.url
+      : null;
+  const nativeDisabledNote =
+    native?.status === 'disabled' && info?.current.packaged ? native.message : null;
+  return {
+    versionLabel: currentVersionLabel(info, native),
+    checkDisabled: loading || info?.status === 'disabled',
+    checkIconClass: loading ? 'animate-spin motion-reduce:animate-none' : '',
+    checkLabel: loading ? 'Checking…' : 'Check for updates',
+    automaticAvailable,
+    automaticChecked: automaticAvailable && automatic,
+    automaticDescription: automaticUpdatesDescription(info, automatic, automaticAvailable),
+    showStatus: Boolean(info?.status !== 'disabled' || error || loading || native?.enabled),
+    statusMessage: updateStatusMessage(info, native, loading, error),
+    checkedAt: info?.checkedAt ?? null,
+    releaseUrl,
+    nativeDisabledNote,
+  };
+};

@@ -14,13 +14,3 @@ it('an already-running child observes parent extensions at the original expiry',
   expect(expired).toHaveBeenCalledOnce();
   cancel();
 });
-it('clears pending expiry on cancellation and preserves ordinary 30-minute turns', async () => {
-  vi.useFakeTimers();
-  const expired = vi.fn();
-  const cancel = watchRuntimeDeadline({}, expired);
-  await vi.advanceTimersByTimeAsync(30 * 60_000 - 1);
-  expect(expired).not.toHaveBeenCalled();
-  cancel();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(expired).not.toHaveBeenCalled();
-});

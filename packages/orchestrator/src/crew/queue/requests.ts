@@ -10,6 +10,9 @@ import {
   deepReviewOptionsSchema,
   boardActionLabels,
   cardLifecycle,
+  isRetiredRuntime,
+  retiredRuntimeMessage,
+  verifySubmissionHoldReason,
   workflowSeat,
   type Card,
   type ChatRequest,
@@ -129,6 +132,7 @@ export const requestProblem = async (
         ? role
         : { ...role, ...thread.configurations[role.id] };
     // Saved health is for display only; nothing starts before the runtime has been checked.
+    if (isRetiredRuntime(config.runtime)) return retiredRuntimeMessage(config.runtime);
     const runtime = context.runtimes.find((r) => r.id === config.runtime);
     if (context.runtimesPending || runtime?.checking) return 'Checking runtimes…';
     if (!runtime?.available) return 'Install the assigned runtime in Settings.';
@@ -166,7 +170,7 @@ export const requestProblem = async (
       )
         return 'The packet changed. Review and approve the current application.';
       if (card.submissionAttempts?.some((attempt) => attempt.status === 'uncertain'))
-        return 'Verify the previous submission outcome first.';
+        return verifySubmissionHoldReason;
       const role = context.board.get<Role>('role', request.deliveries[0]!.roleId);
       if (
         !role.capabilities?.computerUse ||

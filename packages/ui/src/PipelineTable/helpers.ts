@@ -240,7 +240,11 @@ export const togglePage = (
   selected: readonly string[],
   pageIds: readonly string[],
   all: boolean,
-) =>
-  all
-    ? selected.filter((id) => !pageIds.includes(id))
-    : [...selected, ...pageIds.filter((id) => !selected.includes(id))];
+) => {
+  if (all) {
+    const onPage = new Set(pageIds);
+    return selected.filter((id) => !onPage.has(id));
+  }
+  const chosen = new Set(selected);
+  return [...selected, ...pageIds.filter((id) => !chosen.has(id))];
+};

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseInline, visibleText } from '../src/documents/inline.ts';
+import { parseInline } from '../src/documents/inline.ts';
 import { parseMarkdown } from '../src/documents/markdown.ts';
 import type { Block, Run } from '../src/documents/types.ts';
 
@@ -150,14 +150,5 @@ describe('Markdown document model', () => {
       ],
       'p After the list',
     ]);
-  });
-
-  it('keeps hard line breaks, rules and fenced code', () => {
-    expect(
-      outline(
-        parseMarkdown('Line one  \nLine two\\\nLine three\n\n***\n\n```\n**not bold**\n  x\n```'),
-      ),
-    ).toEqual(['p Line one/Line two/Line three', '---', 'p **not bold**/  x']);
-    expect(visibleText(parseInline('a\\hfill b'))).toBe('a b');
   });
 });

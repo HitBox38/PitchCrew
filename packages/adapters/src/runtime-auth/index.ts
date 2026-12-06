@@ -1,7 +1,6 @@
 import type { RuntimeId } from '@pitchcrew/core';
 import { codexSignIn } from './codex.ts';
 import { claudeSignIn } from './claude.ts';
-import { cursorSignIn } from './cursor.ts';
 import {
   nativeRuntimeAuthMethod,
   nativeRuntimeAuthMethods,
@@ -37,7 +36,6 @@ export const startNativeRuntimeSignIn = (
   nativeRuntimeAuthMethod(runtime, options.methodId);
   if (runtime === 'codex') return codexSignIn(options);
   if (runtime === 'claude-code') return claudeSignIn(options);
-  if (runtime === 'cursor-agent') return cursorSignIn(options);
   if (['opencode', 'copilot-cli', 'grok'].includes(runtime))
     return terminalSignIn(runtime, options);
   throw new Error('This runtime uses its CLI sign-in instructions.');

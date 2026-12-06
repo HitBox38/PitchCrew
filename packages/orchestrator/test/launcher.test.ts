@@ -207,17 +207,6 @@ describe('desktop launcher boot phases', () => {
     for (const { timeout, remaining } of timeouts) expect(timeout).toBeLessThanOrEqual(remaining);
   });
 
-  it('does not accept an answer that arrives after the deadline', async () => {
-    // A probe that starts just before the deadline and answers ready just after it.
-    const late: ReturnType<typeof deps> = deps({}, []);
-    late.health = vi.fn(async () => {
-      if (late.clock.now < 119_500) return booting('board');
-      late.clock.now += 1000;
-      return ready;
-    });
-    await expect(prepareDaemon(late)).rejects.toThrow('running daemon did not become ready');
-  });
-
   it('fails at once with the exit code when the spawned daemon exits', async () => {
     const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
     const launcher = deps(

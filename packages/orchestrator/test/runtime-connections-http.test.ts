@@ -155,7 +155,7 @@ test('declared choice fields expose supported values and validation returns spec
     ['claude-code', 'CLAUDE_CODE_USE_BEDROCK', ['0', '1']],
     ['claude-code', 'CLAUDE_CODE_USE_VERTEX', ['0', '1']],
     ['claude-code', 'CLAUDE_CODE_USE_FOUNDRY', ['0', '1']],
-    ['gemini-cli', 'GOOGLE_GENAI_USE_VERTEXAI', ['false', 'true', '0', '1']],
+    ['antigravity-cli', 'AGY_ADC_AUTH', ['false', 'true']],
     ['goose', 'GOOSE_PROVIDER', ['openai', 'anthropic', 'google', 'ollama', 'openrouter']],
     [
       'hermes',

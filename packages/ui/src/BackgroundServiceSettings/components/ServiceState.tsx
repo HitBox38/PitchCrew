@@ -1,8 +1,13 @@
 import type { BackgroundServiceInfo } from '@pitchcrew/core';
-import { Button } from '@pitchcrew/design-system/button';
-import { Download, LoaderCircle } from 'lucide-react';
-import { serviceBadges, serviceNotes, serviceRunning } from '../helpers.ts';
+import {
+  serviceBadges,
+  serviceCanInstall,
+  serviceMoveWarning,
+  serviceNotes,
+  serviceRunning,
+} from '../helpers.ts';
 import { ServiceCommands } from './ServiceCommands.tsx';
+import { ServiceInstallButton } from './ServiceInstallButton.tsx';
 
 export const ServiceState = ({
   info,
@@ -15,8 +20,9 @@ export const ServiceState = ({
   disabled: boolean;
   install: () => Promise<void>;
 }) => {
-  const canInstall = !!info.status.platform && (!info.status.installed || !info.matches);
+  const canInstall = serviceCanInstall(info);
   const running = serviceRunning(info);
+  const moveWarning = serviceMoveWarning(info);
   return (
     <div className="settings-list">
       <div className="settings-list-row">
@@ -41,27 +47,15 @@ export const ServiceState = ({
                 {note}
               </p>
             ))}
-            {info.status.installed && !info.matches ? (
-              <p className="quiet mt-2">
-                {info.status.running
-                  ? 'Using it here stops the running service for the other workspace now and interrupts its work. Open that workspace again to resume its routines; it will no longer start at login.'
-                  : 'Using it here moves the service from the other workspace. That workspace will no longer start at login; open it to run its routines.'}
-              </p>
-            ) : null}
+            {moveWarning ? <p className="quiet mt-2">{moveWarning}</p> : null}
           </div>
           {canInstall ? (
-            <Button variant="outline" size="sm" disabled={disabled} onClick={install}>
-              {installing ? (
-                <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" />
-              ) : (
-                <Download size={14} />
-              )}
-              {installing
-                ? 'Installing…'
-                : info.status.installed
-                  ? 'Use for this workspace'
-                  : 'Install background service'}
-            </Button>
+            <ServiceInstallButton
+              info={info}
+              installing={installing}
+              disabled={disabled}
+              install={install}
+            />
           ) : null}
         </div>
         {installing ? (

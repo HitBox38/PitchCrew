@@ -131,3 +131,29 @@ export const issuesForRule = (issues: RuleIssue[], index: number) =>
   issues.filter((issue) => issue.path[0] === 'rules' && issue.path[1] === index);
 export const fileIssues = (issues: RuleIssue[]) =>
   issues.filter((issue) => !(issue.path[0] === 'rules' && typeof issue.path[1] === 'number'));
+
+export const rulesActionsStatus = ({
+  checking,
+  problems,
+  dirty,
+  hasError,
+  ruleCount,
+}: {
+  checking: boolean;
+  problems: number;
+  dirty: boolean;
+  hasError: boolean;
+  ruleCount: number;
+}): { note: string; hasProblem: boolean } => {
+  const hasProblem = problems > 0 || hasError;
+  if (checking) return { note: 'Checking…', hasProblem };
+  if (problems) {
+    return {
+      note: `${problems} ${problems === 1 ? 'problem' : 'problems'} to fix before saving`,
+      hasProblem,
+    };
+  }
+  if (dirty) return { note: 'Unsaved changes', hasProblem };
+  if (hasError) return { note: 'Repair required', hasProblem };
+  return { note: `${ruleCount} saved rules`, hasProblem };
+};
