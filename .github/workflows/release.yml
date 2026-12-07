@@ -94,3 +94,16 @@ jobs:
           fi
           gh release upload "$tag" assets/* --clobber
           gh release edit "$tag" --draft=false
+      - name: Trigger landing page rebuild
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            echo "::warning::VERCEL_DEPLOY_HOOK_URL is not configured; skipping landing page rebuild."
+            exit 0
+          fi
+          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$VERCEL_DEPLOY_HOOK_URL" 2>/dev/null || echo 000)
+          case "$status" in
+            200|201|202) echo "Triggered landing page rebuild (HTTP $status)." ;;
+            *) echo "Landing deploy hook failed (HTTP $status)." >&2; exit 1 ;;
+          esac

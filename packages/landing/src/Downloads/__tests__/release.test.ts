@@ -64,8 +64,14 @@ describe('public release downloads', () => {
     expect((await latestRelease()).installers[0].url).toBe(releasesUrl);
     expect(fetch).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ next: { revalidate: 3600 } }),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Accept: 'application/vnd.github+json',
+          'X-Pitchcrew-Build': expect.any(String),
+        }),
+      }),
     );
+    expect(fetch.mock.calls[0]?.[1]).not.toHaveProperty('next');
   });
 
   it('detects desktop operating systems without mistaking phones for desktop machines', () => {

@@ -32,5 +32,3 @@ const LandingPage = async () => {
   );
 };
 export default LandingPage;
-
-export const revalidate = 3600;
