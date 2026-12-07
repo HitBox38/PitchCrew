@@ -39,10 +39,10 @@ it('drives a real Chromium form through the approval gate without making externa
   try {
     const navigated = await act({ kind: 'navigate', url: 'https://8.8.8.8/application' });
     expect(navigated).toMatchObject({
-      page: { title: 'Fixture application', text: expect.stringContaining('Name') },
+      page: { title: 'Fixture application', text: expect.stringContaining('Name'), screenshot: '' },
     });
-    expect((navigated.page as { screenshot: string }).screenshot.length).toBeGreaterThan(100);
-    const inspected = await manager.inspect(scope.runId);
+    const inspected = await manager.inspect(scope.runId, { includeImage: true, references: true });
+    expect(inspected.screenshot.length).toBeGreaterThan(100);
     expect(inspected.controls).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ label: 'Name', required: true, maxLength: 80 }),
