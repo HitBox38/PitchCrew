@@ -201,3 +201,25 @@ it('does not resume a source-discussion session during isolated extraction', asy
   expect(claudeFlags).toContain('--no-session-persistence');
   expect(claudeFlags).not.toContain('--resume');
 });
+it('enables Claude partial message streaming for workflow runs with live callbacks', async () => {
+  const { messages: _messages, session: _session, ...workflowBase } = context;
+  const workflow = {
+    ...workflowBase,
+    card: {
+      id: 'card-1',
+      ...cardInput.parse({ company: 'Fictional', title: 'Engineer' }),
+      state: 'drafting' as const,
+      owner: 'writer' as const,
+      fit: null,
+      packet: null,
+      sample: false,
+      feedback: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+  };
+  await claudeCode.run({ ...workflow, onPhase: vi.fn(), onActivity: vi.fn() });
+  await claudeCode.run(workflow);
+  expect(vi.mocked(runCli).mock.calls[0][1]).toContain('--include-partial-messages');
+  expect(vi.mocked(runCli).mock.calls[1][1]).not.toContain('--include-partial-messages');
+});

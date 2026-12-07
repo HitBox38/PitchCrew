@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ChatContext, RunContext, RuntimeAdapter } from '@pitchcrew/core';
+import { showsActivity } from '../activity/index.ts';
 import { chatCli, detectCli, promptFor, runCli } from '../process.ts';
 import { withMcpConfigFile } from '../process/mcp-config.ts';
 import { claudeModelArgs, readClaudeModels } from './models.ts';
@@ -10,7 +11,9 @@ const argsFor = (context: RunContext | ChatContext, mcpConfig: string) => {
     '--output-format',
     'stream-json',
     '--verbose',
-    ...('messages' in context ? ['--include-partial-messages'] : []),
+    ...(showsActivity(context) || context.onPhase || 'messages' in context
+      ? ['--include-partial-messages']
+      : []),
     '--restricted',
     '--tools',
     '',

@@ -929,7 +929,7 @@ describe('which runs show native calls', () => {
   };
   const started = item('item.started', command('item_1', 'bash -lc ls'));
 
-  it('shows them in deep-review stages but never in plain workflow runs', () => {
+  it('shows them in workflow and deep-review turns when onActivity is wired', () => {
     const review = runContext({
       deepReview: { id: 'fixture' } as unknown as RunContext['deepReview'],
     });
@@ -939,13 +939,16 @@ describe('which runs show native calls', () => {
     );
     const workflow = runContext({});
     chatEventStream(workflow.context).event(started);
-    expect(workflow.onActivity).not.toHaveBeenCalled();
+    expect(workflow.onActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'native-item_1', label: 'Running command', detail: 'ls' }),
+    );
   });
 
-  it('gives a workflow run only the closed words of a call that failed before the daemon', () => {
+  it('gives a headless run without onActivity only the closed words of a call that failed before the daemon', () => {
     const onToolFailure = vi.fn();
-    const { context, onActivity } = runContext({
+    const { context } = runContext({
       role: { runtime: 'claude-code' } as RunContext['role'],
+      onActivity: undefined,
       onToolFailure,
     });
     const stream = chatEventStream(context);
@@ -974,7 +977,6 @@ describe('which runs show native calls', () => {
     ])
       stream.event(event);
     stream.finish();
-    expect(onActivity).not.toHaveBeenCalled();
     expect(onToolFailure.mock.calls).toEqual([
       [{ reason: 'invalid_input', tool: 'pitchcrew_lint_packet', kind: 'check' }],
     ]);

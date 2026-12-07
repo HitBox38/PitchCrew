@@ -111,9 +111,12 @@ const browserStep = (
   };
 };
 
-/** Chat turns and deep-review stages show tool activity in a transcript. */
+/** Runs with a conversation transcript show tool activity live. */
 const hasTranscript = (run: Run | undefined): run is Run =>
-  !!run && (run.mode === 'chat' || !!run.deepReviewId);
+  !!run &&
+  Boolean(run.threadId) &&
+  !run.reviewSeatReservation &&
+  ['chat', 'workflow'].includes(run.mode ?? '');
 
 /**
  * Records a crew tool call as a step: verb first in the tense of its outcome ("Reading profile",
