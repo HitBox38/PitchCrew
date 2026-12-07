@@ -6,8 +6,10 @@ export const latestRelease = async (): Promise<Release> => {
     const response = await fetch(
       'https://api.github.com/repos/HitBox38/PitchCrew/releases/latest',
       {
-        headers: { Accept: 'application/vnd.github+json' },
-        next: { revalidate: 3600 },
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-Pitchcrew-Build': process.env.VERCEL_DEPLOYMENT_ID ?? 'local',
+        },
         signal: AbortSignal.timeout(5000),
       },
     );
