@@ -81,11 +81,11 @@ export interface RunContext {
   onMessage: (message: string) => void;
   /** Transient notice that the runtime stream is approaching its output limit. */
   onOutputNearLimit?: () => void;
-  /** Transient live phase for chat transcripts (startup, MCP connect, model turn); never saved. */
+  /** Transient live phase for transcript turns (startup, MCP connect, model turn); never saved. */
   onPhase?: (phase: string) => void;
   onActivity?: (activity: RuntimeActivity) => void;
   /**
-   * Diagnostics only, for runs that show no steps (workflow runs): a runtime tool call that
+   * Diagnostics only, for runs without an activity callback: a runtime tool call that
    * failed, in closed words. Never shown or saved.
    */
   onToolFailure?: (failure: RuntimeToolFailure & { kind: ActivityToolKind }) => void;

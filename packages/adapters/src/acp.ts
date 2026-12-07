@@ -7,7 +7,7 @@ import { watchRuntimeClose } from './process/termination.ts';
 import { activityStream, showsActivity } from './activity/index.ts';
 import { acpTools } from './activity/acp-tools.ts';
 import { environmentSecrets } from './activity/native-tools.ts';
-import { replyPreview } from './streaming.ts';
+import { partialReply, replyPreview } from './streaming.ts';
 import { runtimeCommand } from './process/executable.ts';
 import { terminalRedactor } from './process/sign-in-terminal-redaction.ts';
 import { redactRuntimeConnectionSecrets } from './process/runtime-connection.ts';
@@ -109,6 +109,8 @@ export const runAcpText = async (
           assistant += update.content.text;
           activity.text(assistant);
           preview(assistant);
+          if (/^\s*[[{`]/.test(assistant) && !partialReply(assistant))
+            context.onPhase?.('Writing response…');
         }
         return;
       }

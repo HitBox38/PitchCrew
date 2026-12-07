@@ -510,4 +510,85 @@ describe('live turn phase and thinking signals', () => {
       'Waiting for response…',
     ]);
   });
+
+  it('streams live phases, thinking and response-writing signals for workflow runs without messages', () => {
+    const onPhase = vi.fn<(phase: string) => void>();
+    const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
+    const stream = chatEventStream({
+      role: { runtime: 'claude-code' },
+      signal: new AbortController().signal,
+      onPhase,
+      onActivity,
+    } as unknown as import('@pitchcrew/core').RunContext);
+    for (const event of [
+      { type: 'system', subtype: 'init' },
+      { type: 'stream_event', event: { type: 'message_start' } },
+      {
+        type: 'stream_event',
+        event: { type: 'content_block_start', content_block: { type: 'thinking' } },
+      },
+      {
+        type: 'stream_event',
+        event: {
+          type: 'content_block_delta',
+          delta: { type: 'thinking_delta', thinking: 'PRIVATE_DRAFTING_THOUGHT' },
+        },
+      },
+      { type: 'stream_event', event: { type: 'content_block_stop' } },
+      {
+        type: 'stream_event',
+        event: {
+          type: 'content_block_start',
+          content_block: {
+            type: 'tool_use',
+            id: 'tu_1',
+            name: 'mcp__pitchcrew__pitchcrew_lint_packet',
+          },
+        },
+      },
+      // The complete assistant message repeats the thinking block; it must not open a second step.
+      {
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'PRIVATE_DRAFTING_THOUGHT' },
+            {
+              type: 'tool_use',
+              id: 'tu_1',
+              name: 'mcp__pitchcrew__pitchcrew_lint_packet',
+              input: { packet: 'PRIVATE' },
+            },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_1' }] },
+      },
+      { type: 'stream_event', event: { type: 'message_start' } },
+      {
+        type: 'stream_event',
+        event: {
+          type: 'content_block_delta',
+          delta: { type: 'text_delta', text: '{"role":"writer","packet":{}}' },
+        },
+      },
+    ])
+      stream.event(event);
+    stream.finish();
+    expect(onPhase.mock.calls.map(([phase]) => phase)).toEqual([
+      'Connected. Waiting for response…',
+      'Waiting for response…',
+      'Checking packet…',
+      'Waiting for response…',
+      'Waiting for response…',
+      'Writing response…',
+    ]);
+    expect(onActivity.mock.calls.map(([entry]) => `${entry.id}:${entry.status}`)).toEqual([
+      'thinking-1:running',
+      'thinking-1:completed',
+    ]);
+    expect(JSON.stringify(onActivity.mock.calls)).not.toContain('PRIVATE');
+  });
 });

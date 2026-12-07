@@ -63,7 +63,7 @@ export const answerFieldMeta = (question: UserInputRequest, form: AnswerFieldMet
   const placeholder =
     form.answerOnSubmit && detail ? undefined : hasOptions ? 'Add detail…' : 'Write an answer…';
   return {
-    proposedNote: proposedContent === undefined ? null : proposedContent || 'Empty note',
+    proposedNote: proposedContent ?? null,
     showMultiSelectHint: question.multiSelect && hasOptions,
     label,
     placeholder,

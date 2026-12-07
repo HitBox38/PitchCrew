@@ -56,6 +56,7 @@ it.skipIf(process.platform === 'win32')(
   async ({ signal }) => {
     const home = (await contextFor('grok')).directory;
     vi.mocked(os.homedir).mockReturnValue(home);
+    vi.stubEnv('T3CODE_HOME', undefined);
     vi.stubEnv('PATH', join(home, 'empty-bin'));
     vi.stubEnv('GOOSE_PROVIDER', 'openai');
     // Detection runs for real here, against the fixture executables installed below.

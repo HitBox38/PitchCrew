@@ -21,7 +21,12 @@ import { beginAiRun } from '../telemetry/ai.ts';
 import { endQuestionTurn } from '../crew/user-input/lifecycle.ts';
 import { relatedConversation } from '../crew/conversations.ts';
 import { applicationUserAnswers } from '../crew/application-context/answers.ts';
-import { reportRuntimeFailure } from '../crew/chat-activity.ts';
+import {
+  finishChatActivity,
+  recordRunPhase,
+  recordRuntimeActivity,
+  reportRuntimeFailure,
+} from '../crew/chat-activity.ts';
 
 const stagePrepared = async (
   context: CrewContext,
@@ -72,6 +77,7 @@ const stagePrepared = async (
         : 'Rechecking corrected packet',
   };
   context.board.record('run', run, role.id, run.message);
+  context.publishChat();
   const token = randomUUID();
   context.capabilities.set(token, { runId: run.id, roleId: role.id, cardId: card.id });
   context.controllers.set(run.id, context.controllers.get(parent.id)!);
@@ -97,9 +103,22 @@ const stagePrepared = async (
         args: sourceArguments(context.mcpEntry),
         env: { PITCHCREW_RUN_TOKEN: token, PITCHCREW_DAEMON_URL: context.daemonUrl },
       },
-      onMessage: () => {},
+      onMessage: (message) => {
+        const current = context.board.get<Run>('run', run.id);
+        if (current.status === 'running') {
+          context.board.record('run', { ...current, message }, role.id, message);
+          if (message !== 'Agent started. Preparing a reply…') {
+            recordRunPhase(context, run.id, message);
+            return;
+          }
+        }
+        context.publishChat();
+      },
+      onPhase: (phase) => recordRunPhase(context, run.id, phase),
+      onActivity: (activity) => recordRuntimeActivity(context, run.id, token, activity),
       onToolFailure: (failure) => reportRuntimeFailure(context, run.id, token, failure),
     };
+    recordRunPhase(context, run.id, 'Starting runtime…');
     const result = await ai.observe(() => adapters[role.runtime].run(launch), signal);
     if (endQuestionTurn(context, run)) {
       if (purpose === 'application-draft')
@@ -154,6 +173,7 @@ const stagePrepared = async (
   } finally {
     const outcome = context.board.get<Run>('run', run.id).status;
     ai.finish(outcome === 'running' ? 'failed' : outcome);
+    finishChatActivity(context, run.id);
     context.capabilities.delete(token);
     context.controllers.delete(run.id);
   }

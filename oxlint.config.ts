@@ -46,6 +46,7 @@ export default defineConfig({
   ignorePatterns: [
     '**/dist/**',
     '**/.next/**',
+    'packages/landing/out/**',
     '**/next-env.d.ts',
     '**/node_modules/**',
     '.agents/**',

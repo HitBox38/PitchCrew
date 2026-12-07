@@ -1,9 +1,8 @@
 import type { ChatContext, RunContext, RuntimeActivity } from '@pitchcrew/core';
 import { nativeToolTracker, type NativeToolEvent } from './native-tools.ts';
 
-/** Turns with a transcript: chat, and deep-review stages. Workflow runs stay silent. */
-export const showsActivity = (context: RunContext | ChatContext) =>
-  'messages' in context || !!context.deepReview;
+/** Turns with an activity callback stream live steps; headless runs report only failures. */
+export const showsActivity = (context: RunContext | ChatContext) => Boolean(context.onActivity);
 
 /**
  * Public text, phase signals and normalized tool steps. Thinking text and raw tool arguments and
