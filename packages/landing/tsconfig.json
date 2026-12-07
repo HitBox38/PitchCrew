@@ -21,7 +21,6 @@
     "allowImportingTsExtensions": true
   },
   "include": [
-    "ignore-preview-build.ts",
     "next-env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",

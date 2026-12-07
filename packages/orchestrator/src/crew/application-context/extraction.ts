@@ -102,6 +102,7 @@ const extractApplicationContextPrepared = async (
   context.controllers.set(run.id, controller);
   context.capabilities.set(token, { runId: run.id, cardId, roleId });
   context.board.record('run', run, 'orchestrator', 'Started restricted source extraction');
+  context.publishChat();
   if (pendingTask)
     context.board.record(
       'task',
@@ -123,6 +124,7 @@ const extractApplicationContextPrepared = async (
   void (async () => {
     const directory = join(context.directory, 'roles', roleId, 'runs', run.id);
     await context.writeRunInstructions(directory, isolatedRole, []);
+    recordRunPhase(context, run.id, 'Starting runtime…');
     const result = await ai.observe(
       () =>
         adapters[role.runtime].chat({

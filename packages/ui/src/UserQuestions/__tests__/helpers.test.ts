@@ -1,5 +1,6 @@
+import type { UserInputRequest } from '@pitchcrew/core';
 import { describe, expect, it } from 'vitest';
-import { activeQuestion, optionShortcut, submitsAnswer } from '../helpers.ts';
+import { activeQuestion, answerFieldMeta, optionShortcut, submitsAnswer } from '../helpers.ts';
 
 describe('shared question dock selection', () => {
   const questions = [{ id: 'first' }, { id: 'second' }];
@@ -49,5 +50,51 @@ describe('question option shortcuts', () => {
     expect(optionShortcut(press('1', { metaKey: true }), 2)).toBeNull();
     expect(optionShortcut(press('1', { ctrlKey: true }), 2)).toBeNull();
     expect(optionShortcut(press('1', { altKey: true }), 2)).toBeNull();
+  });
+});
+
+describe('answerFieldMeta proposed note', () => {
+  const baseQuestion = {
+    id: 'q1',
+    threadId: 't1',
+    sourceThreadId: 't1',
+    roleId: 'documenter',
+    runId: 'r1',
+    messageId: 'm1',
+    cardId: null,
+    question: 'Approve saving note.md?',
+    reason: 'Destination: Profile.',
+    continuationNotes: '',
+    options: [
+      { id: 'approve-profile-edit', label: 'Approve edit', description: '' },
+      { id: 'decline-profile-edit', label: 'Decline edit', description: '' },
+    ],
+    multiSelect: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    status: 'pending' as const,
+  } satisfies UserInputRequest;
+  const form = { answerOnSubmit: false, selected: [] as readonly string[] };
+
+  it('returns null when there is no proposed note content', () => {
+    expect(answerFieldMeta(baseQuestion, form).proposedNote).toBeNull();
+  });
+
+  it('preserves empty and Markdown note content verbatim', () => {
+    const empty: UserInputRequest = {
+      ...baseQuestion,
+      profileEditConfirmation: {
+        digest: 'a'.repeat(64),
+        edit: { action: 'save', name: 'note.md', baseline: null, content: '' },
+      },
+    };
+    const markdown: UserInputRequest = {
+      ...baseQuestion,
+      profileEditConfirmation: {
+        digest: 'b'.repeat(64),
+        edit: { action: 'save', name: 'note.md', baseline: null, content: '# Heading\n\nBody' },
+      },
+    };
+    expect(answerFieldMeta(empty, form).proposedNote).toBe('');
+    expect(answerFieldMeta(markdown, form).proposedNote).toBe('# Heading\n\nBody');
   });
 });

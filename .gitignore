@@ -9,6 +9,7 @@ test-results/
 *.db*
 .pitchcrew/
 .next/
+packages/landing/out/
 .vercel/
 *.tsbuildinfo
 

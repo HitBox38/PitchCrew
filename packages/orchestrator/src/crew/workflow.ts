@@ -2,7 +2,7 @@ import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { sourceArguments } from '../process.ts';
 import { failureDetails } from '@pitchcrew/core/operational-logs';
 import {
-  recordChatActivity,
+  recordRunPhase,
   recordRuntimeActivity,
   reportRuntimeFailure,
   finishChatActivity,
@@ -261,6 +261,7 @@ const startRunPrepared = async (
   );
   crewContext.board.record('run', run, 'orchestrator', `Started ${role.name} on ${role.runtime}`);
   startTaskRun(crewContext, run);
+  recordRunPhase(crewContext, run.id, 'Starting runtime…');
   const context = {
     writingGuide: run.writingGuide,
     request: correctionRequest,
@@ -279,23 +280,21 @@ const startRunPrepared = async (
       env: { PITCHCREW_RUN_TOKEN: token, PITCHCREW_DAEMON_URL: crewContext.daemonUrl },
     },
     signal: controller.signal,
+    onPhase: (phase: string) => recordRunPhase(crewContext, run.id, phase),
     onActivity: (activity: RuntimeActivity) =>
       recordRuntimeActivity(crewContext, run.id, token, activity),
-    // Workflow runs show no steps; a failed tool call is only reported, in closed words.
     onToolFailure: (failure: RuntimeToolFailure & { kind: ActivityToolKind }) =>
       reportRuntimeFailure(crewContext, run.id, token, failure),
     onMessage: (message: string) => {
       const current = crewContext.board.get<Run>('run', run.id);
       if (current.status === 'running') {
         crewContext.board.record('run', { ...current, message }, roleId, message);
-        recordChatActivity(crewContext, run.id, {
-          id: 'workflow-progress',
-          kind: 'commentary',
-          label: 'Progress update',
-          text: message,
-          status: 'completed',
-        });
+        if (message !== 'Agent started. Preparing a reply…') {
+          recordRunPhase(crewContext, run.id, message);
+          return;
+        }
       }
+      crewContext.publishChat();
     },
   };
   const ai = beginAiRun(crewContext.diagnostics, 'workflow');

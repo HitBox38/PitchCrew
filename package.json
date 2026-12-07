@@ -1,6 +1,6 @@
 {
   "name": "pitchcrew",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "license": "MIT",
   "workspaces": [
@@ -11,7 +11,6 @@
     "dev": "bun --no-env-file --no-install packages/orchestrator/src/cli.ts --dev",
     "landing:dev": "bun run --filter @pitchcrew/landing dev",
     "landing:build": "bun run --filter @pitchcrew/landing build",
-    "landing:start": "bun run --filter @pitchcrew/landing start",
     "desktop": "bun run --filter @pitchcrew/desktop build && bun --no-env-file --no-install scripts/desktop.ts",
     "desktop:prod": "bun run build && bun --no-env-file --no-install scripts/desktop.ts --production",
     "desktop:package": "bun run build && bun --no-env-file --no-install scripts/prepare-desktop-release.ts && node --import tsx scripts/build-desktop-installer.ts",

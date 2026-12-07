@@ -7,7 +7,7 @@ import { watchRuntimeClose } from './process/termination.ts';
 import { activityStream, showsActivity } from './activity/index.ts';
 import { acpTools } from './activity/acp-tools.ts';
 import { environmentSecrets } from './activity/native-tools.ts';
-import { replyPreview } from './streaming.ts';
+import { partialReply, replyPreview } from './streaming.ts';
 import { runtimeCommand } from './process/executable.ts';
 import { terminalRedactor } from './process/sign-in-terminal-redaction.ts';
 import { redactRuntimeConnectionSecrets } from './process/runtime-connection.ts';
@@ -110,6 +110,8 @@ export const runAcpText = async (
           assistant += update.content.text;
           activity.text(assistant);
           preview(assistant);
+          if (/^\s*[[{`]/.test(assistant) && !partialReply(assistant))
+            context.onPhase?.('Writing response…');
         }
         return;
       }
@@ -166,7 +168,7 @@ export const runAcpText = async (
     child.stdout.on('data', (chunk: string) => {
       if (settled || failure || completed) return;
       bytes += Buffer.byteLength(chunk);
-      if (bytes > 4_000_000) {
+      if (bytes > 32_000_000) {
         stop(new Error('Runtime output exceeded its limit.'));
         return;
       }
@@ -181,6 +183,8 @@ export const runAcpText = async (
           /* Ignore non-JSON startup lines. */
         }
       }
+      if (Buffer.byteLength(buffer) > 4_000_000)
+        stop(new Error('Runtime output exceeded its limit.'));
     });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {

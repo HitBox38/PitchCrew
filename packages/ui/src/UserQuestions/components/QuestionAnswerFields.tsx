@@ -6,6 +6,7 @@ import { answerFieldMeta, submitAnswerOnKeyDown } from '../helpers.ts';
 import { QuestionChoicesViewport } from './QuestionChoicesViewport.tsx';
 import { QuestionAnswerFeedback } from './QuestionAnswerFeedback.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
+import { ProposedNotePreview } from './ProposedNotePreview.tsx';
 
 type QuestionAnswerFieldsProps = {
   question: UserInputRequest;
@@ -29,7 +30,7 @@ export const QuestionAnswerFields = ({
       <QuestionChoicesViewport>
         {promptOutsideForm ? null : <QuestionPrompt question={question} labelled />}
         {meta.proposedNote !== null ? (
-          <pre className="min-w-0 wrap-anywhere whitespace-pre-wrap">{meta.proposedNote}</pre>
+          <ProposedNotePreview key={question.id} content={meta.proposedNote} />
         ) : null}
         {meta.showMultiSelectHint ? <small>Choose any that apply.</small> : null}
         <QuestionOptions

@@ -296,6 +296,14 @@ test('proposal badges lead to focused review, require fact verification and retu
     .getByRole('button', { name: `Review ${proposal.source.label}`, exact: true })
     .click();
   const review = page.getByRole('dialog', { name: 'Review profile updates' });
+  await review.locator('.profile-proposal-document button').first().click();
+  const proposed = review.getByRole('region', { name: 'Proposed note', exact: true });
+  await proposed.waitFor();
+  expect(await proposed.locator('h1').textContent()).toBe('Background');
+  await proposed.getByRole('button', { name: 'Source', exact: true }).click();
+  expect(await proposed.locator('pre.markdown-note-source').textContent()).toBe(remote.content);
+  await proposed.getByRole('button', { name: 'Rendered', exact: true }).click();
+  expect(await proposed.locator('h1').textContent()).toBe('Background');
   const apply = review.getByRole('button', { name: 'Apply selected updates', exact: true });
   expect(await apply.isDisabled()).toBe(true);
   await review.getByRole('button', { name: 'Back to sources' }).click();

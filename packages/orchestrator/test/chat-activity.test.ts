@@ -1,7 +1,8 @@
 import { adapters } from '@pitchcrew/adapters';
-import type { ChatContext, Run } from '@pitchcrew/core';
+import type { ChatContext, Run, RunContext } from '@pitchcrew/core';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, finish, setup } from './helpers/daemon.ts';
+import { packet } from '../../board/test/fixtures/packet.ts';
+import { cleanup, confirmFixtureApplication, finish, setup } from './helpers/daemon.ts';
 
 afterEach(cleanup);
 
@@ -181,4 +182,70 @@ it('preserves live phase across non-tool completions and transitions after tools
   expect(liveRun()?.message).toBe('Waiting for response…');
   complete();
   await finish(request, run.id);
+});
+
+it('streams live phases, thinking and MCP tool steps for workflow runs without generic startup updates', async () => {
+  const { daemon, request } = await setup();
+  await request('/profile', 'PUT', { name: 'profile.md', content: 'Built React interfaces.' });
+  const card = daemon.service.createCard({ company: 'Fictional Stream', title: 'Engineer' });
+  daemon.service.moveCard(card.id, 'shortlisted');
+  await confirmFixtureApplication(request, card.id);
+  let context!: RunContext;
+  let complete!: () => void;
+  vi.spyOn(adapters.demo, 'run').mockImplementation((turn) => {
+    context = turn;
+    return new Promise((resolve) => {
+      complete = () => resolve({ role: 'writer', packet });
+    });
+  });
+  const { result: run } = await request<Run>(`/cards/${card.id}/run`, 'POST', { roleId: 'writer' });
+  await vi.waitFor(() => expect(context).toBeDefined());
+  const liveRun = () =>
+    daemon.service.chatUpdate(false).activityRuns?.find((item) => item.id === run.id);
+  expect(liveRun()?.message).toBe('Starting runtime…');
+  expect(liveRun()?.activity).toBeUndefined();
+  context.onMessage('Agent started. Preparing a reply…');
+  expect(liveRun()?.activity).toBeUndefined();
+  expect(liveRun()?.message).toBe('Starting runtime…');
+  context.onPhase!('Connected. Waiting for response…');
+  expect(liveRun()?.message).toBe('Connected. Waiting for response…');
+  context.onActivity!({
+    id: 'thinking-1',
+    kind: 'reasoning',
+    label: 'Thinking',
+    status: 'running',
+  });
+  expect(liveRun()?.activity).toEqual([
+    expect.objectContaining({ id: 'thinking-1', kind: 'reasoning', status: 'running' }),
+  ]);
+  context.onActivity!({
+    id: 'thinking-1',
+    kind: 'reasoning',
+    label: 'Thinking',
+    status: 'completed',
+  });
+  const token = [...daemon.service.capabilities.keys()][0];
+  await daemon.service.agentCall(token, 'profile', {});
+  expect(liveRun()?.activity).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'thinking-1', kind: 'reasoning', status: 'completed' }),
+      expect.objectContaining({
+        kind: 'tool',
+        tool: 'read',
+        label: 'Read profile',
+        status: 'completed',
+      }),
+    ]),
+  );
+  expect(liveRun()?.message).toBe('Waiting for response…');
+  context.onPhase!('Writing response…');
+  expect(liveRun()?.message).toBe('Writing response…');
+  complete();
+  await finish(request, run.id);
+  await vi.waitFor(() =>
+    expect(daemon.service.board.get<Run>('run', run.id).activity).toBeDefined(),
+  );
+  const saved = daemon.service.board.get<Run>('run', run.id);
+  expect(saved.activity?.map((entry) => entry.label)).toEqual(['Thinking', 'Read profile']);
+  expect(JSON.stringify(saved.activity)).not.toContain('Agent started');
 });
