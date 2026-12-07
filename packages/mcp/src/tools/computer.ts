@@ -95,7 +95,7 @@ export const registerComputerTools = (
       'pitchcrew_computer_execute',
       {
         description:
-          "Execute the exact approved browser action once. An action the server approved on its own runs at once; otherwise wait up to 30 seconds for the user's decision. If pending, call again and keep this run alive. Changed pages, changed permissions and approvals from other runs are rejected. Failure consumes approval; inspect before retrying with a new approval.",
+          "Execute the exact approved browser action once. An action the server approved on its own runs at once; otherwise wait up to 30 seconds for the user's decision. If pending, call again and keep this run alive. Returns the resulting page text and element references when available. Use pitchcrew_computer_inspect with includeImage true if you need a screenshot. Changed pages, changed permissions and approvals from other runs are rejected. Failure consumes approval; inspect before retrying with a new approval.",
         inputSchema: { approvalId: z.uuid() },
         annotations: {
           ...readOnly,

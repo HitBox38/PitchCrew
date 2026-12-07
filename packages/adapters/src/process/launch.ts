@@ -13,6 +13,7 @@ import { cleanResult, parseWorkflowResult } from './results.ts';
 import { runtimeCommand } from './executable.ts';
 import { terminalRedactor } from './sign-in-terminal-redaction.ts';
 import { redactRuntimeConnectionSecrets } from './runtime-connection.ts';
+import { runtimeOutput, runtimeOutputLimitMessage } from './runtime-output.ts';
 
 export { terminateCli } from './termination.ts';
 
@@ -71,12 +72,10 @@ export const runCliText = async (
       stdio: ['pipe', 'pipe', 'pipe'],
       env: environment,
     });
-    let buffer = '',
-      result = '',
+    let result = '',
       error = '',
-      reported = '',
-      bytes = 0;
-    const read = (event: Record<string, unknown>) => {
+      reported = '';
+    const output = runtimeOutput((event) => {
       stream.event(event);
       const reason = failure?.(event);
       if (reason != null) reported = redactRuntimeConnectionSecrets(reason).slice(0, 1000);
@@ -85,8 +84,9 @@ export const runCliText = async (
         result = text;
         stream.replace(text);
       }
-    };
+    }, context.onOutputNearLimit);
     let timedOut = false;
+    let outputExceeded = false;
     let settled = false;
     const shutdown = watchRuntimeClose(child, (code, signal) => finish(code, signal));
     const stop = shutdown.stop;
@@ -94,30 +94,17 @@ export const runCliText = async (
     context.signal.addEventListener('abort', stop, { once: true });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
-      if (settled || timedOut || context.signal.aborted) return;
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > 4_000_000) {
-        error = 'Runtime output exceeded its limit.';
+      if (settled || timedOut || outputExceeded || context.signal.aborted) return;
+      if (!output.write(chunk)) {
+        outputExceeded = true;
         stop();
-        return;
-      }
-      buffer += chunk;
-      let end: number;
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, end);
-        buffer = buffer.slice(end + 1);
-        try {
-          read(JSON.parse(line) as Record<string, unknown>);
-        } catch {
-          /* CLIs may print a non-JSON startup line. */
-        }
       }
     });
     child.stderr.on('data', (chunk: Buffer) => {
       error = (error + redactStderr(chunk.toString())).slice(-3000);
     });
     child.on('error', (err) => {
-      if (settled || timedOut || context.signal.aborted) return;
+      if (settled || timedOut || outputExceeded || context.signal.aborted) return;
       settled = true;
       shutdown.clear();
       clearDeadline();
@@ -130,13 +117,7 @@ export const runCliText = async (
       if (settled) return;
       settled = true;
       // A last event without a trailing newline still counts, including a reported failure.
-      if (!timedOut && !context.signal.aborted && buffer.trim()) {
-        try {
-          read(JSON.parse(buffer) as Record<string, unknown>);
-        } catch {
-          /* No final complete JSON event. */
-        }
-      }
+      if (!timedOut && !outputExceeded && !context.signal.aborted) output.finish();
       error = (error + redactStderr('', true)).slice(-3000);
       stream.finish();
       clearDeadline();
@@ -149,21 +130,25 @@ export const runCliText = async (
         reject(new RuntimeTimeoutError());
         return;
       }
-      if (code !== 0 || reported) {
-        const reportedLimit = runtimeUsageLimit(context.role.runtime, reported);
-        const limit = reportedLimit?.limit.resetAt
-          ? reportedLimit
-          : (runtimeUsageLimit(context.role.runtime, error.trim()) ?? reportedLimit);
-        if (limit) {
-          reject(limit);
-          return;
+      if (code !== 0 || reported || outputExceeded) {
+        if (!outputExceeded) {
+          const reportedLimit = runtimeUsageLimit(context.role.runtime, reported);
+          const limit = reportedLimit?.limit.resetAt
+            ? reportedLimit
+            : (runtimeUsageLimit(context.role.runtime, error.trim()) ?? reportedLimit);
+          if (limit) {
+            reject(limit);
+            return;
+          }
         }
         reject(
           // The runtime's own reported reason comes first; bare exit codes explain nothing.
           Object.assign(
             new Error(
-              [reported, error.trim()].filter(Boolean).join('\n') ||
-                `Runtime exited with code ${code}.`,
+              outputExceeded
+                ? runtimeOutputLimitMessage
+                : [reported, error.trim()].filter(Boolean).join('\n') ||
+                    `Runtime exited with code ${code}.`,
             ),
             {
               code: 'PITCHCREW_RUNTIME_EXIT',
@@ -180,7 +165,7 @@ export const runCliText = async (
       /* Process startup errors are handled above. */
     });
     clearDeadline = watchRuntimeDeadline(context, () => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
+      if (outputExceeded || child.exitCode !== null || child.signalCode !== null) return;
       timedOut = true;
       stop();
     });

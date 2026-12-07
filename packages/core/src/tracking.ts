@@ -27,6 +27,10 @@ const trackedStates = [
   'withdrawn',
   'ghosted',
 ] as const;
+const applicationPageSize = z.number().int().min(1);
+const defaultApplicationPageSize = 20;
+const maxApplicationPageSize = 50;
+
 export const applicationQuery = z
   .object({
     company: z.string().trim().max(100).optional(),
@@ -39,9 +43,19 @@ export const applicationQuery = z
     jobIdentifier: z.string().trim().max(200).optional(),
     state: z.enum(trackedStates).optional(),
     offset: z.number().int().min(0).max(100000).default(0),
-    limit: z.number().int().min(1).max(50).default(20),
+    limit: applicationPageSize.max(maxApplicationPageSize).default(defaultApplicationPageSize),
   })
   .strict();
+
+export const boardJobsQuery = applicationQuery.extend({
+  limit: applicationPageSize
+    .overwrite((limit) => Math.min(limit, maxApplicationPageSize))
+    .default(defaultApplicationPageSize)
+    .describe(
+      `Requested page size. Requests above ${maxApplicationPageSize} are capped at ${maxApplicationPageSize}.`,
+    ),
+});
+
 export const externalSubmissionInput = z
   .object({
     submittedAt: z.iso.datetime({ offset: true }),

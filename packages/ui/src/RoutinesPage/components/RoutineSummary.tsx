@@ -21,8 +21,8 @@ export const RoutineSummary = ({
       </p>
     ) : null}
     <p>
-      Each run continues in the routine’s conversation. Exports and browser actions still need your
-      approval.
+      The Run button uses the routine conversation’s browser permissions. Scheduled runs ask before
+      every browser action. Exports always need your approval.
     </p>
   </div>
 );

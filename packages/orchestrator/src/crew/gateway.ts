@@ -55,6 +55,7 @@ import { beginMcpToolCall } from '../telemetry/mcp.ts';
 import { recordGatewayFailure } from '../telemetry/tool-failures.ts';
 import { reportTechnicalProblem } from './gateway/diagnostics.ts';
 import { canReadRunSkills, readRunSkill } from './gateway/skills.ts';
+import { routineCheckpointInstruction, routineCompactionFor } from './routines/compaction.ts';
 
 export const agentCall = async (
   context: CrewContext,
@@ -62,6 +63,8 @@ export const agentCall = async (
   action: string,
   data: Record<string, unknown>,
 ): Promise<Record<string, unknown>> => {
+  const compaction = routineCompactionFor(context.capabilities.get(token));
+  if (compaction?.requested) throw new Error(routineCheckpointInstruction);
   let finish: (isError: boolean, reason?: ToolFailureReason) => void = () => {};
   try {
     finish = beginMcpToolCall(context, token, action, data);
@@ -71,6 +74,7 @@ export const agentCall = async (
   const finishActivity = observeChatTool(context, token, action, data);
   let failure: ToolFailure | undefined;
   let outcome: unknown;
+  if (compaction) compaction.activeCalls++;
   try {
     const result = await dispatchAgentCall(context, token, action, data);
     outcome = result;
@@ -81,6 +85,7 @@ export const agentCall = async (
     failure = callFailure(context, token, action, error);
     throw error;
   } finally {
+    if (compaction) compaction.activeCalls--;
     finishActivity(failure, outcome);
     finish(!!failure, failure?.reason);
     if (failure) recordGatewayFailure(context, token, action, data, failure.reason);

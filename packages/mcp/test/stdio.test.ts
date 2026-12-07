@@ -1,7 +1,7 @@
 import { reviewFixturePacket } from '../../board/test/fixtures/application-context.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { cardInput, defaultCapabilities, type Role } from '@pitchcrew/core';
+import { cardInput, defaultCapabilities, type ComputerApproval, type Role } from '@pitchcrew/core';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -503,6 +503,33 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
         })
       ).structuredContent,
     ).toMatchObject({ jobs: [{ id: disposable.id, state: 'lead' }], nextOffset: null });
+
+    const paginatedIds = Array.from(
+      { length: 52 },
+      (_, index) =>
+        board.createCard(
+          cardInput.parse({ company: 'Pagination Fixture', title: `Engineer ${index + 1}` }),
+        ).id,
+    );
+    const listFixtureJobs = (offset = 0) =>
+      client.callTool({
+        name: 'pitchcrew_list_jobs',
+        arguments: { input: { company: 'Pagination Fixture', limit: 100, offset } },
+      });
+    const firstJobList = await listFixtureJobs();
+    expect(firstJobList.isError, JSON.stringify(firstJobList)).not.toBe(true);
+    const firstPage = firstJobList.structuredContent as {
+      jobs: { id: string }[];
+      nextOffset: number;
+    };
+    expect(firstPage.jobs.map(({ id }) => id)).toEqual(paginatedIds.slice(0, 50));
+    expect(firstPage.nextOffset).toBe(50);
+    const secondJobList = await listFixtureJobs(firstPage.nextOffset);
+    expect(secondJobList.structuredContent).toMatchObject({
+      jobs: paginatedIds.slice(50).map((id) => ({ id })),
+      nextOffset: null,
+    });
+
     for (const state of ['rejected', 'lead', 'submitted']) {
       const moved = await client.callTool({
         name: 'pitchcrew_change_workflow',
@@ -665,13 +692,16 @@ it('discovers permitted connector tools over stdio and rechecks role permissions
     });
     vi.spyOn(daemon.service.computer, 'tabs').mockResolvedValue({ tabs: [] });
     vi.spyOn(daemon.service.computer, 'wait').mockResolvedValue({ matched: true });
-    vi.spyOn(daemon.service.computer, 'inspect').mockResolvedValue({
-      url: 'https://example.com',
-      title: 'Fixture browser',
-      text: 'Name Apply',
-      screenshot: 'aW1hZ2U=',
-      digest: 'fixture-page',
-    });
+    const inspect = vi
+      .spyOn(daemon.service.computer, 'inspect')
+      .mockImplementation(async (_runId, options) => ({
+        url: 'https://example.com',
+        title: 'Fixture browser',
+        text: 'Name Apply',
+        screenshot: options?.includeImage === false ? '' : 'aW1hZ2U=',
+        digest: 'fixture-page',
+        elements: options?.references ? [{ ref: 'apply', tag: 'button', name: 'Apply' }] : [],
+      }));
     await client.connect(
       new StdioClientTransport({
         command: process.execPath,
@@ -729,6 +759,25 @@ it('discovers permitted connector tools over stdio and rechecks role permissions
     });
     expect(requested.structuredContent).toMatchObject({
       approval: { status: 'pending', runId: 'connector-fixture' },
+    });
+    expect(requested.content).toEqual([expect.objectContaining({ type: 'text' })]);
+    const approvalId = (requested.structuredContent as { approval: ComputerApproval }).approval.id;
+    expect(
+      daemon.service.board.get<ComputerApproval>('computer_approval', approvalId).page.screenshot,
+    ).toBe('aW1hZ2U=');
+    daemon.service.computer.decide(approvalId, true);
+    const executed = await client.callTool({
+      name: 'pitchcrew_computer_execute',
+      arguments: { approvalId },
+    });
+    expect(executed.content).toEqual([expect.objectContaining({ type: 'text' })]);
+    expect(executed.structuredContent).toMatchObject({
+      status: 'consumed',
+      page: { text: 'Name Apply', digest: 'fixture-page', elements: [{ ref: 'apply' }] },
+    });
+    expect(inspect).toHaveBeenLastCalledWith('connector-fixture', {
+      includeImage: false,
+      references: true,
     });
     expect(listed.find((t) => t.name === 'github_read_file')?.annotations).toMatchObject({
       readOnlyHint: true,

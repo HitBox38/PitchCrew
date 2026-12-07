@@ -1,4 +1,11 @@
-import { cardInput, type Card, type Role, type Run, type Skill } from '@pitchcrew/core';
+import {
+  cardInput,
+  currentEventVersion,
+  type Card,
+  type Role,
+  type Run,
+  type Skill,
+} from '@pitchcrew/core';
 import { afterEach, expect, it } from 'vitest';
 import {
   Board,
@@ -51,7 +58,7 @@ it('stores each run and card sub-document once and decodes it back byte for byte
   const board = open();
   const original = run();
   const event = board.record('run', original, 'writer', 'Started');
-  expect(event.version).toBe(45);
+  expect(event.version).toBe(currentEventVersion);
   expect(event.data).toBe(original);
   const data = stored(board).data;
   expect(isBlobRef(data.configuration.role)).toBe(true);

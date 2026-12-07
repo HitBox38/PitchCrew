@@ -5,6 +5,7 @@ import {
   searchApplications,
 } from '@pitchcrew/board';
 import {
+  boardJobsQuery,
   bulkDeleteJobsInput,
   bulkMoveJobsInput,
   reviewFeedbackInput,
@@ -50,7 +51,10 @@ export const changeWorkflow = (
     return { results, succeeded, failed: results.length - succeeded };
   }
   if (action === 'jobs') {
-    const { cards, nextOffset } = searchApplications(context.board, data.input ?? {});
+    const { cards, nextOffset } = searchApplications(
+      context.board,
+      boardJobsQuery.parse(data.input ?? {}),
+    );
     return {
       jobs: cards.map(({ id, company, title, state, location, url }) => ({
         id,

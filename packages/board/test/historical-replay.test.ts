@@ -1,7 +1,12 @@
 import { currentEventVersion, decodeEvent } from '@pitchcrew/core';
 import { afterEach, expect, it } from 'vitest';
 import { Board } from '../src/index.ts';
-import { laterEvents, versionedEvents, versionTwoEvents } from './fixtures/historical-events.ts';
+import {
+  laterEvents,
+  version45CardEvent,
+  versionedEvents,
+  versionTwoEvents,
+} from './fixtures/historical-events.ts';
 
 let board: Board | undefined;
 afterEach(() => board?.close());
@@ -48,16 +53,17 @@ it('lets the current board operate on old shapes and keeps old rows byte-identic
   for (const row of rows) expect(stored(board, row.id)).toBe(row.raw);
 });
 
-it('reads and replays a card saved at every version 1–44 on a blob-format board', () => {
-  const covered = new Set(versionedEvents.map((fixture) => fixture.version));
+it('reads and replays a card saved at every prior version on a blob-format board', () => {
+  const cards = [...versionedEvents, version45CardEvent];
+  const covered = new Set(cards.map((fixture) => fixture.version));
   const expected = Array.from({ length: currentEventVersion - 1 }, (_, index) => index + 1);
   expect([...covered].toSorted((a, b) => a - b)).toEqual(expected);
   board = new Board(':memory:');
   expect(board.format).toBe(1);
   const insert = board.db.prepare('INSERT INTO events(json) VALUES (?)');
-  for (const fixture of versionedEvents) insert.run(JSON.stringify(fixture));
+  for (const fixture of cards) insert.run(JSON.stringify(fixture));
   board.rebuild();
-  for (const fixture of versionedEvents) {
+  for (const fixture of cards) {
     expect(board.history(fixture.entityId)[0]).toMatchObject({
       version: fixture.version,
       data: fixture.data,

@@ -339,3 +339,8 @@ export const versionedEvents: RawHistoricalEvent[] = Array.from({ length: 44 }, 
     ),
   ),
 );
+
+export const version45CardEvent = event(45, 'card', 'user', 'Added a lead', 40, {
+  ...card('versioned-card-45', 'Versioned Test', 'lead', null, null),
+  sourceRevision: 'e'.repeat(64),
+});

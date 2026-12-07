@@ -62,6 +62,9 @@ export const chatPromptFor = (context: ChatContext) => {
         ? `You are collecting the results of your delegation round with ${context.delegation.delegates.join(', ')}. The current request lists every delegate result; synthesize them for the user, say plainly which delegates failed or were stopped, and read a listed conversation with pitchcrew_read_conversation only when you need more detail.`
         : 'To assign separate subtasks to several agents at once, use pitchcrew_delegate_round with one to four other crew members; they run at the same time after your turn ends and you get one collection turn with every result. Delegates work in chat only and cannot delegate further; never ask a delegate to edit the packet. Use pitchcrew_invoke_agent for a single follow-up instead.';
   const collaboration =
+    (context.onOutputNearLimit
+      ? 'If Pitchcrew asks for a routine checkpoint, use the checkpoint JSON format specified in the tool response.\n'
+      : '') +
     (context.role.id === 'submitter' && context.card ? `${exportApprovalInstructions}\n` : '') +
     draftingBoundary +
     '\n' +

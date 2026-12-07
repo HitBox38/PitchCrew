@@ -68,7 +68,8 @@ export const decodeEvent = (raw: string): BoardEvent => {
     event.version !== 42 &&
     event.version !== 43 &&
     event.version !== 44 &&
-    event.version !== 45
+    event.version !== 45 &&
+    event.version !== 46
   )
     throw new Error(`Unsupported event version: ${event.version}`);
   return event;
@@ -121,7 +122,8 @@ export interface BoardEvent {
     | 42
     | 43
     | 44
-    | 45;
+    | 45
+    | 46;
   kind:
     | 'writing_guide'
     | 'writing_correction'
@@ -192,6 +194,7 @@ export interface BoardEvent {
   createdAt: string;
 }
 /**
+ * Version 46 records whether a routine run or queued routine request started from the Run button.
  * Version 45 stores run `configuration.role` and `configuration.skills` and card `packet` and
  * `formAssessments` once in the board's `blobs` table, keyed by digest, and records a `{ blob }`
  * marker in their place (only on boards in the blob format; the board decodes markers in any
@@ -202,6 +205,6 @@ export interface BoardEvent {
  * Version 41 adds optional exact profile-edit confirmation data to saved user questions.
  * Version 40 adds optional tool kind, public detail and failure reason to run activity entries.
  * Version 39 adds the Accept edits, Auto and Full access browser modes and the mode that approved an
- * automatic browser action. Versions 1-41 remain readable.
+ * automatic browser action. Earlier versions remain readable.
  */
-export const currentEventVersion = 45 as const;
+export const currentEventVersion = 46 as const;
