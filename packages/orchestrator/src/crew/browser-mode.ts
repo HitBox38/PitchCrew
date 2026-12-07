@@ -16,7 +16,8 @@ import type { CrewContext } from './types.ts';
  * Scheduled routines and messages from external MCP apps browse in Supervised, and so does
  * everything that follows from them: crew follow-ups and answer continuations share their chain
  * (`rootRunId ?? id`), rooted at the run that started it or at the chat request it was queued
- * with (every queued message, including a routine attached to a job).
+ * with (every queued message, including a routine attached to a job). A routine started with
+ * the Run button uses the run's configured mode, including in the routine's own conversation.
  *
  * A chain whose start can no longer be found fails closed to Supervised.
  *
@@ -33,16 +34,18 @@ export const effectiveBrowserMode = (context: CrewContext, run: Run): BrowserMod
     findEntity<ChatRequest>(context, 'chat_request', chainId) ??
     findEntity<ChatRequest>(context, 'chat_request', root?.requestId);
   const conversation = findEntity<Conversation>(context, 'conversation', run.threadId);
+  const routine = request?.routine;
+  const manualRoutine = root?.manualRoutine === true || routine?.manual === true;
   // A chain whose start is gone (its request was deleted with its conversation) can no longer
   // show it was not a routine or an external message, so it fails closed.
   const orphaned = (!!run.rootRunId && !root && !request) || (!!root?.requestId && !request);
   if (
     orphaned ||
-    run.routineId ||
-    root?.routineId ||
-    request?.routine ||
+    (run.routineId && run.manualRoutine !== true) ||
+    (root?.routineId && root.manualRoutine !== true) ||
+    (routine && routine.manual !== true) ||
     request?.external ||
-    conversation?.kind === 'routine'
+    (conversation?.kind === 'routine' && !manualRoutine)
   )
     return 'supervised';
   const role = run.configuration?.role ?? context.board.get<Role>('role', run.roleId);

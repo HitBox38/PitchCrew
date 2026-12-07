@@ -609,7 +609,7 @@ export class ComputerManager {
       for (let attempt = 0; attempt < 2 && !result; attempt++) {
         try {
           if (attempt) await delay(600, undefined, { signal });
-          result = await this.inspect(runId);
+          result = await this.inspect(runId, { includeImage: false, references: true });
         } catch (cause) {
           signal.throwIfAborted();
           if (this.stopped.has(runId)) throw cause;

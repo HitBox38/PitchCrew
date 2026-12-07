@@ -4,10 +4,79 @@ import { beginAiRun } from '../../orchestrator/src/telemetry/ai.ts';
 import { sanitizeAiObservation } from '@pitchcrew/core/telemetry-ai';
 import { runAcpText } from '../src/acp.ts';
 import { runCli, runCliText } from '../src/process.ts';
+import { runtimeOutput } from '../src/process/runtime-output.ts';
 import { cleanup, contextFor } from './helpers/runtime.ts';
 import { withRuntimeConnection } from '../src/process/runtime-connection.ts';
 
 afterEach(cleanup);
+
+it('warns once at 48 MB and leaves room to return a checkpoint before the hard limit', () => {
+  const warn = vi.fn();
+  const output = runtimeOutput(() => {}, warn);
+  const line = JSON.stringify({ log: 'x'.repeat(1_000_000) }) + '\n';
+  for (let i = 0; i < 47; i++) expect(output.write(line)).toBe(true);
+  expect(warn).not.toHaveBeenCalled();
+  for (let i = 47; i < 63; i++) expect(output.write(line)).toBe(true);
+  expect(warn).toHaveBeenCalledOnce();
+  expect(output.write(line)).toBe(false);
+});
+
+const outputFixture = `
+  const [transport, mode] = process.argv.slice(1);
+  const oversized = mode === 'oversized';
+  const emit = (event) => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...event}) + '\\n');
+  const writeOutput = () => {
+    if (oversized) {
+      process.stdout.write('é'.repeat(2_000_001));
+    } else {
+      const toolOutput = 'x'.repeat(1_000_000);
+      for (let i = 0; i < 5; i++) emit({method: 'fixture/tool_output', result: toolOutput});
+    }
+  };
+  if (transport === 'cli') {
+    if (oversized) emit({reply: 'Fixture reply'});
+    writeOutput();
+    if (!oversized) emit({reply: 'Fixture reply'});
+  } else {
+    require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+      const { id } = JSON.parse(line);
+      if (id === 1) emit({id, result: {protocolVersion: 1}});
+      if (id === 2) emit({id, result: {sessionId: 'fixture-session'}});
+      if (id === 3) {
+        writeOutput();
+        if (!oversized) {
+          emit({method: 'session/update', params: {sessionId: 'fixture-session', update: {
+            sessionUpdate: 'agent_message_chunk', content: {type: 'text', text: 'Fixture reply'}
+          }}});
+          emit({id, result: {stopReason: 'end_turn'}});
+        }
+      }
+    });
+  }
+`;
+
+const runOutputFixture = async (transport: 'cli' | 'acp', mode: 'long' | 'oversized') => {
+  const context = await contextFor('kiro-cli');
+  const args = ['--eval', outputFixture, transport, mode];
+  return transport === 'cli'
+    ? runCliText(process.execPath, args, context, '', (event) =>
+        typeof event.reply === 'string' ? event.reply : null,
+      )
+    : runAcpText(process.execPath, args, context, '');
+};
+
+it.each(['cli', 'acp'] as const)(
+  '%s completes a turn with more than 4 MB of tool output',
+  async (transport) => {
+    await expect(runOutputFixture(transport, 'long')).resolves.toBe('Fixture reply');
+  },
+);
+
+it.each(['cli', 'acp'] as const)('%s rejects one overlong output record', async (transport) => {
+  await expect(runOutputFixture(transport, 'oversized')).rejects.toThrow(
+    'Runtime output exceeded its limit.',
+  );
+});
 
 it.each(['cli', 'acp'] as const)(
   '%s redacts scoped secrets before truncating split stderr and preserves exit metadata',

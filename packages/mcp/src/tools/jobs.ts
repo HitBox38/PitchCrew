@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
-  applicationQuery,
+  boardJobsQuery,
   bulkDeleteJobsInput,
   bulkMoveJobsInput,
   reviewFeedbackInput,
@@ -55,8 +55,8 @@ export const registerJobTools = (server: McpServer, call: AgentCall) => {
     {
       title: 'List board jobs',
       description:
-        'Requires manageWorkflow. Find job IDs across the board with bounded filters and nextOffset pagination. Returns company, title, status, location and URL; use readApplications for full application evidence.',
-      inputSchema: { input: applicationQuery.optional() },
+        'Requires manageWorkflow. Find job IDs across the board. Each response returns one page. For all matching jobs, pass nextOffset as input.offset with the same filters until nextOffset is null. Returns company, title, status, location and URL. Use readApplications for full application evidence.',
+      inputSchema: { input: boardJobsQuery.optional() },
       annotations: readOnly,
     },
     (input) => call('jobs', input),

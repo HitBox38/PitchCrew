@@ -11,6 +11,7 @@ import { partialReply, replyPreview } from './streaming.ts';
 import { runtimeCommand } from './process/executable.ts';
 import { terminalRedactor } from './process/sign-in-terminal-redaction.ts';
 import { redactRuntimeConnectionSecrets } from './process/runtime-connection.ts';
+import { runtimeOutput, runtimeOutputLimitMessage } from './process/runtime-output.ts';
 
 // A single ACP session and prompt; the native runtime owns the agent loop.
 export const runAcpText = async (
@@ -37,12 +38,10 @@ export const runAcpText = async (
       stdio: ['pipe', 'pipe', 'pipe'],
       env: environment,
     });
-    let buffer = '',
-      stderr = '',
+    let stderr = '',
       assistant = '',
       sessionId = '';
-    let bytes = 0,
-      settled = false,
+    let settled = false,
       expectedId = 1;
     let completed: string | undefined;
     let failure: Error | undefined;
@@ -164,27 +163,11 @@ export const runAcpText = async (
         else stop(undefined, assistant);
       }
     };
+    const output = runtimeOutput(receive, context.onOutputNearLimit);
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       if (settled || failure || completed) return;
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > 32_000_000) {
-        stop(new Error('Runtime output exceeded its limit.'));
-        return;
-      }
-      buffer += chunk;
-      let end: number;
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, end);
-        buffer = buffer.slice(end + 1);
-        try {
-          receive(JSON.parse(line) as Record<string, unknown>);
-        } catch {
-          /* Ignore non-JSON startup lines. */
-        }
-      }
-      if (Buffer.byteLength(buffer) > 4_000_000)
-        stop(new Error('Runtime output exceeded its limit.'));
+      if (!output.write(chunk)) stop(new Error(runtimeOutputLimitMessage));
     });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
@@ -207,13 +190,7 @@ export const runAcpText = async (
       if (settled) return;
       stderr = (stderr + redactStderr('', true)).slice(-3000);
       activity.boundary();
-      if (!failure && !completed && buffer.trim()) {
-        try {
-          receive(JSON.parse(buffer) as Record<string, unknown>);
-        } catch {
-          /* No final complete JSON event. */
-        }
-      }
+      if (!failure && !completed) output.finish();
       settled = true;
       clearDeadline();
       context.signal.removeEventListener('abort', abort);
