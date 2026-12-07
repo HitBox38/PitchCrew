@@ -21,7 +21,12 @@ export const reviewFlow = async (context: CrewContext, live: LiveDeepReview) => 
   if (!initial || !['correction', 'recheck'].includes(live.stage)) {
     await prepareRequestedOpinions(context, live);
     const { assessment: before } = await assessStage(context, live, 'review');
-    const documents = await inspectPacketDocuments(context.directory, live.packet!);
+    const documents = await inspectPacketDocuments(
+      context.directory,
+      live.packet!,
+      undefined,
+      assertReviewCurrent(context, live),
+    );
     for (const message of documents.repairable)
       before.findings.push({
         severity: 'advisory',
@@ -64,7 +69,7 @@ export const reviewFlow = async (context: CrewContext, live: LiveDeepReview) => 
     .filter((f) => f.severity === 'blocking')
     .map((f) => `${f.quote}: ${f.reason} ${f.correction}`.slice(0, 2000));
   const feedback = [...new Set([...blockers, ...recheckFeedback])];
-  const documents = await inspectPacketDocuments(context.directory, live.packet!);
+  const documents = await inspectPacketDocuments(context.directory, live.packet!, undefined, card);
   feedback.push(...documents.errors);
   await context.applyResult(
     card.id,

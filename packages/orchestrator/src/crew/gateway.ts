@@ -433,7 +433,13 @@ const dispatchAgentCall = async (
   if (action === 'profile') return { profile: await readProfile(context.directory) };
   if (action === 'history')
     return readCardHistory(context.board, capability.cardId!, toolInput(data));
-  if (action === 'lint') return lintRunPacket(context, data.packet, !!activeRun?.reviewSubagentId);
+  if (action === 'lint')
+    return lintRunPacket(
+      context,
+      data.packet,
+      !!activeRun?.reviewSubagentId,
+      capability.cardId ?? undefined,
+    );
   if (action === 'packet_rules') {
     const state = context.packetRules.current();
     return {

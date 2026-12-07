@@ -44,22 +44,7 @@ export interface BoardContext {
   createCard(input: CardInput, sample?: boolean, actor?: string): Card;
   updateCard(
     id: string,
-    patch: Partial<
-      Pick<
-        Card,
-        | 'packet'
-        | 'feedback'
-        | 'fit'
-        | 'owner'
-        | 'formAssessments'
-        | 'submissionAttempts'
-        | 'applicationContext'
-        | 'packetContextRevision'
-        | 'packetReview'
-        | 'packetChanges'
-        | 'detectorAdvisories'
-      >
-    >,
+    patch: Parameters<typeof import('./cards.ts').updateCard>[2],
     actor: string,
     message: string,
   ): Card;

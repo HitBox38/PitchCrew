@@ -15,6 +15,7 @@ import { useUnsavedChanges } from '@/hooks/useUnsavedChanges.ts';
 import { packetExported } from '@/lib/job-step.ts';
 import { useApplicationBrief } from '@/ApplicationBriefReview/hooks/useApplicationBrief.ts';
 import { useExportChoices } from './useExportChoices.ts';
+import { prepareShortenDraft, styleWriter } from '@/DocumentStyles/shorten.ts';
 
 export const useCardDetails = (props: CardDetailsContentProps) => {
   const { card, data, action } = props;
@@ -94,6 +95,19 @@ export const useCardDetails = (props: CardDetailsContentProps) => {
     openPacket: () => guard.requestLeave(props.onPacket),
     openQueue: () => leaveTo(() => navigate({ to: '/queue' })),
     openWriting: () => leaveTo(() => navigate({ to: '/settings', search: { section: 'writing' } })),
+    documentWriter: styleWriter(card, data.roles),
+    shortenResume: () =>
+      guard.requestLeave(() => {
+        void prepareShortenDraft(card, data, action).then(
+          (thread) => {
+            if (thread) {
+              props.onClose();
+              void navigate({ to: '/chat/$thread', params: { thread } });
+            }
+          },
+          () => {},
+        );
+      }),
     openChat: (thread: string, runId: string) =>
       guard.requestLeave(() => props.onChat(thread, runId)),
   };

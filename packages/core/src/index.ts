@@ -29,6 +29,25 @@ export type {
 } from './default-instructions.ts';
 export { cardInput } from './cards.ts';
 export {
+  acceptsFile,
+  applicationDocumentSource,
+  defaultDocumentStyle,
+  documentStyleId,
+  documentStyleIds,
+  documentStyleLabels,
+  documentStylePreviewInput,
+  documentStyleSettings,
+  paperSize,
+  paperSizes,
+  paperSizeLabels,
+  type DocumentStyleSettings,
+  type DocumentStyleId,
+  type DocumentStylePreview,
+  type PaperSize,
+  type PdfLayout,
+  type PdfStyle,
+} from './document-styles.ts';
+export {
   conversationReadQuery,
   historyReadQuery,
   messagePageQuery,

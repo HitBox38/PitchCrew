@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 export const readFont = async (path: string): Promise<Uint8Array> => {
   const info = await stat(path);
   if (info.size > cachedSize) return readFile(path);
-  const key = `${path}\0${info.size}\0${info.mtimeMs}`;
+  const key = `${path}\0${info.size}\0${info.mtimeMs}\0${info.ctimeMs}`;
   let bytes = cache.get(key);
   if (!bytes) {
     bytes = readFile(path);
@@ -45,17 +45,20 @@ export interface BundledFont {
   bold: boolean;
   subsetName: string;
 }
-const bundled = (file: string, bold: boolean, tag: string): BundledFont => ({
-  path: fileURLToPath(
+const bundledPath = (file: string) =>
+  fileURLToPath(
     new URL(
       `${process.env.PITCHCREW_BUNDLE ? '../packages/packet/fonts' : '../../fonts'}/${file}.ttf`,
       import.meta.url,
     ),
-  ),
+  );
+const bundled = (file: string, bold: boolean, tag: string): BundledFont => ({
+  path: bundledPath(file),
   name: file,
   bold,
   subsetName: `${tag}+${file}`,
 });
+export const serifHeadingFont = bundled('LiberationSerif-Bold', true, 'PCREWG');
 export const bundledFonts: BundledFont[] = [
   bundled('NotoSansHebrew-Regular', false, 'PCREWE'),
   bundled('NotoSansHebrew-Bold', true, 'PCREWF'),

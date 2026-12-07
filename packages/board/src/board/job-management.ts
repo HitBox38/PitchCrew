@@ -22,7 +22,12 @@ const availableCard = (board: Board, cardId: string): Card => {
   return card;
 };
 
-const invalidateApprovals = (board: Board, cardId: string, actor: string, now: string): void => {
+export const invalidateApprovals = (
+  board: Board,
+  cardId: string,
+  actor: string,
+  now: string,
+): void => {
   for (const approval of board.list<Approval>('approval'))
     if (approval.cardId === cardId && approvalLifecycle.is('open', approval.status))
       board.record(

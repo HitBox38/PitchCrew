@@ -9,6 +9,7 @@ import {
   type FontStyle,
   fontStyles,
   readFont,
+  serifHeadingFont,
   subsetNames,
 } from './fonts.ts';
 import type { DocumentKind } from './types.ts';
@@ -110,6 +111,7 @@ const code = (character: string) =>
  */
 export class FontChoice {
   private faces: FallbackFace[] = [];
+  private serif?: FallbackFace;
   private searched = false;
   private usedStyles = new Set<FontStyle>(['regular']);
   private usedFaces: FallbackFace[] = [];
@@ -119,10 +121,14 @@ export class FontChoice {
     private search: FontSearch,
   ) {}
 
-  static open = async (search: FontSearch) => {
+  static open = async (search: FontSearch, useSerif = false) => {
     const main = {} as Record<FontStyle, Font>;
     for (const style of fontStyles) main[style] = fontkit.create(await fontBytes(style));
     const choice = new FontChoice(main, search);
+    if (useSerif) {
+      const bytes = await readFont(serifHeadingFont.path);
+      choice.serif = { ...face(bytes, fontkit.create(bytes), false), ...serifHeadingFont };
+    }
     for (const font of bundledFonts) {
       const bytes = await readFont(font.path);
       choice.faces.push({ ...face(bytes, fontkit.create(bytes), false), ...font });
@@ -134,8 +140,9 @@ export class FontChoice {
     return (typeof key === 'string' ? this.main[key] : key.font).hasGlyphForCodePoint(code);
   };
 
-  private fontFor = (character: string, style: FontStyle, previous?: FontKey) => {
+  private fontFor = (character: string, style: FontStyle, previous?: FontKey, serif?: boolean) => {
     const code = character.codePointAt(0)!;
+    if (serif && this.serif && style === 'bold' && this.covers(this.serif, code)) return this.serif;
     if (character === ' ' || this.covers(style, code)) return style;
     if (previous !== undefined && isMark(character) && this.covers(previous, code)) return previous;
     const first = this.faces.find((item) => item.font.hasGlyphForCodePoint(code));
@@ -153,11 +160,13 @@ export class FontChoice {
   };
 
   /** One font per code point of already cleaned text; bidi controls get the run's style. */
-  fonts = (text: string, style: FontStyle): FontKey[] => {
+  fonts = (text: string, style: FontStyle, serif?: boolean): FontKey[] => {
     const keys: FontKey[] = [];
     let previous: FontKey | undefined;
     for (const character of text) {
-      const key = isBidiControl(character) ? style : this.fontFor(character, style, previous);
+      const key = isBidiControl(character)
+        ? style
+        : this.fontFor(character, style, previous, serif);
       if (!key) throw new Error(`No font for U+${character.codePointAt(0)!.toString(16)}.`);
       keys.push(key);
       previous = key;
@@ -166,8 +175,11 @@ export class FontChoice {
   };
 
   /** Finds a font for every character, searching for fonts only when the bundled ones miss. */
-  cover = async (texts: { text: string; style: FontStyle }[], kind: DocumentKind) => {
-    for (const { text, style } of texts) {
+  cover = async (
+    texts: { text: string; style: FontStyle; serif?: boolean }[],
+    kind: DocumentKind,
+  ) => {
+    for (const { text, style, serif } of texts) {
       // Every run style is embedded, as before fallback fonts, so earlier documents keep their bytes.
       this.usedStyles.add(style);
       let previous: FontKey | undefined;
@@ -175,12 +187,12 @@ export class FontChoice {
         if (isBidiControl(character)) continue;
         const unshaped = unshapedCharacter(character, kind);
         if (unshaped) throw unshaped;
-        let key = this.fontFor(character, style, previous);
+        let key = this.fontFor(character, style, previous, serif);
         if (!key && !this.searched) {
           this.searched = true;
           for (const location of await this.search())
             this.faces.push(...(await openFaces(location)));
-          key = this.fontFor(character, style, previous);
+          key = this.fontFor(character, style, previous, serif);
         }
         if (!key) throw unsupportedCharacter(character, kind);
         if (typeof key !== 'string' && !this.usedFaces.includes(key)) this.usedFaces.push(key);

@@ -47,6 +47,7 @@
     "./import-limits": "./src/import-limits.ts",
     "./packet-rule-options": "./src/packet-rule-options.ts",
     "./packet-documents": "./src/packet-documents.ts",
+    "./document-styles": "./src/document-style-options.ts",
     "./hold-reasons": "./src/hold-reasons.ts"
   },
   "dependencies": {
