@@ -72,7 +72,7 @@ export {
 export { defaultInstructionHistory } from './board/default-instruction-history.ts';
 export { instructionStatus } from './board/default-instructions.ts';
 export { defaultRoles } from './board/default-roles.ts';
-export { changeJobState, deleteJob } from './board/job-management.ts';
+export { changeJobState, deleteJob, invalidateApprovals } from './board/job-management.ts';
 export { updateJobDetails } from './board/job-details.ts';
 export { editJob } from './board/job-edit.ts';
 export { assertJobLinkRefresh, saveReadJobLink } from './board/job-link-refresh.ts';
@@ -148,23 +148,7 @@ export class Board {
   };
   updateCard = (
     id: string,
-    patch: Partial<
-      Pick<
-        Card,
-        | 'packet'
-        | 'feedback'
-        | 'fit'
-        | 'packetFit'
-        | 'owner'
-        | 'formAssessments'
-        | 'submissionAttempts'
-        | 'applicationContext'
-        | 'packetContextRevision'
-        | 'packetReview'
-        | 'packetChanges'
-        | 'detectorAdvisories'
-      >
-    >,
+    patch: Parameters<BoardContext['updateCard']>[1],
     actor: string,
     message: string,
   ): Card => {

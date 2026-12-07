@@ -77,7 +77,11 @@ export const extractDocument = async (
           }
         const normalize = (value: string) => value.normalize('NFKC').replace(/\s/g, '');
         const lastLine = ys.length ? rowText.get(ys.at(-1)!) : '';
-        if (lastLine && headings.some((heading) => normalize(heading) === normalize(lastLine)))
+        if (
+          number < document.numPages &&
+          lastLine &&
+          headings.some((heading) => normalize(heading) === normalize(lastLine))
+        )
           findings.push({
             severity: 'warn',
             check: 'layout',

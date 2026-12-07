@@ -1,6 +1,7 @@
 import { registerDeepReviewRoutes } from './deep-reviews.ts';
 import { registerCardChangeRoutes } from './card-changes.ts';
 import { registerPacketFolderRoutes } from './packet-folder.ts';
+import { registerDocumentStyleRoutes } from './document-styles.ts';
 import { roleIdSchema, states } from '@pitchcrew/core';
 import { maxEditedProfileFilenameLength } from '@pitchcrew/core/profile-filenames';
 import { deleteJob, editJob, setCardStatus, runsWithStatus } from '@pitchcrew/board';
@@ -17,6 +18,7 @@ export const registerBoardRoutes = (app: FastifyInstance, service: CrewService) 
   registerDeepReviewRoutes(app, service);
   registerCardChangeRoutes(app, service);
   registerPacketFolderRoutes(app, service);
+  registerDocumentStyleRoutes(app, service);
   // Job details reads the posting text; captured markup stays with extraction and agent reads.
   app.get<IdRoute>('/api/cards/:id', (req) => {
     const { sourceHtml: _, ...card } = service.board.get<Card>(

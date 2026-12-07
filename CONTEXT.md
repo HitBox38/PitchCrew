@@ -180,6 +180,10 @@ _Avoid_: ATS verdict, factual verification, export approval
 Guidance about the user's preferred tone, phrasing and presentation for application drafts, stated directly or inferred from the user's edits. It is separate from factual evidence about the user's experience.
 _Avoid_: Verified Profile evidence, employer requirement (when referring to the user's preferred style)
 
+**Document style**:
+A selectable visual treatment for a resume or cover letter, expressed through typography, spacing and layout. The same application draft can appear in several document styles.
+_Avoid_: Writing preferences (when referring to the selected layout), application form (when referring to a visual treatment)
+
 **Writing-quality finding**:
 A Reviewer observation about an application draft's clarity, specificity or generic phrasing, reported as a non-blocking suggestion unless an explicit packet rule or an inadequately addressed required answer makes it a blocking review finding. It concerns prose quality, not factual support or any detector's result.
 _Avoid_: AI-detector advisory (when referring to Reviewer's own assessment), factual finding (when the claim is supported)

@@ -48,6 +48,8 @@ export const updateCard = (
       | 'packetReview'
       | 'packetChanges'
       | 'detectorAdvisories'
+      | 'documentStyle'
+      | 'documentStyleOffer'
     >
   >,
   actor: string,

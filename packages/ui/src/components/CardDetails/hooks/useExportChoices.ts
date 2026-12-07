@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { Card } from '@pitchcrew/core';
+import { documentStyleLabels } from '@pitchcrew/core/document-styles';
 import type { Action } from '@/WorkspaceStore/index.ts';
 import { exportFormats, suggestedExportFormat, type ExportFormat } from '../export-format.ts';
 
@@ -33,6 +34,10 @@ export const useExportChoices = (card: Card, action: Action) => {
         setRequesting(false);
       });
   };
-  return { suggestion, format, setFormat, layout, setLayout, requesting, request };
+  const style =
+    card.documentStyle && format !== 'docx' && format !== 'markdown'
+      ? documentStyleLabels[card.documentStyle.style]
+      : undefined;
+  return { suggestion, format, setFormat, layout, setLayout, requesting, request, style };
 };
 export type ExportChoices = ReturnType<typeof useExportChoices>;

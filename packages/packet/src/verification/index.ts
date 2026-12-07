@@ -1,7 +1,12 @@
 import type { ArtifactLayout, DocumentVerification, Packet, PacketArtifact } from '@pitchcrew/core';
 import { IsolatedWorker as Worker } from '@pitchcrew/core/isolated-worker';
 import { createHash } from 'node:crypto';
-import { verifiedArtifact, renderArtifacts, type RenderOptions } from '../artifacts.ts';
+import {
+  artifactPages,
+  verifiedArtifact,
+  renderArtifacts,
+  type RenderOptions,
+} from '../artifacts.ts';
 import { parseMarkdown } from '../documents/markdown.ts';
 import { visibleText } from '../documents/inline.ts';
 export const missingContent = (expected: string, actual: string) => {
@@ -126,7 +131,7 @@ export const prepareVerifiedArtifacts = async (
           sources: [source],
         });
         const actual = { ...artifact, name, source, layout };
-        const verification = await verifyDocument(
+        const checked = await verifyDocument(
           actual,
           expectedDocumentText(packet[source], layout),
           verificationTimeoutMs,
@@ -136,6 +141,10 @@ export const prepareVerifiedArtifacts = async (
                 .map((block) => (block.kind === 'heading' ? visibleText(block.runs) : ''))
             : [],
         );
+        const verification =
+          source === 'resume' && (format === 'pdf' || options.onePageResume)
+            ? await verifyResumePages(actual, checked, options)
+            : checked;
         reports.push(verification);
         if (verification.status === 'verified') artifacts.push({ ...actual, verification });
       } catch (error) {
@@ -154,6 +163,32 @@ export const prepareVerifiedArtifacts = async (
     }
   }
   return { artifacts, reports };
+};
+
+const verifyResumePages = async (
+  artifact: PacketArtifact,
+  report: DocumentVerification,
+  { pdf, onePageResume }: RenderOptions,
+): Promise<DocumentVerification> => {
+  if (!pdf?.style && !onePageResume) return report;
+  const findings = report.findings.filter(
+    (finding) => !finding.message.includes('The target is one page.'),
+  );
+  const pages = (await artifactPages([artifact]))[artifact.digest];
+  if (onePageResume && (pages === undefined || pages > 1))
+    findings.push({
+      severity: 'error',
+      check: 'layout',
+      message:
+        artifact.name === 'resume.docx'
+          ? 'The employer requires a one-page resume. Use a verified one-page PDF or adjust the draft until its Word layout is estimated to fit on one page.'
+          : 'The employer requires a one-page resume. Verify a one-page PDF before export.',
+    });
+  return {
+    ...report,
+    findings,
+    status: findings.some((finding) => finding.severity === 'error') ? 'blocked' : 'verified',
+  };
 };
 
 export const verifyDocument = async (

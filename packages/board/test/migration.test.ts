@@ -11,7 +11,7 @@ import {
   runSkills,
   type MigrationRecord,
 } from '../src/index.ts';
-import { versionedEvents } from './fixtures/historical-events.ts';
+import { inlineVersionedEvents } from './fixtures/historical-events.ts';
 import { fixtureSkills, writeLegacyBoard } from './fixtures/legacy-board.ts';
 import { packet } from './fixtures/packet.ts';
 import { raw, readBoard } from './fixtures/read-board.ts';
@@ -75,7 +75,7 @@ it('migrates an inline board to identical decoded events, records, side tables a
     expect(['run', 'card']).toContain(kind);
     encoded++;
   }
-  expect(encoded).toBeGreaterThan(versionedEvents.length);
+  expect(encoded).toBeGreaterThan(inlineVersionedEvents.length);
   const [{ blobs }] = raw(board, 'SELECT count(*) AS blobs FROM blobs') as { blobs: number }[];
   expect(blobs).toBeGreaterThan(0);
   expect(blobs).toBeLessThan(encoded);
@@ -184,7 +184,7 @@ it('replays migrated events to the same records as the original', async () => {
     });
   };
   const expected = rebuilt(original);
-  expect(expected.length).toBeGreaterThan(versionedEvents.length);
+  expect(expected.length).toBeGreaterThan(inlineVersionedEvents.length);
   expect(rebuilt(filename)).toEqual(expected);
 });
 
@@ -192,7 +192,7 @@ it('reads a card saved at every event version 1–44 after migration', async () 
   const { directory, board: filename } = setup();
   await prepareBoard(directory, { build });
   const board = open(filename);
-  for (const fixture of versionedEvents) {
+  for (const fixture of inlineVersionedEvents) {
     const [event] = board.history(fixture.entityId);
     expect(event).toMatchObject({ version: fixture.version, data: fixture.data });
   }

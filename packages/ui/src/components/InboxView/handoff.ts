@@ -1,4 +1,8 @@
-import type { Approval, Card, PacketArtifact, Snapshot } from '@pitchcrew/core';
+import type { Approval, Card, Snapshot } from '@pitchcrew/core';
+import {
+  acceptsFile,
+  applicationDocumentSource as sourceFor,
+} from '@pitchcrew/core/document-styles';
 import { packetExportFileName } from '@pitchcrew/core/packet-files';
 
 const reviewerOf = (runId: string | undefined, data: Pick<Snapshot, 'runs' | 'roles'>) => {
@@ -47,33 +51,7 @@ export type NeededFile = {
   status: 'covered' | 'format' | 'export' | 'yours';
   files: string[];
 };
-export const sourceFor = (label: string): PacketArtifact['source'] | null =>
-  /cover/iu.test(label)
-    ? 'coverLetter'
-    : /r[eé]sum[eé]|\bcv\b|curriculum/iu.test(label)
-      ? 'resume'
-      : null;
-export const acceptsFile = (
-  accept: string,
-  artifact: Pick<PacketArtifact, 'name' | 'mimeType'>,
-) => {
-  const types = accept
-    .split(',')
-    .map((type) => type.trim().toLowerCase())
-    .filter(Boolean);
-  return (
-    !types.length ||
-    types.some((type) =>
-      type === '*/*'
-        ? true
-        : type.startsWith('.')
-          ? artifact.name.toLowerCase().endsWith(type)
-          : type.endsWith('/*')
-            ? artifact.mimeType.startsWith(type.slice(0, -1))
-            : artifact.mimeType === type,
-    )
-  );
-};
+export { acceptsFile, sourceFor };
 
 /** Uploads the confirmed form asks for, matched to the packet's frozen files by their labels. */
 export const neededFiles = (card: Card | undefined, approval: Approval): NeededFile[] | null => {

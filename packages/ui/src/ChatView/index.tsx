@@ -18,6 +18,7 @@ import { useChatView } from '@/ChatView/hooks/useChatView.ts';
 import type { ChatViewProps } from '@/ChatView/types.ts';
 import { Tabs } from '@pitchcrew/design-system/tabs';
 import { chatPanelPresence, chatWorkspacePresence } from './presence.ts';
+import { ChatDocumentStyles } from './components/ChatDocumentStyles.tsx';
 
 export const ChatView = (props: ChatViewProps) => {
   const controller = useChatView(props);
@@ -50,6 +51,7 @@ export const ChatView = (props: ChatViewProps) => {
             >
               <ConversationHeading {...controller} />
               <RelatedConversations {...controller} />
+              <ChatDocumentStyles controller={controller} />
               <SubmissionVerification {...controller} />
               {pane === 'conversation' ? <ConversationPanel {...controller} /> : null}
               {pane === 'work' ? <CrewWorkPanel {...controller} /> : null}

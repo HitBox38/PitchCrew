@@ -210,7 +210,7 @@ export const documentReviewCycle = async (
 ) => {
   let card = context.board.get<Card>('card', parent.cardId!);
   if (!card.packet) return;
-  let check = await inspectPacketDocuments(context.directory, card.packet);
+  let check = await inspectPacketDocuments(context.directory, card.packet, undefined, card);
   signal.throwIfAborted();
   const alreadyCorrected = runsForCard(context.board, card.id).some(
     (run) => run.documentRepair && (run.rootRunId ?? run.id) === (parent.rootRunId ?? parent.id),
@@ -250,7 +250,7 @@ export const documentReviewCycle = async (
       )
         return;
       card = context.board.get<Card>('card', parent.cardId!);
-      check = await inspectPacketDocuments(context.directory, card.packet!);
+      check = await inspectPacketDocuments(context.directory, card.packet!, undefined, card);
       signal.throwIfAborted();
     } else check.warnings.push('Document correction needs an enabled Writer and Reviewer.');
   }
