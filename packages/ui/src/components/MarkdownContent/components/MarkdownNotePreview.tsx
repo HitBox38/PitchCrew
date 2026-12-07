@@ -20,11 +20,12 @@ export const MarkdownNotePreview = memo(
     label,
     content,
     emptyLabel = 'Empty note',
+    defaultMode = 'rendered',
     copyable = false,
     scrollable = false,
     className,
   }: MarkdownNotePreviewProps) => {
-    const [mode, setMode] = useState<'rendered' | 'source'>('rendered');
+    const [mode, setMode] = useState<'rendered' | 'source'>(defaultMode);
     const isEmpty = content === null || content.length === 0;
     const hiddenNotice = useMemo(
       () => (isEmpty ? null : hiddenMarkdownNotice(content)),

@@ -12,10 +12,13 @@ export const markdownNoteModes = [
   ['source', 'Source'],
 ] as const;
 
+export const isMarkdownPath = (path: string) => /\.(?:md|mdx|markdown)$/i.test(path);
+
 export type MarkdownNotePreviewProps = {
   label: string;
   content: string | null;
   emptyLabel?: string;
+  defaultMode?: 'rendered' | 'source';
   copyable?: boolean;
   scrollable?: boolean;
   className?: string;

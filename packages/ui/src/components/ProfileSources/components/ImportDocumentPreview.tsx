@@ -4,6 +4,7 @@ import type { ProfileImportFile } from '@pitchcrew/core';
 import { InstructionDiff } from '@/components/InstructionUpdate/components/InstructionDiff.tsx';
 import { diffCounts, diffInstructions } from '@/components/InstructionUpdate/helpers.ts';
 import { MarkdownNotePreview } from '@/components/MarkdownContent/components/MarkdownNotePreview.tsx';
+import { isMarkdownPath } from '@/components/MarkdownContent/helpers.ts';
 import { Button } from '@pitchcrew/design-system/button';
 
 export const ImportDocumentPreview = ({ file }: { file: ProfileImportFile }) => {
@@ -38,6 +39,7 @@ export const ImportDocumentPreview = ({ file }: { file: ProfileImportFile }) => 
         <MarkdownNotePreview
           label={file.path}
           content={file.content}
+          defaultMode={isMarkdownPath(file.path) ? 'rendered' : 'source'}
           copyable
           scrollable
           className="my-3"

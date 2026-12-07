@@ -1,12 +1,12 @@
 import { AccordionSection } from '@pitchcrew/design-system/accordion';
 import { MarkdownNotePreview } from '@/components/MarkdownContent/components/MarkdownNotePreview.tsx';
+import { isMarkdownPath } from '@/components/MarkdownContent/helpers.ts';
 import { SourceBlock } from '@/components/SourceBlock/index.tsx';
 import type { ProfileMaintenanceProposal } from '@pitchcrew/core';
 import { Checkbox } from '@pitchcrew/design-system/checkbox';
 
 const proposalStatus: Record<string, string> = { new: 'Added', changed: 'Changed' };
 const proposalTone: Record<string, string> = { new: 'moss', changed: 'primary', conflict: 'ochre' };
-const isMarkdownPath = (path: string) => /\.(?:md|mdx|markdown)$/i.test(path);
 
 export const ProposalDocuments = ({
   proposal,
@@ -53,10 +53,17 @@ export const ProposalDocuments = ({
               label="Current note"
               content={file.before}
               emptyLabel={file.before === null ? 'New note' : 'Empty note'}
+              defaultMode={isMarkdownPath(file.path) ? 'rendered' : 'source'}
               copyable
               scrollable
             />
-            <MarkdownNotePreview label="Proposed note" content={file.content} copyable scrollable />
+            <MarkdownNotePreview
+              label="Proposed note"
+              content={file.content}
+              defaultMode={isMarkdownPath(file.path) ? 'rendered' : 'source'}
+              copyable
+              scrollable
+            />
           </div>
         </AccordionSection>
       ))}
