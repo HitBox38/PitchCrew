@@ -1,6 +1,7 @@
 import { conversation } from '../conversations.ts';
 import { requireRole } from '../role-lookup.ts';
 import { baseRoutines, type Card, type Role, type RoleId, type Routine } from '@pitchcrew/core';
+import { effectiveRoutineContent } from '@pitchcrew/core/base-routines';
 import { randomUUID } from 'node:crypto';
 import type { CrewContext } from '../types.ts';
 import { nextOccurrence, parseRoutine } from './schedule.ts';
@@ -69,7 +70,13 @@ export const seedStarterRoutines = (context: CrewContext, now = new Date()): voi
 };
 
 export const routines = (context: CrewContext): Routine[] => {
-  return context.board.list<Routine>('routine').filter((routine) => !routine.deletedAt);
+  return context.board
+    .list<Routine>('routine')
+    .filter((routine) => !routine.deletedAt)
+    .map((routine) => ({
+      ...routine,
+      content: effectiveRoutineContent(routine.id, routine.roleId, routine.content),
+    }));
 };
 
 export const saveRoutine = (

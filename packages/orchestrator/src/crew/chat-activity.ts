@@ -148,7 +148,10 @@ export const recordChatActivity = (
   if (
     run.routineId === jobPostingCheckRoutine.id &&
     id.startsWith('progress-') &&
-    entry.text?.startsWith(jobPostingCheckProgress)
+    entry.text
+      ?.replace(/^[^\p{L}\p{N}]+/u, '')
+      .toLowerCase()
+      .startsWith(jobPostingCheckProgress.toLowerCase())
   )
     state.postingCheckProgress = entry.text;
   // A row an earlier step started, continued now (an approved browser action carried out after

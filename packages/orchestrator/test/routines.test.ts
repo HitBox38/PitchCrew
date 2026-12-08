@@ -771,13 +771,21 @@ it.each(['manual', 'scheduled'])(
     const { id, content } = jobPostingCheckRoutine;
     const initial = stored(daemon, id);
     const enabled = trigger === 'scheduled';
+    const savedContent = enabled
+      ? originalJobPostingCheckContent
+      : originalJobPostingCheckContent.replaceAll('. ', '.\n\n');
     service.board.record(
       'routine',
-      { ...initial, enabled, content: originalJobPostingCheckContent },
+      { ...initial, enabled, content: savedContent },
       'system',
       'Seeded routine from a prior version',
     );
-    const progress = `${jobPostingCheckProgress} — checked 2 of 4 links. Still open: 1. Closed: 0. Could not verify: 3 (2 unchecked).`;
+    const { result: snapshot } = await request<Snapshot>('/snapshot');
+    expect(snapshot.routines.find((routine) => routine.id === id)).toMatchObject({
+      content,
+      enabled,
+    });
+    const progress = `📋 **${jobPostingCheckProgress}** — checked 2 of 4 links. Still open: 1. Closed: 0. Could not verify: 3 (2 unchecked).`;
     const timeout = new RuntimeTimeoutError();
     const chat = vi.spyOn(adapters.demo, 'chat').mockImplementation(async (chat) => {
       const token = chat.mcp.env.PITCHCREW_RUN_TOKEN;
@@ -785,6 +793,7 @@ it.each(['manual', 'scheduled'])(
         content: `${jobPostingCheckProgress} — checked 0 of 4 links.`,
       });
       await service.agentCall(token, 'report_progress', { content: progress });
+      await service.agentCall(token, 'report_progress', { content: 'Checking a careers page.' });
       for (let i = 0; i < activityLimits.entries; i++)
         chat.onActivity?.({
           id: `fixture-step-${i}`,
@@ -805,8 +814,8 @@ it.each(['manual', 'scheduled'])(
     const [sent] = chat.mock.calls[0]!;
     expect(sent.request).toContain(content);
     expect(sent.request).toContain(new Date(sent.deadline!.expiresAt - 5 * 60_000).toISOString());
-    expect(sent.request).not.toContain(originalJobPostingCheckContent);
-    expect(stored(daemon, id)).toMatchObject({ content: originalJobPostingCheckContent, enabled });
+    expect(sent.request).not.toContain(savedContent);
+    expect(stored(daemon, id)).toMatchObject({ content: savedContent, enabled });
     expect(service.board.list<ChatMessage>('message')).toContainEqual(
       expect.objectContaining({
         runId,
@@ -815,6 +824,34 @@ it.each(['manual', 'scheduled'])(
     );
   },
 );
+
+it('keeps Scout cancellation text unchanged after a recorded tally', async () => {
+  const { daemon, request } = await setup();
+  const { service } = daemon;
+  const readyToCancel = vi.fn();
+  vi.spyOn(adapters.demo, 'chat').mockImplementation(async (chat) => {
+    await service.agentCall(chat.mcp.env.PITCHCREW_RUN_TOKEN, 'report_progress', {
+      content: `${jobPostingCheckProgress} — checked 1 of 2 links.`,
+    });
+    return new Promise((_, reject) => {
+      chat.signal.addEventListener('abort', () => reject(new Error('Run cancelled.')), {
+        once: true,
+      });
+      readyToCancel();
+    });
+  });
+
+  const { runId } = await service.runRoutine(jobPostingCheckRoutine.id);
+  await vi.waitFor(() => expect(readyToCancel).toHaveBeenCalledOnce());
+  await request(`/runs/${runId}/cancel`, 'POST');
+  await waitForSnapshot(request, (snapshot) =>
+    snapshot.runs.some((run) => run.id === runId && run.status === 'cancelled'),
+  );
+  const message = service.board
+    .list<ChatMessage>('message')
+    .find((entry) => entry.runId === runId && entry.content.startsWith('Run cancelled.'));
+  expect(message?.content).toBe('Run cancelled.');
+});
 
 it('skips seeding a starter routine when its target role is retired', async () => {
   const { daemon } = await setup();

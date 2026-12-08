@@ -42,3 +42,10 @@ export const jobPostingCheckRoutine: BaseRoutine = {
 };
 
 export const baseRoutines: readonly BaseRoutine[] = [jobPostingCheckRoutine];
+
+export const effectiveRoutineContent = (id: string | undefined, roleId: RoleId, content: string) =>
+  id === jobPostingCheckRoutine.id &&
+  roleId === jobPostingCheckRoutine.roleId &&
+  content.trim().replace(/\s+/g, ' ') === originalJobPostingCheckContent
+    ? jobPostingCheckRoutine.content
+    : content;

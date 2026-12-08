@@ -53,10 +53,7 @@ import type { CrewContext } from './types.ts';
 import { delegationContext, taskReplyTarget } from './delegation-rounds.ts';
 import { startTaskRun } from './task-start.ts';
 import { runRoutineChat } from './routines/compaction.ts';
-import {
-  jobPostingCheckRoutine,
-  originalJobPostingCheckContent,
-} from '@pitchcrew/core/base-routines';
+import { effectiveRoutineContent, jobPostingCheckRoutine } from '@pitchcrew/core/base-routines';
 
 export const chatState = (context: CrewContext): ChatStreamState => {
   return {
@@ -221,11 +218,11 @@ const startChatRunPrepared = async (
   const selectedSkills = chatRequest
     ? selectedChatSkills(context, chatRequest.references, roleId)
     : [];
+  const request = effectiveRoutineContent(routine?.routineId, roleId, content);
   const builtInPostingCheck =
     routine?.routineId === jobPostingCheckRoutine.id &&
     roleId === jobPostingCheckRoutine.roleId &&
-    (content === originalJobPostingCheckContent || content === jobPostingCheckRoutine.content);
-  const request = builtInPostingCheck ? jobPostingCheckRoutine.content : content;
+    request === jobPostingCheckRoutine.content;
   const summarizing = chatRequest?.summarize === true;
   // Summary-only turns retain standing instructions but cannot advertise an unavailable reader.
   const instructionSkills = summarizing ? skillDelivery(skills, selectedSkills).included : skills;
@@ -534,9 +531,10 @@ const startChatRunPrepared = async (
         roleId,
         message,
       );
-      const postingProgress = builtInPostingCheck
-        ? context.runActivities.get(run.id)?.postingCheckProgress
-        : undefined;
+      const postingProgress =
+        builtInPostingCheck && !controller.signal.aborted
+          ? context.runActivities.get(run.id)?.postingCheckProgress
+          : undefined;
       context.addMessage(
         threadId,
         'system',
