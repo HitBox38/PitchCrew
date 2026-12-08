@@ -53,6 +53,7 @@ import type { CrewContext } from './types.ts';
 import { delegationContext, taskReplyTarget } from './delegation-rounds.ts';
 import { startTaskRun } from './task-start.ts';
 import { runRoutineChat } from './routines/compaction.ts';
+import { effectiveRoutineContent, jobPostingCheckRoutine } from '@pitchcrew/core/base-routines';
 
 export const chatState = (context: CrewContext): ChatStreamState => {
   return {
@@ -217,6 +218,11 @@ const startChatRunPrepared = async (
   const selectedSkills = chatRequest
     ? selectedChatSkills(context, chatRequest.references, roleId)
     : [];
+  const request = effectiveRoutineContent(routine?.routineId, roleId, content);
+  const builtInPostingCheck =
+    routine?.routineId === jobPostingCheckRoutine.id &&
+    roleId === jobPostingCheckRoutine.roleId &&
+    request === jobPostingCheckRoutine.content;
   const summarizing = chatRequest?.summarize === true;
   // Summary-only turns retain standing instructions but cannot advertise an unavailable reader.
   const instructionSkills = summarizing ? skillDelivery(skills, selectedSkills).included : skills;
@@ -261,9 +267,9 @@ const startChatRunPrepared = async (
       roleId,
       routine
         ? routine.manual
-          ? `Routine run:\n${content}`
-          : `Scheduled action (${routine.scheduledFor}):\n${content}`
-        : content,
+          ? `Routine run:\n${request}`
+          : `Scheduled action (${routine.scheduledFor}):\n${request}`
+        : request,
       cardId,
       run.id,
       undefined,
@@ -357,7 +363,7 @@ const startChatRunPrepared = async (
           )
           .slice(-1),
       ),
-      request: content,
+      request,
       delegation: delegationContext(context, task),
       conversation: conversation
         ? {
@@ -525,7 +531,18 @@ const startChatRunPrepared = async (
         roleId,
         message,
       );
-      context.addMessage(threadId, 'system', roleId, message, cardId, run.id);
+      const postingProgress =
+        builtInPostingCheck && !controller.signal.aborted
+          ? context.runActivities.get(run.id)?.postingCheckProgress
+          : undefined;
+      context.addMessage(
+        threadId,
+        'system',
+        roleId,
+        postingProgress ? `${message}\n\nLast saved partial report\n\n${postingProgress}` : message,
+        cardId,
+        run.id,
+      );
     })
     .finally(async () => {
       finishChatActivity(context, run.id);

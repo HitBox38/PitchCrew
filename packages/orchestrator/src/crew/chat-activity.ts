@@ -12,6 +12,7 @@ import {
   type RuntimeToolFailure,
   type ToolFailureObservation,
 } from '@pitchcrew/core';
+import { jobPostingCheckProgress, jobPostingCheckRoutine } from '@pitchcrew/core/base-routines';
 import type { CrewContext } from './types.ts';
 import {
   checkpointActivity,
@@ -143,6 +144,16 @@ export const recordChatActivity = (
     startedAt: existing?.startedAt ?? observedStart ?? now,
     finishedAt: update.status === 'running' ? null : (existing?.finishedAt ?? now),
   };
+  // Keep the latest tally available for the failure reply even if later activity fills the timeline.
+  if (
+    run.routineId === jobPostingCheckRoutine.id &&
+    id.startsWith('progress-') &&
+    entry.text
+      ?.replace(/^[^\p{L}\p{N}]+/u, '')
+      .toLowerCase()
+      .startsWith(jobPostingCheckProgress.toLowerCase())
+  )
+    state.postingCheckProgress = entry.text;
   // A row an earlier step started, continued now (an approved browser action carried out after
   // other calls), moves to the latest position: "latest step" readers follow position.
   state.entries =
