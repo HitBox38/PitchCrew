@@ -28,10 +28,8 @@ export const checkFloatingLayout = async (floating: BrowserWindow, group: Native
   assert.ok(outer.x >= area.x && outer.y >= area.y);
   assert.ok(outer.x + outer.width <= area.x + area.width);
   assert.ok(outer.y + outer.height <= area.y + area.height);
-  if (original.height > original.width)
-    assert.ok(outer.height > outer.width, 'Tall pages need a tall initial window');
-  // A short display can legitimately fit a tall page below 50%. Require the
-  // available fit instead, so a fixed landscape window still fails on a big screen.
+  // On short displays, the toolbar's minimum width can exceed the available window height.
+  // Require the initial frame to use the available space for the page.
   const availableScale = Math.min(
     1,
     (Math.floor(area.width * 0.92) - (outer.width - content.width)) / original.width,
