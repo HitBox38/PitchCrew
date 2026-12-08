@@ -38,6 +38,7 @@ import { readProfile } from '@pitchcrew/packet';
 import { z } from 'zod';
 import { pipelineAction } from './gateway/pipeline.ts';
 import { computerAction } from './gateway/computer.ts';
+import { checkJobPostings } from './gateway/check-job-postings.ts';
 import { connectorAccess, connectorAction } from './gateway/connectors.ts';
 import { delegateRound, notifyUser, queueMessage, readMessages } from './gateway/messages.ts';
 import { runIsDelegate } from './delegation-rounds.ts';
@@ -343,6 +344,8 @@ const dispatchAgentCall = async (
       assessForms: permissions.assessForms === true,
       recordSubmissions: permissions.recordSubmissions === true,
     };
+  if (action === 'check_job_postings')
+    return checkJobPostings(context, capability, token, data.input);
   if (
     [
       'computer_inspect',

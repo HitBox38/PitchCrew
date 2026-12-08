@@ -12,6 +12,9 @@ import {
   refineJobSource,
   maxJobSources,
   maxNewLeadsPerScan,
+  maxJobLinkLength,
+  publicText,
+  recognizeJobLink,
   type JobLinkImportResult,
   type BrowserSnapshot,
   type JobLookupResult,
@@ -30,6 +33,8 @@ import { matchesFilters } from './filters.ts';
 import { lookupPublicJobLink } from './lookup-public.ts';
 import { importJobLink } from './import-link.ts';
 import { readPublicJobPage, type ReadJobPage } from './public-page.ts';
+import { recognizePublicJobLink } from '@pitchcrew/core/public-job-links';
+import { htmlToText } from './html.ts';
 import {
   parsePostings,
   providerStatusMessages,
@@ -221,6 +226,73 @@ export class JobSourceManager {
       readPage: (url, signal) => this.readPage(url, signal),
       signal: AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]),
     });
+  };
+  /** Read saved posting evidence without using an agent's browser or saved provider credentials. */
+  checkPosting = async (value: string, signal: AbortSignal) => {
+    const couldNotVerify = (reason: string) => ({ status: 'could_not_verify', reason }) as const;
+    const evidence = (value: string) => {
+      const text = publicText(value).slice(0, 2400);
+      if (text) return { status: 'evidence', text } as const;
+    };
+    if (!value) return couldNotVerify('No saved posting URL.');
+    const url = URL.parse(value);
+    if (
+      !url ||
+      !['https:', 'http:'].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.port ||
+      value.length > maxJobLinkLength
+    )
+      return couldNotVerify('The saved URL is not a public job link.');
+    const recognized = recognizeJobLink(value);
+    if (recognized.recognized && recognized.link.token)
+      return couldNotVerify('The posting link requires a token.');
+    const deadline = AbortSignal.timeout(15_000);
+    const request = AbortSignal.any([signal, this.lifetime.signal, deadline]);
+    const officialEvidence = async (target: string) => {
+      const link = recognizeJobLink(target);
+      if (
+        (link.recognized && link.link.token) ||
+        (!link.recognized && recognizePublicJobLink(target)?.kind !== 'smartrecruiters')
+      )
+        return;
+      const official = await lookupPublicJobLink(
+        { url: target },
+        {
+          fetch: (url, init) => this.fetch(url, init),
+          limiter: this.limiter,
+          board: this.board,
+          sources: async () => [],
+          readPage: (url, signal) => this.readPage(url, signal),
+          signal: AbortSignal.any([request, AbortSignal.timeout(5_000)]),
+        },
+      );
+      if (official.status === 'found') {
+        const { title, company, description } = official.prefill;
+        return evidence(`${title} at ${company}\n${description}`);
+      }
+    };
+    try {
+      const official = await officialEvidence(value);
+      if (official) return official;
+      const page = await this.readPage(value, request);
+      return (
+        evidence(htmlToText(page.html)) ??
+        (page.url !== value ? await officialEvidence(page.url) : undefined) ??
+        couldNotVerify('The public page did not contain readable text.')
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      if (deadline.aborted || (error instanceof Error && error.name === 'TimeoutError'))
+        return couldNotVerify('The posting check timed out.');
+      const message = error instanceof Error ? error.message : '';
+      return couldNotVerify(
+        /^The job page returned HTTP \d{3}\.$/.test(message)
+          ? message
+          : 'Could not read the public posting.',
+      );
+    }
   };
   /** Add or refresh one linked job without changing saved sources or applying scan filters. */
   importLink = (options: {

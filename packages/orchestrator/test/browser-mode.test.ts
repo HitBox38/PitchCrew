@@ -1,4 +1,5 @@
 import { adapters } from '@pitchcrew/adapters';
+import { chatPromptFor } from '../../adapters/src/process/prompts.ts';
 import {
   defaultCapabilities,
   type BrowserMode,
@@ -109,6 +110,53 @@ const routine = {
   endsAt: null,
   enabled: true,
 };
+
+it('checks saved posting links during a scheduled run without waiting for browser approvals', async () => {
+  const { service, driver, turns, runOf } = await fixture('full');
+  const card = (path: string) =>
+    service.createCard({
+      company: 'Fictional Company',
+      title: path || 'Missing link',
+      url: path ? `https://example.test/${path}` : '',
+    });
+  const [blocked, open, missing, slow] = ['blocked', 'open', '', 'slow'].map(card);
+  const readPage = vi.fn(async (url: string) => {
+    if (url === blocked!.url) throw new Error('The job page returned HTTP 404.');
+    if (url === slow!.url) throw new DOMException('Fixture timeout', 'TimeoutError');
+    return { url, html: '<main><h1>Fictional Engineer</h1><p>Apply for this job</p></main>' };
+  });
+  service.jobSources.readPage = readPage;
+  service.saveRoutine({ ...routine, roleId: 'scout', cardId: null });
+  await service.tickRoutines(new Date(routine.startAt));
+  await expect.poll(() => turns.length).toBe(1);
+  const turn = turns[0]!;
+  const { id: runId } = runOf(turn);
+  const result = await service.agentCall(turn.token, 'check_job_postings', {
+    input: { cardIds: [blocked!.id, slow!.id, open!.id, missing!.id] },
+  });
+  expect(result).toEqual({
+    results: [
+      {
+        cardId: blocked!.id,
+        status: 'could_not_verify',
+        reason: 'The job page returned HTTP 404.',
+      },
+      { cardId: slow!.id, status: 'could_not_verify', reason: 'The posting check timed out.' },
+      {
+        cardId: open!.id,
+        status: 'evidence',
+        text: expect.stringContaining('Apply for this job'),
+      },
+      { cardId: missing!.id, status: 'could_not_verify', reason: 'No saved posting URL.' },
+    ],
+  });
+  expect(chatPromptFor(turn.context)).toContain('pitchcrew_check_job_postings');
+  expect(readPage).toHaveBeenCalledTimes(3);
+  expect(driver.snapshot).not.toHaveBeenCalled();
+  expect(service.board.list('computer_approval')).toEqual([]);
+  turn.complete();
+  await expect.poll(() => service.board.get<Run>('run', runId).status).toBe('completed');
+});
 
 it.each([
   ['started directly', false],

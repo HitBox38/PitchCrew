@@ -6,6 +6,9 @@ import { isJobLinkBoard, isJobLinkId, maxJobLinkLength } from './job-link-recogn
 export * from './job-link-recognition.ts';
 
 export const jobLookupInput = z.object({ url: z.string().max(maxJobLinkLength) }).strict();
+export const checkJobPostingsInput = z
+  .object({ cardIds: z.array(z.uuid()).min(1).max(8) })
+  .strict();
 /** Only agent-extracted descriptions: never rewrite saved records or user-authored text. */
 export const extractedJobDescription = z
   .string()

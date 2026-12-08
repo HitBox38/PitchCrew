@@ -255,6 +255,12 @@ export const crewToolLabels: Readonly<Record<string, CrewToolLabels>> = Object.f
     'Scanned saved job boards',
     "Couldn't scan saved job boards",
   ),
+  check_job_postings: crew(
+    'fetch',
+    'Checking saved job postings',
+    'Checked saved job postings',
+    "Couldn't check saved job postings",
+  ),
   import_job_link: crew(
     'fetch',
     'Reading job link and saving job details',
