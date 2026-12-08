@@ -2,16 +2,16 @@ import { ConversationIdentity } from './ConversationIdentity.tsx';
 import { BrowserButton } from '@/AgentBrowser/components/BrowserButton.tsx';
 import type { ConversationHeadingProps } from '@/ChatView/types.ts';
 import { Button } from '@pitchcrew/design-system/button';
-import { runtimeLabel } from '@/lib/labels.ts';
 import { ConversationActions } from './ConversationActions.tsx';
 import { ConversationViewSwitch } from './ConversationViewSwitch.tsx';
-import { Square, Cpu } from 'lucide-react';
-import { ChatStageTrack } from '@/ClayInterface/components/ChatStageTrack.tsx';
+import { Square } from 'lucide-react';
+import { JobStagePopover } from '@/ClayInterface/components/JobStagePopover.tsx';
 import { ClayJobLinks } from './ClayJobLinks.tsx';
 import { useSidebar } from '@pitchcrew/design-system/sidebar';
 import { WorkspaceMobileTitle } from '@/App/components/WorkspaceHeaderSlots.tsx';
+
 export const ConversationHeading = (props: ConversationHeadingProps) => {
-  const { role, running, participants, setDialog, thread, working, action } = props;
+  const { role, running, participants, thread, working, action, onOpenCard } = props;
   const { isMobile } = useSidebar();
   const mobileTitle = props.attached
     ? `${props.attached.company} · ${props.attached.title}`
@@ -22,11 +22,14 @@ export const ConversationHeading = (props: ConversationHeadingProps) => {
         <ConversationActions {...props} title={mobileTitle} />
       </WorkspaceMobileTitle>
       <header className="chat-heading">
-        {isMobile && props.attached ? (
-          <h1 className="sr-only">{mobileTitle}</h1>
-        ) : (
-          <ConversationIdentity {...props} />
-        )}
+        <div className="chat-heading-lead">
+          {isMobile && props.attached ? (
+            <h1 className="sr-only">{mobileTitle}</h1>
+          ) : (
+            <ConversationIdentity {...props} />
+          )}
+          <JobStagePopover thread={thread} onOpenCard={onOpenCard} />
+        </div>
         {isMobile ? (
           <div className="chat-mobile-view">
             <ConversationViewSwitch attention={props.attention} />
@@ -34,21 +37,9 @@ export const ConversationHeading = (props: ConversationHeadingProps) => {
         ) : (
           <ConversationViewSwitch attention={props.attention} />
         )}
-        <ChatStageTrack thread={thread} />
         <div className="chat-heading-actions">
           <ClayJobLinks {...props} />
           <BrowserButton browserPanel={props.browserPanel} />
-          {!props.readOnly ? (
-            <Button
-              variant="outline"
-              className="chat-runtime"
-              aria-label={`Conversation runtime: ${runtimeLabel(role.runtime)}`}
-              onClick={() => setDialog('runtime')}
-            >
-              <Cpu size={13} />
-              <span>{runtimeLabel(role.runtime)}</span>
-            </Button>
-          ) : null}
           {props.readOnly && running.length ? (
             <Button
               variant="outline"

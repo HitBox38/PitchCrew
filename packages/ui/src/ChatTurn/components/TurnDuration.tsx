@@ -37,7 +37,10 @@ export const TurnDuration = ({
   const excluded = pauses ? `Excludes ${pauses}.` : undefined;
   if (active && duration === '0s') return null;
   return (
-    <span className="shrink-0 text-detail text-muted-foreground tabular-nums" title={excluded}>
+    <span
+      className="shrink-0 text-detail text-muted-foreground tabular-nums [.chat-panel_&]:text-[length:var(--chat-meta-size,0.8125rem)]"
+      title={excluded}
+    >
       {duration === '0s' ? '<1s' : duration}
       {excluded ? <span className="sr-only"> of agent work. {excluded}</span> : null}
     </span>

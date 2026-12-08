@@ -14,8 +14,10 @@ import { questionPreview } from '@/lib/question-preview.ts';
 import { activeQuestion } from './helpers.ts';
 import { useQuestionReveal } from './hooks/useQuestionReveal.ts';
 import { QuestionResponseRecoveries } from './components/QuestionResponseRecoveries.tsx';
+import { useWriteMessage } from './QuestionDockProvider.tsx';
 export const PendingQuestions = (props: PendingQuestionsProps) => {
   const active = activeQuestion(props.questions, props.activeQuestionId);
+  const writeMessage = useWriteMessage();
   useQuestionReveal(active || undefined);
   return (
     <>
@@ -59,6 +61,7 @@ export const PendingQuestions = (props: PendingQuestionsProps) => {
                       action={props.action}
                       working={props.working}
                       active={open}
+                      onWriteMessage={open ? writeMessage : undefined}
                     />
                   </CollapsibleContent>
                 </Collapsible>

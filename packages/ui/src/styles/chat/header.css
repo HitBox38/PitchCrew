@@ -9,8 +9,7 @@
   container: chat-desk / inline-size;
   gap: 0;
 }
-/* The chat's title row, on the paper like every page title row: who/what, the
- * Conversation | Crew work segment, then the job, packet and browser toggles on the right. */
+/* Single-row 48px sticky header: title + interactive roster + job stage popover | view tabs | actions. */
 .chat-heading {
   position: sticky;
   top: 0;
@@ -19,93 +18,251 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 8px 16px;
-  min-height: 56px;
-  padding: 8px 4px 10px 8px;
+  gap: 10px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 4px 0 8px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
-@container chat-desk (width < 64rem) {
-  .clay-job-title-meta {
-    display: none;
-  }
-  .clay-job-title h1 {
-    display: flex;
-    flex-direction: column;
-    line-height: 20px;
-  }
-  .clay-job-title h1 > :is(strong, span) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .clay-job-title h1 > strong {
-    font-size: var(--text-detail);
-    line-height: 18px;
-  }
-  .clay-job-title h1 > span {
-    color: var(--ink);
-    font-size: var(--text-label);
-  }
-}
-.chat-heading-identity {
+.chat-heading-lead {
   display: flex;
   grid-column: 1;
   align-items: center;
   min-width: 0;
-  gap: 12px;
+  gap: 8px;
 }
-.chat-heading-identity > .clay-participants {
-  order: 1;
+.chat-heading-identity {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
 }
-.chat-heading-identity > .role-avatar {
-  flex-shrink: 0;
+.chat-heading-identity[data-job] {
+  flex: 1 1 auto;
 }
 .chat-heading-copy {
   min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
+}
+.chat-heading-identity[data-job] .chat-heading-copy {
+  flex: 1 1 16rem;
+  min-width: min(16rem, 100%);
 }
 .chat-heading h1 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   margin: 0;
-  font: 600 1.25rem/1.3 var(--font-sans);
+  color: var(--ink);
+  font: 600 1rem / 1.3 var(--font-sans);
   letter-spacing: -0.01em;
 }
-.chat-heading p {
+.clay-job-title {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+.clay-job-title h1 {
+  min-width: 0;
+  font-weight: 400;
+}
+.clay-job-title h1 strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.clay-job-title h1 span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.chat-readonly-tag {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  white-space: nowrap;
+}
+.chat-lead-action {
+  flex: none;
+  height: 28px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+}
+
+/* Interactive participant roster pills: flat at rest, clay lift on hover, press compression. */
+.clay-participants {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.clay-participant {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: 1;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.clay-participant[data-lead] {
+  border-color: var(--border-strong);
+}
+.clay-participant > .role-avatar.small {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  box-shadow: none;
+}
+.clay-participant > .role-avatar.small svg {
+  width: 11px;
+  height: 11px;
+}
+.clay-participant-lead {
+  flex: none;
+  color: var(--muted);
+}
+.clay-participant > .clay-bead,
+.clay-participant > .clay-job-spinner {
+  flex: none;
+}
+.clay-participant > .clay-job-spinner {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  border-width: 1.75px;
+}
+button.clay-participant,
+button.clay-participant-more {
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    box-shadow 160ms var(--ease),
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 140ms var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  button.clay-participant:hover,
+  button.clay-participant-more:hover {
+    border-color: var(--border-strong);
+    background: var(--clay-fill);
+    box-shadow: var(--clay);
+    color: var(--ink);
+  }
+}
+button.clay-participant:active,
+button.clay-participant-more:active {
+  background: var(--sunken-fill);
+  box-shadow: var(--clay-sunken);
+  transform: scale(0.97);
+}
+button.clay-participant:focus-visible,
+button.clay-participant-more:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.clay-participant-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact inline job stage pill and origin-aware stage popover. */
+.chat-stage-pill {
+  flex: none;
+  height: 28px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0 8px;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: 1;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 150ms ease,
+    box-shadow 160ms var(--ease),
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 140ms var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-stage-pill:hover {
+    border-color: var(--border-strong);
+    background: var(--clay-fill);
+    box-shadow: var(--clay);
+    color: var(--ink);
+  }
+}
+.chat-stage-pill:active {
+  transform: scale(0.97);
+}
+.chat-stage-pill-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-top: 3px;
+}
+.chat-stage-fit {
+  flex: none;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--border);
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
 }
-.chat-heading > .chat-heading-actions {
-  grid-column: 3;
-  grid-row: 1;
+.chat-stage-popover {
+  display: grid;
+  gap: 12px;
+  width: min(460px, calc(100vw - 24px));
+  padding: 14px 16px;
+  transform-origin: var(--transform-origin);
+}
+.chat-stage-popover-header {
+  display: grid;
+  gap: 2px;
+}
+.chat-stage-popover-meta {
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  font-variant-numeric: tabular-nums;
+}
+.chat-stage-popover-actions {
   display: flex;
-  align-items: center;
   justify-content: flex-end;
-  min-width: 0;
-  gap: 6px;
-  margin-left: auto;
+  padding-top: 2px;
 }
-.chat-heading-actions .chat-runtime {
-  background: var(--clay-fill);
-  box-shadow: var(--clay);
-  border: 1px solid var(--border);
-}
+
+/* Conversation | Crew work recessed switch and right actions. */
 .chat-view-switch {
   grid-column: 2;
   grid-row: 1;
   flex: 0 0 auto;
   width: fit-content;
-  height: 38px;
+  height: 32px;
   padding: 3px;
   gap: 2px;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--sunken-fill);
   box-shadow: var(--clay-sunken);
 }
@@ -114,33 +271,97 @@
 }
 .chat-view-switch [data-slot='tabs-trigger'] {
   flex: 0 0 auto;
-  height: 32px;
+  height: 26px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
-  font-size: 14px;
-  line-height: 20px;
+  border-radius: 6px;
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: 1;
   color: var(--muted);
 }
 .chat-view-switch [data-slot='tabs-trigger'][data-active] {
   color: var(--ink);
   font-weight: 600;
 }
-.chat-view-switch [data-slot='tabs-trigger']:hover:not([data-active]) {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .chat-view-switch [data-slot='tabs-trigger']:hover:not([data-active]) {
+    color: var(--ink);
+  }
 }
-.chat-heading > .clay-chat-stage {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  padding: 6px 8px 2px;
-  border-bottom: 0;
+.chat-heading > .chat-heading-actions {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: 4px;
+  margin-left: auto;
 }
-.clay-chat-current {
-  display: none;
+/* Job, Packet and Browser are labelled buttons: 14px labels, 32px targets. */
+.chat-heading-actions > [data-slot='button'] {
+  height: 32px;
+  min-height: 32px;
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: 1;
+}
+
+/* Single-line scrollable related-work strip below the header. */
+.chat-related {
+  display: flex;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.chat-related > * {
+  flex: none;
+  white-space: nowrap;
+}
+.chat-related-link {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: 1;
+}
+
+/* Container queries keep the desktop header strictly single-row even beside an open browser. */
+@container chat-desk (width < 82rem) {
+  .chat-heading-identity[data-job] :is(.clay-participant-name, .clay-participant-lead) {
+    display: none;
+  }
+  .chat-heading-identity[data-job] .clay-participant {
+    padding: 0 5px;
+  }
+  .chat-heading-identity[data-job] + .chat-stage-pill {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+}
+@container chat-desk (width < 60rem) {
+  .clay-participant-name,
+  .clay-participant-lead {
+    display: none;
+  }
+  .clay-participant {
+    padding: 0 5px;
+  }
 }
 @container chat-desk (width < 52rem) {
   .chat-heading {
     gap: 8px;
+  }
+  .chat-stage-fit {
+    display: none;
   }
   .chat-view-switch .chat-view-label {
     position: absolute;
@@ -151,27 +372,11 @@
     white-space: nowrap;
   }
   .chat-view-switch [data-slot='tabs-trigger'] {
-    min-width: 36px;
+    min-width: 34px;
     padding: 0 8px;
   }
 }
-@container chat-desk (width < 32rem) {
-  .chat-heading {
-    gap: 8px;
-    padding: 12px;
-  }
-  .chat-heading h1 {
-    font-size: 16px;
-  }
-  .chat-browser > span:not(.chat-role-dot),
-  .chat-runtime > span {
-    display: none;
-  }
-}
-/* A narrowed desktop lane (for example beside the browser): the job or conversation keeps a
- * readable title. First the header controls become icons (their labels stay as accessible names),
- * then the identity takes its own row with the labelled controls below it. */
-@container chat-desk (40rem <= width < 48rem) {
+@container chat-desk (width < 46rem) {
   .chat-heading:not(:has(.chat-mobile-view))
     > .chat-heading-actions
     > [data-slot='button']
@@ -184,35 +389,20 @@
     white-space: nowrap;
   }
 }
-@container chat-desk (width < 40rem) {
-  .chat-heading:not(:has(.chat-mobile-view)) {
-    grid-template-columns: auto minmax(0, 1fr);
+
+@media (prefers-reduced-motion: reduce) {
+  button.clay-participant,
+  button.clay-participant:active,
+  button.clay-participant-more,
+  button.clay-participant-more:active,
+  .chat-stage-pill,
+  .chat-stage-pill:active {
+    transition: none;
+    transform: none;
   }
-  .chat-heading:not(:has(.chat-mobile-view)) > .chat-heading-identity {
-    grid-column: 1 / -1;
-    grid-row: 1;
-  }
-  .chat-heading:not(:has(.chat-mobile-view)) > .chat-view-switch {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .chat-heading:not(:has(.chat-mobile-view)) > .chat-heading-actions {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .chat-heading:not(:has(.chat-mobile-view)) > .clay-chat-stage {
-    grid-row: 3;
-  }
-}
-/* Job, Packet and Browser are labelled buttons: 14/20 labels, 32px targets. */
-.chat-heading-actions > [data-slot='button'] {
-  min-height: 32px;
-  font-size: 14px;
-  line-height: 20px;
 }
 
-/* Phones: the top bar gives the full available width to the job or conversation.
- * Labelled view tabs share the lower row with current state and job/browser actions. */
+/* Phones: title lives in the 48px shell bar; this 48px row holds roster/stage, Chat|Work, and actions. */
 @variant max-mobile {
   .chat-mobile-title {
     flex: 1;
@@ -222,7 +412,7 @@
     gap: 4px;
     padding: 0 6px;
     color: var(--ink);
-    font: 600 1.125rem / 1.5rem var(--font-sans);
+    font: 600 1.125rem / 1.4 var(--font-sans);
   }
   .chat-mobile-title > span {
     min-width: 0;
@@ -239,13 +429,13 @@
     white-space: nowrap;
   }
   .chat-mobile-title-copy[data-job] > span {
-    font-size: var(--text-label);
-    line-height: 20px;
+    font-size: var(--chat-ui-size, 0.875rem);
+    line-height: 1.35;
   }
   .chat-mobile-title-copy > small {
     color: var(--muted);
-    font-size: var(--text-detail);
-    line-height: 16px;
+    font-size: var(--chat-meta-size, 0.8125rem);
+    line-height: 1.3;
     font-weight: 400;
   }
   .chat-mobile-title > svg {
@@ -259,13 +449,13 @@
   }
   .chat-mobile-view .chat-view-switch {
     height: 44px;
-    padding: 0;
+    padding: 2px;
   }
   .chat-mobile-view .chat-view-switch [data-slot='tabs-trigger'] {
     position: relative;
     min-width: 44px;
-    height: 44px;
-    padding: 0 6px;
+    height: 40px;
+    padding: 0 8px;
   }
   .chat-mobile-view .chat-view-label {
     position: absolute;
@@ -280,34 +470,27 @@
   }
   .chat-mobile-view .chat-view-short-label {
     display: inline;
-    font-size: var(--text-label);
+    font-size: var(--chat-ui-size, 0.875rem);
   }
   .chat-mobile-view .chat-count {
     position: absolute;
     top: 1px;
     right: 0;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 3px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
   }
   .chat-heading {
     grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 0 4px;
-    min-height: 0;
-    padding: 0 4px;
+    gap: 6px;
+    height: 48px;
+    min-height: 48px;
+    padding: 0 2px;
   }
   .chat-heading > .chat-heading-actions {
     grid-column: 3;
     grid-row: 1;
     gap: 0;
-  }
-  .chat-heading:not(:has(.clay-chat-stage)) > .chat-heading-identity {
-    position: static;
-    width: auto;
-    height: auto;
-    clip-path: none;
-    white-space: normal;
-    gap: 6px;
   }
   .chat-heading-identity:not([data-job]) .chat-heading-copy > h1 {
     position: absolute;
@@ -316,17 +499,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .chat-heading-identity:not([data-job]) .chat-heading-copy > p {
-    display: block;
-    margin: 0;
-    font-size: var(--text-detail);
-  }
-  .chat-heading:not(:has(.clay-chat-stage)) > .chat-heading-actions {
-    grid-column: 3;
-  }
-  .chat-heading:not(:has(.clay-chat-stage)):not(:has(.chat-heading-actions > *)) {
-    grid-template-columns: minmax(0, 1fr) auto;
   }
   .chat-heading-actions > [data-slot='button'] {
     width: 44px;
@@ -342,42 +514,40 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .chat-heading:has(.chat-mobile-view) > .clay-chat-stage {
-    grid-column: 1;
-    grid-row: 1;
-    min-width: 0;
+  .chat-stage-pill {
+    height: 44px;
     min-height: 44px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 0;
-    padding: 3px 0;
+    padding: 0 10px;
   }
-  .clay-chat-stage > .clay-stage-track {
+  .chat-stage-fit {
     display: none;
   }
-  .clay-chat-current {
-    display: flex;
-    flex: none;
-    width: auto;
-    align-items: center;
-    gap: 6px;
-    color: var(--ink-soft);
-    font-size: var(--text-detail);
-    font-weight: 600;
-    line-height: 18px;
+  button.clay-participant,
+  button.clay-participant-more {
+    min-width: 44px;
+    min-height: 44px;
   }
-  .chat-heading .clay-chat-stage > .clay-job-now {
-    flex: 1;
-    min-width: 0;
-    max-width: 100%;
-    font-size: var(--text-detail);
-    line-height: 18px;
+  /* Touch rules force 44px hit areas; keep that area but drop the outline so pills read as an avatar row, not hollow circles. */
+  .clay-participants {
+    gap: 0;
   }
-  .clay-chat-stage .clay-job-now > span:last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .clay-participant,
+  .clay-participant[data-lead] {
+    justify-content: center;
+    padding: 0 2px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .clay-participant > .role-avatar.small {
+    width: 24px;
+    height: 24px;
+  }
+  .chat-related {
+    min-height: 36px;
+    padding: 2px 8px;
+  }
+  .chat-related-link {
+    min-height: 32px;
+    height: 32px;
   }
 }

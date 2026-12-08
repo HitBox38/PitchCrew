@@ -1,10 +1,13 @@
-/* Turn activity follows the transcript's paper and ink, with clay only on controls. */
+/* Turn activity follows the transcript's paper and ink via ClayCN Trace, with clay only on controls. */
 .chat-turn-body {
   min-width: 0;
 }
+.chat-turn-trace {
+  gap: 4px;
+}
 .chat-turn-commentary {
   color: var(--muted);
-  font-size: var(--text-detail);
+  font-size: var(--chat-meta-size, 0.8125rem);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -12,13 +15,18 @@
   margin-top: 8px;
 }
 .chat-turn-commentary .markdown-content {
-  font-size: var(--text-detail);
-  line-height: 18px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: 1.5;
+}
+.chat-turn-truncated {
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
 .chat-turn-error {
   max-width: 76ch;
   color: var(--rose);
-  font-size: var(--text-label);
+  font-size: var(--chat-ui-size, 0.875rem);
   line-height: 1.5;
   overflow-wrap: anywhere;
   margin-left: 30px;
@@ -32,10 +40,18 @@
 }
 .chat-turn-error-details {
   display: contents;
+  min-width: 0;
 }
 .chat-error-details-trigger {
   grid-column: 2;
   justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
 .chat-error-diagnostics {
   grid-column: 1 / -1;
@@ -49,7 +65,8 @@
 .chat-diagnostics-copy,
 .chat-activity-step-copy {
   color: var(--muted);
-  font-size: var(--text-detail);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
 .chat-turn-error-actions:not(:has(> button)) {
   grid-template-columns: minmax(0, 1fr);
@@ -59,17 +76,6 @@
   > .chat-error-details-trigger {
   grid-column: 1;
 }
-.chat-error-details-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  color: var(--muted);
-  font-size: var(--text-detail);
-}
-.chat-turn-error-details {
-  min-width: 0;
-}
 .chat-turn-error-details pre {
   max-height: 12rem;
   padding-block: 6px;
@@ -77,23 +83,26 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--muted);
-  font: var(--text-detail) / 1.5 var(--font-sans);
+  font: var(--chat-meta-size, 0.8125rem) / 1.5 var(--font-sans);
 }
 .chat-activity-step-trigger {
   display: flex;
   width: 100%;
-  min-height: 34px;
+  min-height: 32px;
   height: auto;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 4px 6px;
   color: var(--ink-soft);
-  font-size: var(--text-detail);
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
   font-weight: 400;
   white-space: normal;
   border-radius: 7px;
 }
-.chat-activity-step-trigger:hover {
-  background: var(--paper-deep);
+@media (hover: hover) and (pointer: fine) {
+  .chat-activity-step-trigger:hover {
+    background: var(--paper-deep);
+  }
 }
 .chat-activity-step {
   border-radius: 7px;
@@ -103,37 +112,31 @@
   color: var(--rose);
 }
 .chat-activity-step-details {
-  padding: 0 10px 10px 29px;
-  font-size: var(--text-detail);
+  padding: 0 10px 8px 29px;
+  font-size: var(--chat-meta-size, 0.8125rem);
   color: var(--muted);
-  line-height: 1.6;
+  line-height: 1.55;
 }
 /* The trace line sets its own type and colour, so each new part states its own: the kind glyph
  * and target stay muted whatever the outcome; the bead, label and reason carry it. */
 .chat-activity-step-kind {
   color: var(--muted);
 }
-/* One line beside the label, or below it when fewer than six characters would fit there (always
- * below it on touch and narrow screens; see the coarse-pointer rules); it is whole in its tooltip
- * and the step's details. Most targets are words (a role, a service, a query), so they read in the
- * app face; only a runtime's literal input carries data-code. */
 .chat-activity-step-detail {
   flex: 1 1 6ch;
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font: 400 var(--text-detail) / 18px var(--font-sans);
+  font: 400 var(--chat-meta-size, 0.8125rem) / var(--chat-meta-lh, 1.4) var(--font-sans);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Why a step failed: plain text under the label, two lines until the step opens and the same line
- * shows it all in place, so the rows below only ever move with the opening details. */
 .chat-activity-step-reason {
   display: -webkit-box;
   overflow: hidden;
   color: var(--rose);
-  font-size: var(--text-detail);
-  line-height: 18px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -151,11 +154,11 @@
   font-variant-ligatures: none;
 }
 .chat-turn-heading {
-  margin-bottom: 9px;
+  margin-bottom: 4px;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
-  gap: 4px 8px;
+  gap: 4px 10px;
 }
 .chat-turn-identity {
   display: flex;
@@ -164,13 +167,18 @@
   gap: 8px;
 }
 .chat-turn-identity > strong {
-  font-size: var(--text-label);
-  line-height: 20px;
+  color: var(--ink);
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
   font-weight: 600;
   max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.chat-turn-model {
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
 .chat-turn-phase {
   grid-column: 2;
@@ -178,51 +186,64 @@
   align-items: center;
   min-width: 0;
   gap: 6px;
-  min-height: 18px;
+  min-height: 20px;
   white-space: nowrap;
-  padding-left: 29px;
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
+  font-variant-numeric: tabular-nums;
 }
-/* One line in every state, so a request arriving never pushes the turn down: the counts give
- * way first (the expanded log has them all), then the request's words. */
+/* One line in every state, built on ClayCN TraceCollapsibleTrigger + TraceLine. */
 .chat-turn-disclosure {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: nowrap;
   max-width: 100%;
   white-space: nowrap;
-  gap: 4px 7px;
+  gap: 6px;
   min-height: 32px;
-  padding: 4px 6px;
+  padding: 4px 8px 4px 4px;
   border-radius: 8px;
   color: var(--muted);
-  font-size: var(--text-detail);
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
   text-align: left;
 }
-.chat-turn-disclosure:hover {
-  background: var(--sunken-fill);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .chat-turn-disclosure:hover {
+    background: var(--paper-deep);
+    color: var(--ink);
+  }
 }
 .chat-turn-disclosure:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
-.chat-turn-disclosure > svg {
-  flex: none;
-  transition: transform 140ms var(--ease);
+.chat-turn-line {
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
+  gap: 7px;
+  color: inherit;
 }
 /* Only running turns carry data-active, so opening a chat never replays its saved steps. */
 .chat-turn-body[data-active] .chat-activity-step {
   animation: clay-settle-in 180ms var(--ease);
 }
-.chat-turn-disclosure[data-panel-open] > svg {
-  transform: rotate(90deg);
-}
 .chat-turn-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
   font-variant-numeric: tabular-nums;
+}
+.chat-turn-counts > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .chat-turn-counts[data-failed],
 .chat-turn-disclosure[data-status='failed'] {
@@ -241,23 +262,22 @@
   color: var(--plum);
 }
 .chat-turn-phase > .clay-bead[data-empty],
-.chat-turn-disclosure > .clay-bead[data-empty] {
+.chat-turn-disclosure .clay-bead[data-empty] {
   outline: 1px solid var(--muted);
   outline-offset: -1px;
 }
-.chat-turn-log,
+/* TraceCollapsibleContent renders the built-in 1px border hairline; keep the log flat on paper. */
+.chat-turn-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 4px;
+}
 .chat-turn-preview {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-block: 6px;
-}
-.chat-turn-log {
-  margin-block: 4px 10px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: var(--sunken-fill);
-  box-shadow: var(--clay-sunken);
+  gap: 8px;
+  padding-block: 4px;
 }
 .chat-turn-preview .chat-turn-commentary {
   display: -webkit-box;
@@ -272,8 +292,6 @@
   .chat-activity-step-copy {
     min-height: 44px;
   }
-  /* The target takes its own line under the label: a 20px title and an 18px target fill the 44px
-   * row that a touch target needs anyway, instead of cutting the target to a stub beside it. */
   .clay-steps .chat-activity-step-detail {
     flex-basis: 100%;
   }
@@ -285,7 +303,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-turn-disclosure > svg {
+  .chat-turn-body[data-active] .chat-activity-step {
+    animation: none;
+  }
+  .chat-error-details-trigger > svg {
     transition: none;
   }
 }

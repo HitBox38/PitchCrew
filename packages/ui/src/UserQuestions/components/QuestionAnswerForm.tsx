@@ -43,6 +43,16 @@ export const QuestionAnswerForm = (props: QuestionFormProps) => {
       />
       <div className="user-question-actions">
         {props.answerFirst ? answer : cancel}
+        {props.onWriteMessage ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="chat-question-compose-switch"
+            onClick={props.onWriteMessage}
+          >
+            Write a message for later
+          </Button>
+        ) : null}
         {props.answerFirst ? cancel : answer}
       </div>
     </form>

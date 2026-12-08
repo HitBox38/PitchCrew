@@ -134,8 +134,14 @@
   height: calc(100dvh - var(--shell-bar-height) - var(--desktop-titlebar-height, 0px));
   padding: 8px 16px 16px 8px;
 }
+[data-slot='sidebar-inset'] > .page.chat-page {
+  padding: 0 12px 8px 8px;
+}
 @variant max-mobile {
   [data-slot='sidebar-inset'] > .page:is(.chat-page, .profile-page) {
     padding: 0 8px 8px;
+  }
+  [data-slot='sidebar-inset'] > .page.chat-page {
+    padding: 0 6px 6px;
   }
 }

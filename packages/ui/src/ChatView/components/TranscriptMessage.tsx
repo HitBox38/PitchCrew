@@ -11,34 +11,25 @@ import { useSendFlightLanding } from '../hooks/useSendFlightLanding.ts';
 import { pendingSendId, transcriptKey } from '../send-flight.ts';
 import { transcriptMessagePresentation } from '../transcript-entry.ts';
 
-export const TranscriptMessage = ({
-  message,
-  data,
-  streamingIds,
-  reduced,
-  name,
-  thread,
-  onOpenCard,
-  answerQuestion,
-  continued,
-  timestamp,
-  entering,
-}: Omit<MessageTranscriptProps, 'messages'> & {
+type TranscriptMessageProps = Omit<MessageTranscriptProps, 'messages'> & {
   message: ChatMessage;
   continued?: boolean;
   timestamp?: string;
   /** New since the page opened; saved history never replays an entrance. */
   entering?: boolean;
-}) => {
+};
+
+export const TranscriptMessage = (props: TranscriptMessageProps) => {
+  const { message, data, name, thread, onOpenCard, answerQuestion, continued } = props;
   const pendingFlight = !!pendingSendId(transcriptKey(message.id));
   const view = transcriptMessagePresentation({
     message,
     data,
-    streamingIds,
-    reduced,
+    streamingIds: props.streamingIds,
+    reduced: props.reduced,
     thread,
     continued,
-    entering,
+    entering: props.entering,
     pendingFlight,
   });
   const { job } = view;
@@ -55,11 +46,14 @@ export const TranscriptMessage = ({
     >
       <TranscriptMessageMeta
         message={message}
+        data={data}
         name={name}
         thread={thread}
         continued={continued}
-        timestamp={timestamp}
+        timestamp={props.timestamp}
         fromAgent={view.fromAgent}
+        participants={props.participants}
+        conversation={props.conversation}
       />
       <TranscriptMessageContent
         message={message}
@@ -69,7 +63,14 @@ export const TranscriptMessage = ({
       />
       <MemoryUsed message={message} data={data} />
       {view.unsent ? <span className="chat-message-delivery">Not sent · cancelled</span> : null}
-      {view.showReplyActions ? <ReplyActions message={message} /> : null}
+      {view.showReplyActions ? (
+        <ReplyActions
+          message={message}
+          senderName={name(message.from)}
+          readOnly={props.readOnly}
+          onReply={props.replyToMessage}
+        />
+      ) : null}
       {view.streaming ? (
         <span className="chat-stream-status ml-7.5 flex items-center gap-1.5 text-detail text-muted-foreground">
           <LoaderCircle size={12} className="spin" /> Replying…

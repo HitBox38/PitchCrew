@@ -24,14 +24,14 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  vertical-align: text-bottom;
+  vertical-align: -0.1em;
   gap: 5px;
-  height: 1.6em;
+  height: 1.55em;
   min-height: 0;
   max-width: 100%;
   padding: 0 7px;
-  font-size: 0.86em;
-  line-height: 1;
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: 1.2;
   font-weight: 600;
   box-shadow: none;
   white-space: nowrap;
@@ -75,8 +75,8 @@
   display: grid;
   gap: 8px;
   padding: 12px;
-  font-size: var(--text-label);
-  line-height: 20px;
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
 }
 .chat-reference-details > [data-slot='button'] {
   justify-self: start;
@@ -90,9 +90,9 @@
 }
 .chat-reference-token::before {
   content: attr(data-label);
-  font-size: 13px;
+  font-size: var(--chat-ui-size, 0.875rem);
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 .chat-editor-anchor {
   position: relative;
@@ -111,23 +111,24 @@
 .chat-rich-input:focus-visible {
   outline: none;
 }
-.chat-prompt [data-slot='input-group']:has(.chat-rich-input:focus-visible) {
-  outline: 2px solid var(--primary);
-  outline-offset: -1px;
-}
 .chat-rich-input[contenteditable='false'] {
   opacity: 0.6;
   cursor: not-allowed;
 }
 .chat-editor-placeholder {
   position: absolute;
-  top: 14px;
-  left: 16px;
-  right: 16px;
+  top: 10px;
+  left: 14px;
+  right: 14px;
   color: var(--muted);
   pointer-events: none;
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: var(--chat-compose-size, 0.9375rem);
+  line-height: var(--chat-compose-lh, 1.5);
+}
+@media (width < 768px), (pointer: coarse) {
+  .chat-editor-placeholder {
+    font-size: 1rem;
+  }
 }
 .chat-prompt [data-slot='input-group'] {
   overflow: visible;
@@ -146,7 +147,8 @@
 }
 .chat-suggestions-heading {
   padding: 10px 13px 7px;
-  font-size: 12px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
   font-weight: 600;
 }
 .chat-suggestions-list {
@@ -157,7 +159,8 @@
 .chat-suggestions-list > p {
   padding: 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
 .chat-suggestion {
   display: flex;
@@ -185,7 +188,8 @@
 }
 .chat-suggestion strong {
   display: block;
-  font-size: 14px;
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
   font-weight: 600;
 }
 .chat-suggestion small {
@@ -194,13 +198,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
 .chat-suggestions-help {
   border-top: 1px solid var(--border);
   padding: 7px 13px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
 /* The question tray and suggestions each retain their own layout space. */
 .pending-user-questions + .chat-compose .chat-suggestions {
@@ -216,4 +222,108 @@
   border-style: dashed;
   --reference-ink: var(--muted);
   --reference-fill: transparent;
+}
+/* Code blocks and tables fill the reading lane and scroll horizontally without clipping. */
+[data-streamdown='code-block'] {
+  max-width: 100%;
+  overflow-x: auto;
+}
+[data-streamdown='code-block'] pre {
+  overflow-x: auto;
+  max-width: 100%;
+  font-size: var(--chat-code-size, 0.875rem);
+  line-height: var(--chat-code-lh, 1.55);
+  font-variant-ligatures: none;
+}
+.chat-markdown-table {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  margin: 12px 0;
+}
+.chat-table-viewport {
+  overflow-x: auto;
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+}
+.chat-table-viewport:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.chat-table-viewport table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.chat-table-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+}
+.chat-table-scroll-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-end: auto;
+}
+.chat-table-scroll-hint svg {
+  flex-shrink: 0;
+}
+.chat-table-copy-status:not([data-error]) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.chat-table-copy-status[data-error] {
+  display: block;
+  margin-top: 4px;
+  color: var(--rose);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+}
+.chat-table-copy {
+  flex-shrink: 0;
+  min-width: 32px;
+  min-height: 32px;
+  height: 32px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-markdown-table .chat-table-copy {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    border: 1px solid var(--border);
+    background: var(--surface-bright);
+    box-shadow: var(--sheet);
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+  .chat-markdown-table:is(:hover, :focus-within) .chat-table-copy {
+    opacity: 1;
+  }
+}
+@media (width < 768px), (pointer: coarse) {
+  .chat-markdown-table .chat-table-copy {
+    display: inline-flex;
+    margin-top: 4px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-markdown-table .chat-table-copy {
+    transition: none;
+  }
 }

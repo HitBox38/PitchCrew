@@ -1,10 +1,11 @@
-/* One quiet toolbar: who the message reaches (recessed), the model and browser mode as plain
- * picks, then what happens on send, a rose Stop and the round send. */
+/* One quiet toolbar: interactive multi-bot routing (or quiet single-agent pill), model and
+ * browser mode picks, follow-up note, rose Stop and the round glazed send. */
 .chat-prompt-footer {
   flex-wrap: nowrap;
   justify-content: flex-start;
-  gap: 8px;
-  padding: 6px 10px 10px 12px;
+  min-height: 40px;
+  gap: 6px;
+  padding: 4px 8px 6px 10px;
 }
 .chat-composer-controls {
   display: flex;
@@ -26,7 +27,7 @@
 }
 .chat-composer-browser-options .quiet {
   white-space: nowrap;
-  font-size: var(--text-detail);
+  font-size: var(--chat-meta-size, 0.8125rem);
 }
 .chat-composer-options {
   display: none;
@@ -42,39 +43,74 @@
   margin-right: 2px;
 }
 
-/* Recipient: recessed, because it reflects the draft rather than acting. */
+/* Recipient: quiet pill on 1-on-1 chats; interactive hairline menu button on multi-agent groups. */
 .chat-composer-recipient {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
   gap: 6px;
-  max-width: 14rem;
+  max-width: 15rem;
   height: 32px;
-  padding: 0 10px 0 4px;
+  padding: 0 10px 0 6px;
   border-radius: 8px;
   background: var(--sunken-fill);
   box-shadow: var(--clay-sunken);
   color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: 1;
+  font-weight: 500;
+  overflow: visible;
+}
+.chat-composer-recipient[data-group] {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: none;
+  padding: 0 8px 0 6px;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 160ms var(--ease),
+    color 150ms ease,
+    transform 140ms var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-composer-recipient[data-group]:hover,
+  .chat-composer-recipient[data-group][data-popup-open] {
+    border-color: var(--border-strong);
+    background: var(--clay-fill);
+    box-shadow: var(--clay);
+    color: var(--ink);
+  }
+}
+.chat-composer-recipient[data-group]:active {
+  background: var(--sunken-fill);
+  box-shadow: var(--clay-sunken);
+  transform: scale(0.97);
 }
 .chat-composer-recipient-avatars {
   display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
+  overflow: visible;
 }
 .chat-composer-recipient-avatars:empty {
   display: none;
 }
 .chat-composer-recipient .role-avatar.small {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  box-shadow: 0 0 0 1.5px var(--surface-bright);
+}
+.chat-composer-recipient .role-avatar.small svg {
+  width: 11px;
+  height: 11px;
 }
 .chat-composer-recipient .role-avatar + .role-avatar {
-  margin-left: -7px;
-  outline: 2px solid var(--paper-deep);
+  margin-left: -4px;
 }
 .chat-composer-recipient > .chat-select-prefix {
-  margin-left: 4px;
+  margin-left: 2px;
   font-weight: 500;
 }
 .chat-composer-recipient-avatars:not(:empty) + .chat-select-prefix {
@@ -86,12 +122,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-composer-recipient-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
 .chat-composer-recipient[data-empty] {
   padding-left: 10px;
   color: var(--rose);
 }
 
-/* Model and browser mode: plain picks that only lift on hover. */
+/* Model and browser mode: readable 14px picks that lift to clay on hover. */
 .chat-composer-runtime {
   flex: 0 1 auto;
   min-width: 0;
@@ -99,7 +139,8 @@
   height: 32px;
   padding: 0 8px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: 1;
 }
 .chat-composer-runtime > svg:last-child {
   flex-shrink: 0;
@@ -123,21 +164,23 @@
   background: none;
   box-shadow: none;
   color: var(--ink-soft);
-  font-weight: 600;
+  font-size: var(--chat-ui-size, 0.875rem);
+  font-weight: 500;
 }
 /* Every mode that acts on its own (Autonomous preparation, Accept edits, Auto, Full access) shares
- * plum, the bead law's agent-acts tone; ochre and rose stay for waiting on you and failures. The
- * picker's wrapper carries the mode, so no :has() is needed; :where() keeps hover on top. */
+ * plum, the bead law's agent-acts tone; ochre and rose stay for waiting on you and failures. */
 .chat-prompt-footer :where(.chat-browser-mode-picker[data-acts-alone]) .chat-browser-mode {
   color: var(--plum);
   background: var(--plum-soft);
 }
-.chat-prompt-footer .chat-browser-mode:hover,
-.chat-prompt-footer .chat-browser-mode[data-popup-open],
-.chat-composer-runtime:hover {
-  border-color: transparent;
-  background: var(--clay-fill);
-  box-shadow: var(--clay);
+@media (hover: hover) and (pointer: fine) {
+  .chat-prompt-footer .chat-browser-mode:hover,
+  .chat-prompt-footer .chat-browser-mode[data-popup-open],
+  .chat-composer-runtime:hover {
+    border-color: transparent;
+    background: var(--clay-fill);
+    box-shadow: var(--clay);
+  }
 }
 
 /* What happens on send: quiet text, or the follow-up choice styled as that text. */
@@ -150,7 +193,8 @@
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -170,6 +214,7 @@ span.chat-send-note {
   background: none;
   box-shadow: none;
   color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
   font-weight: 400;
 }
 .chat-send-actions .chat-send-note.chat-context-select:hover,
@@ -188,7 +233,7 @@ span.chat-send-note {
   height: 32px;
   padding: 0 11px 0 9px;
   color: var(--rose);
-  font-size: 12px;
+  font-size: var(--chat-ui-size, 0.875rem);
   font-weight: 600;
 }
 .chat-stop-response:hover {
@@ -268,7 +313,7 @@ span.chat-send-note {
   gap: 5px;
   height: 32px;
   padding-inline: 7px;
-  font-size: var(--text-detail);
+  font-size: var(--chat-ui-size, 0.875rem);
   color: var(--ink-soft);
 }
 .chat-composer-mode[data-acts-alone] {
@@ -321,14 +366,19 @@ span.chat-send-note {
     justify-self: end;
   }
 }
-@container chat-composer (width < 48rem) {
-  .chat-composer-browser-options,
-  .chat-composer-routing:not(:has([data-group])) {
+/* Reading width is exactly 48rem, so the compact chip owns permissions there too. */
+@container chat-composer (width <= 48rem) {
+  .chat-composer-browser-options {
     display: none;
   }
   .chat-composer-options {
     display: block;
     flex: none;
+  }
+}
+@container chat-composer (width < 48rem) {
+  .chat-composer-routing:not(:has([data-group])) {
+    display: none;
   }
 }
 @container chat-composer (width < 36rem) {
@@ -421,6 +471,13 @@ span.chat-send-note {
   .chat-composer-context [data-slot='attachment'] {
     height: auto;
     min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-composer-recipient[data-group],
+  .chat-composer-recipient[data-group]:active {
+    transition: none;
+    transform: none;
   }
 }
 @container chat-composer (width < 24rem) {

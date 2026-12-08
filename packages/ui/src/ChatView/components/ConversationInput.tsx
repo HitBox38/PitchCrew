@@ -1,5 +1,4 @@
 import { useRef } from 'react';
-import { Button } from '@pitchcrew/design-system/button';
 import { useQuestionComposer } from '@/UserQuestions/hooks/useQuestionComposer.ts';
 import { useComposerViewport } from '@/ChatView/hooks/useComposerViewport.ts';
 import { conversationInputState } from '../composer-actions.ts';
@@ -21,21 +20,12 @@ export const ConversationInput = (props: ChatViewModel) => {
   );
   if (props.readOnly) return <div className="chat-readonly">{view.readOnlyMessage}</div>;
   return (
-    <>
-      {hidden ? (
-        <div className="chat-question-compose-switch">
-          <Button variant="ghost" onClick={props.writeMessage}>
-            Write a message for later
-          </Button>
-        </div>
-      ) : null}
-      <ChatComposer
-        {...props}
-        questions={props.queueQuestions}
-        hidden={hidden}
-        composerRef={composerRef}
-        openQuestion={view.pendingId ? () => props.answerQuestion(view.pendingId!) : undefined}
-      />
-    </>
+    <ChatComposer
+      {...props}
+      questions={props.queueQuestions}
+      hidden={hidden}
+      composerRef={composerRef}
+      openQuestion={view.pendingId ? () => props.answerQuestion(view.pendingId!) : undefined}
+    />
   );
 };

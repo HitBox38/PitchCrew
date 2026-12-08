@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatRequest, Snapshot, TranscriptItem } from '@pitchcrew/core';
+import type { ChatMessage, ChatRequest, Run, Snapshot, TranscriptItem } from '@pitchcrew/core';
 import type { MessageTranscriptProps } from './types.ts';
 import type { PlacedJobEvents } from './job-events.ts';
 
@@ -28,11 +28,27 @@ export const transcriptEntryReads = [
   'approvals',
   'memories',
 ] as const;
-/** Snapshot slices read through derived helpers (`requestOf`, `jobOf`) rather than direct reference. */
-export const transcriptEntryDerivedReads = ['chatRequests', 'conversations'] as const;
+/** Snapshot slices read through derived helpers (`requestOf`, `jobOf`, `runOf`) rather than direct reference. */
+export const transcriptEntryDerivedReads = ['chatRequests', 'conversations', 'runs'] as const;
 /** Of the conversations (which change with every message's preview), only the attached job. */
 const jobOf = (props: TranscriptEntryProps) =>
   props.data.conversations?.find((item) => item.id === props.thread)?.cardId;
+const sameList = (a?: readonly string[], b?: readonly string[]) =>
+  a === b || (a?.length === b?.length && !!a && !!b && a.every((item, index) => item === b[index]));
+const runIndexes = new WeakMap<readonly Run[], Map<string, Run>>();
+const byRunId = (runs: readonly Run[]) => {
+  let index = runIndexes.get(runs);
+  if (!index) {
+    index = new Map();
+    for (const run of runs) index.set(run.id, run);
+    runIndexes.set(runs, index);
+  }
+  return index;
+};
+export const runOf = (data: Snapshot, message: ChatMessage): Run | undefined =>
+  message.runId && message.from !== 'user' && message.from !== 'system' && data.runs
+    ? byRunId(data.runs).get(message.runId)
+    : undefined;
 /** One index per request array. The store keeps an unchanged array's identity across updates. */
 const indexes = new WeakMap<readonly ChatRequest[], Map<string, ChatRequest>>();
 const byMessage = (requests: readonly ChatRequest[]) => {
@@ -46,7 +62,7 @@ const byMessage = (requests: readonly ChatRequest[]) => {
   }
   return index;
 };
-const requestOf = (data: Snapshot, message: ChatMessage): ChatRequest | undefined =>
+export const requestOf = (data: Snapshot, message: ChatMessage): ChatRequest | undefined =>
   message.from === 'user' && data.chatRequests
     ? byMessage(data.chatRequests).get(message.id)
     : undefined;
@@ -72,6 +88,7 @@ export const sameEntry = (a: TranscriptEntryProps, b: TranscriptEntryProps) => {
     if (x.message !== y.message || y.message.userInput) return false;
     if (a.streamingIds.has(x.id) !== b.streamingIds.has(y.id)) return false;
     if (requestOf(a.data, x.message) !== requestOf(b.data, y.message)) return false;
+    if (runOf(a.data, x.message) !== runOf(b.data, y.message)) return false;
   }
   return (
     a.fresh === b.fresh &&
@@ -81,8 +98,12 @@ export const sameEntry = (a: TranscriptEntryProps, b: TranscriptEntryProps) => {
     a.replying === b.replying &&
     a.reduced === b.reduced &&
     a.thread === b.thread &&
+    a.readOnly === b.readOnly &&
     a.onOpenCard === b.onOpenCard &&
     a.answerQuestion === b.answerQuestion &&
+    a.replyToMessage === b.replyToMessage &&
+    a.conversation?.leadId === b.conversation?.leadId &&
+    sameList(a.participants, b.participants) &&
     jobOf(a) === jobOf(b) &&
     transcriptEntryReads.every((key) => a.data[key] === b.data[key])
   );

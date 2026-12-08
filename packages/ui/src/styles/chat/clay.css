@@ -1,137 +1,4 @@
-/* One recessed thread runs from each agent turn's avatar
- * through its steps to its reply; beads on it carry outcomes, never decoration. */
-.chat-workspace {
-  --chat-thread-x: 9px;
-}
-.chat-workspace .chat-transcript {
-  --chat-gap: 24px;
-  gap: var(--chat-gap);
-}
-
-/* Header: participants as overlapping pebbles with status beads. */
-.clay-participants {
-  display: flex;
-  flex: none;
-  align-items: center;
-}
-.clay-participant {
-  position: relative;
-  display: flex;
-  border-radius: 999px;
-}
-.clay-participant > .role-avatar {
-  box-shadow: var(--clay);
-}
-.clay-participants[data-group] > :where(:not(:first-child)) {
-  margin-left: -6px;
-}
-.clay-participants[data-group] .clay-participant > .role-avatar {
-  outline: 2px solid var(--surface);
-}
-.clay-participant > .clay-bead,
-.clay-participant > .clay-job-spinner {
-  position: absolute;
-  z-index: 1;
-  right: -2px;
-  bottom: -2px;
-  outline: 2px solid var(--surface);
-}
-.clay-participant > .clay-job-spinner {
-  width: 0.8125rem;
-  height: 0.8125rem;
-  border-width: 2px;
-  border-color: var(--plum);
-  border-left-color: transparent;
-  background: var(--plum-soft);
-}
-.clay-participant-more {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--clay-fill);
-  box-shadow: var(--clay);
-  outline: 2px solid var(--surface);
-  color: var(--muted);
-  font-size: var(--text-detail);
-  font-weight: 600;
-}
-
-/* Transcript: the turn thread, joined by a reply that follows its own turn. */
-.chat-workspace .chat-turn,
-.chat-workspace .chat-message[data-continued] {
-  position: relative;
-}
-.chat-workspace .chat-turn::before,
-.chat-workspace .chat-message[data-continued]::before {
-  position: absolute;
-  left: var(--chat-thread-x);
-  width: 4px;
-  border-radius: 999px;
-  background: var(--sunken-fill);
-  box-shadow: var(--clay-sunken);
-  content: '';
-}
-.chat-workspace .chat-turn::before {
-  top: 30px;
-  bottom: 0;
-  border-end-start-radius: 0;
-  border-end-end-radius: 0;
-}
-/* Transcript items contain their own painting, so the reply's item closes the gap to its turn
- * and the space moves inside the reply, where the thread can run through it. */
-.chat-workspace .chat-transcript > :has(> .chat-message[data-continued]) {
-  margin-top: calc(-1 * var(--chat-gap));
-}
-.chat-workspace .chat-message[data-continued] {
-  padding-top: calc(var(--chat-gap) - 6px);
-}
-.chat-workspace .chat-message[data-continued]::before {
-  top: 0;
-  bottom: 6px;
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
-}
-.chat-workspace .chat-message[data-continued] .chat-message-meta {
-  padding-left: 30px;
-}
-.chat-workspace .chat-message[data-continued] .chat-message-meta > .role-avatar {
-  display: none;
-}
-.chat-workspace .chat-message[data-continued] .chat-message-meta > strong {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* Day dividers sit in a groove. */
-.chat-workspace .chat-day::before,
-.chat-workspace .chat-day::after {
-  height: 2px;
-  border-radius: 999px;
-  background: var(--sunken-fill);
-  box-shadow: var(--clay-sunken);
-}
-.chat-workspace .chat-day > span {
-  padding: 2px 8px;
-  font-size: var(--text-detail);
-  font-weight: 400;
-}
-/* Dark grooves remain quiet guides rather than near-black bands behind the writing. */
-[data-theme='dark'] .chat-workspace :is(.chat-turn, .chat-message[data-continued])::before,
-[data-theme='dark'] .chat-workspace .chat-day::before,
-[data-theme='dark'] .chat-workspace .chat-day::after {
-  background: color-mix(in srgb, var(--muted) 25%, var(--paper));
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.035);
-}
-[data-theme='dark'] .chat-workspace .chat-day::before,
-[data-theme='dark'] .chat-workspace .chat-day::after {
-  height: 1px;
-}
+/* Chat workspace clay accents: outcome beads, crew work grooves, and browser/packet trays. */
 [data-theme='dark'] .chat-workspace .clay-bead[data-empty] {
   border: 1px solid color-mix(in srgb, var(--muted) 65%, var(--paper));
   box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.12);
@@ -152,13 +19,6 @@
   border-radius: 999px;
   background: var(--sunken-fill);
   box-shadow: var(--clay-sunken);
-}
-
-/* Narrow chats keep the track but name only the current stage. */
-@variant max-chat {
-  .chat-workspace .clay-chat-stage .clay-stage-labels > span:not([data-current]) {
-    visibility: hidden;
-  }
 }
 
 /* A job chat names its job in the header and composer, so per-message job links only repeat it. */
@@ -228,11 +88,7 @@
   color: var(--muted);
 }
 
-/* Composer: one toolbar with context, the model, browser mode and a round send. The runtime
- * moves here from the header. */
-.chat-heading .chat-runtime {
-  display: none;
-}
+/* Composer: one toolbar with context, the model, browser mode and a round send. */
 .chat-add-context > span,
 .chat-send > span {
   position: absolute;

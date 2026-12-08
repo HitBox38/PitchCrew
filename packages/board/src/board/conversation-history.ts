@@ -4,9 +4,11 @@ import {
   transcriptWindow,
   type ChatMessage,
   type ConversationHistoryPage,
+  type DelegationRound,
   type Run,
   type TranscriptRunPosition,
 } from '@pitchcrew/core';
+import { transcriptRoundIds } from '@pitchcrew/core/transcript-order';
 import { conversationTranscriptIndex } from './transcript-messages.ts';
 import type { Board } from '../index.ts';
 
@@ -46,12 +48,18 @@ export const conversationHistory = (
       previous.runId === current.runId &&
       previous.createdAt === current.createdAt,
   );
+  const rounds = board.db
+    .prepare(`SELECT id, json_extract(json,'$.requestId') AS requestId,
+    json_extract(json,'$.parentRunId') AS parentRunId, json_extract(json,'$.createdAt') AS createdAt
+    FROM entities WHERE kind='delegation_round' AND json_extract(json,'$.threadId')=?`)
+    .all(thread) as Pick<DelegationRound, 'id' | 'requestId' | 'parentRunId' | 'createdAt'>[];
   return {
     start,
     end,
     total: entries.length,
     older,
     newer,
+    roundIds: transcriptRoundIds(entries, requests, rounds, { start, end }),
     items: entries.slice(start, end).map((item) =>
       item.kind === 'message'
         ? {

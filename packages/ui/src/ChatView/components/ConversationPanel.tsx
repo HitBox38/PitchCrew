@@ -19,10 +19,16 @@ export const ConversationPanel = ({
   reduced,
   onOpenCard,
   conversation,
+  participants,
   readOnly,
+  insertMention,
+  replyToMessage,
+  action,
+  working,
 }: ConversationPanelProps) => {
   // A first message being sent replaces the welcome at once, so its pending copy never moves.
   const sending = usePendingSends((state) => !!state[thread]);
+  const hasInlineRound = data.delegationRounds?.some((round) => round.threadId === thread);
   return (
     <TabsContent
       value="conversation"
@@ -40,8 +46,14 @@ export const ConversationPanel = ({
         name={name}
         thread={thread}
         onOpenCard={onOpenCard}
+        participants={participants}
+        conversation={conversation}
+        readOnly={readOnly}
+        replyToMessage={replyToMessage}
+        action={action}
+        working={working}
       >
-        {!messages.length && !sending ? (
+        {!messages.length && !sending && !hasInlineRound ? (
           <ConversationWelcome
             thread={thread}
             roleId={roleId}
@@ -50,6 +62,9 @@ export const ConversationPanel = ({
             attached={attached}
             conversation={conversation}
             readOnly={readOnly}
+            participants={participants}
+            name={name}
+            insertMention={insertMention}
           />
         ) : null}
       </ConversationHistory>
