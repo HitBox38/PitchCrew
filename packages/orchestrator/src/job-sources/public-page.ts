@@ -4,7 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { publicAddress } from '@pitchcrew/mcp/computer';
 import { maxJobLinkLength, recognizeJobLink } from '@pitchcrew/core';
-import { requestTimeoutMs, userAgent } from './fetch.ts';
+import { JobSourceHttpError, requestTimeoutMs, userAgent } from './fetch.ts';
 
 /** Resolve once, reject every private answer, and pin the connection to a checked address. */
 const readPage = async (value: string, signal: AbortSignal) => {
@@ -45,7 +45,11 @@ const readPage = async (value: string, signal: AbortSignal) => {
           reject(new Error(message));
           response.destroy();
         };
-        if (status !== 200) return fail(`The job page returned HTTP ${status}.`);
+        if (status !== 200) {
+          reject(new JobSourceHttpError(status, `The job page returned HTTP ${status}.`));
+          response.destroy();
+          return;
+        }
         if (
           !/^(?:text\/html|application\/xhtml\+xml)\b/i.test(response.headers['content-type'] ?? '')
         )

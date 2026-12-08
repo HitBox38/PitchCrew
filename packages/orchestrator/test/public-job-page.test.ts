@@ -114,6 +114,14 @@ it.each(['status', 'type', 'encoding', 'declared-size', 'stream-size'] as const)
   },
 );
 
+it.each([404, 410])('preserves HTTP %i from the saved posting link', async (status) => {
+  reply.statusCode = status;
+  await expect(readPublicJobPage(url, signal())).rejects.toMatchObject({
+    status,
+    message: `The job page returned HTTP ${status}.`,
+  });
+});
+
 it('reads company careers pages larger than 400 KB within the 800 KB cap', async () => {
   const html = `<html>${' '.repeat(520000)}<p>Posting</p></html>`;
   reply.chunks = [Buffer.from(html)];

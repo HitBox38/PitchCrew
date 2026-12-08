@@ -1,4 +1,4 @@
-import { cardInput, type RunContext } from '@pitchcrew/core';
+import { cardInput, defaultCapabilities, type RunContext } from '@pitchcrew/core';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
 import {
@@ -38,6 +38,30 @@ const context: RunContext = {
   signal: new AbortController().signal,
   onMessage: () => {},
 };
+
+it.each([
+  { computerUse: true, manageWorkflow: true, attached: false, visible: true },
+  { computerUse: true, manageWorkflow: false, attached: true, visible: true },
+  { computerUse: true, manageWorkflow: false, attached: false, visible: false },
+  { computerUse: false, manageWorkflow: true, attached: true, visible: false },
+])('scopes posting-check guidance to the chat permissions %j', (fixture) => {
+  const role = {
+    ...context.role,
+    capabilities: {
+      ...defaultCapabilities,
+      computerUse: fixture.computerUse,
+      manageWorkflow: fixture.manageWorkflow,
+    },
+  };
+  const prompt = chatPromptFor({
+    ...context,
+    role,
+    card: fixture.attached ? context.card : null,
+    messages: [],
+  });
+  expect(prompt.includes('pitchcrew_check_job_postings')).toBe(fixture.visible);
+});
+
 it('normalizes a headless JSONL subprocess without using a provider account', async () => {
   const result = await runCli(
     process.execPath,

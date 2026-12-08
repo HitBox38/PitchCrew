@@ -13,7 +13,10 @@ import {
 } from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
+import { JobSourceHttpError } from '../src/job-sources/fetch.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
+import { jsonResponse } from './helpers/job-boards.ts';
+import { postingLinks, recordedPostings } from './helpers/job-links.ts';
 
 type Turn = { context: ChatContext; token: string; complete: (result?: ChatResult) => void };
 
@@ -109,6 +112,124 @@ const routine = {
   endsAt: null,
   enabled: true,
 };
+
+it('checks saved posting links during a scheduled run without waiting for browser approvals', async () => {
+  const { service, driver, turns, runOf } = await fixture('full');
+  const card = (url: string) =>
+    service.createCard({
+      company: 'Fictional Company',
+      title: 'Fictional Engineer',
+      url,
+    });
+  const [missingLink, goneLink, blocked, open, missing, slow] = [
+    'missing',
+    'gone',
+    'blocked',
+    'open',
+    '',
+    'slow',
+  ].map((host) => card(host ? `https://${host}.example.test/posting` : ''));
+  const missingPosting = card(postingLinks.greenhouse.link);
+  const missingFromBoard = card(postingLinks.ashby.link);
+  service.jobSources.fetch = recordedPostings({
+    [postingLinks.greenhouse.endpoint]: () => jsonResponse({}, 404),
+    [postingLinks.ashby.endpoint]: () => jsonResponse({ jobs: [] }),
+  }).fetcher;
+  const readPage = vi.fn(async (url: string) => {
+    if (url === missingLink!.url)
+      throw new JobSourceHttpError(404, 'The job page returned HTTP 404.');
+    if (url === goneLink!.url) throw new JobSourceHttpError(410, 'The job page returned HTTP 410.');
+    if (url === blocked!.url) throw new JobSourceHttpError(403, 'The job page returned HTTP 403.');
+    if (url === slow!.url) throw new DOMException('Fixture timeout', 'TimeoutError');
+    return { url, html: '<main><h1>Fictional Engineer</h1><p>Apply for this job</p></main>' };
+  });
+  service.jobSources.readPage = readPage;
+  service.saveRoutine({ ...routine, roleId: 'scout', cardId: null });
+  await service.tickRoutines(new Date(routine.startAt));
+  await expect.poll(() => turns.length).toBe(1);
+  const turn = turns[0]!;
+  const { id: runId } = runOf(turn);
+  const result = await service.agentCall(turn.token, 'check_job_postings', {
+    input: {
+      cardIds: [
+        missingLink!.id,
+        goneLink!.id,
+        missingPosting.id,
+        missingFromBoard.id,
+        blocked!.id,
+        slow!.id,
+        open!.id,
+        missing!.id,
+      ],
+    },
+  });
+  expect(result).toEqual({
+    results: [
+      {
+        cardId: missingLink!.id,
+        status: 'removed',
+        source: 'saved_link',
+        reason: 'The job page returned HTTP 404.',
+      },
+      {
+        cardId: goneLink!.id,
+        status: 'removed',
+        source: 'saved_link',
+        reason: 'The job page returned HTTP 410.',
+      },
+      {
+        cardId: missingPosting.id,
+        status: 'removed',
+        source: 'provider',
+        reason: expect.stringContaining('Greenhouse posting was not found'),
+      },
+      {
+        cardId: missingFromBoard.id,
+        status: 'removed',
+        source: 'provider',
+        reason: expect.stringContaining('not on the public Ashby board'),
+      },
+      {
+        cardId: blocked!.id,
+        status: 'could_not_verify',
+        reason: 'The job page returned HTTP 403.',
+      },
+      { cardId: slow!.id, status: 'could_not_verify', reason: 'The posting check timed out.' },
+      {
+        cardId: open!.id,
+        status: 'evidence',
+        text: expect.stringContaining('Apply for this job'),
+      },
+      { cardId: missing!.id, status: 'could_not_verify', reason: 'No saved posting URL.' },
+    ],
+  });
+  expect(await service.agentCall(turn.token, 'execution_access', {})).toHaveProperty(
+    'checkJobPostings',
+    true,
+  );
+  expect(readPage).toHaveBeenCalledTimes(5);
+  expect(driver.snapshot).not.toHaveBeenCalled();
+  expect(service.board.list('computer_approval')).toEqual([]);
+
+  const restricted = {
+    ...turn.context.role,
+    capabilities: {
+      ...defaultCapabilities,
+      ...turn.context.role.capabilities,
+      manageWorkflow: false,
+    },
+  };
+  service.board.record('role', restricted, 'user', 'Revoke fixture board access');
+  expect(await service.agentCall(turn.token, 'execution_access', {})).toHaveProperty(
+    'checkJobPostings',
+    false,
+  );
+  await expect(
+    service.agentCall(turn.token, 'check_job_postings', { input: { cardIds: [open!.id] } }),
+  ).rejects.toThrow('permission to read these jobs');
+  turn.complete();
+  await expect.poll(() => service.board.get<Run>('run', runId).status).toBe('completed');
+});
 
 it.each([
   ['started directly', false],

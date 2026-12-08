@@ -8,12 +8,13 @@ import {
   type JobLookupResult,
 } from '@pitchcrew/core';
 import { isProviderJobHost, recognizePublicJobLink } from '@pitchcrew/core/public-job-links';
-import { fetchBoard } from './fetch.ts';
+import { fetchBoard, JobSourceHttpError } from './fetch.ts';
 import { htmlToText } from './html.ts';
 import {
   comeetSourceNeeded,
   lookupDeadlineMs,
   lookupJobLink,
+  PostingMissingError,
   type LookupDependencies,
 } from './lookup.ts';
 import { comeetPageLink } from './comeet-page.ts';
@@ -39,7 +40,12 @@ const smartRecruiters = async (
       dependencies.signal,
     ),
   );
-  if (String(body.id) !== link.id || body.active === false) return null;
+  if (String(body.id) !== link.id) return null;
+  if (body.active === false) {
+    if (dependencies.includePostingStatus)
+      throw new PostingMissingError('SmartRecruiters reports this posting as inactive.');
+    return null;
+  }
   const sections = record(record(body.jobAd).sections);
   const location = record(body.location);
   const parsed = jobLinkDetails.safeParse({
@@ -129,6 +135,16 @@ export const lookupPublicJobLink = async (
   } catch (error) {
     if (dependencies.signal.aborted)
       return { status: 'failed', reason: 'The lookup was cancelled.' };
+    if (dependencies.includePostingStatus && link?.kind === 'smartrecruiters') {
+      if (error instanceof PostingMissingError)
+        return { status: 'failed', reason: error.message, postingMissing: true };
+      if (error instanceof JobSourceHttpError && (error.status === 404 || error.status === 410))
+        return {
+          status: 'failed',
+          reason: `The SmartRecruiters posting returned HTTP ${error.status}.`,
+          postingMissing: true,
+        };
+    }
     return {
       status: hostedComeet ? 'failed' : 'unrecognized',
       reason: hostedComeet
