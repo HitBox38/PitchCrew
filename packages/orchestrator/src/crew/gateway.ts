@@ -182,6 +182,9 @@ const dispatchAgentCall = async (
       purpose: activeRun.purpose ?? null,
       delegate: runIsDelegate(context, activeRun),
       requestExportApproval: canRequestExportApproval(context, capability, activeRun, role),
+      checkJobPostings:
+        permissions.computerUse === true &&
+        (!!capability.cardId || permissions.manageWorkflow === true),
       // Read discovery grants once. Individual tool calls still check the live role and run.
       toolPermissions:
         isolated ||

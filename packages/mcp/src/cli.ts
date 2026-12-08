@@ -74,7 +74,12 @@ if (purpose === 'source-extraction') {
     if (permissions.success) {
       registerPipelineTools(server, call, permissions.data);
       registerJobSourceTools(server, call, permissions.data);
-      registerComputerTools(server, call, permissions.data);
+      registerComputerTools(
+        server,
+        call,
+        permissions.data,
+        execution.structuredContent.checkJobPostings === true,
+      );
       registerConnectorsTools(server, call, permissions.data);
     }
   }

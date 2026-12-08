@@ -28,7 +28,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { fetchBoard, ProviderRateLimiter, type FetchLike } from './fetch.ts';
+import { fetchBoard, JobSourceHttpError, ProviderRateLimiter, type FetchLike } from './fetch.ts';
 import { matchesFilters } from './filters.ts';
 import { lookupPublicJobLink } from './lookup-public.ts';
 import { importJobLink } from './import-link.ts';
@@ -230,6 +230,8 @@ export class JobSourceManager {
   /** Read saved posting evidence without using an agent's browser or saved provider credentials. */
   checkPosting = async (value: string, signal: AbortSignal) => {
     const couldNotVerify = (reason: string) => ({ status: 'could_not_verify', reason }) as const;
+    const removed = (source: 'provider' | 'saved_link', reason: string) =>
+      ({ status: 'removed', source, reason }) as const;
     const evidence = (value: string) => {
       const text = publicText(value).slice(0, 2400);
       if (text) return { status: 'evidence', text } as const;
@@ -266,12 +268,15 @@ export class JobSourceManager {
           sources: async () => [],
           readPage: (url, signal) => this.readPage(url, signal),
           signal: AbortSignal.any([request, AbortSignal.timeout(5_000)]),
+          includePostingStatus: true,
         },
       );
       if (official.status === 'found') {
         const { title, company, description } = official.prefill;
         return evidence(`${title} at ${company}\n${description}`);
       }
+      if (official.status === 'failed' && official.postingMissing)
+        return removed('provider', official.reason);
     };
     try {
       const official = await officialEvidence(value);
@@ -286,12 +291,11 @@ export class JobSourceManager {
       signal.throwIfAborted();
       if (deadline.aborted || (error instanceof Error && error.name === 'TimeoutError'))
         return couldNotVerify('The posting check timed out.');
-      const message = error instanceof Error ? error.message : '';
-      return couldNotVerify(
-        /^The job page returned HTTP \d{3}\.$/.test(message)
-          ? message
-          : 'Could not read the public posting.',
-      );
+      if (error instanceof JobSourceHttpError)
+        return error.status === 404 || error.status === 410
+          ? removed('saved_link', error.message)
+          : couldNotVerify(error.message);
+      return couldNotVerify('Could not read the public posting.');
     }
   };
   /** Add or refresh one linked job without changing saved sources or applying scan filters. */

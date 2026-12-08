@@ -200,10 +200,13 @@ describe('posting lookups from recorded fixtures', () => {
       const missingBoard = recordedPostings({
         [postingLinks.ashby.endpoint]: () => jsonResponse({}, 404),
       });
-      expect(reasonOf(await lookup(board, postingLinks.ashby.link, missingBoard.fetcher))).toEqual({
-        status: 'failed',
-        reason: 'This Ashby board was not found. Check the link.',
-      });
+      expect(
+        reasonOf(
+          await lookup(board, postingLinks.ashby.link, missingBoard.fetcher, {
+            includePostingStatus: true,
+          }),
+        ),
+      ).toEqual({ status: 'failed', reason: 'This Ashby board was not found. Check the link.' });
       const limited = recordedPostings({
         [postingLinks.lever.endpoint]: () => jsonResponse({}, 429),
       });

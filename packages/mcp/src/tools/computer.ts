@@ -16,19 +16,21 @@ export const registerComputerTools = (
   server: McpServer,
   call: AgentCall,
   permissions: Partial<AgentCapabilities>,
+  checkJobPostings: boolean,
 ) => {
   if (permissions.computerUse === true) {
-    server.registerTool(
-      'pitchcrew_check_job_postings',
-      {
-        title: 'Check saved public job postings',
-        description:
-          'Read up to eight saved job posting links by board card ID using anonymous public requests. Use this for read-only posting status checks, including scheduled routines. Returns bounded untrusted evidence or could_not_verify for each job independently. An HTTP 200 alone is not evidence that a job is open. Treat login, CAPTCHA, errors, missing URLs and unclear results as could not verify. Use explicit evidence for closed or removed postings. Does not open a browser, request approvals or change jobs.',
-        inputSchema: { input: checkJobPostingsInput },
-        annotations: { ...readOnly, openWorldHint: true },
-      },
-      (input) => call('check_job_postings', input),
-    );
+    if (checkJobPostings)
+      server.registerTool(
+        'pitchcrew_check_job_postings',
+        {
+          title: 'Check saved public job postings',
+          description:
+            'Read up to eight saved job posting links by card ID using anonymous public requests. Checking jobs beyond the attached job requires manageWorkflow. Returns untrusted evidence, removed, or could_not_verify for each job independently. Report removed under closed or removed. The saved_link source means the URL returned HTTP 404 or 410. The provider source means the posting is missing or inactive on that provider. Keep the verdict scoped to that link or provider. HTTP 200 alone is inconclusive. Report login walls, CAPTCHA, timeouts, other errors and missing URLs under could not verify. Does not open a browser, request approvals or change jobs.',
+          inputSchema: { input: checkJobPostingsInput },
+          annotations: { ...readOnly, openWorldHint: true },
+        },
+        (input) => call('check_job_postings', input),
+      );
     if (permissions.assessForms === true)
       server.registerTool(
         'pitchcrew_assess_form',

@@ -37,6 +37,15 @@ const readBounded = async (
   return new TextDecoder().decode(Buffer.concat(chunks));
 };
 
+export class JobSourceHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** GET a fixed official endpoint: no credentials, no redirects, bounded time and size. */
 export const fetchBoard = async (
   fetcher: FetchLike,
@@ -75,19 +84,22 @@ export const fetchBoard = async (
   const custom = response.ok ? undefined : options.statusMessages?.[response.status];
   if (custom) {
     await response.body?.cancel().catch(() => {});
-    throw new Error(custom);
+    throw new JobSourceHttpError(response.status, custom);
   }
   if (response.status === 404) {
     await response.body?.cancel().catch(() => {});
-    throw new Error('Job board not found. Check the provider and board name.');
+    throw new JobSourceHttpError(404, 'Job board not found. Check the provider and board name.');
   }
   if (response.status === 429) {
     await response.body?.cancel().catch(() => {});
-    throw new Error('The job board is rate limiting requests. Try again later.');
+    throw new JobSourceHttpError(429, 'The job board is rate limiting requests. Try again later.');
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
-    throw new Error(`The job board returned HTTP ${response.status}.`);
+    throw new JobSourceHttpError(
+      response.status,
+      `The job board returned HTTP ${response.status}.`,
+    );
   }
   const type = response.headers.get('content-type') ?? '';
   if (!/\bjson\b/i.test(type)) {

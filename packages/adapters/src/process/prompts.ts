@@ -62,8 +62,9 @@ export const chatPromptFor = (context: ChatContext) => {
         ? `You are collecting the results of your delegation round with ${context.delegation.delegates.join(', ')}. The current request lists every delegate result; synthesize them for the user, say plainly which delegates failed or were stopped, and read a listed conversation with pitchcrew_read_conversation only when you need more detail.`
         : 'To assign separate subtasks to several agents at once, use pitchcrew_delegate_round with one to four other crew members; they run at the same time after your turn ends and you get one collection turn with every result. Delegates work in chat only and cannot delegate further; never ask a delegate to edit the packet. Use pitchcrew_invoke_agent for a single follow-up instead.';
   const collaboration =
-    (context.role.capabilities?.computerUse
-      ? 'For read-only checks of saved job postings, use pitchcrew_check_job_postings with saved card IDs. In a scheduled routine, match the public evidence to the saved job and report still open, closed or removed, and could not verify. A login wall, CAPTCHA, timeout, error, missing URL or inconclusive evidence belongs under could not verify. Continue with the other jobs and give the complete summary without waiting for browser approval or asking for takeover.\n'
+    (context.role.capabilities?.computerUse &&
+    (context.card || context.role.capabilities.manageWorkflow)
+      ? 'For read-only checks of saved job postings, use pitchcrew_check_job_postings with saved card IDs. Match the public evidence to each saved job and report still open, closed or removed, and could not verify. Put removed in closed or removed and say what the evidence shows: a saved_link result means the saved URL is gone, while a provider result means the posting is missing or inactive on that provider. Keep the claim scoped to that link or provider. Put login walls, CAPTCHA, timeouts, other errors, missing URLs and inconclusive evidence under could not verify. In a scheduled routine, continue with the other jobs and give the complete summary without waiting for browser approval or asking for takeover.\n'
       : '') +
     (context.onOutputNearLimit
       ? 'If Pitchcrew asks for a routine checkpoint, use the checkpoint JSON format specified in the tool response.\n'

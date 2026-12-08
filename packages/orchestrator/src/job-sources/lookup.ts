@@ -11,14 +11,22 @@ import {
   type JobProvider,
   type JobSource,
 } from '@pitchcrew/core';
-import { fetchBoard, type FetchLike, type ProviderRateLimiter } from './fetch.ts';
+import {
+  fetchBoard,
+  JobSourceHttpError,
+  type FetchLike,
+  type ProviderRateLimiter,
+} from './fetch.ts';
 import {
   assertSlug,
   parsePostings,
   providerStatusMessages,
   redactToken,
   sourceEndpoint,
+  truncatedResponse,
 } from './providers.ts';
+
+export class PostingMissingError extends Error {}
 
 const assertJobId = (provider: JobProvider, id: string): string => {
   if (!isJobLinkId(provider, id)) throw new Error('Invalid job ID.');
@@ -85,12 +93,6 @@ const readPosting = async (
   const label = jobProviderLabels[link.provider];
   const template = singlePosting[link.provider];
   const statusMessages = providerStatusMessages[link.provider];
-  let status = 0;
-  const observed: FetchLike = async (target, init) => {
-    const response = await fetch(target, init);
-    status = response.status;
-    return response;
-  };
   let body: unknown;
   try {
     const url = postingEndpoint(link, token);
@@ -98,7 +100,7 @@ const readPosting = async (
       limiter.schedule(
         link.provider,
         () =>
-          fetchBoard(observed, url, {
+          fetchBoard(fetch, url, {
             signal,
             statusMessages,
             ...(timeoutMs || link.provider === 'ashby' ? { timeoutMs: timeoutMs ?? 5_000 } : {}),
@@ -109,20 +111,20 @@ const readPosting = async (
       body = await request();
     } catch (error) {
       const transient =
-        status >= 500 ||
+        (error instanceof JobSourceHttpError && error.status >= 500) ||
         (error instanceof Error && /timed out|Could not reach/.test(error.message));
       if (link.provider !== 'ashby' || !transient || signal.aborted) throw error;
       // One retry fits inside the overall lookup deadline, including provider spacing.
-      status = 0;
       body = await request();
     }
   } catch (error) {
-    if (status === 404 && !statusMessages?.[404])
-      throw new Error(
-        template
-          ? `This ${label} posting was not found. It may be closed, or the link may be wrong.`
-          : `This ${label} board was not found. Check the link.`,
+    const status = error instanceof JobSourceHttpError ? error.status : 0;
+    if (template && (status === 404 || status === 410))
+      throw new PostingMissingError(
+        `This ${label} posting was not found. It may be closed, or the link may be wrong.`,
       );
+    if (status === 404 && !statusMessages?.[404])
+      throw new Error(`This ${label} board was not found. Check the link.`);
     // Errors reach the UI; never echo a careers token.
     throw new Error(
       redactToken(
@@ -139,12 +141,12 @@ const readPosting = async (
   );
   const wanted = link.jobId.toLowerCase();
   const posting = postings.find((item) => item.jobId.toLowerCase() === wanted);
-  if (!posting)
-    throw new Error(
-      template
-        ? `The ${label} response did not include this posting.`
-        : `This posting is not on the public ${label} board. It may be closed.`,
-    );
+  if (!posting) {
+    if (template) throw new Error(`The ${label} response did not include this posting.`);
+    const reason = `This posting is not on the public ${label} board. It may be closed.`;
+    if (!truncatedResponse(link.provider, body)) throw new PostingMissingError(reason);
+    throw new Error(reason);
+  }
   return { posting, company: providerCompany(link.provider, body, posting.jobId, token) };
 };
 
@@ -178,7 +180,15 @@ export const lookupJobLink = async (
         : error instanceof Error
           ? error.message
           : 'Could not read the job posting.';
-    return { status: 'failed', reason: redactToken(reason, token).slice(0, 500) };
+    return {
+      status: 'failed',
+      reason: redactToken(reason, token).slice(0, 500),
+      ...(dependencies.includePostingStatus &&
+      !signal.aborted &&
+      error instanceof PostingMissingError
+        ? { postingMissing: true }
+        : {}),
+    };
   }
   const { posting } = read;
   const company = redactToken(saved?.name ?? (read.company || companyFromBoard(link.board)), token);
@@ -265,6 +275,8 @@ export interface LookupDependencies {
   signal: AbortSignal;
   /** Per-request timeout; defaults to the discovery request timeout. */
   timeoutMs?: number;
+  /** Surface posting-specific removal evidence for saved-link checks. */
+  includePostingStatus?: boolean;
 }
 const sameBoard = (source: JobSource, link: JobLink) =>
   source.provider === link.provider && source.slug.toLowerCase() === link.board.toLowerCase();

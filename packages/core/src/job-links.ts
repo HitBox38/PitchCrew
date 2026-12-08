@@ -96,7 +96,8 @@ export interface JobLookupDuplicate {
 }
 export type JobLookupResult =
   | { status: 'found'; prefill: JobLookupPrefill; duplicates: JobLookupDuplicate[] }
-  | { status: 'unrecognized' | 'failed'; reason: string };
+  | { status: 'unrecognized'; reason: string }
+  | { status: 'failed'; reason: string; postingMissing?: true };
 
 /** Agent imports create leads or refresh an explicit card; duplicates expose IDs and statuses. */
 export type JobLinkImportResult =

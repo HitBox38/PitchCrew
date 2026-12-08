@@ -219,6 +219,37 @@ it.each([
   }
 });
 
+it.each([
+  [
+    200,
+    { id: '744000100000001', active: false },
+    'SmartRecruiters reports this posting as inactive.',
+  ],
+  [410, {}, 'The SmartRecruiters posting returned HTTP 410.'],
+] as const)(
+  'reports SmartRecruiters removal evidence for HTTP %i when checking a posting',
+  async (status, body, reason) => {
+    const context = await createContext();
+    try {
+      context.fetch.mockResolvedValue(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      await expect(
+        lookupPublicJobLink(
+          { url: 'https://jobs.smartrecruiters.com/Northwind/744000100000001-engineer' },
+          { ...context.dependencies, includePostingStatus: true },
+        ),
+      ).resolves.toEqual({ status: 'failed', postingMissing: true, reason });
+      expect(context.readPage).not.toHaveBeenCalled();
+    } finally {
+      await context.close();
+    }
+  },
+);
+
 it('uses the fixed provider lookup after a public-page redirect', async () => {
   const context = await createContext();
   try {
