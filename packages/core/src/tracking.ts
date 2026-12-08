@@ -29,7 +29,7 @@ const trackedStates = [
 ] as const;
 const applicationPageSize = z.number().int().min(1);
 const defaultApplicationPageSize = 20;
-const maxApplicationPageSize = 50;
+export const maxApplicationPageSize = 50;
 
 export const applicationQuery = z
   .object({

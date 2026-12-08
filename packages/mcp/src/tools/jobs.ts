@@ -3,6 +3,7 @@ import {
   boardJobsQuery,
   bulkDeleteJobsInput,
   bulkMoveJobsInput,
+  maxApplicationPageSize,
   reviewFeedbackInput,
   states,
   updateJobInput,
@@ -54,8 +55,7 @@ export const registerJobTools = (server: McpServer, call: AgentCall) => {
     'pitchcrew_list_jobs',
     {
       title: 'List board jobs',
-      description:
-        'Requires manageWorkflow. Find job IDs across the board. Each response returns one page. For all matching jobs, pass nextOffset as input.offset with the same filters until nextOffset is null. Returns company, title, status, location and URL. Use readApplications for full application evidence.',
+      description: `Requires manageWorkflow. Find job IDs across the board. Each response returns up to ${maxApplicationPageSize} jobs. For all matching jobs, pass nextOffset as input.offset with the same filters until nextOffset is null. Returns company, title, status, location and URL. Use readApplications for full application evidence.`,
       inputSchema: { input: boardJobsQuery.optional() },
       annotations: readOnly,
     },

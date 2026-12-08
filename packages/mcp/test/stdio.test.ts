@@ -504,6 +504,9 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
       ).structuredContent,
     ).toMatchObject({ jobs: [{ id: disposable.id, state: 'lead' }], nextOffset: null });
 
+    expect(listed.tools.find(({ name }) => name === 'pitchcrew_list_jobs')?.description).toContain(
+      'Each response returns up to 50 jobs.',
+    );
     const paginatedIds = Array.from(
       { length: 52 },
       (_, index) =>
