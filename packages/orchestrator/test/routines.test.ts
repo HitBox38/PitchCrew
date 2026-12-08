@@ -1,7 +1,15 @@
 import { baseRoutines, currentEventVersion } from '@pitchcrew/core';
+import {
+  jobPostingCheckProgress,
+  jobPostingCheckRoutine,
+  originalJobPostingCheckContent,
+} from '@pitchcrew/core/base-routines';
+import { RuntimeTimeoutError } from '@pitchcrew/core/run-limits';
 import { adapters } from '@pitchcrew/adapters';
 import {
+  activityLimits,
   defaultCapabilities,
+  type ChatMessage,
   type Role,
   type Routine,
   type RoutineInput,
@@ -709,7 +717,7 @@ it('seeds the initial job-posting check paused, runs when enabled, and preserves
     await request<Routine>(`/routines/${starter.id}`, 'PUT', {
       name: 'My daily posting check',
       roleId: initial.roleId,
-      content: initial.content,
+      content: 'My custom posting check.',
       cardId: null,
       conversationId: null,
       startAt: initial.startAt,
@@ -725,6 +733,7 @@ it('seeds the initial job-posting check paused, runs when enabled, and preserves
   await daemon.service.tickRoutines(new Date(Date.parse(edited.nextRunAt!) + 60_000));
   await finish(request, stored(daemon, starter.id).lastRunId!);
   expect(chat).toHaveBeenCalledTimes(1);
+  expect(chat.mock.calls[0]![0].request).toBe('My custom posting check.');
   // Restart and rebuild never overwrite edits or append duplicate starter events.
   daemon.service.board.rebuild();
   await daemon.service.initialize(false);
@@ -753,6 +762,59 @@ it('seeds the initial job-posting check paused, runs when enabled, and preserves
   await restarted.service.initialize(false);
   expect(restarted.service.routines().some((item) => item.id === starter.id)).toBe(false);
 });
+
+it.each(['manual', 'scheduled'])(
+  'upgrades the original prompt on a %s Scout run and reports timeout progress',
+  async (trigger) => {
+    const { daemon, request } = await setup();
+    const { service } = daemon;
+    const { id, content } = jobPostingCheckRoutine;
+    const initial = stored(daemon, id);
+    const enabled = trigger === 'scheduled';
+    service.board.record(
+      'routine',
+      { ...initial, enabled, content: originalJobPostingCheckContent },
+      'system',
+      'Seeded routine from a prior version',
+    );
+    const progress = `${jobPostingCheckProgress} — checked 2 of 4 links. Still open: 1. Closed: 0. Could not verify: 3 (2 unchecked).`;
+    const timeout = new RuntimeTimeoutError();
+    const chat = vi.spyOn(adapters.demo, 'chat').mockImplementation(async (chat) => {
+      const token = chat.mcp.env.PITCHCREW_RUN_TOKEN;
+      await service.agentCall(token, 'report_progress', {
+        content: `${jobPostingCheckProgress} — checked 0 of 4 links.`,
+      });
+      await service.agentCall(token, 'report_progress', { content: progress });
+      for (let i = 0; i < activityLimits.entries; i++)
+        chat.onActivity?.({
+          id: `fixture-step-${i}`,
+          kind: 'tool',
+          label: 'Checked a fictional careers page',
+          status: 'completed',
+        });
+      throw timeout;
+    });
+
+    if (enabled) await service.tickRoutines(new Date(Date.parse(initial.nextRunAt!) + 60_000));
+    else await service.runRoutine(id);
+    const runId = stored(daemon, id).lastRunId!;
+    await waitForSnapshot(request, (snapshot) =>
+      snapshot.runs.some((run) => run.id === runId && run.status === 'failed'),
+    );
+
+    const [sent] = chat.mock.calls[0]!;
+    expect(sent.request).toContain(content);
+    expect(sent.request).toContain(new Date(sent.deadline!.expiresAt - 5 * 60_000).toISOString());
+    expect(sent.request).not.toContain(originalJobPostingCheckContent);
+    expect(stored(daemon, id)).toMatchObject({ content: originalJobPostingCheckContent, enabled });
+    expect(service.board.list<ChatMessage>('message')).toContainEqual(
+      expect.objectContaining({
+        runId,
+        content: `${timeout.message}\n\nLast saved partial report\n\n${progress}`,
+      }),
+    );
+  },
+);
 
 it('skips seeding a starter routine when its target role is retired', async () => {
   const { daemon } = await setup();

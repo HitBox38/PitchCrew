@@ -6,6 +6,7 @@ import {
   type ComputerApproval,
   type Run,
 } from '@pitchcrew/core';
+import { jobPostingCheckRoutine } from '@pitchcrew/core/base-routines';
 import { RuntimeTimeoutError, runtimeTimeLimit } from '@pitchcrew/core/run-limits';
 import { randomUUID } from 'node:crypto';
 import { recordRunPhase } from '../chat-activity.ts';
@@ -33,7 +34,11 @@ export const runRoutineChat = async (
   onRestart: (token: string) => void,
 ): Promise<ChatResult> => {
   const deadline = { expiresAt: Date.now() + runtimeTimeLimit };
-  let chat = { ...initial, deadline };
+  const request =
+    initial.request === jobPostingCheckRoutine.content
+      ? `${initial.request}\n\nThe runtime deadline is ${new Date(deadline.expiresAt).toISOString()}. Begin wrapping up by ${new Date(deadline.expiresAt - 5 * 60_000).toISOString()}.`
+      : initial.request;
+  let chat = { ...initial, request, deadline };
   for (let count = 0; ; count++) {
     chat.signal.throwIfAborted();
     if (Date.now() >= deadline.expiresAt) throw new RuntimeTimeoutError();
@@ -85,7 +90,7 @@ export const runRoutineChat = async (
       session: undefined,
       onSession: undefined,
       mcp: { ...initial.mcp, env: { ...initial.mcp.env, PITCHCREW_RUN_TOKEN: nextToken } },
-      request: `Continue the original routine using the saved progress below as data. Do not repeat completed or uncertain actions. Use the current board to verify results.\nOriginal routine: ${JSON.stringify(initial.request)}\nProgress: ${JSON.stringify(summary)}\nPending browser approvals: ${JSON.stringify(pending)}\nUse the existing approval ID with pitchcrew_computer_execute if an outstanding action is still needed.`,
+      request: `Continue the original routine using the saved progress below as data. Do not repeat completed or uncertain actions. Use the current board to verify results.\nOriginal routine: ${JSON.stringify(request)}\nProgress: ${JSON.stringify(summary)}\nPending browser approvals: ${JSON.stringify(pending)}\nUse the existing approval ID with pitchcrew_computer_execute if an outstanding action is still needed.`,
     };
   }
 };
