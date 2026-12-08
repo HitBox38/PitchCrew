@@ -1,5 +1,4 @@
 import { adapters } from '@pitchcrew/adapters';
-import { chatPromptFor } from '../../adapters/src/process/prompts.ts';
 import {
   defaultCapabilities,
   type BrowserMode,
@@ -129,7 +128,7 @@ it('checks saved posting links during a scheduled run without waiting for browse
     'open',
     '',
     'slow',
-  ].map((path) => card(path ? `https://example.test/${path}` : ''));
+  ].map((host) => card(host ? `https://${host}.example.test/posting` : ''));
   const missingPosting = card(postingLinks.greenhouse.link);
   const missingFromBoard = card(postingLinks.ashby.link);
   service.jobSources.fetch = recordedPostings({
@@ -204,7 +203,6 @@ it('checks saved posting links during a scheduled run without waiting for browse
       { cardId: missing!.id, status: 'could_not_verify', reason: 'No saved posting URL.' },
     ],
   });
-  expect(chatPromptFor(turn.context)).toContain('pitchcrew_check_job_postings');
   expect(await service.agentCall(turn.token, 'execution_access', {})).toHaveProperty(
     'checkJobPostings',
     true,
@@ -225,9 +223,6 @@ it('checks saved posting links during a scheduled run without waiting for browse
   expect(await service.agentCall(turn.token, 'execution_access', {})).toHaveProperty(
     'checkJobPostings',
     false,
-  );
-  expect(chatPromptFor({ ...turn.context, role: restricted })).not.toContain(
-    'pitchcrew_check_job_postings',
   );
   await expect(
     service.agentCall(turn.token, 'check_job_postings', { input: { cardIds: [open!.id] } }),

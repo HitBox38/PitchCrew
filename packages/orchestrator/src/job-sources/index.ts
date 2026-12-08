@@ -281,7 +281,11 @@ export class JobSourceManager {
     try {
       const official = await officialEvidence(value);
       if (official) return official;
-      const page = await this.readPage(value, request);
+      const page = await this.limiter.schedule(
+        `public-page:${url.hostname.replace(/\.$/, '')}`,
+        () => this.readPage(value, request),
+        request,
+      );
       return (
         evidence(htmlToText(page.html)) ??
         (page.url !== value ? await officialEvidence(page.url) : undefined) ??

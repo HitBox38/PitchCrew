@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ProviderRateLimiter, userAgent, type FetchLike } from '../src/job-sources/fetch.ts';
+import { JobSourceManager } from '../src/job-sources/index.ts';
 import { comeetSourceNeeded, lookupJobLink, postingEndpoint } from '../src/job-sources/lookup.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 import {
@@ -58,6 +59,38 @@ const lookup = (board: Board, url: string, fetcher: FetchLike, extra = {}) =>
       ...extra,
     },
   );
+
+it('paces fallback posting reads by host while other hosts proceed', async () => {
+  await withBoard(async (board) => {
+    const manager = new JobSourceManager('', board);
+    const signal = new AbortController().signal;
+    const firstUrl = 'https://careers.example.test/first';
+    const queuedUrl = 'https://careers.example.test/second';
+    const otherUrl = 'https://other.example.test/job';
+    let release!: () => void;
+    const firstRead = new Promise<void>((resolve) => (release = resolve));
+    const reads: string[] = [];
+    manager.readPage = async (url) => {
+      reads.push(url);
+      if (url === firstUrl) await firstRead;
+      return { url, html: '<p>Fictional posting</p>' };
+    };
+    const first = manager.checkPosting(firstUrl, signal);
+    const queued = manager.checkPosting(queuedUrl, signal);
+    try {
+      await expect(manager.checkPosting(otherUrl, signal)).resolves.toMatchObject({
+        status: 'evidence',
+      });
+      expect(reads).toEqual([firstUrl, otherUrl]);
+    } finally {
+      release();
+      await Promise.all([first, queued]);
+      manager.close();
+    }
+    await expect(queued).resolves.toMatchObject({ status: 'evidence' });
+    expect(reads).toEqual([firstUrl, otherUrl, queuedUrl]);
+  });
+});
 
 describe('single posting endpoints', () => {
   it('builds only fixed official endpoints from validated parts', () => {
