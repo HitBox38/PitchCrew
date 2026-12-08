@@ -1,8 +1,9 @@
 import { assertReviewedContext, digestPacket, exportApprovalRequest } from '@pitchcrew/board';
 import type { Approval, ArtifactLayout, Card } from '@pitchcrew/core';
-import { prepareVerifiedArtifacts, systemFonts } from '@pitchcrew/packet';
-import { join } from 'node:path';
+import { prepareVerifiedArtifacts } from '@pitchcrew/packet';
 import type { CrewContext } from './types.ts';
+import { jobDocumentOptions, pdfPreviewKey, renderJobPdf } from './document-styles.ts';
+import { documentStyleRequirements } from './document-style-requirements.ts';
 
 export const requestExportApproval = async (
   context: Pick<CrewContext, 'board' | 'directory'>,
@@ -20,12 +21,27 @@ export const requestExportApproval = async (
   )
     throw new Error('A reviewed packet is required.');
   const digest = digestPacket(card.id, card.packet);
-  const { artifacts, reports } = await prepareVerifiedArtifacts(
-    card.packet,
-    [...new Set(formats)],
-    layout,
-    { fonts: systemFonts({ folders: [join(context.directory, 'fonts')] }) },
-  );
+  const options = jobDocumentOptions(context.directory, card);
+  const requirements = documentStyleRequirements(card);
+  if (requirements.pdfRequired && !formats.includes('pdf'))
+    throw new Error('The employer requires a PDF. Select PDF for export approval.');
+  if (formats.includes('docx') && !requirements.docxSources.length)
+    throw new Error('The employer does not accept Word for these documents. Select PDF.');
+  const pdf = formats.includes('pdf')
+    ? await renderJobPdf(context, card, card.packet, options, layout)
+    : null;
+  const word = formats.includes('docx')
+    ? await prepareVerifiedArtifacts(card.packet, ['docx'], layout, {
+        ...options,
+        sources: requirements.docxSources,
+      })
+    : null;
+  const rendered = [...new Set(formats)].flatMap((format) => {
+    const result = format === 'pdf' ? pdf : word;
+    return result ? [result] : [];
+  });
+  const artifacts = rendered.flatMap((result) => result.artifacts);
+  const reports = rendered.flatMap((result) => result.reports);
   const current = context.board.get<Card>('card', card.id);
   if (context.board.hasActiveRun(card.id))
     throw new Error('Application work started during verification. Retry after it finishes.');
@@ -33,6 +49,11 @@ export const requestExportApproval = async (
     throw new Error('Application context changed during rendering.');
   if (!current.packet || digestPacket(card.id, current.packet) !== digest)
     throw new Error('Packet changed during rendering.');
+  if (
+    pdfPreviewKey(card, options) !==
+    pdfPreviewKey(current, jobDocumentOptions(context.directory, current))
+  )
+    throw new Error('PDF style or paper changed during rendering. Request approval again.');
   const actor = authorizeReviewer?.() ?? 'user';
   if (authorizeReviewer) {
     const existing = exportApprovalRequest(context.board, current);
@@ -44,7 +65,13 @@ export const requestExportApproval = async (
   } else if (current.state !== 'agreed') {
     throw new Error('A reviewed packet is required.');
   }
-  if (formats.length && !artifacts.length)
+  if (
+    (formats.length && !artifacts.length) ||
+    ((card.documentStyle || requirements.pdfRequired || requirements.onePageResume) &&
+      pdf?.reports.some((report) => report.status === 'blocked')) ||
+    (requirements.onePageResume &&
+      word?.reports.some((report) => report.name === 'resume.docx' && report.status === 'blocked'))
+  )
     throw new Error(
       reports
         .flatMap((report) =>

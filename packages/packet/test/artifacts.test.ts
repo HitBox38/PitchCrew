@@ -129,6 +129,37 @@ describe('formatted exports', () => {
     );
   });
 
+  it('keeps styled A4 PDFs in reading order and uses the selected paper for Word', async () => {
+    const source = [
+      '# Elena Márquez',
+      '## Experience',
+      '### Platform Engineer \\hfill Juniper Dispatch · 2022–Present',
+      '- Rebuilt the dispatch queue.',
+      '### Developer \\hfill Signal Grove · 2019–2022',
+      '- Reduced initial bundle size.',
+    ].join('\n\n');
+    const render = (style: 'roomy' | 'compact') =>
+      renderArtifacts(resumePacket(source), ['pdf', 'docx'], 'formatted', {
+        sources: ['resume'],
+        pdf: { style, paper: 'a4' },
+      });
+    const [roomy, compact] = await Promise.all([render('roomy'), render('compact')]);
+    expect(roomy[0].digest).not.toBe(compact[0].digest);
+    expect(roomy[1].digest).toBe(compact[1].digest);
+    expect(docxFile(verifiedArtifact(roomy[1]), 'word/document.xml')).toContain(
+      'w:w="11906" w:h="16838"',
+    );
+    for (const [artifact] of [roomy, compact]) {
+      const bytes = verifiedArtifact(artifact);
+      const document = await PDFDocument.load(bytes);
+      expect(document.getPage(0).getWidth()).toBeCloseTo(595.28, 2);
+      expect(document.getPage(0).getHeight()).toBeCloseTo(841.89, 2);
+      expect((await pdfText(bytes)).replace(/[\s•]/g, '')).toBe(
+        'ElenaMárquezExperiencePlatformEngineerJuniperDispatch·2022–PresentRebuiltthedispatchqueue.DeveloperSignalGrove·2019–2022Reducedinitialbundlesize.',
+      );
+    }
+  });
+
   it('embeds a Unicode font and names characters it cannot show', async () => {
     const accented =
       '# Zo\u00eb \u0141\u00f3d\u017a\n\n\u201cQuoted\u201d Caf\u00e9 na\u00efve \u041f\u0440\u0438\u0432\u0435\u0442';

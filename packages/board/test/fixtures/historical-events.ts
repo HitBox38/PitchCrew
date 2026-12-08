@@ -322,8 +322,32 @@ export const laterEvents: RawHistoricalEvent[] = [
   }),
 ];
 
-/** One fictional card event at every version 1–44; from version 2 on, each holds a packet. */
-export const versionedEvents: RawHistoricalEvent[] = Array.from({ length: 44 }, (_, index) =>
+export const version46RoutineRun = event(
+  46,
+  'run',
+  'scout',
+  'Ran a routine from the Run button',
+  34,
+  {
+    id: 'historic-manual-routine-run',
+    cardId: null,
+    roleId: 'scout',
+    runtime: 'demo',
+    status: 'completed',
+    message: 'Finished routine',
+    startedAt: at(33),
+    finishedAt: at(34),
+    mode: 'chat',
+    rootRunId: 'historic-manual-routine-run',
+    taskId: 'historic-manual-routine-task',
+    threadId: 'scout',
+    routineId: 'historic-routine',
+    manualRoutine: true,
+  },
+);
+
+/** One fictional card event at each inline version; from version 2 on, each holds a packet. */
+export const inlineVersionedEvents: RawHistoricalEvent[] = Array.from({ length: 44 }, (_, index) =>
   event(
     index + 1,
     'card',
@@ -339,3 +363,13 @@ export const versionedEvents: RawHistoricalEvent[] = Array.from({ length: 44 }, 
     ),
   ),
 );
+
+export const versionedEvents = [
+  ...inlineVersionedEvents,
+  ...[45, 46].map((version) =>
+    event(version, 'card', 'user', 'Added a lead', 40, {
+      ...card(`versioned-card-${version}`, 'Versioned Test', 'lead', null, null),
+      sourceRevision: 'e'.repeat(64),
+    }),
+  ),
+];

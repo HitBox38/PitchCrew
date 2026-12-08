@@ -1,4 +1,4 @@
-import type { ArtifactLayout, Packet, PacketArtifact } from '@pitchcrew/core';
+import type { ArtifactLayout, Packet, PacketArtifact, PdfLayout } from '@pitchcrew/core';
 import { createHash } from 'node:crypto';
 import { type FontSearch, systemFonts } from './documents/font-search.ts';
 import { readZip } from './documents/zip.ts';
@@ -9,22 +9,26 @@ export const renderArtifacts = async (
   packet: Packet,
   formats: ('pdf' | 'docx')[],
   layout: ArtifactLayout = 'formatted',
-  { fonts = systemFonts(), sources = ['resume', 'coverLetter'] }: RenderOptions = {},
+  { fonts = systemFonts(), sources = ['resume', 'coverLetter'], pdf }: RenderOptions = {},
 ): Promise<PacketArtifact[]> => {
   const output: PacketArtifact[] = [];
   for (const source of sources) {
     const text = packet[source];
-    let pdf: Promise<{ bytes: Buffer; pages: number }> | undefined;
-    const formatted = () =>
-      (pdf ??= import('./documents/pdf.ts').then(({ formattedPdf }) =>
-        formattedPdf(text, source, fonts),
-      ));
+    const render = (settings?: PdfLayout) =>
+      import('./documents/pdf.ts').then(({ formattedPdf }) =>
+        formattedPdf(text, source, fonts, settings),
+      );
+    let standard: ReturnType<typeof render> | undefined;
+    const formatted = () => (standard ??= render(pdf ? { paper: pdf.paper } : undefined));
     for (const format of formats) {
       let bytes: Buffer;
       if (layout === 'plain') {
         const { plainPdf, plainDocx } = await import('./documents/plain.ts');
-        bytes = format === 'pdf' ? (await plainPdf(text)).bytes : await plainDocx(text);
-      } else if (format === 'pdf') bytes = (await formatted()).bytes;
+        bytes =
+          format === 'pdf'
+            ? (await plainPdf(text, pdf?.paper)).bytes
+            : await plainDocx(text, pdf?.paper);
+      } else if (format === 'pdf') bytes = (await (pdf ? render(pdf) : formatted())).bytes;
       else {
         // The DOCX page estimate comes from the matching PDF layout. Text the PDF font cannot
         // show still exports as DOCX, without an estimate.
@@ -33,7 +37,7 @@ export const renderArtifacts = async (
           () => undefined,
         );
         const { formattedDocx } = await import('./documents/docx.ts');
-        bytes = await formattedDocx(text, source, pages);
+        bytes = await formattedDocx(text, source, pages, pdf?.paper);
       }
       output.push({
         name: `${source === 'resume' ? 'resume' : 'cover_letter'}.${format}`,
@@ -86,12 +90,17 @@ export const artifactPages = async (
 // Renders the formatted PDFs without storing them, so agents can fit the resume to one page.
 export const checkLayout = async (
   packet: Packet,
-  { fonts = systemFonts(), sources = ['resume', 'coverLetter'] }: RenderOptions = {},
+  {
+    fonts = systemFonts(),
+    sources = ['resume', 'coverLetter'],
+    pdf,
+    onePageResume,
+  }: RenderOptions = {},
 ): Promise<LayoutReport> => {
   const { formattedPdf } = await import('./documents/pdf.ts');
   const warnings: string[] = [];
   const count = (source: 'resume' | 'coverLetter') =>
-    formattedPdf(packet[source], source, fonts).then(
+    formattedPdf(packet[source], source, fonts, pdf).then(
       (rendered) => rendered.pages,
       (error: unknown) => {
         warnings.push(error instanceof Error ? error.message : String(error));
@@ -100,7 +109,7 @@ export const checkLayout = async (
     );
   const resumePages = sources.includes('resume') ? await count('resume') : null;
   const coverLetterPages = sources.includes('coverLetter') ? await count('coverLetter') : null;
-  if (resumePages !== null && resumePages > resumePageTarget)
+  if (resumePages !== null && resumePages > resumePageTarget && (onePageResume || !pdf?.style))
     warnings.push(resumePageWarning(resumePages));
   return { resumePages, coverLetterPages, warnings };
 };
@@ -116,6 +125,8 @@ export interface RenderOptions {
   /** Fallback fonts for characters the bundled fonts lack. Defaults to installed system fonts. */
   fonts?: FontSearch;
   sources?: ('resume' | 'coverLetter')[];
+  pdf?: PdfLayout;
+  onePageResume?: boolean;
 }
 
 const mimeTypes = {

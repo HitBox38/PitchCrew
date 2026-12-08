@@ -38,6 +38,7 @@ import { readProfile } from '@pitchcrew/packet';
 import { z } from 'zod';
 import { pipelineAction } from './gateway/pipeline.ts';
 import { computerAction } from './gateway/computer.ts';
+import { checkJobPostings } from './gateway/check-job-postings.ts';
 import { connectorAccess, connectorAction } from './gateway/connectors.ts';
 import { delegateRound, notifyUser, queueMessage, readMessages } from './gateway/messages.ts';
 import { runIsDelegate } from './delegation-rounds.ts';
@@ -55,6 +56,7 @@ import { beginMcpToolCall } from '../telemetry/mcp.ts';
 import { recordGatewayFailure } from '../telemetry/tool-failures.ts';
 import { reportTechnicalProblem } from './gateway/diagnostics.ts';
 import { canReadRunSkills, readRunSkill } from './gateway/skills.ts';
+import { routineCheckpointInstruction, routineCompactionFor } from './routines/compaction.ts';
 
 export const agentCall = async (
   context: CrewContext,
@@ -62,6 +64,8 @@ export const agentCall = async (
   action: string,
   data: Record<string, unknown>,
 ): Promise<Record<string, unknown>> => {
+  const compaction = routineCompactionFor(context.capabilities.get(token));
+  if (compaction?.requested) throw new Error(routineCheckpointInstruction);
   let finish: (isError: boolean, reason?: ToolFailureReason) => void = () => {};
   try {
     finish = beginMcpToolCall(context, token, action, data);
@@ -71,6 +75,7 @@ export const agentCall = async (
   const finishActivity = observeChatTool(context, token, action, data);
   let failure: ToolFailure | undefined;
   let outcome: unknown;
+  if (compaction) compaction.activeCalls++;
   try {
     const result = await dispatchAgentCall(context, token, action, data);
     outcome = result;
@@ -81,6 +86,7 @@ export const agentCall = async (
     failure = callFailure(context, token, action, error);
     throw error;
   } finally {
+    if (compaction) compaction.activeCalls--;
     finishActivity(failure, outcome);
     finish(!!failure, failure?.reason);
     if (failure) recordGatewayFailure(context, token, action, data, failure.reason);
@@ -176,6 +182,9 @@ const dispatchAgentCall = async (
       purpose: activeRun.purpose ?? null,
       delegate: runIsDelegate(context, activeRun),
       requestExportApproval: canRequestExportApproval(context, capability, activeRun, role),
+      checkJobPostings:
+        permissions.computerUse === true &&
+        (!!capability.cardId || permissions.manageWorkflow === true),
       // Read discovery grants once. Individual tool calls still check the live role and run.
       toolPermissions:
         isolated ||
@@ -338,6 +347,8 @@ const dispatchAgentCall = async (
       assessForms: permissions.assessForms === true,
       recordSubmissions: permissions.recordSubmissions === true,
     };
+  if (action === 'check_job_postings')
+    return checkJobPostings(context, capability, token, data.input);
   if (
     [
       'computer_inspect',
@@ -428,7 +439,13 @@ const dispatchAgentCall = async (
   if (action === 'profile') return { profile: await readProfile(context.directory) };
   if (action === 'history')
     return readCardHistory(context.board, capability.cardId!, toolInput(data));
-  if (action === 'lint') return lintRunPacket(context, data.packet, !!activeRun?.reviewSubagentId);
+  if (action === 'lint')
+    return lintRunPacket(
+      context,
+      data.packet,
+      !!activeRun?.reviewSubagentId,
+      capability.cardId ?? undefined,
+    );
   if (action === 'packet_rules') {
     const state = context.packetRules.current();
     return {

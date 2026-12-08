@@ -16,8 +16,10 @@ export const createAgentClient = (url: string, token: string) => {
           ? (result.image as { data: string; mimeType: string } | undefined)
           : undefined;
       const { image: _image, ...attachmentResult } = result;
-      // Images travel once, as image blocks; neither the text nor the structured result repeats
-      // their base64.
+      // Browser screenshots go to agents only on explicit inspection. User approval previews
+      // use the stored screenshot. Image blocks keep base64 out of text and structured results.
+      const browserImage =
+        action === 'computer_inspect' && data.includeImage === true && screenshot;
       const described = page
         ? approval
           ? { ...result, approval: { ...approval, page: description } }
@@ -28,8 +30,8 @@ export const createAgentClient = (url: string, token: string) => {
       return {
         content: [
           { type: 'text' as const, text: JSON.stringify(described) },
-          ...(screenshot
-            ? [{ type: 'image' as const, data: screenshot, mimeType: 'image/jpeg' }]
+          ...(browserImage
+            ? [{ type: 'image' as const, data: browserImage, mimeType: 'image/jpeg' }]
             : []),
           ...(image
             ? [{ type: 'image' as const, data: image.data, mimeType: image.mimeType }]

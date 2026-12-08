@@ -6,6 +6,9 @@ import { isJobLinkBoard, isJobLinkId, maxJobLinkLength } from './job-link-recogn
 export * from './job-link-recognition.ts';
 
 export const jobLookupInput = z.object({ url: z.string().max(maxJobLinkLength) }).strict();
+export const checkJobPostingsInput = z
+  .object({ cardIds: z.array(z.uuid()).min(1).max(8) })
+  .strict();
 /** Only agent-extracted descriptions: never rewrite saved records or user-authored text. */
 export const extractedJobDescription = z
   .string()
@@ -93,7 +96,8 @@ export interface JobLookupDuplicate {
 }
 export type JobLookupResult =
   | { status: 'found'; prefill: JobLookupPrefill; duplicates: JobLookupDuplicate[] }
-  | { status: 'unrecognized' | 'failed'; reason: string };
+  | { status: 'unrecognized'; reason: string }
+  | { status: 'failed'; reason: string; postingMissing?: true };
 
 /** Agent imports create leads or refresh an explicit card; duplicates expose IDs and statuses. */
 export type JobLinkImportResult =

@@ -8,6 +8,7 @@ import {
   type Card,
   type CardState,
   type ChatMessage,
+  type ChatRequest,
   type ChatStreamState,
   type ChatStreamUpdate,
   type ProfileFile,
@@ -61,7 +62,12 @@ export interface CrewContext {
   streamingMessages: Map<string, ChatMessage>;
   runActivities: Map<
     string,
-    { entries: import('@pitchcrew/core').RunActivity[]; truncated: boolean; phase?: string }
+    {
+      entries: import('@pitchcrew/core').RunActivity[];
+      truncated: boolean;
+      phase?: string;
+      postingCheckProgress?: string;
+    }
   >;
   chatListeners: Set<(messagesChanged: boolean) => void>;
   draining: boolean;
@@ -157,7 +163,7 @@ export interface CrewContext {
     cardId: string | null,
     threadId: ChatMessage['threadId'],
     task?: AgentTask,
-    scheduled?: { routineId: string; scheduledFor: string; manual?: boolean },
+    routine?: ChatRequest['routine'],
     reasoning?: Role['reasoning'],
     attachments?: ChatMessage['attachments'],
     delivery?: { requestId: string; rootRunId: string },

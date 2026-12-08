@@ -1,12 +1,17 @@
 import { currentEventVersion, decodeEvent } from '@pitchcrew/core';
 import { afterEach, expect, it } from 'vitest';
 import { Board } from '../src/index.ts';
-import { laterEvents, versionedEvents, versionTwoEvents } from './fixtures/historical-events.ts';
+import {
+  laterEvents,
+  version46RoutineRun,
+  versionedEvents,
+  versionTwoEvents,
+} from './fixtures/historical-events.ts';
 
 let board: Board | undefined;
 afterEach(() => board?.close());
 
-const fixtures = [...versionTwoEvents, ...laterEvents];
+const fixtures = [...versionTwoEvents, ...laterEvents, version46RoutineRun];
 const insertAll = (target: Board) =>
   fixtures.map((fixture) => {
     const raw = JSON.stringify(fixture);
@@ -48,7 +53,7 @@ it('lets the current board operate on old shapes and keeps old rows byte-identic
   for (const row of rows) expect(stored(board, row.id)).toBe(row.raw);
 });
 
-it('reads and replays a card saved at every version 1–44 on a blob-format board', () => {
+it('reads and replays a card saved at every prior version on a blob-format board', () => {
   const covered = new Set(versionedEvents.map((fixture) => fixture.version));
   const expected = Array.from({ length: currentEventVersion - 1 }, (_, index) => index + 1);
   expect([...covered].toSorted((a, b) => a - b)).toEqual(expected);

@@ -36,8 +36,10 @@ import {
   retiredRuntimeMessage,
   type AgentTask,
   type Card,
+  type ChatContext,
   type ChatMessage,
   type ChatAttachment,
+  type ChatRequest,
   type ChatStreamState,
   type ChatStreamUpdate,
   type RoleId,
@@ -50,6 +52,8 @@ import { join } from 'node:path';
 import type { CrewContext } from './types.ts';
 import { delegationContext, taskReplyTarget } from './delegation-rounds.ts';
 import { startTaskRun } from './task-start.ts';
+import { runRoutineChat } from './routines/compaction.ts';
+import { effectiveRoutineContent, jobPostingCheckRoutine } from '@pitchcrew/core/base-routines';
 
 export const chatState = (context: CrewContext): ChatStreamState => {
   return {
@@ -173,7 +177,7 @@ const startChatRunPrepared = async (
   cardId: string | null,
   threadId: ChatMessage['threadId'],
   task?: AgentTask,
-  scheduled?: { routineId: string; scheduledFor: string; manual?: boolean },
+  routine?: ChatRequest['routine'],
   reasoning?: Role['reasoning'],
   attachments?: ChatAttachment[],
   delivery?: { requestId: string; rootRunId: string },
@@ -196,9 +200,10 @@ const startChatRunPrepared = async (
     throw new Error('This conversation was deleted. Start a new conversation.');
   if (conversation && !canReadConversation(context, roleId, threadId))
     throw new Error('This role cannot access the conversation.');
-  const configuredRole = scheduled
-    ? storedRole
-    : { ...storedRole, ...conversation?.configurations[roleId] };
+  const override = conversation?.configurations[roleId];
+  const configuredRole = { ...storedRole, ...(routine ? {} : override) };
+  if (routine?.manual && override?.browserMode !== undefined)
+    configuredRole.browserMode = override.browserMode;
   const role = reasoning === undefined ? configuredRole : { ...configuredRole, reasoning };
   if (isRetiredRuntime(role.runtime)) throw new Error(retiredRuntimeMessage(role.runtime));
   if (reasoning != null)
@@ -208,11 +213,16 @@ const startChatRunPrepared = async (
     );
   const skills = context.skills(roleId);
   const chatRequest = delivery
-    ? context.board.get<import('@pitchcrew/core').ChatRequest>('chat_request', delivery.requestId)
+    ? context.board.get<ChatRequest>('chat_request', delivery.requestId)
     : undefined;
   const selectedSkills = chatRequest
     ? selectedChatSkills(context, chatRequest.references, roleId)
     : [];
+  const request = effectiveRoutineContent(routine?.routineId, roleId, content);
+  const builtInPostingCheck =
+    routine?.routineId === jobPostingCheckRoutine.id &&
+    roleId === jobPostingCheckRoutine.roleId &&
+    request === jobPostingCheckRoutine.content;
   const summarizing = chatRequest?.summarize === true;
   // Summary-only turns retain standing instructions but cannot advertise an unavailable reader.
   const instructionSkills = summarizing ? skillDelivery(skills, selectedSkills).included : skills;
@@ -220,7 +230,7 @@ const startChatRunPrepared = async (
   if (!role.enabled) throw new Error('Enable this role in Crew first.');
   if (!context.runtimes.find((r) => r.id === role.runtime)?.available)
     throw new Error('This runtime is not installed. Check Crew settings.');
-  if (roleId === 'submitter' && (task || scheduled)) {
+  if (roleId === 'submitter' && (task || routine)) {
     if (submitterJobPaused(context, cardId)) throw new QueueBusyError('Paused by you.');
     assertSubmitterExport(context, roleId, cardId);
   }
@@ -239,11 +249,12 @@ const startChatRunPrepared = async (
     startedAt: new Date().toISOString(),
     finishedAt: null,
     ...(task ? { rootRunId: task.rootRunId, taskId: task.id } : {}),
-    ...(scheduled ? { routineId: scheduled.routineId, scheduledFor: scheduled.scheduledFor } : {}),
+    ...(routine ? { routineId: routine.routineId, scheduledFor: routine.scheduledFor } : {}),
+    ...(routine?.manual ? { manualRoutine: true } : {}),
     ...(delivery ? { requestId: delivery.requestId, rootRunId: delivery.rootRunId } : {}),
   };
   const controller = new AbortController();
-  const token = randomUUID();
+  let token: string = randomUUID();
   context.controllers.set(run.id, controller);
   context.capabilities.set(token, { runId: run.id, cardId, roleId });
   context.board.record('run', run, roleId, `${role.name} started a chat turn`);
@@ -252,13 +263,13 @@ const startChatRunPrepared = async (
   if (!task && !delivery)
     context.addMessage(
       threadId,
-      scheduled ? 'system' : 'user',
+      routine ? 'system' : 'user',
       roleId,
-      scheduled
-        ? scheduled.manual
-          ? `Routine run:\n${content}`
-          : `Scheduled action (${scheduled.scheduledFor}):\n${content}`
-        : content,
+      routine
+        ? routine.manual
+          ? `Routine run:\n${request}`
+          : `Scheduled action (${routine.scheduledFor}):\n${request}`
+        : request,
       cardId,
       run.id,
       undefined,
@@ -328,75 +339,82 @@ const startChatRunPrepared = async (
       'Recorded run Profile version',
     );
     recordRunPhase(context, run.id, 'Starting runtime…');
-    const output = await ai.observe(
-      () =>
-        adapters[role.runtime].chat({
-          card,
-          role,
-          skills: instructionSkills,
-          selectedSkills,
-          messages: nativeSession?.messages ?? messages,
-          session: nativeSession
-            ? {
-                id: nativeSession.session.nativeId ?? undefined,
-                directory: nativeSession.directory,
-              }
-            : undefined,
-          onSession: nativeSession?.onSession,
-          attachments,
-          fileCitations: chatFileCitations(
-            permittedMessages,
-            profile,
-            context.board
-              .list<import('@pitchcrew/core').Approval>('approval')
-              .filter(
-                (approval) => approval.cardId === cardId && approval.digest === packetDigest(card),
-              )
-              .slice(-1),
-          ),
-          request: content,
-          delegation: delegationContext(context, task),
-          conversation: conversation
-            ? {
-                id: conversation.id,
-                kind: conversation.kind,
-                leadId: conversation.leadId,
-                participants: conversation.participants,
-              }
-            : undefined,
-          profile,
-          directory: dir,
-          mcp: {
-            command: process.execPath,
-            args: sourceArguments(context.mcpEntry),
-            env: { PITCHCREW_RUN_TOKEN: token, PITCHCREW_DAEMON_URL: context.daemonUrl },
-          },
-          signal: controller.signal,
-          onPhase: (phase) => {
-            if (acceptingReply) recordRunPhase(context, run.id, phase);
-          },
-          onActivity: (update) => {
-            if (acceptingReply) recordRuntimeActivity(context, run.id, token, update);
-          },
-          onReply: (text) => {
-            if (!acceptingReply || controller.signal.aborted || context.closing) return;
-            if (text)
-              context.streamingMessages.set(run.id, { ...reply, content: text.slice(0, 12000) });
-            else context.streamingMessages.delete(run.id);
-            context.publishChat();
-          },
-          onMessage: (message) => {
-            const current = context.board.get<Run>('run', run.id);
-            if (!controller.signal.aborted) {
-              context.board.record('run', { ...current, message }, roleId, message);
-              if (message !== 'Agent started. Preparing a reply…')
-                recordRunPhase(context, run.id, message);
-              else context.publishChat();
-            }
-          },
-        }),
-      controller.signal,
-    );
+    const chat: ChatContext = {
+      card,
+      role,
+      skills: instructionSkills,
+      selectedSkills,
+      messages: nativeSession?.messages ?? messages,
+      session: nativeSession
+        ? {
+            id: nativeSession.session.nativeId ?? undefined,
+            directory: nativeSession.directory,
+          }
+        : undefined,
+      onSession: nativeSession?.onSession,
+      attachments,
+      fileCitations: chatFileCitations(
+        permittedMessages,
+        profile,
+        context.board
+          .list<import('@pitchcrew/core').Approval>('approval')
+          .filter(
+            (approval) => approval.cardId === cardId && approval.digest === packetDigest(card),
+          )
+          .slice(-1),
+      ),
+      request,
+      delegation: delegationContext(context, task),
+      conversation: conversation
+        ? {
+            id: conversation.id,
+            kind: conversation.kind,
+            leadId: conversation.leadId,
+            participants: conversation.participants,
+          }
+        : undefined,
+      profile,
+      directory: dir,
+      mcp: {
+        command: process.execPath,
+        args: sourceArguments(context.mcpEntry),
+        env: { PITCHCREW_RUN_TOKEN: token, PITCHCREW_DAEMON_URL: context.daemonUrl },
+      },
+      signal: controller.signal,
+      onPhase: (phase) => {
+        if (acceptingReply) recordRunPhase(context, run.id, phase);
+      },
+      onActivity: (update) => {
+        if (acceptingReply) recordRuntimeActivity(context, run.id, token, update);
+      },
+      onReply: (text) => {
+        if (!acceptingReply || controller.signal.aborted || context.closing) return;
+        if (text)
+          context.streamingMessages.set(run.id, { ...reply, content: text.slice(0, 12000) });
+        else context.streamingMessages.delete(run.id);
+        context.publishChat();
+      },
+      onMessage: (message) => {
+        const current = context.board.get<Run>('run', run.id);
+        if (!controller.signal.aborted) {
+          context.board.record('run', { ...current, message }, roleId, message);
+          if (message !== 'Agent started. Preparing a reply…')
+            recordRunPhase(context, run.id, message);
+          else context.publishChat();
+        }
+      },
+    };
+    const launch = (options: ChatContext) =>
+      ai.observe(() => adapters[role.runtime].chat(options), controller.signal);
+    const output = routine
+      ? await runRoutineChat(context, run, chat, launch, (nextToken) => {
+          if (nativeSession) {
+            finishSession(context, nativeSession.session, null, true);
+            nativeSession = undefined;
+          }
+          token = nextToken;
+        })
+      : await launch(chat);
     acceptingReply = false;
     if (endQuestionTurn(context, run)) {
       if (nativeSession) finishSession(context, nativeSession.session, null, true);
@@ -513,7 +531,18 @@ const startChatRunPrepared = async (
         roleId,
         message,
       );
-      context.addMessage(threadId, 'system', roleId, message, cardId, run.id);
+      const postingProgress =
+        builtInPostingCheck && !controller.signal.aborted
+          ? context.runActivities.get(run.id)?.postingCheckProgress
+          : undefined;
+      context.addMessage(
+        threadId,
+        'system',
+        roleId,
+        postingProgress ? `${message}\n\nLast saved partial report\n\n${postingProgress}` : message,
+        cardId,
+        run.id,
+      );
     })
     .finally(async () => {
       finishChatActivity(context, run.id);

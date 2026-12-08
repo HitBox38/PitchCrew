@@ -1,22 +1,28 @@
-import { prepareVerifiedArtifacts, systemFonts } from '@pitchcrew/packet';
-import type { Packet } from '@pitchcrew/core';
-import { join } from 'node:path';
+import { prepareVerifiedArtifacts } from '@pitchcrew/packet';
+import type { Card, Packet } from '@pitchcrew/core';
+import { jobDocumentOptions } from '../crew/document-styles.ts';
+import { documentStyleRequirements } from '../crew/document-style-requirements.ts';
 
 export const inspectPacketDocuments = async (
   directory: string,
   packet: Packet,
   sources: ('resume' | 'coverLetter')[] = ['resume', 'coverLetter'],
+  card?: Card,
 ) => {
+  const options = jobDocumentOptions(directory, card);
   const { reports } = await prepareVerifiedArtifacts(packet, ['pdf'], 'formatted', {
-    fonts: systemFonts({ folders: [join(directory, 'fonts')] }),
+    ...options,
     sources,
   });
   for (const source of sources) {
     const name = source === 'resume' ? 'resume.pdf' : 'cover_letter.pdf';
-    if (reports.find((r) => r.name === name)?.status === 'blocked') {
+    if (
+      (!card || !documentStyleRequirements(card).pdfRequired) &&
+      reports.find((r) => r.name === name)?.status === 'blocked'
+    ) {
       const fallback = await prepareVerifiedArtifacts(packet, ['docx'], 'formatted', {
         sources: [source],
-        fonts: systemFonts({ folders: [join(directory, 'fonts')] }),
+        fonts: options.fonts,
       });
       reports.push(...fallback.reports);
     }

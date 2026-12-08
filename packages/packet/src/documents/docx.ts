@@ -14,9 +14,11 @@ import {
   TextRun,
 } from 'docx';
 import { baseDirection, embeddingLevels } from './bidi.ts';
+import type { PaperSize } from '@pitchcrew/core';
 import { visibleText } from './inline.ts';
 import { parseMarkdown } from './markdown.ts';
-import { linkColor, type Template, templates } from './template.ts';
+import { linkColor, type Template } from './template.ts';
+import { pdfTemplate } from './pdf-styles.ts';
 import type { Block, DocumentKind, ListItem, Run } from './types.ts';
 import { readZip, writeZip } from './zip.ts';
 
@@ -182,8 +184,13 @@ const numbering = (blocks: Block[], template: Template) => {
   };
 };
 
-export const formattedDocx = async (markdown: string, kind: DocumentKind, pages?: number) => {
-  const template = templates[kind];
+export const formattedDocx = async (
+  markdown: string,
+  kind: DocumentKind,
+  pages?: number,
+  paper?: PaperSize,
+) => {
+  const template = pdfTemplate(kind, paper ? { paper } : undefined);
   const blocks = parseMarkdown(markdown);
   const width = template.page[0] - template.margin * 2;
   const tabs = (runs: Run[]) =>

@@ -96,6 +96,10 @@ export const chatInput = z
     'Attachments must total 10 MB or less.',
   );
 export const chatResultSchema = z
-  .object({ reply: z.string().trim().max(12000), silent: z.boolean().optional() })
+  .object({
+    reply: z.string().trim().max(12000),
+    silent: z.boolean().optional(),
+    checkpoint: z.boolean().optional(),
+  })
   .refine((value) => !!value.reply || value.silent === true, 'Return a reply or explicit silence.');
 export type ChatResult = z.infer<typeof chatResultSchema>;

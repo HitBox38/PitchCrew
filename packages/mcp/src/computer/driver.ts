@@ -442,6 +442,7 @@ const contextDriver = async (
                 };
           return {
             ...base,
+            screenshot: options.includeImage === false ? '' : base.screenshot,
             text: `${base.text}\nBrowser dialog: ${dialog.type}: ${dialog.message}`,
             dialog,
             digest: hash({ page: base.digest, dialog }),

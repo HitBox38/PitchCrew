@@ -4,6 +4,7 @@ import {
   browserModeLabels,
   browserWaitSchema,
   browserTabsSchema,
+  checkJobPostingsInput,
   formAssessmentInput,
   type AgentCapabilities,
 } from '@pitchcrew/core';
@@ -15,8 +16,21 @@ export const registerComputerTools = (
   server: McpServer,
   call: AgentCall,
   permissions: Partial<AgentCapabilities>,
+  checkJobPostings: boolean,
 ) => {
   if (permissions.computerUse === true) {
+    if (checkJobPostings)
+      server.registerTool(
+        'pitchcrew_check_job_postings',
+        {
+          title: 'Check saved public job postings',
+          description:
+            'Read up to eight saved job posting links by card ID using anonymous public requests. Checking jobs beyond the attached job requires manageWorkflow. Returns untrusted evidence, removed, or could_not_verify for each job independently. Report removed under closed or removed. The saved_link source means the URL returned HTTP 404 or 410. The provider source means the posting is missing or inactive on that provider. Keep the verdict scoped to that link or provider. HTTP 200 alone is inconclusive. Report login walls, CAPTCHA, timeouts, other errors and missing URLs under could not verify. Does not open a browser, request approvals or change jobs.',
+          inputSchema: { input: checkJobPostingsInput },
+          annotations: { ...readOnly, openWorldHint: true },
+        },
+        (input) => call('check_job_postings', input),
+      );
     if (permissions.assessForms === true)
       server.registerTool(
         'pitchcrew_assess_form',
@@ -95,7 +109,7 @@ export const registerComputerTools = (
       'pitchcrew_computer_execute',
       {
         description:
-          "Execute the exact approved browser action once. An action the server approved on its own runs at once; otherwise wait up to 30 seconds for the user's decision. If pending, call again and keep this run alive. Changed pages, changed permissions and approvals from other runs are rejected. Failure consumes approval; inspect before retrying with a new approval.",
+          "Execute the exact approved browser action once. An action the server approved on its own runs at once; otherwise wait up to 30 seconds for the user's decision. If pending, call again and keep this run alive. Returns the resulting page text and element references when available. Use pitchcrew_computer_inspect with includeImage true if you need a screenshot. Changed pages, changed permissions and approvals from other runs are rejected. Failure consumes approval; inspect before retrying with a new approval.",
         inputSchema: { approvalId: z.uuid() },
         annotations: {
           ...readOnly,

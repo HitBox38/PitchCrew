@@ -79,6 +79,8 @@ export interface RunContext {
   mcp: { command: string; args: string[]; env: Record<string, string> };
   signal: AbortSignal;
   onMessage: (message: string) => void;
+  /** Transient notice that the runtime stream is approaching its output limit. */
+  onOutputNearLimit?: () => void;
   /** Transient live phase for transcript turns (startup, MCP connect, model turn); never saved. */
   onPhase?: (phase: string) => void;
   onActivity?: (activity: RuntimeActivity) => void;

@@ -436,10 +436,22 @@ export const applyResult = async (
     if (check.errors.length) throw new Error(check.errors.join('\n'));
     await writePacket(crewContext.directory, cardId, result.packet);
     assertCurrent();
+    const current = crewContext.board.get<Card>('card', cardId);
+    const firstStyleOffer =
+      !current.packet && !current.documentStyleOffer && !current.documentStyle;
     crewContext.board.updateCard(
       cardId,
       {
         packet: result.packet,
+        ...(firstStyleOffer
+          ? {
+              documentStyleOffer: {
+                roleId: role.id,
+                createdAt: new Date().toISOString(),
+                threadId: findEntity<Run>(crewContext, 'run', evidence?.runId)?.threadId,
+              },
+            }
+          : {}),
         packetContextRevision: context.revision,
         packetReview: undefined,
         packetChanges: result.changes

@@ -17,6 +17,7 @@ import {
   setTextMatrix,
 } from 'pdf-lib';
 import type { Direction } from './bidi.ts';
+import type { PdfLayout } from '@pitchcrew/core';
 import { FontChoice } from './font-choice.ts';
 import { type FontSearch, systemFonts } from './font-search.ts';
 import { rtlMark } from './fontkit.ts';
@@ -32,16 +33,19 @@ import {
   wrap,
 } from './lines.ts';
 import { parseMarkdown } from './markdown.ts';
-import { ascent, descent, linkColor, ruleGray, type Template, templates } from './template.ts';
+import { pdfTemplate } from './pdf-styles.ts';
+import { ascent, descent, linkColor, ruleGray, type Template } from './template.ts';
 import type { Block, DocumentKind, ListItem, Run } from './types.ts';
 
 // Every text the writer draws, with its style, so fonts are chosen before layout.
-const documentTexts = (blocks: Block[]) => {
-  const texts: { text: string; style: FontStyle }[] = [];
+const documentTexts = (blocks: Block[], roomy: boolean) => {
+  const texts: { text: string; style: FontStyle; serif?: boolean }[] = [];
   for (const block of blocks) {
+    const serif = roomy && block.kind === 'heading' && block.level <= 2;
     for (const runs of blockRuns(block))
       for (const run of runs)
-        if (run.kind === 'text') texts.push({ text: cleanText(run.text), style: styleOf(run) });
+        if (run.kind === 'text')
+          texts.push({ text: cleanText(run.text), style: styleOf(run), serif });
     if (block.kind === 'list')
       for (const item of block.items) texts.push({ text: marker(item), style: 'regular' });
   }
@@ -73,14 +77,21 @@ export const formattedPdf = async (
   markdown: string,
   kind: DocumentKind,
   fonts: FontSearch = systemFonts(),
+  style?: PdfLayout,
 ): Promise<RenderedDocument> => {
   const blocks = parseMarkdown(markdown);
   const document = await PDFDocument.create({ updateMetadata: false });
-  const choice = await FontChoice.open(fonts);
-  await choice.cover(documentTexts(blocks), kind);
+  const roomy = style?.style === 'roomy';
+  const choice = await FontChoice.open(fonts, roomy);
+  await choice.cover(documentTexts(blocks, roomy), kind);
   const { embedded, shaped } = await choice.embed(document);
-  const writer = new PageWriter(document, templates[kind], { choice, embedded, shaped });
-  for (const block of blocks) writer.block(block);
+  const writer = new PageWriter(
+    document,
+    pdfTemplate(kind, style),
+    { choice, embedded, shaped },
+    style?.style,
+  );
+  for (const [index, block] of blocks.entries()) writer.block(block, blocks[index + 1]);
   const heading = blocks.find((block) => block.kind === 'heading');
   document.setTitle(heading ? visibleText(heading.runs).trim() : labels[kind]);
   document.setCreator('Pitchcrew');
@@ -119,6 +130,7 @@ class PageWriter {
     private document: PDFDocument,
     private template: Template,
     private fonts: Fonts,
+    private style?: PdfLayout['style'],
   ) {
     this.newPage();
   }
@@ -250,7 +262,7 @@ class PageWriter {
     });
   };
 
-  block = (block: Block) => {
+  block = (block: Block, next?: Block) => {
     const { template } = this;
     const left = template.margin;
     const width = this.right - left;
@@ -261,10 +273,21 @@ class PageWriter {
       this.y -= 5;
     } else if (block.kind === 'heading') {
       const style = template.headings[block.level - 1];
-      const text = paragraph(headingRuns(block.runs), style.size, this.fonts);
+      const roomy = this.style === 'roomy';
+      const runs = headingRuns(block.runs).map((run): Run =>
+        roomy && block.level === 3 && run.kind === 'fill' ? { kind: 'break' } : run,
+      );
+      const text = paragraph(runs, style.size, this.fonts, undefined, roomy && block.level <= 2);
       const lines = wrap(text.atoms, style.size, width);
-      // Keep a heading with the first line that follows it.
-      this.ensure(style.before + lines.length * style.leading + style.after + template.leading);
+      const headingHeight = style.before + lines.length * style.leading + style.after;
+      const first = this.style && next?.kind === 'list' ? next.items[0] : undefined;
+      const together = first ? this.itemLayout(first).lines.length * template.leading : 0;
+      // On a styled PDF, keep the heading with its first bullet when both fit on a sheet.
+      const following =
+        together && headingHeight + together <= this.top - template.margin
+          ? together
+          : template.leading;
+      this.ensure(headingHeight + following);
       this.space(style.before);
       for (const line of lines)
         this.draw(line, left, style.size, style.leading, width, text.direction);
@@ -281,8 +304,7 @@ class PageWriter {
     }
   };
 
-  // Right-to-left items mirror the hanging indent: the marker sits at the right edge.
-  item = (item: ListItem) => {
+  itemLayout = (item: ListItem) => {
     const { template } = this;
     const size = template.size;
     const left = template.margin;
@@ -291,7 +313,17 @@ class PageWriter {
     const indent = item.depth * template.indent;
     const textIndent = indent + template.hang + (item.ordered ? 4 : 0);
     const textWidth = this.right - left - textIndent;
-    const lines = wrap(text.atoms, size, textWidth);
+    return { text, rtl, indent, textIndent, textWidth, lines: wrap(text.atoms, size, textWidth) };
+  };
+
+  // Right-to-left items mirror the hanging indent: the marker sits at the right edge.
+  item = (item: ListItem) => {
+    const { template } = this;
+    const size = template.size;
+    const left = template.margin;
+    const { text, rtl, indent, textIndent, textWidth, lines } = this.itemLayout(item);
+    if (this.style && lines.length * template.leading <= this.top - template.margin)
+      this.ensure(lines.length * template.leading);
     const label = paragraph(
       [{ kind: 'text', text: marker(item), bold: false, italic: false }],
       size,

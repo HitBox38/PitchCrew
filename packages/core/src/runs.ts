@@ -87,6 +87,8 @@ export interface Run {
   activityTruncated?: boolean;
   routineId?: string;
   scheduledFor?: string;
+  /** Started by the user pressing Run on a saved routine. */
+  manualRoutine?: true;
   /**
    * The launch snapshot. A board in the blob format keeps the skills of a stored run as a
    * `BlobRef`; read them through the board's `runSkills`.

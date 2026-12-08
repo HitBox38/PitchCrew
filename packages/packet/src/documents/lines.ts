@@ -15,6 +15,7 @@ export const paragraph = (
   size: number,
   fonts: Fonts,
   direction?: Direction,
+  serif?: boolean,
 ): Paragraph => {
   const texts = runs.map((run) =>
     run.kind === 'text' ? cleanText(run.text) : run.kind === 'fill' ? '\t' : '\u2028',
@@ -43,7 +44,7 @@ export const paragraph = (
       return;
     }
     const style = styleOf(run);
-    const keys = fonts.choice.fonts(text, style);
+    const keys = fonts.choice.fonts(text, style, serif);
     let position = start;
     let spaced = false;
     [...text].forEach((character, number) => {

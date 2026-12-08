@@ -9,7 +9,7 @@ import {
 import { copyFileSync, rmSync } from 'node:fs';
 import { Board, deleteJob } from '../../src/index.ts';
 import { reviewFixturePacket } from './application-context.ts';
-import { laterEvents, versionedEvents, versionTwoEvents } from './historical-events.ts';
+import { laterEvents, inlineVersionedEvents, versionTwoEvents } from './historical-events.ts';
 import { writeInlineBoard } from './inline-board.ts';
 import { packet } from './packet.ts';
 
@@ -54,9 +54,9 @@ export const writeLegacyBoard = (filename: string): LegacyBoard => {
   const staging = `${filename}.staging`;
   writeInlineBoard(staging, 44, (db) => {
     const insert = db.prepare('INSERT INTO events(json) VALUES (?)');
-    for (const event of [...versionTwoEvents, ...laterEvents, ...versionedEvents])
+    for (const event of [...versionTwoEvents, ...laterEvents, ...inlineVersionedEvents])
       insert.run(JSON.stringify(event));
-    const escaped = { ...versionedEvents[20]!, entityId: 'escaped-card' };
+    const escaped = { ...inlineVersionedEvents[20]!, entityId: 'escaped-card' };
     escaped.data = { ...escaped.data, id: 'escaped-card', url: 'https://jobs.example.test/a/b' };
     insert.run(JSON.stringify(escaped).replaceAll('/', '\\/'));
     db.exec(checkpointTable);

@@ -5,7 +5,7 @@ import type { RoleSettingsModel } from '../types.ts';
 
 /**
  * Default browser permission, with what the chosen mode does on its own; conversations can
- * override it and routines stay supervised.
+ * override it. Scheduled routines stay supervised.
  */
 export const BrowserSettings = ({
   capabilities,

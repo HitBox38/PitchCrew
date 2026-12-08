@@ -31,7 +31,7 @@ export interface ChatRequest {
   submissionApprovalId?: string;
   boardAction?: import('./work-queue.ts').BoardAction;
   deepReviewOptions?: import('./deep-reviews.ts').DeepReviewOptions;
-  routine?: { routineId: string; scheduledFor: string };
+  routine?: { routineId: string; scheduledFor: string; manual?: true };
   /**
    * Queued by an external MCP app, never by the user's own sends. Its runs and
    * everything that follows from them (crew follow-ups, answer continuations) browse in Supervised.

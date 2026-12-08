@@ -133,7 +133,7 @@ export const runRoutine = async (
         attachments: [],
         createdAt: nowIso,
         order: nextRequestOrder(context, 'queue'),
-        routine: { routineId: routine.id, scheduledFor: nowIso },
+        routine: { routineId: routine.id, scheduledFor: nowIso, manual: true },
         deliveries: [{ roleId: role.id, status: 'queued', runId: null, error: '' }],
       };
       context.board.db.transaction(() => {

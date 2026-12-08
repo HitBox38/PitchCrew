@@ -43,7 +43,7 @@ export const ExportRequest = ({
           onValueChange={(value) => choices.setLayout(value as ExportLayout)}
           disabled={locked || format === 'markdown'}
           options={[
-            { value: 'formatted', label: 'Formatted' },
+            { value: 'formatted', label: choices.style ? `${choices.style} PDF` : 'Formatted' },
             { value: 'plain', label: 'Plain text' },
           ]}
         />

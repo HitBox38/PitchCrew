@@ -13,9 +13,12 @@ import {
 } from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
+import { JobSourceHttpError } from '../src/job-sources/fetch.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
+import { jsonResponse } from './helpers/job-boards.ts';
+import { postingLinks, recordedPostings } from './helpers/job-links.ts';
 
-type Turn = { context: ChatContext; token: string; complete: () => void };
+type Turn = { context: ChatContext; token: string; complete: (result?: ChatResult) => void };
 
 const fixtureRun = (id: string): Run => ({
   id,
@@ -68,7 +71,7 @@ const fixture = async (browserMode?: BrowserMode) => {
         turns.push({
           context,
           token: context.mcp.env.PITCHCREW_RUN_TOKEN,
-          complete: () => resolve({ reply: 'Fictional reply.' }),
+          complete: (result = { reply: 'Fictional reply.' }) => resolve(result),
         });
       }),
   );
@@ -92,7 +95,7 @@ const fixture = async (browserMode?: BrowserMode) => {
     await service.computer.stop(run.id);
     return mode;
   };
-  return { ...fixture, service, turns, runOf, bound, bindRun };
+  return { ...fixture, service, driver, turns, runOf, bound, bindRun };
 };
 
 afterEach(cleanup);
@@ -109,6 +112,124 @@ const routine = {
   endsAt: null,
   enabled: true,
 };
+
+it('checks saved posting links during a scheduled run without waiting for browser approvals', async () => {
+  const { service, driver, turns, runOf } = await fixture('full');
+  const card = (url: string) =>
+    service.createCard({
+      company: 'Fictional Company',
+      title: 'Fictional Engineer',
+      url,
+    });
+  const [missingLink, goneLink, blocked, open, missing, slow] = [
+    'missing',
+    'gone',
+    'blocked',
+    'open',
+    '',
+    'slow',
+  ].map((host) => card(host ? `https://${host}.example.test/posting` : ''));
+  const missingPosting = card(postingLinks.greenhouse.link);
+  const missingFromBoard = card(postingLinks.ashby.link);
+  service.jobSources.fetch = recordedPostings({
+    [postingLinks.greenhouse.endpoint]: () => jsonResponse({}, 404),
+    [postingLinks.ashby.endpoint]: () => jsonResponse({ jobs: [] }),
+  }).fetcher;
+  const readPage = vi.fn(async (url: string) => {
+    if (url === missingLink!.url)
+      throw new JobSourceHttpError(404, 'The job page returned HTTP 404.');
+    if (url === goneLink!.url) throw new JobSourceHttpError(410, 'The job page returned HTTP 410.');
+    if (url === blocked!.url) throw new JobSourceHttpError(403, 'The job page returned HTTP 403.');
+    if (url === slow!.url) throw new DOMException('Fixture timeout', 'TimeoutError');
+    return { url, html: '<main><h1>Fictional Engineer</h1><p>Apply for this job</p></main>' };
+  });
+  service.jobSources.readPage = readPage;
+  service.saveRoutine({ ...routine, roleId: 'scout', cardId: null });
+  await service.tickRoutines(new Date(routine.startAt));
+  await expect.poll(() => turns.length).toBe(1);
+  const turn = turns[0]!;
+  const { id: runId } = runOf(turn);
+  const result = await service.agentCall(turn.token, 'check_job_postings', {
+    input: {
+      cardIds: [
+        missingLink!.id,
+        goneLink!.id,
+        missingPosting.id,
+        missingFromBoard.id,
+        blocked!.id,
+        slow!.id,
+        open!.id,
+        missing!.id,
+      ],
+    },
+  });
+  expect(result).toEqual({
+    results: [
+      {
+        cardId: missingLink!.id,
+        status: 'removed',
+        source: 'saved_link',
+        reason: 'The job page returned HTTP 404.',
+      },
+      {
+        cardId: goneLink!.id,
+        status: 'removed',
+        source: 'saved_link',
+        reason: 'The job page returned HTTP 410.',
+      },
+      {
+        cardId: missingPosting.id,
+        status: 'removed',
+        source: 'provider',
+        reason: expect.stringContaining('Greenhouse posting was not found'),
+      },
+      {
+        cardId: missingFromBoard.id,
+        status: 'removed',
+        source: 'provider',
+        reason: expect.stringContaining('not on the public Ashby board'),
+      },
+      {
+        cardId: blocked!.id,
+        status: 'could_not_verify',
+        reason: 'The job page returned HTTP 403.',
+      },
+      { cardId: slow!.id, status: 'could_not_verify', reason: 'The posting check timed out.' },
+      {
+        cardId: open!.id,
+        status: 'evidence',
+        text: expect.stringContaining('Apply for this job'),
+      },
+      { cardId: missing!.id, status: 'could_not_verify', reason: 'No saved posting URL.' },
+    ],
+  });
+  expect(await service.agentCall(turn.token, 'execution_access', {})).toHaveProperty(
+    'checkJobPostings',
+    true,
+  );
+  expect(readPage).toHaveBeenCalledTimes(5);
+  expect(driver.snapshot).not.toHaveBeenCalled();
+  expect(service.board.list('computer_approval')).toEqual([]);
+
+  const restricted = {
+    ...turn.context.role,
+    capabilities: {
+      ...defaultCapabilities,
+      ...turn.context.role.capabilities,
+      manageWorkflow: false,
+    },
+  };
+  service.board.record('role', restricted, 'user', 'Revoke fixture board access');
+  expect(await service.agentCall(turn.token, 'execution_access', {})).toHaveProperty(
+    'checkJobPostings',
+    false,
+  );
+  await expect(
+    service.agentCall(turn.token, 'check_job_postings', { input: { cardIds: [open!.id] } }),
+  ).rejects.toThrow('permission to read these jobs');
+  turn.complete();
+  await expect.poll(() => service.board.get<Run>('run', runId).status).toBe('completed');
+});
 
 it.each([
   ['started directly', false],
@@ -161,13 +282,160 @@ it.each([
   },
 );
 
-it('keeps a manually triggered routine supervised even in Full access', async () => {
-  const { service, turns, bound } = await fixture('full');
-  const saved = service.saveRoutine({ ...routine, enabled: false });
+it.each([
+  ['started directly', false],
+  ['queued for a job', true],
+] as const)(
+  'opens a page without asking in a Full access routine %s by the user',
+  async (_, job) => {
+    const { service, turns, request, runOf, bound } = await fixture(job ? 'supervised' : 'full');
+    const card = job
+      ? service.createCard({ company: 'Fictional Company', title: 'Engineer' })
+      : undefined;
+    const thread = card
+      ? service.createConversation({
+          title: 'Fictional routine target',
+          participants: ['scout'],
+          cardId: card.id,
+        })
+      : undefined;
+    if (thread)
+      await service.updateConversation(thread.id, {
+        configurations: { scout: { browserMode: 'full' } },
+      });
+    const saved = service.saveRoutine({
+      ...routine,
+      roleId: 'scout',
+      cardId: card?.id ?? null,
+      conversationId: thread?.id,
+      enabled: false,
+    });
+    const started = await request(`/routines/${saved.id}/run`, 'POST');
+    expect(started.response.status).toBe(200);
+    await expect.poll(() => turns.length).toBe(1);
+    const { token } = turns[0];
+    const { id: initialRunId } = runOf(turns[0]);
+    await service.agentCall(token, 'computer_inspect', {});
+    const { approval } = (await service.agentCall(token, 'computer_request', {
+      input: { kind: 'navigate', url: 'https://8.8.8.8/fixture-job' },
+      reason: 'Open the fictional posting',
+    })) as { approval: ComputerApproval };
+    expect(approval).toMatchObject({ status: 'approved', automatic: true, mode: 'full' });
+    await service.agentCall(token, 'computer_execute', { approvalId: approval.id });
+    expect(service.board.get<ComputerApproval>('computer_approval', approval.id).status).toBe(
+      'consumed',
+    );
+
+    await service.agentCall(token, 'invoke', {
+      roleId: 'writer',
+      content: 'Check a second posting.',
+    });
+    const { question } = (await service.agentCall(token, 'ask_user', {
+      question: 'Which posting should I check next?',
+    })) as { question: UserInputRequest };
+    await expect.poll(() => service.board.get<Run>('run', initialRunId).status).toBe('waiting');
+    service.answerUserQuestion(question.id, { text: 'The second posting.' });
+    await expect.poll(() => turns.length).toBe(2);
+    expect(await bound(turns[1])).toBe('full');
+    turns[1].complete();
+    await expect.poll(() => turns.length).toBe(3);
+    expect(turns[2].context.role.id).toBe('writer');
+    expect(await bound(turns[2])).toBe(job ? 'supervised' : 'full');
+    turns[2].complete();
+  },
+);
+
+it.each(['scheduled', 'on-demand'] as const)(
+  'compacts a %s routine without restarting its run or losing its browser approval',
+  async (trigger) => {
+    const { service, driver, turns, runOf, bound } = await fixture('full');
+    const card =
+      trigger === 'on-demand'
+        ? service.createCard({ company: 'Fictional Company', title: 'Engineer' })
+        : undefined;
+    const saved = service.saveRoutine({ ...routine, roleId: 'scout', cardId: card?.id ?? null });
+    if (trigger === 'scheduled') await service.tickRoutines(new Date(routine.startAt));
+    else await service.runRoutine(saved.id);
+    await expect.poll(() => turns.length).toBe(1);
+    const first = turns[0];
+    const run = runOf(first);
+    const mode = trigger === 'scheduled' ? 'supervised' : 'full';
+    expect(await bound(first)).toBe(mode);
+    const navigation = {
+      input: { kind: 'navigate', url: 'https://8.8.8.8/fixture-job' },
+      reason: 'Open the fictional posting',
+    };
+    const { approval } = (await service.agentCall(first.token, 'computer_request', navigation)) as {
+      approval: ComputerApproval;
+    };
+    expect(approval.status).toBe(trigger === 'scheduled' ? 'pending' : 'approved');
+    expect(approval).not.toHaveProperty('routineCompaction');
+
+    first.context.onOutputNearLimit!();
+    await expect(service.agentCall(first.token, 'computer_request', navigation)).rejects.toThrow(
+      'nearing the runtime output limit',
+    );
+    first.complete({
+      reply: `Checked the first posting. The next one is ready to open. ${first.token}`,
+      checkpoint: true,
+    });
+    await expect.poll(() => turns.length).toBe(2);
+    const resumed = turns[1];
+    expect(runOf(resumed).id).toBe(run.id);
+    expect(resumed.context.deadline).toBe(first.context.deadline);
+    expect(resumed.context.request).toContain('Checked the first posting');
+    expect(resumed.context.request).not.toContain(first.token);
+    expect(resumed.context.request).toContain(approval.id);
+    expect(resumed.context.request).toContain(routine.content);
+    expect(resumed.token).not.toBe(first.token);
+    await expect(service.agentCall(first.token, 'computer_inspect', {})).rejects.toThrow('expired');
+    expect(driver.perform).not.toHaveBeenCalled();
+    expect(await bound(resumed)).toBe(mode);
+    if (approval.status === 'pending') service.computer.decide(approval.id, true);
+    await expect(
+      service.agentCall(resumed.token, 'computer_execute', { approvalId: approval.id }),
+    ).resolves.toMatchObject({ status: 'consumed' });
+    expect(driver.perform).toHaveBeenCalledOnce();
+    resumed.complete({ reply: 'Finished checking the postings.' });
+
+    await expect.poll(() => service.board.get<Run>('run', run.id).status).toBe('completed');
+    expect(service.routines().find(({ id }) => id === saved.id)).toMatchObject({
+      runCount: 1,
+      lastRunId: run.id,
+    });
+    expect(service.board.list('message')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          runId: run.id,
+          content:
+            'Routine continuation summary\n\nChecked the first posting. The next one is ready to open. [redacted]',
+        }),
+        expect.objectContaining({ runId: run.id, content: 'Finished checking the postings.' }),
+      ]),
+    );
+  },
+);
+
+it('honors Stop even if a routine has just returned a checkpoint', async () => {
+  const { service, turns, runOf } = await fixture('full');
+  const saved = service.saveRoutine({ ...routine, roleId: 'scout' });
   await service.runRoutine(saved.id);
   await expect.poll(() => turns.length).toBe(1);
-  expect(await bound(turns[0])).toBe('supervised');
-  turns[0].complete();
+  const first = turns[0];
+  const run = runOf(first);
+  first.context.onOutputNearLimit!();
+  first.complete({ reply: 'Finished the first step.', checkpoint: true });
+  service.cancelRun(run.id);
+  await expect.poll(() => service.board.get<Run>('run', run.id).status).toBe('cancelled');
+  expect(turns).toHaveLength(1);
+  expect(service.board.list('message')).not.toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        runId: run.id,
+        content: expect.stringContaining('Routine continuation summary'),
+      }),
+    ]),
+  );
 });
 
 it('keeps messages from external MCP apps and their follow-ups supervised, unlike user messages', async () => {
@@ -311,7 +579,7 @@ it('fails closed on unknown modes and recognizes routine and external chains in 
       configuration: snapshot('full'),
     }),
   ).toBe('supervised');
-  // Anything run in a routine's own conversation stays supervised.
+  // A run in a routine's own conversation needs explicit on-demand provenance.
   const now = new Date().toISOString();
   const routineThread: Conversation = {
     id: randomUUID(),

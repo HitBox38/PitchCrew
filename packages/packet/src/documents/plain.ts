@@ -1,6 +1,8 @@
 import { Document, Packer, Paragraph } from 'docx';
 import { PDFDocument, type PDFFont, StandardFonts } from 'pdf-lib';
 import { normalizeDocx } from './docx.ts';
+import { pdfPageSize } from './pdf-styles.ts';
+import type { PaperSize } from '@pitchcrew/core';
 
 // The original plain text layout: literal Markdown, syntax included, in Helvetica. Its PDF bytes
 // match exports made before formatted layouts, so earlier documents can be reproduced exactly.
@@ -16,7 +18,7 @@ const unsupported = (font: PDFFont, text: string) => {
   return undefined;
 };
 
-export const plainPdf = async (text: string) => {
+export const plainPdf = async (text: string, paper?: PaperSize) => {
   const document = await PDFDocument.create();
   const font = await document.embedFont(StandardFonts.Helvetica);
   try {
@@ -28,15 +30,16 @@ export const plainPdf = async (text: string) => {
   }
   document.setCreationDate(new Date(0));
   document.setModificationDate(new Date(0));
-  let page = document.addPage([595, 842]);
-  let y = 794;
+  const size: [number, number] = paper ? pdfPageSize(paper) : [595, 842];
+  let page = document.addPage(size);
+  let y = size[1] - 48;
   for (const paragraph of text.replace(/\r\n/g, '\n').split('\n')) {
     let line = '';
     for (const character of paragraph.replace(/\t/g, '    ')) {
-      if (font.widthOfTextAtSize(line + character, 10) > 499) {
+      if (font.widthOfTextAtSize(line + character, 10) > size[0] - 96) {
         if (y < 48) {
-          page = document.addPage([595, 842]);
-          y = 794;
+          page = document.addPage(size);
+          y = size[1] - 48;
         }
         page.drawText(line, { x: 48, y, size: 10, font });
         y -= 15;
@@ -45,8 +48,8 @@ export const plainPdf = async (text: string) => {
       line += character;
     }
     if (y < 48) {
-      page = document.addPage([595, 842]);
-      y = 794;
+      page = document.addPage(size);
+      y = size[1] - 48;
     }
     page.drawText(line, { x: 48, y, size: 10, font });
     y -= 15;
@@ -54,9 +57,26 @@ export const plainPdf = async (text: string) => {
   return { bytes: Buffer.from(await document.save()), pages: document.getPageCount() };
 };
 
-export const plainDocx = async (text: string) => {
+export const plainDocx = async (text: string, paper?: PaperSize) => {
+  const size = paper ? pdfPageSize(paper) : undefined;
   const document = new Document({
-    sections: [{ children: text.split(/\r?\n/).map((line) => new Paragraph({ text: line })) }],
+    sections: [
+      {
+        ...(size
+          ? {
+              properties: {
+                page: {
+                  size: {
+                    width: Math.round(size[0] * 20),
+                    height: Math.round(size[1] * 20),
+                  },
+                },
+              },
+            }
+          : {}),
+        children: text.split(/\r?\n/).map((line) => new Paragraph({ text: line })),
+      },
+    ],
   });
   return normalizeDocx(await Packer.toBuffer(document));
 };

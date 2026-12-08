@@ -5,6 +5,7 @@ import type { Packet, PacketChanges } from './packets.ts';
 import type { ApplicationTracking } from './tracking.ts';
 import type { JobDiscovery } from './job-sources.ts';
 import type { DetectorAdvisory } from './detectors.ts';
+import type { DocumentStyleSettings } from './document-styles.ts';
 import { type CardState, type RoleId } from './states.ts';
 
 export const cardInput = z.object({
@@ -46,6 +47,8 @@ interface PacketFit {
   evaluatedAt: string;
 }
 export interface Card extends CardInput {
+  documentStyle?: DocumentStyleSettings;
+  documentStyleOffer?: { roleId: RoleId; createdAt: string; threadId?: string };
   packetFit?: PacketFit;
   applicationContext?: ApplicationContext;
   packetContextRevision?: string;
