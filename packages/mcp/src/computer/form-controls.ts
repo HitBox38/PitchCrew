@@ -55,14 +55,12 @@ export const readFormControls = (credentials: string) => {
   };
   const shown = (node: Element) =>
     node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
-  // One visible text control can take the entry question. Hidden and split inputs keep their own names.
-  const soleShownNative = (entry: Element, node: Element) => {
-    const natives = Array.from(entry.querySelectorAll('input,textarea,select')).filter(
+  // The first shown control carries the entry question. Later split inputs keep their own names.
+  const firstShownNative = (entry: Element) =>
+    Array.from(entry.querySelectorAll('input,textarea,select')).find(
       (candidate) =>
         !(candidate instanceof HTMLInputElement && candidate.type === 'hidden') && shown(candidate),
     );
-    return natives.length === 1 && natives[0] === node;
-  };
   const ashbyQuestion = (element: Element) => {
     // Ashby labels the field path, which can differ from the option IDs or be absent as an ID.
     const entrySelector = '[data-field-path][data-field-entry-id]';
@@ -145,12 +143,12 @@ export const readFormControls = (credentials: string) => {
     );
     const entry = element.closest('[data-field-path][data-field-entry-id]');
     const combo = ancestor?.getAttribute('role') === 'combobox' ? ancestor : null;
-    const questionLabel = entry && soleShownNative(entry, element) ? ashbyQuestion(element) : '';
+    const questionLabel =
+      entry && firstShownNative(entry) === element ? ashbyQuestion(element) : '';
     const inheritedLabel = !controlName.trim()
       ? (combo && combo !== element ? name(combo) || associatedLabel(combo) : '') || questionLabel
       : '';
     const label = question || text(controlName.trim() || inheritedLabel || field.name || '');
-    const choice = type === 'radio' || type === 'checkbox' || type === 'toggle';
     const nativeRequired =
       !!field.required ||
       element.getAttribute('aria-required') === 'true' ||
@@ -169,10 +167,12 @@ export const readFormControls = (credentials: string) => {
         ? { pressed: choiceState(element.getAttribute('aria-pressed')) }
         : {}),
       required: nativeRequired,
-      // Choice labels repeat the question, so a trailing * belongs to the question, not each option.
-      ...(!choice &&
+      // A shared question label repeats on every option, so the marker stays on the control's own label.
+      ...(!question &&
       !nativeRequired &&
-      (ancestor?.getAttribute('aria-required') === 'true' || /\*\s*$/.test(label))
+      (ancestor?.getAttribute('aria-required') === 'true' ||
+        /\*\s*$/.test(label) ||
+        (shown(element) && /\*\s*$/.test(entry ? ashbyQuestion(element) : '')))
         ? { requiredMarker: true as const }
         : {}),
       visible:

@@ -45,6 +45,7 @@ export const formConstraintsHtml = `<!doctype html><title>Fictional constraints<
 <input type="checkbox" aria-label="Day">
 <input type="checkbox" aria-label="Night">
 </div>
+<label>I agree to the terms *<input type="checkbox"></label>
 <input type="password" value="fictional-secret">
 <div role="radiogroup" aria-label="${'p'.repeat(490)}fictional-secret"><button type="button" role="radio" aria-checked="false">Public</button></div>`;
 
@@ -111,11 +112,16 @@ export const assertFormConstraints = (page: BrowserSnapshot) => {
   assert.equal(field('Why us *').required, false);
   assert.equal(field('Why us *').requiredMarker, true);
   assert.equal(field('motivation-token').requiredMarker, undefined);
-  assert.ok(!page.controls?.some((control) => control.label === 'Phone *'));
-  assert.equal(field('phone-country').requiredMarker, undefined);
-  assert.equal(field('phone-number').requiredMarker, undefined);
+  assert.equal(page.controls?.filter((control) => control.label === 'Phone *').length, 1);
+  assert.equal(field('Phone *').type, 'select-one');
+  assert.equal(field('Phone *').requiredMarker, true);
+  assert.equal(field('phone-number').requiredMarker, true);
   assert.equal(field('phone-hidden').label, 'phone-hidden');
+  assert.equal(field('phone-hidden').requiredMarker, undefined);
   assert.equal(field('Shifts *', 'Day').requiredMarker, undefined);
   assert.equal(field('Shifts *', 'Night').requiredMarker, undefined);
+  assert.equal(field('I agree to the terms *').type, 'checkbox');
+  assert.equal(field('I agree to the terms *').required, false);
+  assert.equal(field('I agree to the terms *').requiredMarker, true);
   assert.equal(field('Available from').visible, true);
 };
