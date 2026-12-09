@@ -42,7 +42,7 @@ export const externalTools = {
   },
   read_export_files: {
     description:
-      'Read the files frozen into one packet export approval, such as card.currentExportApproval.id from read_job. Returns the approval status and each file with name, mimeType, source, size in bytes and SHA-256 digest; the content of each PDF or DOCX follows as an embedded resource with base64 blob. Bytes are checked against their frozen digests. Older or rejected approvals stay readable; compare the id with read_job before using the files. A Markdown-only approval has no frozen files. This read never approves, exports, submits or changes any status.',
+      'Read the files frozen into one packet export approval, such as card.currentExportApproval.id from read_job. Returns the approval status and each file with name, mimeType, source, size in bytes and SHA-256 digest; the content of each PDF or DOCX follows as an embedded resource with base64 blob. Bytes are checked against their frozen digests. Older or rejected approvals stay readable; approval.current is true only for the request matching the current reviewed packet, the same one read_job reports. A Markdown-only approval has no frozen files. This read never approves, exports, submits or changes any status.',
     schema: z.object({ approvalId: z.uuid() }).strict(),
   },
   prepare_application_brief: {

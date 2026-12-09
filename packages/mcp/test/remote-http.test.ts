@@ -233,6 +233,24 @@ it('exposes and routes write tools after explicit write consent', async () => {
   expect(call).toHaveBeenCalledTimes(3);
 });
 
+it('returns frozen export bytes to read-only clients as embedded resources only', async () => {
+  const client = await connect(await grant(false));
+  const uri = 'pitchcrew://approvals/fixture/files/resume.pdf';
+  const file = { name: 'resume.pdf', mimeType: 'application/pdf', size: 4, digest: 'd', uri };
+  call.mockResolvedValueOnce({ files: [{ ...file, bytes: 'JVBERg==' }] } as never);
+  const approvalId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const result = await client.callTool({
+    name: 'pitchcrew_read_export_files',
+    arguments: { approvalId },
+  });
+  expect(call).toHaveBeenCalledWith('read_export_files', { approvalId });
+  expect(result.structuredContent).toEqual({ files: [file] });
+  expect(result.content).toEqual([
+    { type: 'text', text: JSON.stringify({ files: [file] }) },
+    { type: 'resource', resource: { uri, mimeType: 'application/pdf', blob: 'JVBERg==' } },
+  ]);
+});
+
 it('renders matching-code expiry and expired links in the same protected page shell', async () => {
   const { ticket } = await begin();
   const waiting = await fetch(`${origin}/connect/${ticket}`);

@@ -192,7 +192,8 @@ export const externalCall = async (
       let approval: Approval;
       try {
         approval = context.board.get<Approval>('approval', approvalId);
-      } catch {
+      } catch (error) {
+        if ((error as Error).message !== 'approval not found.') throw error;
         throw new Error(
           'Export approval not found. Read card.currentExportApproval.id with read_job.',
         );
@@ -205,7 +206,16 @@ export const externalCall = async (
         throw new Error('Reviewed artifacts changed.');
       const { id, cardId, status, createdAt, decidedAt } = approval;
       return {
-        approval: { id, cardId, status, createdAt, decidedAt },
+        approval: {
+          id,
+          cardId,
+          status,
+          createdAt,
+          decidedAt,
+          current:
+            exportApprovalRequest(context.board, context.board.get<Card>('card', cardId))?.id ===
+            id,
+        },
         files: approval.artifacts.map((artifact) => ({
           name: artifact.name,
           mimeType: artifact.mimeType,

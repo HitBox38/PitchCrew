@@ -721,6 +721,7 @@ it('reads frozen export files with digests and exact bytes over read-only stdio 
       status: 'pending',
       createdAt: frozen.createdAt,
       decidedAt: null,
+      current: true,
     },
     files: [
       {
