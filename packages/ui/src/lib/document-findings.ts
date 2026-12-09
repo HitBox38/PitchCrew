@@ -17,10 +17,18 @@ export const isWordLayoutCaveat = (finding: DocumentFinding) =>
 export const fileNotes = (findings: DocumentFinding[] | undefined) =>
   findings?.filter((finding) => !isWordLayoutCaveat(finding));
 
-/** "2 layout notes · 1 error": the count, with errors named in words as well as colour. */
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/** "2 layout notes · 1 font note · 1 error": the counts, with errors named in words as well as colour. */
 export const notesLabel = (findings: DocumentFinding[]) => {
+  const fonts = findings.filter((finding) => finding.check === 'font').length;
+  const layout = findings.length - fonts;
   const errors = findings.filter((finding) => finding.severity === 'error').length;
-  return `${findings.length} layout note${findings.length === 1 ? '' : 's'}${
-    errors ? ` · ${errors} error${errors === 1 ? '' : 's'}` : ''
-  }`;
+  return [
+    layout || !fonts ? counted(layout, 'layout note') : '',
+    fonts ? counted(fonts, 'font note') : '',
+    errors ? counted(errors, 'error') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 };

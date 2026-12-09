@@ -18,6 +18,7 @@ import {
 } from 'pdf-lib';
 import type { Direction } from './bidi.ts';
 import type { PdfLayout } from '@pitchcrew/core';
+import { defaultPdfFont } from '@pitchcrew/core/document-styles';
 import { FontChoice } from './font-choice.ts';
 import { type FontSearch, systemFonts } from './font-search.ts';
 import { rtlMark } from './fontkit.ts';
@@ -68,7 +69,8 @@ const asciiUri = (href: string) => {
 };
 
 /**
- * Lays out Markdown as a formatted PDF. Liberation Sans prints what it can; Hebrew uses the bundled
+ * Lays out Markdown as a formatted PDF. The requested font, Arial by default, prints what it can,
+ * with Liberation Sans in its place when it is not installed; Hebrew uses the bundled
  * Noto font and other scripts use fonts from `fonts`, which defaults to installed system fonts.
  * Text no font can show, or a script that needs shaping, stops the export with an error naming
  * the character.
@@ -82,7 +84,7 @@ export const formattedPdf = async (
   const blocks = parseMarkdown(markdown);
   const document = await PDFDocument.create({ updateMetadata: false });
   const roomy = style?.style === 'roomy';
-  const choice = await FontChoice.open(fonts, roomy);
+  const choice = await FontChoice.open(fonts, roomy, style?.font ?? defaultPdfFont);
   await choice.cover(documentTexts(blocks, roomy), kind);
   const { embedded, shaped } = await choice.embed(document);
   const writer = new PageWriter(

@@ -57,7 +57,7 @@ export const exportApprovalOptions = z.object({
 });
 export interface DocumentFinding {
   severity: 'error' | 'warn';
-  check: 'readability' | 'content' | 'layout' | 'render';
+  check: 'readability' | 'content' | 'layout' | 'render' | 'font';
   message: string;
   page?: number;
 }

@@ -1,4 +1,5 @@
 import type { PdfLayout } from '@pitchcrew/core';
+import { defaultPdfFont } from '@pitchcrew/core/document-styles';
 import { templates, type Template } from './template.ts';
 import type { DocumentKind } from './types.ts';
 
@@ -40,3 +41,9 @@ export const pdfTemplate = (kind: DocumentKind, style?: PdfLayout): Template => 
 
 export const pdfPageSize = (paper: PdfLayout['paper']): [number, number] =>
   paper === 'a4' ? [(210 * 72) / 25.4, (297 * 72) / 25.4] : [612, 792];
+
+// The fonts a formatted PDF should embed: the body font and, for roomy, its serif heading font.
+export const requestedPdfFonts = (style?: PdfLayout) => [
+  style?.font ?? defaultPdfFont,
+  ...(style?.style === 'roomy' ? ['Liberation Serif'] : []),
+];

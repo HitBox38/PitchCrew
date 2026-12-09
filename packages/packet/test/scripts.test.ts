@@ -1,5 +1,5 @@
 import fontkit from '@pdf-lib/fontkit';
-import type { Packet } from '@pitchcrew/core';
+import type { Packet, PdfFont } from '@pitchcrew/core';
 import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,8 +18,16 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { systemFonts } from '../src/documents/font-search.ts';
 import { documentFontkit } from '../src/documents/fontkit.ts';
+import { fontStyles } from '../src/documents/fonts.ts';
+import { writeFictionalFamily } from './fixtures/fictional-font.ts';
 import { readZip } from '../src/documents/zip.ts';
-import { type FontSearch, renderArtifacts, verifiedArtifact } from '../src/index.ts';
+import {
+  customFontFamilies,
+  type FontSearch,
+  prepareVerifiedArtifacts,
+  renderArtifacts,
+  verifiedArtifact,
+} from '../src/index.ts';
 
 const renderPdf = async (markdown: string, fonts: FontSearch = noFonts) => {
   const [pdf] = await renderArtifacts(resumePacket(markdown), ['pdf'], 'formatted', { fonts });
@@ -361,6 +369,118 @@ describe('system font search', () => {
       {
         path: join(mac, 'Library/Fonts/ヒラギノ角ゴシック W3.ttc'.normalize('NFD')),
         face: 'HiraginoSans-W3',
+      },
+    ]);
+  });
+
+  it('lists the files that may hold a requested family', async () => {
+    const windows = await folder('Fonts/arial.ttf', 'Fonts/ARIALBD.TTF', 'Fonts/calibri.ttf');
+    const data = await folder('Arial Bold Italic.ttf', 'other.ttf');
+    const search = systemFonts({
+      folders: [data],
+      env: { WINDIR: windows },
+      platform: 'win32',
+      home: windows,
+    });
+    // Every data folder font may hold the family; system fonts must start like it.
+    expect(await search('Arial')).toEqual([
+      { path: join(data, 'Arial Bold Italic.ttf') },
+      { path: join(data, 'other.ttf') },
+      { path: join(windows, 'Fonts/ARIALBD.TTF') },
+      { path: join(windows, 'Fonts/arial.ttf') },
+    ]);
+    expect(await search('Times New Roman')).toEqual([
+      { path: join(data, 'Arial Bold Italic.ttf') },
+      { path: join(data, 'other.ttf') },
+    ]);
+  });
+
+  const fictionalFamily = async (styles = fontStyles, file = 'Fictionals') =>
+    writeFictionalFamily(await folder(), styles, file);
+  const styled = resumePacket('# Robin Example\n\nPlain, **bold**, *italic* and ***both***.');
+  const fictional = { paper: 'letter', font: 'Fictionals Sans' as PdfFont } as const;
+  const fontFindings = (report: { findings: { check: string }[] }) =>
+    report.findings.filter((finding) => finding.check === 'font');
+
+  it('embeds the requested installed font and verifies it with no font findings', async () => {
+    const family = await fictionalFamily();
+    const fonts: FontSearch = async (name) => (name === 'Fictionals Sans' ? family : []);
+    for (const style of [undefined, 'roomy'] as const) {
+      const { artifacts, reports } = await prepareVerifiedArtifacts(styled, ['pdf'], 'formatted', {
+        fonts,
+        pdf: { ...fictional, style },
+        sources: ['resume'],
+      });
+      expect(reports[0].status).toBe('verified');
+      expect(fontFindings(reports[0])).toEqual([]);
+      expect((await fontNames(verifiedArtifact(artifacts[0]))).toSorted()).toEqual([
+        'PCREWA+FictionalsSans',
+        'PCREWB+FictionalsSans-Bold',
+        'PCREWC+FictionalsSans-Italic',
+        'PCREWD+FictionalsSans-BoldItalic',
+        ...(style ? ['PCREWG+LiberationSerif-Bold'] : []),
+      ]);
+    }
+  });
+
+  it('falls back to Liberation Sans with a font finding when the requested font is missing', async () => {
+    // A family without all four styles counts as missing, so a document never mixes families.
+    const partial = await fictionalFamily(['regular', 'bold', 'italic']);
+    for (const fonts of [noFonts, async () => partial] satisfies FontSearch[]) {
+      const { artifacts, reports } = await prepareVerifiedArtifacts(styled, ['pdf'], 'formatted', {
+        fonts,
+        pdf: fictional,
+        sources: ['resume'],
+      });
+      expect(await fontNames(verifiedArtifact(artifacts[0]))).toContain('PCREWA+LiberationSans');
+      expect(reports[0].status).toBe('verified');
+      expect(fontFindings(reports[0])).toEqual([
+        {
+          severity: 'warn',
+          check: 'font',
+          message:
+            'The PDF embeds LiberationSans, not the requested font Fictionals Sans. Fictionals Sans is not installed on this computer in all four styles. Install it, copy its regular, bold, italic and bold italic font files into the fonts folder in the Pitchcrew data folder, or choose another PDF font.',
+        },
+      ]);
+    }
+  });
+
+  it('lists and embeds complete families from the data fonts folder, whatever their file names', async () => {
+    const [{ path }] = await fictionalFamily(fontStyles, 'upload');
+    const fonts = join(path, '..');
+    // A family missing a style is not offered.
+    await copyFile(collection, join(fonts, 'NotoSansJP.ttc'));
+    expect(await customFontFamilies(fonts)).toEqual(['Fictionals Sans']);
+    const empty = await folder();
+    const search = systemFonts({
+      folders: [fonts],
+      env: {},
+      platform: 'linux',
+      home: empty,
+      root: empty,
+    });
+    const { artifacts, reports } = await prepareVerifiedArtifacts(styled, ['pdf'], 'formatted', {
+      fonts: search,
+      pdf: fictional,
+      sources: ['resume'],
+    });
+    expect(fontFindings(reports[0])).toEqual([]);
+    expect(await fontNames(verifiedArtifact(artifacts[0]))).toContain('PCREWA+FictionalsSans');
+  });
+
+  it('flags a fallback font embedded for characters the requested font lacks', async () => {
+    const family = await fictionalFamily();
+    const { reports } = await prepareVerifiedArtifacts(
+      resumePacket('# Robin Example\n\nשלום'),
+      ['pdf'],
+      'formatted',
+      { fonts: async (name) => (name ? family : []), pdf: fictional, sources: ['resume'] },
+    );
+    expect(fontFindings(reports[0])).toEqual([
+      {
+        severity: 'warn',
+        check: 'font',
+        message: 'The PDF embeds NotoSansHebrew, not the requested font Fictionals Sans.',
       },
     ]);
   });

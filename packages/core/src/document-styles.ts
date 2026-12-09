@@ -7,6 +7,7 @@ export const documentStyleSettings = z
   .object({
     style: documentStyleId,
     paper: paperSize.optional(),
+    font: z.string().trim().min(1).max(100).optional(),
   })
   .strict();
 export const documentStylePreviewInput = documentStyleSettings.extend({

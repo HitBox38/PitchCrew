@@ -372,4 +372,10 @@ export const versionedEvents = [
       sourceRevision: 'e'.repeat(64),
     }),
   ),
+  // Version 47 saved PDF style and paper, without the font version 48 adds.
+  event(47, 'card', 'user', 'Saved PDF style for this job', 40, {
+    ...card('versioned-card-47', 'Versioned Test', 'lead', null, null),
+    sourceRevision: 'e'.repeat(64),
+    documentStyle: { style: 'roomy', paper: 'a4' },
+  }),
 ];
