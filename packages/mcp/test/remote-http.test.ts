@@ -31,6 +31,7 @@ beforeEach(async () => {
       authorization,
       instance: 'fixture-instance',
       call,
+      callTimeoutMs: 1000,
     }),
   );
   call.mockClear();
@@ -231,6 +232,18 @@ it('exposes and routes write tools after explicit write consent', async () => {
   expect(call).toHaveBeenCalledWith('start_deep_review', options);
   expect((await client.callTool({ name: 'pitchcrew_approve', arguments: {} })).isError).toBe(true);
   expect(call).toHaveBeenCalledTimes(3);
+});
+
+it('answers a slow write with an actionable error before the tunnel would report HTTP 502', async () => {
+  const client = await connect(await grant(true));
+  call.mockImplementationOnce(() => new Promise(() => {}));
+  const result = await client.callTool({ name: 'pitchcrew_sync_profile_from_repo', arguments: {} });
+  expect(result.isError).toBe(true);
+  const [content] = result.content as { text: string }[];
+  expect(content!.text).toContain(
+    'pitchcrew_sync_profile_from_repo was still running after 1 seconds',
+  );
+  expect(content!.text).toContain('check in Pitchcrew whether it finished');
 });
 
 it('renders matching-code expiry and expired links in the same protected page shell', async () => {
