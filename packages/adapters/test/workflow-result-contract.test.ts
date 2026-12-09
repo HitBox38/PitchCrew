@@ -258,6 +258,8 @@ describe('final answer extraction and retry', () => {
       `I checked every claim against the profile.\n\n\`\`\`json\n${json}\n\`\`\``,
     ],
     ['prose + bare trailing JSON object', `Looks good overall {mostly}. Final answer:\n${json}`],
+    ['an uppercase JSON fence', `Done.\n\`\`\`JSON\n${json}\n\`\`\`\nThanks {again}.`],
+    ['a jsonc fence', `Done.\n\`\`\`jsonc\n${json}\n\`\`\``],
   ])('reads %s', (_name, text) => {
     expect(parseWorkflowResult(text, reviewer)).toMatchObject(review);
   });
@@ -288,6 +290,15 @@ describe('final answer extraction and retry', () => {
     const { runtime, launch } = adapter(['Not JSON at all.', json]);
     await expect(runtime.run(reviewer)).resolves.toMatchObject(review);
     expect(launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry when the run deadline is nearly spent', async () => {
+    const { runtime, launch } = adapter(['Not JSON at all.', json]);
+    const deadline = { expiresAt: Date.now() + 5_000 };
+    await expect(runtime.run({ ...reviewer, deadline })).rejects.toMatchObject({
+      resultProblem: 'invalid_json',
+    });
+    expect(launch).toHaveBeenCalledTimes(1);
   });
 
   it('does not retry a cancelled run', async () => {

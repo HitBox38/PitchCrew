@@ -174,7 +174,8 @@ const parses = (text: string) => {
     return false;
   }
 };
-const fencedBlocks = /```(?:json)?[^\S\n]*\n([\s\S]*?)```/g;
+// Any info string (json, JSON, jsonc, …); blocks that do not parse are skipped.
+const fencedBlocks = /```[\w-]*[^\S\n]*\n([\s\S]*?)```/g;
 /**
  * The JSON in a final answer: the whole answer, else its last parseable fenced block, else its
  * last JSON object. Runtimes often write prose before the JSON despite the prompt.
@@ -199,7 +200,9 @@ export const cleanResult = (text: string) => {
 
 /** Appended to the prompt for the one automatic retry after an unreadable final answer. */
 export const resultCorrection =
-  'Your previous final answer could not be used. Your final answer must be valid JSON matching the JSON form given above: one JSON object only, with no prose and no code fences.';
+  'Your previous attempt at this task already ran, but its final answer could not be used. Actions it took (messages, queued runs, board changes) already happened: check the board and do not repeat them. Your final answer must be valid JSON matching the JSON form given above: one JSON object only, with no prose and no code fences.';
+/** A retry with less time than this would only end in a timeout that hides the real problem. */
+const minimumRetryTime = 60_000;
 
 /**
  * Launch a workflow run and parse its result. An unusable final answer gets exactly one
@@ -215,7 +218,8 @@ export const runWorkflowWithRetry = async (
   } catch (error) {
     if (
       context.signal.aborted ||
-      (error as { code?: unknown }).code !== 'PITCHCREW_RUNTIME_RESULT_INVALID'
+      (error as { code?: unknown }).code !== 'PITCHCREW_RUNTIME_RESULT_INVALID' ||
+      (context.deadline && context.deadline.expiresAt - Date.now() < minimumRetryTime)
     )
       throw error;
     context.onPhase?.('Asking for a valid final answer…');
