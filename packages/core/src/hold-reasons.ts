@@ -8,6 +8,14 @@ export const briefHoldReasons = Object.freeze({
   confirmBrief: 'Review and confirm this job’s application brief before drafting.',
 });
 
+/** Why a packet can't be approved, exported or submitted: its formal review is missing or stale. */
+export const packetReviewHoldReasons = Object.freeze({
+  noFormalReview:
+    'This packet needs a fresh review: no formal Reviewer review of it is on record, and a status set to agreed in chat doesn’t count. Start a Reviewer review of the current packet (if the Reviewer’s runtime can’t isolate application work, choose another for it in Crew first), then try again.',
+  staleReview:
+    'This packet needs a fresh review: it or its confirmed brief changed after the last Reviewer review. Start a Reviewer review of the current packet, then try again.',
+});
+
 export const briefHoldReasonList: readonly string[] = Object.freeze(
   Object.values(briefHoldReasons),
 );

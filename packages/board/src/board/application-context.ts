@@ -4,6 +4,7 @@ import {
   computerApprovalLifecycle,
   extractedJobSchema,
   missingPersonalAnswers,
+  packetReviewHoldReasons,
   applicationFormIsCurrent,
   inspectedApplicationForm,
   type Card,
@@ -66,13 +67,14 @@ export const assertReviewedContext = (card: Card) => {
     throw new Error(
       'Answer the required personal application questions before this packet can be Ready.',
     );
+  if (card.packet && !card.packetReview) throw new Error(packetReviewHoldReasons.noFormalReview);
   if (
     !card.packet ||
     card.packetContextRevision !== context.revision ||
     card.packetReview?.contextRevision !== context.revision ||
     card.packetReview.packetDigest !== digestPacket(card.id, card.packet)
   )
-    throw new Error('This packet needs a fresh review against the confirmed application brief.');
+    throw new Error(packetReviewHoldReasons.staleReview);
   return context;
 };
 export const saveApplicationContext = (

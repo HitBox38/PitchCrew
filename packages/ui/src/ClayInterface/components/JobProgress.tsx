@@ -1,6 +1,6 @@
 import type { Card, Snapshot } from '@pitchcrew/core';
 import { executingRuns } from '@/lib/work-queue.ts';
-import { packetNeedsReview } from '@/lib/job-step.ts';
+import { reviewHold, reviewHoldLabels } from '@/lib/job-step.ts';
 import { stateLabels } from '@/lib/labels.ts';
 import { stepLabel, trackIndex, trackSteps } from '../helpers.ts';
 import { cardPacketStage } from '../packet-guidance.ts';
@@ -27,9 +27,8 @@ export const JobProgress = ({ card, data }: { card: Card; data: Snapshot }) => {
   const live = executingRuns(data.runs).some((item) => item.cardId === card.id);
   const asks = jobAsks(card.id, data);
   const stage = cardPacketStage(card, data.approvals);
-  // An agreed or approved packet whose review went stale is reviewed again, as the dock says.
-  const stale =
-    (card.state === 'agreed' || card.state === 'awaiting_approval') && packetNeedsReview(card);
+  // An agreed or approved packet without a current review is reviewed again, as the dock says.
+  const hold = reviewHold(card);
   const steps = trackSteps.map((_, step) => stepLabel(card.state, step, stage)).join(' → ');
   return (
     <section className="clay-job-progress" aria-label={`${card.company} progress`} title={steps}>
@@ -41,7 +40,7 @@ export const JobProgress = ({ card, data }: { card: Card; data: Snapshot }) => {
         stage={stage}
       />
       <span className="clay-job-stage" aria-hidden="true">
-        {stale ? 'Review again' : stepLabel(card.state, index, stage)}
+        {hold ? reviewHoldLabels[hold] : stepLabel(card.state, index, stage)}
       </span>
     </section>
   );
