@@ -183,6 +183,13 @@ describe('application source boundary', () => {
         personal: true,
         answer: '',
       },
+      {
+        id: 'motivation',
+        question: 'Why this role?',
+        required: true,
+        personal: false,
+        answer: '',
+      },
     ];
     await request(`/cards/${card.id}/application-context/confirm`, 'POST', {
       sourceRevision: capture.sourceRevision,
@@ -264,6 +271,11 @@ describe('application source boundary', () => {
             input: { question: 'Which app do you admire?' },
           }),
         ).rejects.toThrow('Use applicationRequirementId');
+        await expect(
+          daemon.service.agentCall(runContext.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', {
+            input: { question: 'Why this role?', applicationRequirementId: 'motivation' },
+          }),
+        ).rejects.toThrow('not marked as needing a personal answer');
         expect(daemon.service.board.list('user_input')).toHaveLength(2);
         await daemon.service.agentCall(runContext.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', {
           input: {

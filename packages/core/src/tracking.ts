@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { cardInput } from './cards.ts';
-import type { CardState, RoleId } from './states.ts';
+import { states, type CardState, type RoleId } from './states.ts';
 export const normalizeApplicationText = (value: string): string => {
   return value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 };
@@ -48,6 +48,12 @@ export const applicationQuery = z
   .strict();
 
 export const boardJobsQuery = applicationQuery.extend({
+  state: z
+    .enum(states)
+    .optional()
+    .describe(
+      'Any board status, including jobs that have not been submitted. Omit to list every status.',
+    ),
   limit: applicationPageSize
     .overwrite((limit) => Math.min(limit, maxApplicationPageSize))
     .default(defaultApplicationPageSize)

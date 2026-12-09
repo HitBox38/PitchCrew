@@ -51,9 +51,8 @@ export const changeWorkflow = (
     return { results, succeeded, failed: results.length - succeeded };
   }
   if (action === 'jobs') {
-    const { cards, nextOffset } = searchApplications(
-      context.board,
-      boardJobsQuery.parse(data.input ?? {}),
+    const { cards, nextOffset } = searchApplications(context.board, data.input ?? {}, (input) =>
+      boardJobsQuery.parse(input),
     );
     return {
       jobs: cards.map(({ id, company, title, state, location, url }) => ({

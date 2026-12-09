@@ -47,10 +47,12 @@ export const askUser = (
     if (job.revision !== run.contextRevision)
       throw new Error('The application requirement changed.');
     if (input.applicationRequirementId) {
-      const requirement = job.requirements.find(
-        (r) => r.id === input.applicationRequirementId && r.personal,
-      );
+      const requirement = job.requirements.find((r) => r.id === input.applicationRequirementId);
       if (!requirement) throw new Error('The application requirement changed.');
+      if (!requirement.personal)
+        throw new Error(
+          'That requirement is not marked as needing a personal answer. Ask the user to select “Needs my personal answer” on the confirmed brief, then confirm it again. No question was saved.',
+        );
       input.question = requirement.question;
       applicationContextRevision = job.revision;
     } else if (!input.personalApplicationAnswer && formHasQuestion(job.form, input.question)) {

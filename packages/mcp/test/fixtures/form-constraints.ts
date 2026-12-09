@@ -27,6 +27,25 @@ export const formConstraintsHtml = `<!doctype html><title>Fictional constraints<
 <div role="radio" aria-label="Selected radio" aria-checked="true"></div>
 <div role="radio" aria-label="Unknown radio" aria-checked="mixed"></div>
 <input type="checkbox" hidden><button type="button">Unspecified Yes</button>
+<label for="city-widget">Home city *</label>
+<div id="city-widget" role="combobox" aria-required="true"><input></div>
+<div data-field-path="motivation-path" data-field-entry-id="fictional-motivation">
+<label for="motivation-path">Why us <span>*</span></label>
+<input type="hidden" name="motivation-token">
+<input>
+</div>
+<div data-field-path="phone-path" data-field-entry-id="fictional-phone">
+<label for="phone-path">Phone *</label>
+<input type="hidden" name="phone-hidden">
+<select name="phone-country"><option>US</option></select>
+<input name="phone-number">
+</div>
+<div data-field-path="shifts-path" data-field-entry-id="fictional-shifts">
+<label for="shifts-path">Shifts *</label>
+<input type="checkbox" aria-label="Day">
+<input type="checkbox" aria-label="Night">
+</div>
+<label>I agree to the terms *<input type="checkbox"></label>
 <input type="password" value="fictional-secret">
 <div role="radiogroup" aria-label="${'p'.repeat(490)}fictional-secret"><button type="button" role="radio" aria-checked="false">Public</button></div>`;
 
@@ -87,5 +106,22 @@ export const assertFormConstraints = (page: BrowserSnapshot) => {
   assert.ok(!JSON.stringify(page.controls).includes('Private nested draft'));
   assert.equal(field('Nested label').type, 'textarea');
   assert.equal(field('Preferred city').required, true);
+  assert.equal(field('Preferred city').requiredMarker, undefined);
+  assert.equal(field('Home city *').required, false);
+  assert.equal(field('Home city *').requiredMarker, true);
+  assert.equal(field('Why us *').required, false);
+  assert.equal(field('Why us *').requiredMarker, true);
+  assert.equal(field('motivation-token').requiredMarker, undefined);
+  assert.equal(page.controls?.filter((control) => control.label === 'Phone *').length, 1);
+  assert.equal(field('Phone *').type, 'select-one');
+  assert.equal(field('Phone *').requiredMarker, true);
+  assert.equal(field('phone-number').requiredMarker, true);
+  assert.equal(field('phone-hidden').label, 'phone-hidden');
+  assert.equal(field('phone-hidden').requiredMarker, undefined);
+  assert.equal(field('Shifts *', 'Day').requiredMarker, undefined);
+  assert.equal(field('Shifts *', 'Night').requiredMarker, undefined);
+  assert.equal(field('I agree to the terms *').type, 'checkbox');
+  assert.equal(field('I agree to the terms *').required, false);
+  assert.equal(field('I agree to the terms *').requiredMarker, true);
   assert.equal(field('Available from').visible, true);
 };
