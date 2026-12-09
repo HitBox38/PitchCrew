@@ -172,7 +172,7 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
   const token = await grant(false);
   const client = await connect(token);
   const tools = (await client.listTools()).tools;
-  expect(tools).toHaveLength(9);
+  expect(tools).toHaveLength(10);
   expect(tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true);
   expect(tools.map((tool) => tool.name)).not.toContain('pitchcrew_sync_profile_from_repo');
   expect(tools.map((tool) => tool.name)).not.toContain('pitchcrew_start_deep_review');
@@ -207,7 +207,7 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
 it('exposes and routes write tools after explicit write consent', async () => {
   const client = await connect(await grant(true));
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(20);
+  expect(tools).toHaveLength(21);
   expect(tools.find((tool) => tool.name === 'pitchcrew_sync_profile_from_repo')).toMatchObject({
     annotations: { readOnlyHint: false, openWorldHint: true },
   });
@@ -253,6 +253,24 @@ it('answers a slow write with an actionable error before the tunnel would report
   expect((message.content as { text: string }[])[0]!.text).toContain(
     'pitchcrew_read_message_receipt',
   );
+});
+
+it('returns frozen export bytes to read-only clients as embedded resources only', async () => {
+  const client = await connect(await grant(false));
+  const uri = 'pitchcrew://approvals/fixture/files/resume.pdf';
+  const file = { name: 'resume.pdf', mimeType: 'application/pdf', size: 4, digest: 'd', uri };
+  call.mockResolvedValueOnce({ files: [{ ...file, bytes: 'JVBERg==' }] } as never);
+  const approvalId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const result = await client.callTool({
+    name: 'pitchcrew_read_export_files',
+    arguments: { approvalId },
+  });
+  expect(call).toHaveBeenCalledWith('read_export_files', { approvalId });
+  expect(result.structuredContent).toEqual({ files: [file] });
+  expect(result.content).toEqual([
+    { type: 'text', text: JSON.stringify({ files: [file] }) },
+    { type: 'resource', resource: { uri, mimeType: 'application/pdf', blob: 'JVBERg==' } },
+  ]);
 });
 
 it('renders matching-code expiry and expired links in the same protected page shell', async () => {

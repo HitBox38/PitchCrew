@@ -1,7 +1,8 @@
-import { reviewFixturePacket } from './fixtures/application-context.ts';
+import { confirmFixtureJob, reviewFixturePacket } from './fixtures/application-context.ts';
 import {
   cardInput,
   currentEventVersion,
+  packetReviewHoldReasons,
   states,
   type AgentTask,
   type Approval,
@@ -19,11 +20,18 @@ const setup = () => {
   const card = board.createCard(cardInput.parse({ company: 'Fixture', title: 'Engineer' }));
   return { board, card };
 };
+/** A job whose packet passed a formal review, so every status is reachable. */
+const reviewedSetup = () => {
+  const { board, card } = setup();
+  board.updateCard(card.id, { packet }, 'writer', 'Fixture packet');
+  reviewFixturePacket(board, card.id);
+  return { board, card };
+};
 
 const approvals = (board: Board, cardId: string) => {
   board.updateCard(cardId, { packet }, 'writer', 'Fixture packet');
-  changeJobState(board, cardId, 'agreed', 'reviewer', 'Fixture reviewed packet');
   reviewFixturePacket(board, cardId);
+  changeJobState(board, cardId, 'agreed', 'reviewer', 'Fixture reviewed packet');
   const approval = board.requestApproval(cardId);
   board.decideApproval(approval.id, true);
   const browser = {
@@ -43,7 +51,7 @@ afterEach(() => {
 });
 
 it('allows every pair of statuses, including terminal states and same-state requests', () => {
-  const { board, card } = setup();
+  const { board, card } = reviewedSetup();
   for (const from of states)
     for (const to of states) {
       changeJobState(board, card.id, from, 'scout', 'Set starting state');
@@ -57,7 +65,7 @@ it('allows every pair of statuses, including terminal states and same-state requ
 });
 
 it.each(states)('deletes a %s job durably without removing its history', (state) => {
-  const { board, card } = setup();
+  const { board, card } = reviewedSetup();
   changeJobState(board, card.id, state, 'scout', 'Set starting state');
   const before = board.history(card.id).length;
   deleteJob(board, card.id, 'scout', 'Remove this job');
@@ -74,6 +82,33 @@ it.each(states)('deletes a %s job durably without removing its history', (state)
   expect(board.list('card')).toEqual([]);
   expect(() => changeJobState(board, card.id, 'lead', 'scout', 'Restore')).toThrow('not found');
 });
+
+it.each(['agreed', 'awaiting_approval'] as const)(
+  'refuses %s without a current formal review and says what is missing',
+  (state) => {
+    const { board, card } = setup();
+    confirmFixtureJob(board, card.id);
+    expect(() => changeJobState(board, card.id, state, 'reviewer', 'Looks good')).toThrow(
+      packetReviewHoldReasons.noPacket,
+    );
+    board.updateCard(card.id, { packet }, 'writer', 'Fixture packet');
+    changeJobState(board, card.id, 'in_review', 'reviewer', 'Ready for review');
+    const before = board.events();
+    // Agreed in chat with no formal review on record.
+    expect(() => changeJobState(board, card.id, state, 'reviewer', 'Looks good')).toThrow(
+      packetReviewHoldReasons.noFormalReview,
+    );
+    reviewFixturePacket(board, card.id);
+    board.updateCard(card.id, { packet: { ...packet, note: 'Edited' } }, 'writer', 'Edit note');
+    expect(() => changeJobState(board, card.id, state, 'reviewer', 'Looks good')).toThrow(
+      packetReviewHoldReasons.staleReview,
+    );
+    expect(board.get<Card>('card', card.id).state).toBe('in_review');
+    expect(board.events().length).toBe(before.length + 2);
+    reviewFixturePacket(board, card.id);
+    expect(changeJobState(board, card.id, state, 'reviewer', 'Reviewed').state).toBe(state);
+  },
+);
 
 it('invalidates unused approvals and prevents reuse after moving back to approval status', () => {
   const { board, card } = setup();

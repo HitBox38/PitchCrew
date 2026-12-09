@@ -2,7 +2,12 @@ import { runLifecycle } from '@pitchcrew/core/lifecycles';
 import type { Card, CardState, Run, Snapshot } from '@pitchcrew/core';
 import { transitions, workflowSeat } from '@pitchcrew/core/states';
 import type { ApplicationSection, JobAgent } from './types.ts';
-import { packetNeedsReview, postSubmissionStates } from '@/lib/job-step.ts';
+import {
+  packetNeedsReview,
+  postSubmissionStates,
+  reviewHold,
+  reviewHoldLabels,
+} from '@/lib/job-step.ts';
 import { questionAnswered } from '@/lib/question-wait.ts';
 import { isolationBlocker } from '@/lib/runtimes.ts';
 
@@ -132,9 +137,8 @@ export const applicationRows = (
   hasBrief = true,
 ): ApplicationRow[] => {
   const reviewed = Boolean(card.packetReview) && !packetNeedsReview(card);
-  // An agreed or approved packet whose review no longer matches the brief is reviewed again.
-  const stale =
-    (card.state === 'agreed' || card.state === 'awaiting_approval') && packetNeedsReview(card);
+  // An agreed or approved packet without a current review is reviewed again.
+  const hold = reviewHold(card);
   // A review that asked for changes leaves the documents to revise, not a reviewed packet.
   const revising = card.state === 'changes_requested' && Boolean(card.packet);
   return [
@@ -164,8 +168,8 @@ export const applicationRows = (
         ? 'Changes requested'
         : reviewed
           ? 'Reviewed'
-          : stale
-            ? 'Review again'
+          : hold
+            ? reviewHoldLabels[hold]
             : card.packet
               ? 'Review needed'
               : 'Not reviewed',

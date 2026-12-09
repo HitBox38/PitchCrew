@@ -1,5 +1,6 @@
 import { runtimeLabels, stateLabels } from '@/lib/labels.ts';
 import { questionPreview } from '@/lib/question-preview.ts';
+import { reviewHold } from '@/lib/job-step.ts';
 import { turnPreview } from './helpers.ts';
 import type { JobNextAction, JobNowKind } from './next-action.ts';
 import type { CardDetailsModel } from './types.ts';
@@ -160,11 +161,15 @@ export const jobDock = (model: CardDetailsModel, next: JobNextAction): JobDock =
       line: `Reviewer asked for ${card.feedback.length} ${card.feedback.length === 1 ? 'change' : 'changes'}`,
       detail: card.feedback[0],
     };
-  if (kind === 'review' && (card.state === 'agreed' || card.state === 'awaiting_approval'))
+  const hold = kind === 'review' ? reviewHold(card) : null;
+  if (hold)
     return {
       ...base,
       line: 'Review the packet again',
-      detail: 'It hasn’t been reviewed against the current brief.',
+      detail:
+        hold === 'missing'
+          ? 'It was agreed without a formal Reviewer review, such as in chat, so it can’t be exported yet.'
+          : 'It hasn’t been reviewed against the current brief.',
     };
   if (kind === 'shortlist') return { ...base, line: 'Worth applying?', detail: next.hint };
   if (kind === 'brief-loading' && model.brief.error)
