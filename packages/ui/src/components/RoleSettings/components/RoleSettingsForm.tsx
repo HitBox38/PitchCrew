@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { AgentMemory } from '@/AgentMemory/index.tsx';
 import type { RoleSettingsModel } from '@/components/RoleSettings/types.ts';
 import { RuntimeRecommendation } from '@/RuntimeRecommendation/index.tsx';
+import { seatIsolationWarning } from '@/lib/runtimes.ts';
 import { defaultRoleIds } from '@pitchcrew/core/states';
 import { BrowserSettings } from './BrowserSettings.tsx';
 import { CapabilitySettings } from './CapabilitySettings.tsx';
@@ -23,6 +24,11 @@ export const RoleSettingsForm = ({
   ...controller
 }: RoleSettingsModel & { lead?: ReactNode; footer?: ReactNode }) => {
   const seeded = !controller.creating && defaultRoleIds.some((id) => id === controller.role.id);
+  const isolation = seatIsolationWarning(
+    controller.data.runtimes,
+    controller.workflow,
+    controller.runtime,
+  );
   return (
     <form
       className="form agent-panel-form"
@@ -51,6 +57,7 @@ export const RoleSettingsForm = ({
               }}
             />
           ) : null}
+          {isolation ? <output className="form-error block">{isolation}</output> : null}
         </RuntimeSettings>
         <InstructionSettings {...controller} />
         <CapabilitySettings {...controller} />

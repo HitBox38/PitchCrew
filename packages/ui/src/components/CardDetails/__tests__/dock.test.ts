@@ -77,3 +77,21 @@ it('names a request in flight in the sentence and keeps the step and its control
   });
   expect(jobNextAction(value)).toMatchObject({ kind: 'draft', disabled: false });
 });
+
+it('names the agent and runtime when a non-isolated runtime blocks packet review', () => {
+  const value = model({
+    card: { id: 'job', state: 'in_review', owner: null, packet: {}, fit: 82 },
+    brief: { ...model().brief, reviewer: { id: 'reviewer' } },
+    data: {
+      ...model().data,
+      roles: [{ id: 'reviewer', name: 'Reviewer', enabled: true, runtime: 'grok' }],
+      runtimes: [{ id: 'grok', available: true }],
+    },
+  } as unknown as Partial<CardDetailsModel>);
+  expect(jobNextAction(value)).toMatchObject({ label: 'Review packet', disabled: true });
+  expect(dock(value)).toMatchObject({
+    line: 'Finish setup to continue',
+    detail:
+      'Reviewer runs on Grok Build, which can’t isolate application work. Choose an isolated runtime for Reviewer in Crew.',
+  });
+});
