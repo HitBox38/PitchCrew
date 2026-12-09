@@ -84,17 +84,23 @@ it('lists data folder fonts and previews the sample in one of them', async () =>
   );
   const fonts = join(directory, 'fonts');
   await mkdir(fonts, { recursive: true });
-  await writeFictionalFamily(fonts);
-  const { result } = await request<DocumentStylePreview>(
-    `/cards/${card.id}/document-preview`,
-    'POST',
-    { content: 'sample', style: 'compact', paper: 'letter', font: 'Fictionals Sans' },
-  );
-  expect(result.fonts).toEqual(['Fictionals Sans']);
-  expect(
-    result.reports.flatMap((report) => report.findings).filter((f) => f.check === 'font'),
-  ).toEqual([]);
-}, 45000);
+  const preview = async () => {
+    const { result } = await request<DocumentStylePreview>(
+      `/cards/${card.id}/document-preview`,
+      'POST',
+      { content: 'sample', style: 'compact', paper: 'letter', font: 'Fictionals Sans' },
+    );
+    const findings = result.reports.flatMap((report) => report.findings);
+    return { fonts: result.fonts, fontFindings: findings.filter((f) => f.check === 'font') };
+  };
+  await writeFictionalFamily(fonts, ['regular', 'bold']);
+  const partial = await preview();
+  expect(partial.fonts).toEqual([]);
+  expect(partial.fontFindings).not.toEqual([]);
+  // Copying the other two styles within the cache window shows the font straight away.
+  await writeFictionalFamily(fonts, ['italic', 'boldItalic']);
+  expect(await preview()).toEqual({ fonts: ['Fictionals Sans'], fontFindings: [] });
+}, 60000);
 
 it('uses confirmed employer paper and keeps an oversized required PDF out of approval', async () => {
   const { daemon, request } = await setup();

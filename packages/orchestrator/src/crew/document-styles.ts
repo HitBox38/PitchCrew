@@ -100,6 +100,18 @@ export const renderJobPdf = async (
 ) => {
   if (!options.pdf?.style || layout !== 'formatted')
     return prepareVerifiedArtifacts(packet, ['pdf'], layout, options);
+  return fontCachedPdf(workspace, pdfPreviewKey(card, options), options, (fonts) =>
+    prepareVerifiedArtifacts(packet, ['pdf'], layout, { ...options, fonts }),
+  );
+};
+
+/** Renders with one snapshot of the fonts, cached until a font file is added, removed or changed. */
+const fontCachedPdf = async (
+  workspace: Workspace,
+  key: string,
+  options: RenderOptions,
+  render: (fonts: NonNullable<RenderOptions['fonts']>) => Promise<Rendered>,
+) => {
   const search = options.fonts ?? systemFonts();
   const font = options.pdf?.font ?? defaultPdfFont;
   const fonts = await search();
@@ -110,11 +122,8 @@ export const renderJobPdf = async (
       return [path, face, info?.size, info?.mtimeMs, info?.ctimeMs];
     }),
   );
-  return cachedPdf(workspace, JSON.stringify([pdfPreviewKey(card, options), fontRevision]), () =>
-    prepareVerifiedArtifacts(packet, ['pdf'], layout, {
-      ...options,
-      fonts: async (name) => (name === font ? family : name ? search(name) : fonts),
-    }),
+  return cachedPdf(workspace, JSON.stringify([key, fontRevision]), () =>
+    render(async (name) => (name === font ? family : name ? search(name) : fonts)),
   );
 };
 
@@ -132,15 +141,14 @@ export const previewDocumentStyle = async (
     font: selection.font,
   } satisfies PdfStyle;
   const fonts = await customFontFamilies(join(workspace.directory, 'fonts'));
-  // The sample uses the data folder's fonts too; the key changes when its families do.
-  const sampleKey = JSON.stringify(['sample', pdf, fonts]);
   const rendered =
     content === 'sample'
-      ? await cachedPdf(workspace, sampleKey, () =>
-          prepareVerifiedArtifacts(documentStyleSample, ['pdf'], 'formatted', {
-            pdf,
-            fonts: options.fonts,
-          }),
+      ? await fontCachedPdf(
+          workspace,
+          JSON.stringify(['sample', pdf]),
+          { ...options, pdf },
+          (fonts) =>
+            prepareVerifiedArtifacts(documentStyleSample, ['pdf'], 'formatted', { pdf, fonts }),
         )
       : await previewDraft(workspace, card, options);
   return {
