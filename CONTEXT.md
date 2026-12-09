@@ -16,6 +16,10 @@ _Avoid_: Chat attachment (when referring to a document included with an Inbox re
 A warning or error from checking one rendered packet file's actual bytes (its readability, expected content, layout or rendering, such as a large gap, a stranded heading or a page-target overrun), shown on that file's tile, in the packet's file check and in its viewer. It describes the file as rendered, not the quality or truth of its writing; the Word layout notice that applies to every Word file is not a layout note.
 _Avoid_: Review finding (when the note comes from file verification), document error (when the note is a warning)
 
+**Font note**:
+A layout note saying a PDF embeds a font other than the one its document style requested, counted and named separately from other layout notes. It is the user's to act on (install the font, add it to the data fonts folder or pick another), so it never goes to agents as review feedback.
+_Avoid_: Font error (it is a warning)
+
 **Word layout notice**:
 The single statement that a Word file's preview and page count may differ from Word, shown once wherever Word files are viewed or checked instead of as a layout note on each file.
 _Avoid_: Word caveat, browser-versus-Word notice (when referring to the shown notice)
