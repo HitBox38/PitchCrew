@@ -1,5 +1,6 @@
 import { RuntimeSettings } from '@/components/RoleSettings/components/RuntimeSettings.tsx';
 import { runtimeLabels } from '@/lib/labels.ts';
+import { seatIsolationWarning } from '@/lib/runtimes.ts';
 import type { StepProps } from '../types.ts';
 
 export const RuntimeStep = ({ draft, changeRole, data }: StepProps) => {
@@ -9,6 +10,7 @@ export const RuntimeStep = ({ draft, changeRole, data }: StepProps) => {
     return (
       <p role="alert">The selected runtime is no longer available. Close setup and try again.</p>
     );
+  const isolation = seatIsolationWarning(data.runtimes, role.workflow ?? 'chat', role.runtime);
   return (
     <div className="agent-wizard-step">
       <p className="optional">
@@ -46,6 +48,7 @@ export const RuntimeStep = ({ draft, changeRole, data }: StepProps) => {
         runtimeAvailable={catalog.available}
         runtimeCatalog={catalog}
       />
+      {isolation ? <output className="form-error block">{isolation}</output> : null}
       {role.runtime === 'demo' ? (
         <p className="optional">
           Demo returns fictional, deterministic results. Select an installed runtime for live agent
