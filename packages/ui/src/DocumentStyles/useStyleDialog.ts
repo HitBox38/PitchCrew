@@ -86,6 +86,7 @@ export const useStyleDialog = (
     font,
     setFont,
     requiredPaper: last?.requiredPaper,
+    fonts: last?.fonts ?? [],
     hasDraft: !!card.packet,
     word:
       content === 'draft' && blocked && last?.wordAccepted && onWord

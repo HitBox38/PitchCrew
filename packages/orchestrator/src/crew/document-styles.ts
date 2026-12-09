@@ -10,6 +10,7 @@ import type {
 import { defaultPdfFont, paperSizeLabels } from '@pitchcrew/core';
 import {
   artifactPages,
+  customFontFamilies,
   prepareVerifiedArtifacts,
   systemFonts,
   type RenderOptions,
@@ -144,6 +145,7 @@ export const previewDocumentStyle = async (
     requiredPaper: requirements.paper,
     pages: await artifactPages(rendered.artifacts),
     wordAccepted: requirements.wordAccepted,
+    fonts: await customFontFamilies(join(workspace.directory, 'fonts')),
   };
 };
 

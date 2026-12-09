@@ -317,7 +317,7 @@ const fontFindings = (
     {
       severity: 'warn',
       check: 'font',
-      message: `The PDF embeds ${other.join(', ')}, not the requested font ${font}.${missing ? ` ${font} is not installed on this computer. Install it or choose another PDF font.` : ''}`,
+      message: `The PDF embeds ${other.join(', ')}, not the requested font ${font}.${missing ? ` ${font} is not installed on this computer in all four styles. Install it, copy its regular, bold, italic and bold italic font files into the fonts folder in the Pitchcrew data folder, or choose another PDF font.` : ''}`,
     },
   ];
 };

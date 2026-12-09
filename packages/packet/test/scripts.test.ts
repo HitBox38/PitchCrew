@@ -21,6 +21,7 @@ import { documentFontkit } from '../src/documents/fontkit.ts';
 import { fontBytes, fontStyles } from '../src/documents/fonts.ts';
 import { readZip } from '../src/documents/zip.ts';
 import {
+  customFontFamilies,
   type FontSearch,
   prepareVerifiedArtifacts,
   renderArtifacts,
@@ -380,16 +381,21 @@ describe('system font search', () => {
       platform: 'win32',
       home: windows,
     });
+    // Every data folder font may hold the family; system fonts must start like it.
     expect(await search('Arial')).toEqual([
       { path: join(data, 'Arial Bold Italic.ttf') },
+      { path: join(data, 'other.ttf') },
       { path: join(windows, 'Fonts/ARIALBD.TTF') },
       { path: join(windows, 'Fonts/arial.ttf') },
     ]);
-    expect(await search('Times New Roman')).toEqual([]);
+    expect(await search('Times New Roman')).toEqual([
+      { path: join(data, 'Arial Bold Italic.ttf') },
+      { path: join(data, 'other.ttf') },
+    ]);
   });
 
   // Liberation Sans renamed to a fictional family stands in for an installed font such as Arial.
-  const fictionalFamily = async (styles = fontStyles) => {
+  const fictionalFamily = async (styles = fontStyles, file = 'Fictionals') => {
     const directory = await folder();
     const swap = (text: string) => [
       Buffer.from(text, 'latin1'),
@@ -402,7 +408,7 @@ describe('system font search', () => {
       for (const [index, from] of latin.entries())
         for (let at = bytes.indexOf(from); at >= 0; at = bytes.indexOf(from, at + 1))
           utf16[index].copy(bytes, at);
-      const path = join(directory, `Fictionals-${style}.ttf`);
+      const path = join(directory, `${file}-${style}.ttf`);
       await writeFile(path, bytes);
       files.push({ path });
     }
@@ -450,10 +456,33 @@ describe('system font search', () => {
           severity: 'warn',
           check: 'font',
           message:
-            'The PDF embeds LiberationSans, not the requested font Fictionals Sans. Fictionals Sans is not installed on this computer. Install it or choose another PDF font.',
+            'The PDF embeds LiberationSans, not the requested font Fictionals Sans. Fictionals Sans is not installed on this computer in all four styles. Install it, copy its regular, bold, italic and bold italic font files into the fonts folder in the Pitchcrew data folder, or choose another PDF font.',
         },
       ]);
     }
+  });
+
+  it('lists and embeds complete families from the data fonts folder, whatever their file names', async () => {
+    const [{ path }] = await fictionalFamily(fontStyles, 'upload');
+    const fonts = join(path, '..');
+    // A family missing a style is not offered.
+    await copyFile(collection, join(fonts, 'NotoSansJP.ttc'));
+    expect(await customFontFamilies(fonts)).toEqual(['Fictionals Sans']);
+    const empty = await folder();
+    const search = systemFonts({
+      folders: [fonts],
+      env: {},
+      platform: 'linux',
+      home: empty,
+      root: empty,
+    });
+    const { artifacts, reports } = await prepareVerifiedArtifacts(styled, ['pdf'], 'formatted', {
+      fonts: search,
+      pdf: fictional,
+      sources: ['resume'],
+    });
+    expect(fontFindings(reports[0])).toEqual([]);
+    expect(await fontNames(verifiedArtifact(artifacts[0]))).toContain('PCREWA+FictionalsSans');
   });
 
   it('flags a fallback font embedded for characters the requested font lacks', async () => {

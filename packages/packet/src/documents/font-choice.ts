@@ -76,19 +76,35 @@ const styleNames: Record<string, FontStyle> = {
   'bold italic': 'boldItalic',
 };
 
-// The requested family's four styles among the files the search lists, or undefined when any is
-// missing, so one document never mixes the family with Liberation Sans.
-const familyFaces = async (search: FontSearch, family: string) => {
-  const found: Partial<Record<FontStyle, FallbackFace>> = {};
-  for (const location of await search(family))
+// Each family's first face in each style among the files, by the fonts' own family names.
+const familyStyles = async (locations: FontLocation[]) => {
+  const families = new Map<string, Partial<Record<FontStyle, FallbackFace>>>();
+  for (const location of locations)
     for (const item of await openFaces(location)) {
       const style = styleNames[(item.font.subfamilyName ?? '').toLowerCase()];
-      if (item.family === family && style) found[style] ??= item;
+      if (!style) continue;
+      const found = families.get(item.family) ?? {};
+      found[style] ??= item;
+      families.set(item.family, found);
     }
-  return fontStyles.every((style) => found[style])
+  return families;
+};
+
+// A family counts only with all four styles, so one document never mixes it with Liberation Sans.
+const complete = (found?: Partial<Record<FontStyle, FallbackFace>>) =>
+  found && fontStyles.every((style) => found[style])
     ? (found as Record<FontStyle, FallbackFace>)
     : undefined;
-};
+
+const familyFaces = async (search: FontSearch, family: string) =>
+  complete((await familyStyles(await search(family))).get(family));
+
+/** Families the files hold in all four styles, by name. */
+export const completeFamilies = async (locations: FontLocation[]) =>
+  [...(await familyStyles(locations))]
+    .filter(([, found]) => complete(found))
+    .map(([family]) => family)
+    .sort();
 
 /** A fallback font face: a bundled font or one face of a font file found by the search. */
 export interface FallbackFace {

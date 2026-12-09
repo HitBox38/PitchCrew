@@ -63,8 +63,8 @@ const pointedFonts = async (entry: string): Promise<string[]> => {
 /**
  * Fonts named by `PITCHCREW_FONTS` (files or folders, separated like PATH), then fonts in the
  * given folders, then well-known CJK fonts in the platform font folders. With a family, it lists
- * the files in all of those places whose names start like the family, such as arialbd.ttf or
- * Times New Roman Bold.ttf; the caller checks each file's own family name.
+ * every pointed and folder font, then the system fonts whose names start like the family, such as
+ * arialbd.ttf or Times New Roman Bold.ttf; the caller checks each file's own family name.
  */
 export const systemFonts = (options: SystemFontOptions = {}): FontSearch => {
   return async (family) => {
@@ -86,9 +86,9 @@ export const systemFonts = (options: SystemFontOptions = {}): FontSearch => {
       }
     if (family) {
       const prefix = compact(family.split(' ')[0]);
-      return [...locations, ...[...installed.values()].map((path) => ({ path }))].filter(
-        (location) => compact(basename(location.path)).startsWith(prefix),
-      );
+      for (const path of installed.values())
+        if (compact(basename(path)).startsWith(prefix)) locations.push({ path });
+      return locations;
     }
     for (const [file, face] of known) {
       const path = installed.get(fileKey(file));
@@ -101,6 +101,10 @@ export const systemFonts = (options: SystemFontOptions = {}): FontSearch => {
     });
   };
 };
+
+/** Font files in one folder, such as the fonts folder in the Pitchcrew data folder. */
+export const folderFonts = async (folder: string): Promise<FontLocation[]> =>
+  (await fontFiles(folder)).map((path) => ({ path }));
 
 /** A font file to try, with the face to use when the file is a collection. */
 export interface FontLocation {
