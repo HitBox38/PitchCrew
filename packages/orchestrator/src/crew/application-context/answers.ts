@@ -1,4 +1,5 @@
 import {
+  detectorRevisionPrefix,
   formHasQuestion,
   hasAttachableFormQuestions,
   type ApplicationContext,
@@ -6,8 +7,10 @@ import {
   type ChatMessage,
   type Run,
   type UserInputRequest,
+  type WritingCorrection,
 } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
+import { findEntity } from '../queue/queries.ts';
 
 export const isCurrentApplicationQuestion = (
   application: ApplicationContext,
@@ -95,3 +98,30 @@ export const applicationUserAnswers = (
     })
     .slice(-40);
 };
+
+/**
+ * The user's packet corrections for this job, oldest first so a later one wins. Each was saved only
+ * after quoting a user-authored message, so it travels to every packet seat, not just one Writer run.
+ */
+export const applicationUserDecisions = (context: CrewContext, cardId: string) =>
+  context.board
+    .list<WritingCorrection>('writing_correction')
+    // Skipped, undone and detector-advisory corrections were one-off requests, not standing decisions.
+    .filter(
+      (correction) =>
+        correction.cardId === cardId &&
+        correction.after &&
+        !correction.retired &&
+        !findEntity<ChatMessage>(context, 'message', correction.messageId)?.content.includes(
+          detectorRevisionPrefix,
+        ),
+    )
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .slice(-20)
+    .map(({ messageId, instruction, preference, scope, createdAt }) => ({
+      messageId,
+      decision: instruction,
+      summary: preference,
+      scope,
+      createdAt,
+    }));

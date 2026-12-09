@@ -19,7 +19,10 @@ import {
 } from '@pitchcrew/core';
 import { runConfiguration } from '../pipeline/snapshots.ts';
 import { endQuestionTurn } from '../user-input/lifecycle.ts';
-import { applicationUserAnswers } from '../application-context/answers.ts';
+import {
+  applicationUserAnswers,
+  applicationUserDecisions,
+} from '../application-context/answers.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
 import { beginAiRun } from '../../telemetry/ai.ts';
 import { recordRunPhase, recordRuntimeActivity, finishChatActivity } from '../chat-activity.ts';
@@ -128,6 +131,7 @@ const executeReviewStagePrepared = async (
           selectedSkills,
           profile: live.profile,
           userAnswers: applicationUserAnswers(context, card.id, role.id, run.purpose),
+          userDecisions: applicationUserDecisions(context, card.id),
           packetRules: context.packetRules.current().rules,
           directory,
           deepReview: {

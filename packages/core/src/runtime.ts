@@ -69,6 +69,14 @@ export interface RunContext {
   deepReview?: DeepReviewRunContext;
   deadline?: RuntimeDeadline;
   userAnswers?: { questionId: string; messageId: string; answer: string; question?: string }[];
+  /** The user's own chat directions for this job's packet, oldest first; they outrank Profile completeness. */
+  userDecisions?: {
+    messageId: string;
+    decision: string;
+    summary: string;
+    scope: 'resume' | 'coverLetter' | 'all';
+    createdAt: string;
+  }[];
   card: Card;
   role: Role;
   skills?: Skill[];

@@ -2,6 +2,8 @@ import type { ProfileSkippedFile, ProfileSourceInput } from '@pitchcrew/core';
 import type { ConnectorManager } from '@pitchcrew/mcp/connectors';
 import { MAX_FILES, MAX_FOLDERS, object, text, type RemoteFile } from './helpers.ts';
 
+const readConcurrency = 6;
+
 export const readGithubSource = async (
   manager: ConnectorManager,
   input: Extract<ProfileSourceInput, { provider: 'github' }>,
@@ -20,7 +22,7 @@ export const readGithubSource = async (
   );
   const ref = text(resolved.sha);
   if (!/^[a-f0-9]{40}$/.test(ref)) throw new Error('Could not resolve the repository revision.');
-  const files: RemoteFile[] = [];
+  const paths: string[] = [];
   const skipped: ProfileSkippedFile[] = [];
   const queue = [input.path];
   let folders = 0;
@@ -54,26 +56,46 @@ export const readGithubSource = async (
         /\.(md|txt)$/i.test(child) &&
         !/(^|\/)(AGENTS|CLAUDE|SKILL)\.md$/i.test(child)
       ) {
-        if (files.length >= MAX_FILES)
+        if (paths.length >= MAX_FILES)
           throw new Error('Too many documents. Choose a smaller source folder.');
         if (typeof entry.size === 'number' && entry.size > 200000) {
           skipped.push({ key: child, path: child, reason: 'too_large' });
           continue;
         }
-        const result = await manager.call(
-          'github_read_file',
-          { owner, repo, path: child, ref },
-          signal,
-        );
-        files.push({
-          key: child,
-          path: child,
-          content: text(result.text),
-          revision: text(result.sha),
-          url: `https://github.com/${owner}/${repo}/blob/${ref}/${child.split('/').map(encodeURIComponent).join('/')}`,
-        });
+        paths.push(child);
       }
     }
   }
+  // One file at a time took longer than an MCP call may wait, so read a few at once, in order.
+  const files: RemoteFile[] = [];
+  const stop = new AbortController();
+  const reading = AbortSignal.any([signal, stop.signal]);
+  let next = 0;
+  const read = async () => {
+    while (next < paths.length) {
+      const index = next++;
+      const child = paths[index]!;
+      const result = await manager.call(
+        'github_read_file',
+        { owner, repo, path: child, ref },
+        reading,
+      );
+      files[index] = {
+        key: child,
+        path: child,
+        content: text(result.text),
+        revision: text(result.sha),
+        url: `https://github.com/${owner}/${repo}/blob/${ref}/${child.split('/').map(encodeURIComponent).join('/')}`,
+      };
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(readConcurrency, paths.length) }, () =>
+      read().catch((error: unknown) => {
+        stop.abort();
+        throw error;
+      }),
+    ),
+  );
   return { label: `${input.repository}/${input.path || ''}`, files, skipped, commit: ref };
 };

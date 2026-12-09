@@ -20,7 +20,10 @@ import { inspectPacketDocuments } from './documents.ts';
 import { beginAiRun } from '../telemetry/ai.ts';
 import { endQuestionTurn } from '../crew/user-input/lifecycle.ts';
 import { relatedConversation } from '../crew/conversations.ts';
-import { applicationUserAnswers } from '../crew/application-context/answers.ts';
+import {
+  applicationUserAnswers,
+  applicationUserDecisions,
+} from '../crew/application-context/answers.ts';
 import {
   finishChatActivity,
   recordRunPhase,
@@ -94,6 +97,7 @@ const stagePrepared = async (
       skills,
       writingGuide: run.writingGuide,
       userAnswers: applicationUserAnswers(context, card.id, role.id, purpose),
+      userDecisions: applicationUserDecisions(context, card.id),
       packetRules: context.packetRules.current().rules,
       directory,
       signal,
