@@ -213,7 +213,7 @@ it('streams public commentary separately, holds JSON prefixes, and never exposes
       .map(([entry]) => entry)
       .filter((entry) => entry.kind === 'reasoning')
       .map((entry) => entry.text),
-  ).toEqual(['private reasoning', 'private reasoning']);
+  ).toEqual(['private ', 'private reasoning']);
   expect(JSON.stringify(onActivity.mock.calls)).not.toMatch(/private secret|Hello world|"reply"/);
   expect(onActivity.mock.calls.some(([entry]) => entry.kind === 'reasoning')).toBe(true);
   controller.abort();
@@ -424,10 +424,7 @@ describe('live turn phase and thinking signals', () => {
       expect.objectContaining({ kind: 'reasoning', status: 'running' }),
       expect.objectContaining({ kind: 'reasoning', status: 'completed' }),
     ]);
-    expect(codex.activity.map((entry) => entry.text)).toEqual([
-      'PRIVATE_THOUGHT',
-      'PRIVATE_THOUGHT',
-    ]);
+    expect(codex.activity.map((entry) => entry.text)).toEqual([undefined, 'PRIVATE_THOUGHT']);
     expect(JSON.stringify(codex)).not.toContain('PRIVATE_ARG');
 
     const agy = phasesFor('antigravity-cli', [
@@ -457,13 +454,13 @@ describe('live turn phase and thinking signals', () => {
 
     const opencode = phasesFor('opencode', [
       { type: 'step_start' },
-      { type: 'reasoning', part: { type: 'reasoning', text: 'PRIVATE' } },
+      { type: 'reasoning', part: { type: 'reasoning', text: 'PRIVATE plan' } },
     ]);
     expect(opencode.phases).toEqual(['Thinking…']);
     expect(opencode.activity).toEqual([
       expect.objectContaining({ kind: 'reasoning', status: 'running' }),
     ]);
-    expect(opencode.activity.map((entry) => entry.text)).toEqual(['PRIVATE']);
+    expect(opencode.activity.map((entry) => entry.text)).toEqual(['PRIVATE ']);
 
     const pi = phasesFor('pi', [
       { type: 'turn_start' },
@@ -505,7 +502,7 @@ describe('live turn phase and thinking signals', () => {
       expect.objectContaining({ id: 'thinking-1', kind: 'reasoning', status: 'running' }),
       expect.objectContaining({ id: 'thinking-1', kind: 'reasoning', status: 'completed' }),
     ]);
-    expect(pi.activity.map((entry) => entry.text)).toEqual(['PRIVATE', 'PRIVATE']);
+    expect(pi.activity.map((entry) => entry.text)).toEqual([undefined, 'PRIVATE']);
     expect(pi.activity.every((entry) => entry.id === 'thinking-1')).toBe(true);
 
     expect(
@@ -605,11 +602,9 @@ describe('live turn phase and thinking signals', () => {
     ]);
     expect(onActivity.mock.calls.map(([entry]) => `${entry.id}:${entry.status}`)).toEqual([
       'thinking-1:running',
-      'thinking-1:running',
       'thinking-1:completed',
     ]);
     expect(onActivity.mock.calls.map(([entry]) => entry.text).filter(Boolean)).toEqual([
-      'PRIVATE_DRAFTING_THOUGHT',
       'PRIVATE_DRAFTING_THOUGHT',
     ]);
     expect(JSON.stringify(onActivity.mock.calls)).not.toContain('PRIVATE_DRAFTING_THOUGHTPRIVATE');
@@ -641,6 +636,15 @@ describe('live thinking text', () => {
     stream.endThinking();
     expect(texts().at(-1)?.text).toBe('line one\n[redacted]\nline two');
     expect(texts().some((entry) => entry.text?.includes('fixture'))).toBe(false);
+  });
+
+  it('never shows part of a credential pattern while it is still arriving', () => {
+    const { stream, texts } = activityContext();
+    stream.thinking('key is sk-ABCDEFGH1234567', true);
+    stream.thinking('89XYZabcd then more', true);
+    stream.endThinking();
+    expect(texts().some((entry) => entry.text?.includes('sk-'))).toBe(false);
+    expect(texts().at(-1)?.text).toContain('then more');
   });
 
   it('never shows the start of a secret that the cap cuts off', () => {
@@ -682,9 +686,15 @@ describe('live thinking text', () => {
       signal: new AbortController().signal,
       onActivity,
     } as unknown as ChatContext);
-    stream.event({ type: 'item.updated', item: { id: 'r', type: 'reasoning', text: 'first' } });
-    stream.event({ type: 'item.updated', item: { id: 'r', type: 'reasoning', text: 'second' } });
-    expect(onActivity.mock.calls.map(([entry]) => entry.text)).toEqual(['first', 'second']);
+    stream.event({
+      type: 'item.updated',
+      item: { id: 'r', type: 'reasoning', text: 'first pass' },
+    });
+    stream.event({
+      type: 'item.updated',
+      item: { id: 'r', type: 'reasoning', text: 'second pass' },
+    });
+    expect(onActivity.mock.calls.map(([entry]) => entry.text)).toEqual(['first ', 'second ']);
     expect(new Set(onActivity.mock.calls.map(([entry]) => entry.id)).size).toBe(1);
   });
 
@@ -717,6 +727,7 @@ describe('live thinking text', () => {
         delta: { type: 'thinking_delta', thinking: 'visible' },
       },
     });
+    stream.finish();
     expect(JSON.stringify(onActivity.mock.calls)).not.toContain('SECRET_REDACTED_BLOCK');
     expect(JSON.stringify(onActivity.mock.calls)).not.toContain('child thought');
     expect(onActivity.mock.calls.map(([entry]) => entry.text).filter(Boolean)).toEqual(['visible']);
@@ -753,10 +764,10 @@ describe('live thinking text', () => {
       .map(([entry]) => entry)
       .filter((entry) => entry.kind === 'reasoning');
     expect(reasoning.map((entry) => entry.id)).toEqual(['thinking-1', 'thinking-1', 'thinking-1']);
-    expect(reasoning.map((entry) => entry.text)).toEqual(['kept', 'kept longer', 'kept longer']);
+    expect(reasoning.map((entry) => entry.text)).toEqual([undefined, 'kept ', 'kept longer']);
   });
 
-  it('appends Copilot reasoning deltas and replaces Grok and OpenCode snapshots', () => {
+  it('appends Copilot, Goose and Grok reasoning deltas and replaces OpenCode snapshots', () => {
     const textsFor = (runtime: RuntimeId, events: Record<string, unknown>[]) => {
       const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
       const stream = chatEventStream({
@@ -765,6 +776,7 @@ describe('live thinking text', () => {
         onActivity,
       } as unknown as ChatContext);
       for (const event of events) stream.event(event);
+      stream.finish();
       return onActivity.mock.calls.map(([entry]) => entry.text).filter(Boolean);
     };
     expect(
@@ -774,12 +786,25 @@ describe('live thinking text', () => {
         { type: 'assistant.reasoning_delta', agentId: 'child', data: { deltaContent: 'hidden' } },
       ]),
     ).toEqual(['one ', 'one two']);
-    expect(textsFor('grok', [{ type: 'thought', data: 'snapshot' }])).toEqual(['snapshot']);
+    expect(
+      textsFor('grok', [
+        { type: 'thought', data: 'Let me ' },
+        { type: 'thought', data: 'check.' },
+      ]),
+    ).toEqual(['Let me ', 'Let me check.']);
+    const gooseThought = (thinking: string) => ({
+      type: 'message',
+      message: { role: 'assistant', content: [{ type: 'thinking', thinking }] },
+    });
+    expect(textsFor('goose', [gooseThought('Read the '), gooseThought('job.')])).toEqual([
+      'Read the ',
+      'Read the job.',
+    ]);
     expect(
       textsFor('opencode', [
-        { type: 'reasoning', part: { type: 'reasoning', text: 'first' } },
-        { type: 'reasoning', part: { type: 'reasoning', text: 'second' } },
+        { type: 'reasoning', part: { type: 'reasoning', text: 'first draft' } },
+        { type: 'reasoning', part: { type: 'reasoning', text: 'second draft' } },
       ]),
-    ).toEqual(['first', 'second']);
+    ).toEqual(['first ', 'second ', 'second draft']);
   });
 });

@@ -42,13 +42,18 @@ export const activityStream = (
         }
     return pending;
   };
-  // That start waits for the step to end, so a live frame never shows part of a secret.
+  // A live frame never shows part of a secret: the start of an env secret, and the last unfinished
+  // word (where a credential pattern may still be arriving), wait for more text or the step's end.
+  // shortcut: a quoted 3+ word secret shows its middle words until the closing quote arrives;
+  // hold from an unclosed `key: "` if that ever matters.
   const shownThinking = (release: boolean) => {
+    const pending = (text: string) =>
+      Math.max(pendingSecret(text), text.length - text.search(/\S*$/));
     const text =
       release && !thinkingFrozen
         ? thinkingCleaned
         : thinkingCleaned
-            .slice(0, thinkingCleaned.length - pendingSecret(thinkingCleaned))
+            .slice(0, thinkingCleaned.length - pending(thinkingCleaned))
             .replace(/[\uD800-\uDBFF]$/, '');
     if (!thinkingFrozen) return text;
     // A frozen step never releases its held tail: it may be the start of a secret cut off by the cap.

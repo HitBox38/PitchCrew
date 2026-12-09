@@ -184,14 +184,15 @@ export const chatEventStream = (
           if (text) return { text, append: true };
           return;
         }
+        // Goose and Grok stream text as deltas (see their `append` cases below), so thinking appends too.
         if (context.role.runtime === 'goose') {
           const text = thinkingBlocks(message?.content);
-          if (text) return { text, append: false };
+          if (text) return { text, append: true };
           return;
         }
         if (context.role.runtime === 'grok' && event.type === 'thought') {
           const text = asString(event.data);
-          if (text) return { text, append: false };
+          if (text) return { text, append: true };
           return;
         }
         if (context.role.runtime === 'opencode' && part?.type === 'reasoning') {
