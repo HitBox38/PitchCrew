@@ -74,8 +74,7 @@ export const insertReplyQuote = (
   participants: readonly string[],
   selectionText?: string,
 ) => {
-  const isAgent = participants.includes(message.from);
-  const isGroupAgent = participants.length > 1 && isAgent;
+  const isGroupAgent = participants.length > 1 && participants.includes(message.from);
   const selected = selectionText?.trim() ? formatExcerpt(selectionText, 240) : '';
   if (!selected && isGroupAgent) {
     insertAgentMention(thread, { id: message.from, name: senderName });
@@ -86,8 +85,7 @@ export const insertReplyQuote = (
   const { text, references } = composerState(thread).draft;
   const last = leadingChatAddresses(text).at(-1);
   const cut = last ? addressBodyStart(text, last.end) : 0;
-  // Without a leading address, an @mention inside the quote would become the route, even in a direct chat.
-  const includeMention = isAgent && !last;
+  const includeMention = isGroupAgent && !last;
   const address = includeMention ? `@${message.from}` : text.slice(0, cut).trimEnd();
   const prefix = `${address ? `${address}\n\n` : ''}${quote}\n\n`;
   changeComposer(thread, prefix + text.slice(cut), [

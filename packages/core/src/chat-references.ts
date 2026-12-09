@@ -28,10 +28,10 @@ export const skillToken = (name: string, id?: string): string => {
   return `$${slug}${id ? `-${id.slice(0, 8)}` : ''}`;
 };
 
-/** Code, links and URLs cannot accidentally select instructions or recipients. */
+/** Code, links, URLs and quoted lines cannot accidentally select instructions or recipients. */
 const protectedChatRanges = (text: string): [number, number][] => {
   const ranges: [number, number][] = [];
-  const pattern = /(`+|~{3,})|!?\[[^\]\n]*\]\([^\n)]*\)|https?:\/\/\S+/g;
+  const pattern = /(`+|~{3,})|^[ \t]*>[^\n]*|!?\[[^\]\n]*\]\([^\n)]*\)|https?:\/\/\S+/gm;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     let end = match.index + match[0].length;
     if (match[1]) {

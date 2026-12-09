@@ -54,12 +54,11 @@ it.each(['@reviewer hello', '@writer @reviewer @scout: hello', 'hello'])(
   },
 );
 
-it('addresses the sender when quoting in a direct chat, so a quoted @mention cannot reroute', () => {
+it('a quoted @mention cannot reroute a direct-chat reply', () => {
   insertReplyQuote(thread, reply, 'Writer', ['writer'], reply.content);
-  const { text, references } = composerState(thread).draft;
-  expect(text).toBe('@writer\n\n> Ask @reviewer\n\n');
+  const { text } = composerState(thread).draft;
+  expect(text).toBe('> Ask @reviewer\n\n');
   expect(mentionedParticipants(text, ['writer'])).toEqual(['writer']);
-  expect(validChatReferences(text, references)).toEqual(references);
 });
 
 it('quotes below the existing address and keeps its routing and both reference offsets', () => {
