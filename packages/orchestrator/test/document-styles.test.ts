@@ -3,12 +3,13 @@ import { cardInput, type Approval, type Card, type DocumentStylePreview } from '
 import { inspectedFormRequirements } from '@pitchcrew/core/form-requirements';
 import { packetExportFileName } from '@pitchcrew/core/packet-files';
 import { exportApprovedPacket } from '@pitchcrew/mcp';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { reviewFixturePacket } from '../../board/test/fixtures/application-context.ts';
 import { formAssessment } from '../../board/test/fixtures/form.ts';
 import { packet } from '../../board/test/fixtures/packet.ts';
+import { writeFictionalFamily } from '../../packet/test/fixtures/fictional-font.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 
 afterEach(cleanup);
@@ -63,10 +64,43 @@ it('compares the fictional styles, preserves draft preview bytes, and invalidate
   const next = await request<Approval>(`${path}/approval`, 'POST', { formats: ['pdf'] });
   expect(next.response.status).toBe(201);
   expect(next.result.artifacts?.[0].digest).not.toBe(draft.artifacts[0].digest);
+  // A style saved without a font already renders the default font, so naming it changes nothing.
+  await request(`${path}/document-style`, 'PUT', {
+    style: 'compact',
+    paper: 'letter',
+    font: 'Arial',
+  });
+  expect(board.get<Card>('card', card.id).state).toBe('awaiting_approval');
+  expect(board.get<Approval>('approval', next.result.id).status).not.toBe('rejected');
   await request(`${path}/document-style`, 'PUT', { style: 'roomy', paper: 'a4' });
   expect(board.get<Approval>('approval', next.result.id).status).toBe('rejected');
   expect(board.get<Approval>('approval', approval.result.id).status).toBe('consumed');
 }, 45000);
+
+it('lists data folder fonts and previews the sample in one of them', async () => {
+  const { daemon, directory, request } = await setup();
+  const card = daemon.service.board.createCard(
+    cardInput.parse({ company: 'Fictional Studio', title: 'Engineer' }),
+  );
+  const fonts = join(directory, 'fonts');
+  await mkdir(fonts, { recursive: true });
+  const preview = async () => {
+    const { result } = await request<DocumentStylePreview>(
+      `/cards/${card.id}/document-preview`,
+      'POST',
+      { content: 'sample', style: 'compact', paper: 'letter', font: 'Fictionals Sans' },
+    );
+    const findings = result.reports.flatMap((report) => report.findings);
+    return { fonts: result.fonts, fontFindings: findings.filter((f) => f.check === 'font') };
+  };
+  await writeFictionalFamily(fonts, ['regular', 'bold']);
+  const partial = await preview();
+  expect(partial.fonts).toEqual([]);
+  expect(partial.fontFindings).not.toEqual([]);
+  // Copying the other two styles within the cache window shows the font straight away.
+  await writeFictionalFamily(fonts, ['italic', 'boldItalic']);
+  expect(await preview()).toEqual({ fonts: ['Fictionals Sans'], fontFindings: [] });
+}, 60000);
 
 it('uses confirmed employer paper and keeps an oversized required PDF out of approval', async () => {
   const { daemon, request } = await setup();

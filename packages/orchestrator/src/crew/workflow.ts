@@ -58,7 +58,7 @@ import type { CrewContext } from './types.ts';
 import { assertConfirmedContext, assertExtractedContext, digestPacket } from '@pitchcrew/board';
 import { draftingCard, missingPersonalAnswers } from '@pitchcrew/core';
 import { assertApplicationRuntime } from './application-context/runtime.ts';
-import { applicationUserAnswers } from './application-context/answers.ts';
+import { applicationUserAnswers, applicationUserDecisions } from './application-context/answers.ts';
 import { changeSummary } from './change-summary.ts';
 import { applyPacketEvaluation } from './packet-evaluation.ts';
 import {
@@ -269,6 +269,7 @@ const startRunPrepared = async (
     card: draftingCard(crewContext.board.get<Card>('card', cardId), run.purpose),
     purpose: run.purpose,
     userAnswers,
+    userDecisions: applicationUserDecisions(crewContext, cardId),
     role,
     skills,
     profile,

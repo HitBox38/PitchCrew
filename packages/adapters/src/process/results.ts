@@ -166,11 +166,65 @@ export const parseChatResult = (text: string) => {
   }
   return chatResultSchema.parse(data);
 };
+const parses = (text: string) => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+// Any info string (json, JSON, jsonc, …); blocks that do not parse are skipped.
+const fencedBlocks = /```[\w-]*[^\S\n]*\n([\s\S]*?)```/g;
+/**
+ * The JSON in a final answer: the whole answer, else its last parseable fenced block, else its
+ * last JSON object. Runtimes often write prose before the JSON despite the prompt.
+ */
 export const cleanResult = (text: string) => {
-  return text
-    .trim()
-    .replace(/^```(?:json)?\s*/, '')
-    .replace(/\s*```$/, '');
+  const trimmed = text.trim();
+  if (parses(trimmed)) return trimmed;
+  const fenced = [...trimmed.matchAll(fencedBlocks)]
+    .map((match) => match[1]!.trim())
+    .filter(parses)
+    .at(-1);
+  if (fenced) return fenced;
+  // shortcut: the object must end at the answer's last `}`; prose after it with braces defeats this.
+  const end = trimmed.lastIndexOf('}');
+  for (let start = trimmed.indexOf('{'); start >= 0 && start < end;) {
+    const candidate = trimmed.slice(start, end + 1);
+    if (parses(candidate)) return candidate;
+    start = trimmed.indexOf('{', start + 1);
+  }
+  return trimmed.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
+};
+
+/** Appended to the prompt for the one automatic retry after an unreadable final answer. */
+export const resultCorrection =
+  'Your previous attempt at this task already ran, but its final answer could not be used. Actions it took (messages, queued runs, board changes) already happened: check the board and do not repeat them. Your final answer must be valid JSON matching the JSON form given above: one JSON object only, with no prose and no code fences.';
+/** A retry with less time than this would only end in a timeout that hides the real problem. */
+const minimumRetryTime = 60_000;
+
+/**
+ * Launch a workflow run and parse its result. An unusable final answer gets exactly one
+ * automatic retry with a corrective nudge before the error reaches the queue.
+ */
+export const runWorkflowWithRetry = async (
+  context: RunContext,
+  prompt: string,
+  launch: (prompt: string) => Promise<string>,
+): Promise<RunResult> => {
+  try {
+    return parseWorkflowResult(await launch(prompt), context);
+  } catch (error) {
+    if (
+      context.signal.aborted ||
+      (error as { code?: unknown }).code !== 'PITCHCREW_RUNTIME_RESULT_INVALID' ||
+      (context.deadline && context.deadline.expiresAt - Date.now() < minimumRetryTime)
+    )
+      throw error;
+    context.onPhase?.('Asking for a valid final answer…');
+    return parseWorkflowResult(await launch(`${prompt}\n${resultCorrection}`), context);
+  }
 };
 export const parseResult = (text: string, context: RunContext): RunResult => {
   const cleaned = cleanResult(text);

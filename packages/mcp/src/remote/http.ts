@@ -7,11 +7,14 @@ import {
   getOAuthProtectedResourceMetadataUrl,
 } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
-import { createExternalMcpServer } from '../external/server.ts';
+import { createExternalMcpServer, externalResult } from '../external/server.ts';
 import { externalTools, type ExternalAction } from '../external/tools.ts';
 import type { RemoteAuthorization } from './authorization.ts';
 import { registerConnectionPage } from './waiting-page.ts';
 import { oauthScope } from './authorization-state.ts';
+
+// Answer before the 45-second socket timeout below; otherwise the tunnel reports a bare HTTP 502.
+const callTimeout = 40_000;
 
 export const createRemoteHttpHandler = (options: {
   resource: URL;
@@ -22,7 +25,34 @@ export const createRemoteHttpHandler = (options: {
     action: ExternalAction,
     input: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>;
+  callTimeoutMs?: number;
 }) => {
+  const timeout = options.callTimeoutMs ?? callTimeout;
+  const withinDeadline = async <T>(action: ExternalAction, work: Promise<T>) => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `pitchcrew_${action} was still running after ${timeout / 1000} seconds, so this connection stopped waiting. Pitchcrew keeps working on it in the background. ${
+                    action === 'send_message'
+                      ? 'Check acceptance with pitchcrew_read_message_receipt using the same conversationId and clientRequestId. Retry only with the same ID and exact content.'
+                      : `Before calling it again, check in Pitchcrew whether it finished${action === 'sync_profile_from_repo' ? ' (look for the updated notes in Profile)' : ''}. A repeat call can fail while the first one is still running.`
+                  }`,
+                ),
+              ),
+            timeout,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const { resource, authorization } = options;
   const app = express();
   app.disable('x-powered-by');
@@ -102,12 +132,9 @@ export const createRemoteHttpHandler = (options: {
           throw new Error(
             'This app has read-only access. Reconnect and ask the user to allow changes in Pitchcrew.',
           );
-        const result = await options.call(action, input);
+        const result = await withinDeadline(action, options.call(action, input));
         await authorization.touch(String(current.extra?.grantId ?? '')).catch(() => {});
-        return {
-          content: [{ type: 'text', text: JSON.stringify(result) }],
-          structuredContent: result,
-        };
+        return externalResult(result);
       } catch (error) {
         return {
           isError: true,

@@ -121,6 +121,15 @@ export const resumePageWarning = (pages: number) =>
 
 export { systemFonts, type FontSearch } from './documents/font-search.ts';
 
+/** PDF font families with all four styles in a fonts folder, such as the data folder's. */
+export const customFontFamilies = async (folder: string) => {
+  const [{ completeFamilies }, { folderFonts }] = await Promise.all([
+    import('./documents/font-choice.ts'),
+    import('./documents/font-search.ts'),
+  ]);
+  return completeFamilies(await folderFonts(folder));
+};
+
 export interface RenderOptions {
   /** Fallback fonts for characters the bundled fonts lack. Defaults to installed system fonts. */
   fonts?: FontSearch;

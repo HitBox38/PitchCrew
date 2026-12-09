@@ -67,6 +67,45 @@ const openFaces = async (location: FontLocation): Promise<FallbackFace[]> => {
   }
 };
 
+const unpositioned = { kern: false, mark: false, mkmk: false, curs: false, dist: false };
+
+const styleNames: Record<string, FontStyle> = {
+  regular: 'regular',
+  bold: 'bold',
+  italic: 'italic',
+  'bold italic': 'boldItalic',
+};
+
+// Each family's first face in each style among the files, by the fonts' own family names.
+const familyStyles = async (locations: FontLocation[]) => {
+  const families = new Map<string, Partial<Record<FontStyle, FallbackFace>>>();
+  for (const location of locations)
+    for (const item of await openFaces(location)) {
+      const style = styleNames[(item.font.subfamilyName ?? '').toLowerCase()];
+      if (!style) continue;
+      const found = families.get(item.family) ?? {};
+      found[style] ??= item;
+      families.set(item.family, found);
+    }
+  return families;
+};
+
+// A family counts only with all four styles, so one document never mixes it with Liberation Sans.
+const complete = (found?: Partial<Record<FontStyle, FallbackFace>>) =>
+  found && fontStyles.every((style) => found[style])
+    ? (found as Record<FontStyle, FallbackFace>)
+    : undefined;
+
+const familyFaces = async (search: FontSearch, family: string) =>
+  complete((await familyStyles(await search(family))).get(family));
+
+/** Families the files hold in all four styles, by name. */
+export const completeFamilies = async (locations: FontLocation[]) =>
+  [...(await familyStyles(locations))]
+    .filter(([, found]) => complete(found))
+    .map(([family]) => family)
+    .sort();
+
 /** A fallback font face: a bundled font or one face of a font file found by the search. */
 export interface FallbackFace {
   name: string;
@@ -77,7 +116,7 @@ export interface FallbackFace {
   font: Font;
   subsetName?: string;
 }
-/** Liberation Sans in the run's own style, or a fallback face. */
+/** The main font in the run's own style, or a fallback face. */
 export type FontKey = FontStyle | FallbackFace;
 
 const labels: Record<DocumentKind, string> = { resume: 'resume', coverLetter: 'cover letter' };
@@ -106,7 +145,8 @@ const code = (character: string) =>
   character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
 
 /**
- * Chooses a font for every character: Liberation Sans first, then the bundled Hebrew fonts, then
+ * Chooses a font for every character: the requested installed font, or Liberation Sans when it is
+ * not installed, first, then the bundled Hebrew fonts, then
  * the fonts the search finds. Combining marks stay with their base character's font.
  */
 export class FontChoice {
@@ -119,12 +159,15 @@ export class FontChoice {
   private constructor(
     private main: Record<FontStyle, Font>,
     private search: FontSearch,
+    private family?: Record<FontStyle, FallbackFace>,
   ) {}
 
-  static open = async (search: FontSearch, useSerif = false) => {
+  static open = async (search: FontSearch, useSerif = false, font?: string) => {
+    const family = font ? await familyFaces(search, font) : undefined;
     const main = {} as Record<FontStyle, Font>;
-    for (const style of fontStyles) main[style] = fontkit.create(await fontBytes(style));
-    const choice = new FontChoice(main, search);
+    for (const style of fontStyles)
+      main[style] = family?.[style].font ?? fontkit.create(await fontBytes(style));
+    const choice = new FontChoice(main, search, family);
     if (useSerif) {
       const bytes = await readFont(serifHeadingFont.path);
       choice.serif = { ...face(bytes, fontkit.create(bytes), false), ...serifHeadingFont };
@@ -202,7 +245,7 @@ export class FontChoice {
   };
 
   /**
-   * Embeds the fonts `cover` found, Liberation Sans styles first and fallbacks in order of first
+   * Embeds the fonts `cover` found, main font styles first and fallbacks in order of first
    * use, with fixed subset names. Searched faces are named by position and PostScript name, so the
    * same text and fonts give the same bytes without recording file paths.
    */
@@ -217,8 +260,21 @@ export class FontChoice {
       face: string | undefined,
       name: string,
       repair: boolean,
+      main = false,
     ) => {
       const { key, font } = kit.prepare(bytes, face, repair);
+      // Only mark offsets are drawn, so text without marks skips GPOS positioning. fontkit decodes
+      // its lookups again on every layout, which made installed fonts such as Arial several times
+      // slower to lay out.
+      if (main) {
+        const layout = font.layout.bind(font) as (...args: unknown[]) => unknown;
+        (font as { layout: unknown }).layout = (
+          text: string,
+          features?: object,
+          ...rest: unknown[]
+        ) =>
+          layout(text, /\p{M}/u.test(text) ? features : { ...features, ...unpositioned }, ...rest);
+      }
       const pdfFont = await document.embedFont(key, {
         subset: true,
         customName: name,
@@ -227,12 +283,23 @@ export class FontChoice {
       if (repair) shaped.set(pdfFont, font);
       return pdfFont;
     };
-    for (const style of fontStyles)
-      if (this.usedStyles.has(style))
-        embedded.set(
-          style,
-          await embed(await fontBytes(style), undefined, subsetNames[style], false),
-        );
+    for (const style of fontStyles) {
+      if (!this.usedStyles.has(style)) continue;
+      const face = this.family?.[style];
+      const tag = subsetNames[style].split('+')[0];
+      embedded.set(
+        style,
+        face
+          ? await embed(
+              face.bytes,
+              face.face,
+              `${tag}+${face.name.replace(/[^\w-]/g, '')}`,
+              true,
+              true,
+            )
+          : await embed(await fontBytes(style), undefined, subsetNames[style], false),
+      );
+    }
     let searched = 0;
     for (const face of this.usedFaces) {
       const tag = `PCRX${String.fromCharCode(65 + Math.floor(searched / 26), 65 + (searched % 26))}`;

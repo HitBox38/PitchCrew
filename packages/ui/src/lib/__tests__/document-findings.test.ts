@@ -30,3 +30,14 @@ test('keeps a file’s own notes, including other unpaged Word warnings, and dro
   expect(notesLabel([overrun, error])).toBe('2 layout notes · 1 error');
   expect(notesLabel([overrun])).toBe('1 layout note');
 });
+
+test('names font findings as font notes', () => {
+  const font: DocumentFinding = {
+    severity: 'warn',
+    check: 'font',
+    message: 'The PDF embeds LiberationSans, not the requested font Arial.',
+  };
+  const overrun: DocumentFinding = { severity: 'warn', check: 'layout', message: 'Too long.' };
+  expect(notesLabel([font])).toBe('1 font note');
+  expect(notesLabel([overrun, font, font])).toBe('1 layout note · 2 font notes');
+});

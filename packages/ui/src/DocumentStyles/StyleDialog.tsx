@@ -1,4 +1,3 @@
-import { paperSizeLabels, paperSizes, type PaperSize } from '@pitchcrew/core/document-styles';
 import {
   Dialog,
   DialogContent,
@@ -6,18 +5,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@pitchcrew/design-system/dialog';
-import { FormSelect } from '@/FormSelect/index.tsx';
 import { FileViewer } from '@/FileViewer/index.tsx';
-import type { PreviewDocument } from './preview-files.ts';
 import { StylePreview } from './StylePreview.tsx';
 import { StyleDialogActions } from './StyleDialogActions.tsx';
+import { StyleOptions } from './StyleOptions.tsx';
 import { useStyleDialog, type DocumentStyleControlProps } from './useStyleDialog.ts';
-
-const documents = [
-  { value: 'resume', label: 'Resume' },
-  { value: 'coverLetter', label: 'Cover letter' },
-];
-const paperOptions = paperSizes.map((value) => ({ value, label: paperSizeLabels[value] }));
 
 export const StyleDialog = ({
   close,
@@ -39,21 +31,7 @@ export const StyleDialog = ({
               {model.content === 'sample' ? 'Fictional sample' : 'Current application draft'}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-wrap gap-3">
-            <FormSelect
-              label="Document"
-              value={model.source}
-              options={documents}
-              onValueChange={(value) => model.setSource(value as PreviewDocument)}
-            />
-            <FormSelect
-              label="Paper size"
-              value={model.paper}
-              options={paperOptions}
-              onValueChange={(value) => model.setPaper(value as PaperSize)}
-              disabled={!!model.requiredPaper}
-            />
-          </div>
+          <StyleOptions model={model} />
           {model.requiredPaper ? (
             <p className="quiet">Paper size required by the employer.</p>
           ) : null}

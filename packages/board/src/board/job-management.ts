@@ -14,6 +14,7 @@ import {
   type Routine,
 } from '@pitchcrew/core';
 import type { Board } from '../index.ts';
+import { assertReviewedContext } from './application-context.ts';
 
 const availableCard = (board: Board, cardId: string): Card => {
   const card = board.get<Card>('card', cardId);
@@ -58,6 +59,8 @@ export const changeJobState = (
   return board.db.transaction(() => {
     const card = availableCard(board, cardId);
     if (card.state === state) return card;
+    // Only a passing formal review marks a packet reviewed; a status change in chat or MCP can't.
+    if (state === 'agreed' || state === 'awaiting_approval') assertReviewedContext(card);
     const now = new Date().toISOString();
     const next: Card = { ...card, state, owner: null, updatedAt: now, statusEffectiveAt: now };
     const saved = board.record('card', next, actor, reason).data as Card;

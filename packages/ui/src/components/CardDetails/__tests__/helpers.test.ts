@@ -286,3 +286,17 @@ it('marks application steps done in order and gives the first open step to whoev
     'Exported',
   ]);
 });
+
+it('says when an agreed packet has no formal review on record', () => {
+  const agreed = {
+    state: 'agreed',
+    packet: { resume: 'r' },
+    applicationContext: { revision: 'ctx' },
+  } as unknown as Card;
+  expect(applicationRows(agreed, true, false)[2]).toMatchObject({
+    status: 'No formal review recorded',
+    done: false,
+  });
+  const stale = { ...agreed, packetReview: { contextRevision: 'old' } } as unknown as Card;
+  expect(applicationRows(stale, true, false)[2]?.status).toBe('Review again');
+});

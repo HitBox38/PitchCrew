@@ -1,5 +1,5 @@
 import type { ExternalAccess } from './access.ts';
-import type { ExternalCall } from './server.ts';
+import { externalResult, type ExternalCall } from './server.ts';
 
 /** Never accepts remote targets, redirects, or UI cookies. Credentials stay in this process. */
 export const createExternalClient = (url: string, access: ExternalAccess): ExternalCall => {
@@ -26,17 +26,20 @@ export const createExternalClient = (url: string, access: ExternalAccess): Exter
       const result = (await response.json()) as Record<string, unknown>;
       if (!response.ok)
         throw new Error(String(result.error ?? `Pitchcrew returned HTTP ${response.status}.`));
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-        structuredContent: result,
-      };
+      return externalResult(result);
     } catch (error) {
       return {
         isError: true,
         content: [
           {
             type: 'text',
-            text: `${error instanceof Error ? error.message : 'Pitchcrew request failed.'} Keep Pitchcrew running. After changing access, reconnect this app. ${
+            text: `${
+              error instanceof Error && error.name === 'TimeoutError'
+                ? 'Pitchcrew did not answer within 30 seconds. The request may still be running there.'
+                : error instanceof Error
+                  ? error.message
+                  : 'Pitchcrew request failed.'
+            } Keep Pitchcrew running. After changing access, reconnect this app. ${
               action === 'send_message' && input.clientRequestId
                 ? 'Check acceptance with pitchcrew_read_message_receipt using the same conversationId and clientRequestId. Retry only with the same ID and exact content.'
                 : 'Do not retry writes without checking their result in Pitchcrew.'

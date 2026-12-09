@@ -44,6 +44,9 @@ export {
   type DocumentStyleId,
   type DocumentStylePreview,
   type PaperSize,
+  defaultPdfFont,
+  pdfFonts,
+  type PdfFont,
   type PdfLayout,
   type PdfStyle,
 } from './document-styles.ts';
