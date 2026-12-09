@@ -79,7 +79,7 @@ describe('startBlock', () => {
     expect(requestStartBlock(data, fit, 'scout')).toEqual({
       kind: 'isolation',
       title: 'Needs an isolated runtime',
-      until: 'once you choose an isolated application runtime for Scout in Crew',
+      until: 'once you move Scout from Demo to an isolated application runtime in Crew',
       target: 'crew',
     });
     expect(requestStartBlock(data, { threadId: 't-chat' }, 'scout')).toBeUndefined();

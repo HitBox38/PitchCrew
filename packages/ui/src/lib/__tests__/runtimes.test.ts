@@ -58,6 +58,13 @@ describe('application isolation messages', () => {
     expect(seatIsolationWarning([isolated, grok], 'scout', 'grok')).toContain(
       'fit checks and brief extraction',
     );
+    const claude = { ...isolated, id: 'claude-code' as const };
+    expect(seatIsolationWarning([isolated, claude, grok], 'writer', 'grok')).toContain(
+      'Choose Codex or Claude Code for this seat.',
+    );
+    expect(
+      seatIsolationWarning([{ ...isolated, available: false }, grok], 'writer', 'grok'),
+    ).toContain('Install a runtime that isolates application work in Settings.');
     expect(seatIsolationWarning([isolated, grok], 'chat', 'grok')).toBeNull();
     expect(seatIsolationWarning([isolated, grok], 'writer', 'codex')).toBeNull();
   });

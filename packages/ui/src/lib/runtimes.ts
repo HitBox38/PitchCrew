@@ -33,9 +33,12 @@ export const seatIsolationWarning = (
 ): string | null => {
   if (seat === 'chat' || isolatesApplications(runtimes, runtime)) return null;
   const isolated = runtimes
-    .filter((entry) => entry.applicationIsolation)
+    .filter((entry) => entry.available && entry.applicationIsolation)
     .map((entry) => runtimeLabel(entry.id));
-  return `${runtimeLabel(runtime)} can’t isolate application work, so this agent’s ${seatWork[seat]} won’t start.${isolated.length ? ` Choose ${isolated.join(', ')} for this seat.` : ''}`;
+  const next = isolated.length
+    ? `Choose ${new Intl.ListFormat('en', { type: 'disjunction' }).format(isolated)} for this seat.`
+    : 'Install a runtime that isolates application work in Settings.';
+  return `${runtimeLabel(runtime)} can’t isolate application work, so this agent’s ${seatWork[seat]} won’t start. ${next}`;
 };
 
 // Stored roles can outlive a runtime entry (notably Demo in production).
