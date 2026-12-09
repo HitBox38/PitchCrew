@@ -99,6 +99,7 @@ describe('workflow prompt result examples', () => {
       expect(changes.length).toBeGreaterThan(0);
       expect(changes.every((note) => note.trim().length > 0)).toBe(true);
       expect(prompt).toContain('This run revises the existing packet');
+      expect(prompt).toContain('Do not reapply suggestions that are not in the saved feedback');
       expect(prompt).not.toContain('This run writes the first draft');
     }
   });

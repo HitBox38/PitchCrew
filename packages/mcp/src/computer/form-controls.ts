@@ -43,6 +43,16 @@ export const readFormControls = (credentials: string) => {
       .trim();
     return labelledBy || element.getAttribute('aria-label')?.trim() || '';
   };
+  // A label's for= can point at a combobox wrapper, which is not a labelable input.
+  const associatedLabel = (element: Element) => {
+    const id = element.id;
+    if (!id) return '';
+    return Array.from(document.querySelectorAll('label'))
+      .filter((label) => label.htmlFor === id)
+      .map((label) => content(label).trim())
+      .filter(Boolean)
+      .join(' ');
+  };
   const ashbyQuestion = (element: Element) => {
     // Ashby labels the field path, which can differ from the option IDs or be absent as an ID.
     const entrySelector = '[data-field-path][data-field-entry-id]';
@@ -118,12 +128,23 @@ export const readFormControls = (credentials: string) => {
         .filter(Boolean)
         .join(' ') ||
       (element.matches(custom) ? content(element).trim() : '') ||
-      element.getAttribute('title')?.trim();
+      element.getAttribute('title')?.trim() ||
+      '';
+    const ancestor = element.parentElement?.closest(
+      '[role="combobox"],[data-field-path][data-field-entry-id]',
+    );
+    const inheritedLabel =
+      !controlName.trim() && ancestor && ancestor !== element
+        ? (ancestor.getAttribute('role') === 'combobox'
+            ? name(ancestor) || associatedLabel(ancestor)
+            : '') || ashbyQuestion(element)
+        : '';
+    const label = question || text(controlName.trim() || inheritedLabel || field.name || '');
     const option = question ? text(controlName || '') : '';
     const options = element instanceof HTMLSelectElement ? Array.from(element.options) : undefined;
     return {
       selector,
-      label: question || text(controlName || field.name || ''),
+      label,
       type,
       ...(element instanceof HTMLButtonElement ? { buttonType: element.type } : {}),
       ...(role === 'radio' || role === 'checkbox'
@@ -136,6 +157,13 @@ export const readFormControls = (credentials: string) => {
         !!field.required ||
         element.getAttribute('aria-required') === 'true' ||
         ((role === 'radio' || field.type === 'radio') && group?.required === true),
+      // The visible marker and the inner input disagree; keep the input's own required flag.
+      ...(!field.required &&
+      element.getAttribute('aria-required') !== 'true' &&
+      !((role === 'radio' || field.type === 'radio') && group?.required === true) &&
+      (ancestor?.getAttribute('aria-required') === 'true' || /\*\s*$/.test(label))
+        ? { requiredMarker: true as const }
+        : {}),
       visible:
         element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden',
       disabled: element.matches(':disabled') || !!element.closest('[aria-disabled="true"]'),
