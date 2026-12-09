@@ -36,6 +36,8 @@ export const inspectPacketDocuments = async (
     const valid = files.some((r) => r.status === 'verified');
     for (const report of files)
       for (const finding of report.findings) {
+        // Installed fonts are the user's to fix; the font note stays on the file itself.
+        if (finding.check === 'font') continue;
         const message = `${report.name}${finding.page ? ` page ${finding.page}` : ''}: ${finding.message}`;
         if (!valid && finding.severity === 'error') errors.push(message);
         else warnings.push(message);

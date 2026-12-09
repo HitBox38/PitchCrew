@@ -123,7 +123,8 @@ test('keeps Find and zoom when the reader re-selects the open file or zooms mid-
   const zoom = await dialog.getByRole('button', { name: /^Zoom, / }).textContent();
   await dialog
     .getByRole('navigation', { name: 'Attachments' })
-    .getByRole('button', { name: 'Example_Candidate_CV.pdf', exact: true })
+    // The name also carries file notes, such as a font note where Arial is not installed.
+    .getByRole('button', { name: /^Example_Candidate_CV\.pdf\b/ })
     .click();
   expect(await dialog.locator('.file-findbar output').textContent()).toBe('2 of 2');
   expect(await dialog.getByRole('button', { name: /^Zoom, / }).textContent()).toBe(zoom);
