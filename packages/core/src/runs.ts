@@ -16,14 +16,15 @@ export interface BlobRef {
 /**
  * User-visible turn activity. A tool step may carry its kind, one line of public detail (a
  * command, path, query, host or named target) and, once failed, a readable reason; all are
- * bounded and stripped of credentials before they are recorded. Never contains private
- * reasoning, browser input values or raw tool arguments and results.
+ * bounded and stripped of credentials before they are recorded. Reasoning text is attached to
+ * the live frame only and is never recorded. Never contains browser input values or raw tool
+ * arguments and results.
  */
 export interface RunActivity {
   id: string;
   kind: 'commentary' | 'tool' | 'reasoning';
   label: string;
-  /** Commentary only. */
+  /** Commentary, or reasoning text on a live frame. Reasoning text is never recorded. */
   text?: string;
   /** Tool steps: what kind of work, for the step's icon. Absent on older saved steps. */
   tool?: ActivityToolKind;

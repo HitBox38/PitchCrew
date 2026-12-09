@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readDataVersion, readEventHead } from './board-cursor.ts';
+import { liveThinkingRevision } from './chat-activity.ts';
 import type { CrewContext } from './types.ts';
 
 /** Match readProfile's inputs without reading note contents or the board's large projections. */
@@ -103,6 +104,7 @@ export const snapshotRevision = async (
     ...(live && {
       streamingMessages: [...context.streamingMessages.values()],
       activity: [...context.runActivities],
+      thinking: liveThinkingRevision(context),
     }),
     queueChains: [...context.queueChains],
     queueReservations: [...context.queueReservations],

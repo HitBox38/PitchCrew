@@ -117,6 +117,12 @@
   color: var(--muted);
   line-height: 1.55;
 }
+.chat-activity-thinking {
+  color: var(--muted);
+  font-size: max(13px, var(--chat-meta-size, 0.8125rem));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* The trace line sets its own type and colour, so each new part states its own: the kind glyph
  * and target stay muted whatever the outcome; the bead, label and reason carry it. */
 .chat-activity-step-kind {

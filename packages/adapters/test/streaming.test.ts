@@ -1,5 +1,11 @@
-import type { ChatContext, RuntimeActivity, RuntimeId } from '@pitchcrew/core';
+import {
+  activityLimits,
+  type ChatContext,
+  type RuntimeActivity,
+  type RuntimeId,
+} from '@pitchcrew/core';
 import { describe, expect, it, vi } from 'vitest';
+import { activityStream } from '../src/activity/index.ts';
 import { nativeToolParsers } from '../src/activity/parsers.ts';
 import { chatEventStream, partialReply } from '../src/streaming.ts';
 
@@ -202,7 +208,13 @@ it('streams public commentary separately, holds JSON prefixes, and never exposes
     expect.objectContaining({ text: 'I’ll check your profile.', status: 'running' }),
     expect.objectContaining({ text: 'I’ll check your profile.', status: 'completed' }),
   ]);
-  expect(JSON.stringify(onActivity.mock.calls)).not.toMatch(/private|Hello world|reply/);
+  expect(
+    onActivity.mock.calls
+      .map(([entry]) => entry)
+      .filter((entry) => entry.kind === 'reasoning')
+      .map((entry) => entry.text),
+  ).toEqual(['private ', 'private reasoning']);
+  expect(JSON.stringify(onActivity.mock.calls)).not.toMatch(/private secret|Hello world|"reply"/);
   expect(onActivity.mock.calls.some(([entry]) => entry.kind === 'reasoning')).toBe(true);
   controller.abort();
   const count = onActivity.mock.calls.length;
@@ -276,7 +288,8 @@ describe('reasoning that arrives in the same message as a call', () => {
       'commentary-2:running',
       'commentary-2:completed',
     ]);
-    expect(JSON.stringify(onActivity.mock.calls)).not.toContain('PRIVATE');
+    expect(JSON.stringify(onActivity.mock.calls)).toContain('PRIVATE_REASONING');
+    expect(JSON.stringify(onActivity.mock.calls)).not.toContain('PRIVATE_RESULT');
   });
 
   it('ends the reasoning before a call Goose could not parse', () => {
@@ -411,7 +424,8 @@ describe('live turn phase and thinking signals', () => {
       expect.objectContaining({ kind: 'reasoning', status: 'running' }),
       expect.objectContaining({ kind: 'reasoning', status: 'completed' }),
     ]);
-    expect(JSON.stringify(codex)).not.toContain('PRIVATE');
+    expect(codex.activity.map((entry) => entry.text)).toEqual([undefined, 'PRIVATE_THOUGHT']);
+    expect(JSON.stringify(codex)).not.toContain('PRIVATE_ARG');
 
     const agy = phasesFor('antigravity-cli', [
       { event: 'init' },
@@ -440,13 +454,13 @@ describe('live turn phase and thinking signals', () => {
 
     const opencode = phasesFor('opencode', [
       { type: 'step_start' },
-      { type: 'reasoning', part: { type: 'reasoning', text: 'PRIVATE' } },
+      { type: 'reasoning', part: { type: 'reasoning', text: 'PRIVATE plan' } },
     ]);
     expect(opencode.phases).toEqual(['Thinking…']);
     expect(opencode.activity).toEqual([
       expect.objectContaining({ kind: 'reasoning', status: 'running' }),
     ]);
-    expect(JSON.stringify(opencode)).not.toContain('PRIVATE');
+    expect(opencode.activity.map((entry) => entry.text)).toEqual(['PRIVATE ']);
 
     const pi = phasesFor('pi', [
       { type: 'turn_start' },
@@ -488,7 +502,8 @@ describe('live turn phase and thinking signals', () => {
       expect.objectContaining({ id: 'thinking-1', kind: 'reasoning', status: 'running' }),
       expect.objectContaining({ id: 'thinking-1', kind: 'reasoning', status: 'completed' }),
     ]);
-    expect(JSON.stringify(pi)).not.toContain('PRIVATE');
+    expect(pi.activity.map((entry) => entry.text)).toEqual([undefined, 'PRIVATE']);
+    expect(pi.activity.every((entry) => entry.id === 'thinking-1')).toBe(true);
 
     expect(
       phasesFor('copilot-cli', [
@@ -589,6 +604,207 @@ describe('live turn phase and thinking signals', () => {
       'thinking-1:running',
       'thinking-1:completed',
     ]);
-    expect(JSON.stringify(onActivity.mock.calls)).not.toContain('PRIVATE');
+    expect(onActivity.mock.calls.map(([entry]) => entry.text).filter(Boolean)).toEqual([
+      'PRIVATE_DRAFTING_THOUGHT',
+    ]);
+    expect(JSON.stringify(onActivity.mock.calls)).not.toContain('PRIVATE_DRAFTING_THOUGHTPRIVATE');
+    expect(JSON.stringify(onActivity.mock.calls)).not.toContain('packet');
+  });
+});
+
+const activityContext = (secrets?: readonly string[]) => {
+  const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
+  const stream = activityStream(
+    {
+      role: { runtime: 'codex' },
+      signal: new AbortController().signal,
+      onActivity,
+    } as unknown as ChatContext,
+    secrets,
+  );
+  const texts = () =>
+    onActivity.mock.calls.map(([entry]) => entry).filter((entry) => entry.kind === 'reasoning');
+  return { stream, texts };
+};
+
+describe('live thinking text', () => {
+  it('redacts a secret split across deltas, strips bidi marks, and keeps newlines', () => {
+    const secret = 'fixture-secret-value';
+    const { stream, texts } = activityContext([secret]);
+    stream.thinking('line one\nfixture-sec', true);
+    stream.thinking('ret-value\nline two\u202E', true);
+    stream.endThinking();
+    expect(texts().at(-1)?.text).toBe('line one\n[redacted]\nline two');
+    expect(texts().some((entry) => entry.text?.includes('fixture'))).toBe(false);
+  });
+
+  it('never shows part of a credential pattern while it is still arriving', () => {
+    const { stream, texts } = activityContext();
+    stream.thinking('key is sk-ABCDEFGH1234567', true);
+    stream.thinking('89XYZabcd then more', true);
+    stream.endThinking();
+    expect(texts().some((entry) => entry.text?.includes('sk-'))).toBe(false);
+    expect(texts().at(-1)?.text).toContain('then more');
+  });
+
+  it('never shows the start of a secret that the cap cuts off', () => {
+    const { stream, texts } = activityContext(['fixture-secret-value']);
+    stream.thinking(`${'a'.repeat(activityLimits.text - 5)}fixture-sec`, true);
+    stream.thinking('ret-value', true);
+    stream.endThinking();
+    expect(texts().some((entry) => entry.text?.includes('fixture'))).toBe(false);
+    expect(texts().at(-1)?.text?.endsWith('\u2026')).toBe(true);
+  });
+
+  it('redacts a secret that straddles the text cap instead of leaving its prefix', () => {
+    const secret = 'fixture-secret-value';
+    const { stream, texts } = activityContext([secret]);
+    stream.thinking(`${'a'.repeat(activityLimits.text - 10)}${secret}`);
+    stream.endThinking();
+    const text = texts().at(-1)?.text ?? '';
+    expect(text).toContain('[redacted]');
+    expect(text).not.toContain(secret.slice(0, 8));
+    expect(text).not.toContain('fixture-sec');
+  });
+
+  it('stops growing once thinking text passes the cap', () => {
+    const { stream, texts } = activityContext();
+    stream.thinking('b'.repeat(activityLimits.text - 10), true);
+    stream.thinking('c'.repeat(40), true);
+    const frozen = texts().at(-1)?.text ?? '';
+    expect(frozen.endsWith('…')).toBe(true);
+    expect(frozen.length).toBeLessThanOrEqual(activityLimits.text);
+    stream.thinking('MORE', true);
+    expect(texts().at(-1)?.text).toBe(frozen);
+    expect(texts().filter((entry) => entry.text === frozen)).toHaveLength(1);
+  });
+
+  it('replaces a reasoning snapshot and appends a later delta without opening another step', () => {
+    const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
+    const stream = chatEventStream({
+      role: { runtime: 'codex' },
+      signal: new AbortController().signal,
+      onActivity,
+    } as unknown as ChatContext);
+    stream.event({
+      type: 'item.updated',
+      item: { id: 'r', type: 'reasoning', text: 'first pass' },
+    });
+    stream.event({
+      type: 'item.updated',
+      item: { id: 'r', type: 'reasoning', text: 'second pass' },
+    });
+    expect(onActivity.mock.calls.map(([entry]) => entry.text)).toEqual(['first ', 'second ']);
+    expect(new Set(onActivity.mock.calls.map(([entry]) => entry.id)).size).toBe(1);
+  });
+
+  it('excludes redacted thinking and child-stream thinking', () => {
+    const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
+    const stream = chatEventStream({
+      role: { runtime: 'claude-code' },
+      signal: new AbortController().signal,
+      onActivity,
+    } as unknown as ChatContext);
+    stream.event({
+      type: 'stream_event',
+      event: {
+        type: 'content_block_start',
+        content_block: { type: 'redacted_thinking', data: 'SECRET_REDACTED_BLOCK' },
+      },
+    });
+    stream.event({
+      type: 'stream_event',
+      parent_tool_use_id: 'child',
+      event: {
+        type: 'content_block_delta',
+        delta: { type: 'thinking_delta', thinking: 'child thought' },
+      },
+    });
+    stream.event({
+      type: 'stream_event',
+      event: {
+        type: 'content_block_delta',
+        delta: { type: 'thinking_delta', thinking: 'visible' },
+      },
+    });
+    stream.finish();
+    expect(JSON.stringify(onActivity.mock.calls)).not.toContain('SECRET_REDACTED_BLOCK');
+    expect(JSON.stringify(onActivity.mock.calls)).not.toContain('child thought');
+    expect(onActivity.mock.calls.map(([entry]) => entry.text).filter(Boolean)).toEqual(['visible']);
+  });
+
+  it('does not open a second step for a Pi text delta after thinking ends', () => {
+    const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
+    const stream = chatEventStream({
+      role: { runtime: 'pi' },
+      signal: new AbortController().signal,
+      onActivity,
+    } as unknown as ChatContext);
+    const thinking = (type: string, text = 'kept') =>
+      stream.event({
+        type: 'message_update',
+        assistantMessageEvent: { type },
+        message: { role: 'assistant', content: [{ type: 'thinking', thinking: text }] },
+      });
+    thinking('thinking_start', 'kept');
+    thinking('thinking_delta', 'kept longer');
+    thinking('thinking_end', 'kept longer');
+    stream.event({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'text_delta' },
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'kept longer and more' },
+          { type: 'text', text: 'Answer' },
+        ],
+      },
+    });
+    const reasoning = onActivity.mock.calls
+      .map(([entry]) => entry)
+      .filter((entry) => entry.kind === 'reasoning');
+    expect(reasoning.map((entry) => entry.id)).toEqual(['thinking-1', 'thinking-1', 'thinking-1']);
+    expect(reasoning.map((entry) => entry.text)).toEqual([undefined, 'kept ', 'kept longer']);
+  });
+
+  it('appends Copilot, Goose and Grok reasoning deltas and replaces OpenCode snapshots', () => {
+    const textsFor = (runtime: RuntimeId, events: Record<string, unknown>[]) => {
+      const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
+      const stream = chatEventStream({
+        role: { runtime },
+        signal: new AbortController().signal,
+        onActivity,
+      } as unknown as ChatContext);
+      for (const event of events) stream.event(event);
+      stream.finish();
+      return onActivity.mock.calls.map(([entry]) => entry.text).filter(Boolean);
+    };
+    expect(
+      textsFor('copilot-cli', [
+        { type: 'assistant.reasoning_delta', data: { deltaContent: 'one ' } },
+        { type: 'assistant.reasoning_delta', data: { deltaContent: 'two' } },
+        { type: 'assistant.reasoning_delta', agentId: 'child', data: { deltaContent: 'hidden' } },
+      ]),
+    ).toEqual(['one ', 'one two']);
+    expect(
+      textsFor('grok', [
+        { type: 'thought', data: 'Let me ' },
+        { type: 'thought', data: 'check.' },
+      ]),
+    ).toEqual(['Let me ', 'Let me check.']);
+    const gooseThought = (thinking: string) => ({
+      type: 'message',
+      message: { role: 'assistant', content: [{ type: 'thinking', thinking }] },
+    });
+    expect(textsFor('goose', [gooseThought('Read the '), gooseThought('job.')])).toEqual([
+      'Read the ',
+      'Read the job.',
+    ]);
+    expect(
+      textsFor('opencode', [
+        { type: 'reasoning', part: { type: 'reasoning', text: 'first draft' } },
+        { type: 'reasoning', part: { type: 'reasoning', text: 'second draft' } },
+      ]),
+    ).toEqual(['first ', 'second ', 'second draft']);
   });
 });

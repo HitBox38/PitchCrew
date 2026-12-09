@@ -323,9 +323,9 @@ describe.each([
     });
     expect(chat.onReply).toHaveBeenLastCalledWith('Fixture conversational café response.');
     expect(chat.onReply.mock.calls.every(([text]) => !text.includes('Ignore me.'))).toBe(true);
-    expect(JSON.stringify(chat.onActivity.mock.calls)).not.toMatch(
-      /Ignore thinking|Private fixture reasoning|fictional-token|"reply"/,
-    );
+    expect(JSON.stringify(chat.onActivity.mock.calls)).not.toMatch(/fictional-token|"reply"/);
+    if (runtime === 'kiro-cli')
+      expect(JSON.stringify(chat.onActivity.mock.calls)).toContain('Ignore thinking.');
     if (runtime === 'kiro-cli')
       expect(
         chat.onActivity.mock.calls.some(

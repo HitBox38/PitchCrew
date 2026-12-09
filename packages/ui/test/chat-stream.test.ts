@@ -1,6 +1,7 @@
-import type { ChatStreamState } from '@pitchcrew/core';
+import type { ChatStreamState, Snapshot } from '@pitchcrew/core';
 import { expect, it, vi } from 'vitest';
 import { readChatStream } from '../src/chat-stream.ts';
+import { retainLiveThinking } from '../src/WorkspaceStore/chat-state.ts';
 
 it('reads split SSE frames and UTF-8 text, ignoring heartbeats', async () => {
   const states: ChatStreamState[] = [
@@ -128,4 +129,48 @@ it('bounds compact terminal activity while retaining active runs and recent comp
   ).toBe(true);
   expect(states.at(-1)?.activityRuns).toHaveLength(50);
   expect(states.at(-1)?.activityRuns?.at(-1)?.id).toBe('long');
+});
+
+it('keeps thinking text already received when a settled frame omits it, without writing storage', async () => {
+  const setItem = vi.fn();
+  const open = vi.fn();
+  vi.stubGlobal('localStorage', { setItem, getItem: vi.fn(), removeItem: vi.fn(), clear: vi.fn() });
+  vi.stubGlobal('indexedDB', { open });
+  const step = (text?: string) => ({
+    id: 'thinking-1',
+    kind: 'reasoning' as const,
+    label: 'Thinking',
+    status: 'completed' as const,
+    startedAt: '2026-11-06T16:00:00.000Z',
+    finishedAt: '2026-11-06T16:00:01.000Z',
+    ...(text ? { text } : {}),
+  });
+  const run = (text?: string) => ({
+    id: 'run',
+    status: 'completed' as const,
+    activity: [step(text)],
+  });
+  const frames = [
+    { messages: [], streamingMessages: [], activityRuns: [run('kept thought')] },
+    { streamingMessages: [], activityRuns: [run()] },
+  ];
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(
+        new TextEncoder().encode(
+          frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join(''),
+        ),
+      );
+      controller.close();
+    },
+  });
+  const states: ChatStreamState[] = [];
+  await readChatStream(body, (state) => states.push(state));
+  expect(states.at(-1)?.activityRuns?.[0]?.activity?.[0]?.text).toBe('kept thought');
+  const previous = { runs: [], activityRuns: [run('kept thought')] } as unknown as Snapshot;
+  const next = { runs: [run()], activityRuns: [] } as unknown as Snapshot;
+  expect(retainLiveThinking(previous, next).runs[0]?.activity?.[0]?.text).toBe('kept thought');
+  expect(setItem).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });

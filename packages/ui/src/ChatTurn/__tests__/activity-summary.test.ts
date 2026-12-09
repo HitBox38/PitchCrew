@@ -28,6 +28,20 @@ const run = (status: Run['status'], activity: RunActivity[]): Run => ({
   activity,
 });
 
+it('drops thinking text from the collapsed preview', () => {
+  const thinking = {
+    ...entry('thinking', 'reasoning', 'running'),
+    text: 'https://example.com/secret',
+  };
+  const preview = activityPreview(run('running', [thinking]));
+  expect(preview.map((item) => item.id)).toEqual(['thinking']);
+  expect(preview[0]?.text).toBeUndefined();
+  const interrupted = { ...thinking, status: 'interrupted' as const };
+  const stopped = activityPreview(run('cancelled', [interrupted]));
+  expect(stopped.map((item) => item.id)).toEqual(['thinking']);
+  expect(stopped[0]?.text).toBeUndefined();
+});
+
 it('keeps the latest failed or interrupted step visible after settlement', () => {
   const entries = [
     entry('failure', 'tool', 'failed'),

@@ -146,7 +146,7 @@ test('older pages remain anchored as replies arrive and Latest restores live fol
   await expect.poll(atEnd).toBe(true);
 });
 
-test('trace disclosure works by keyboard without exposing private reasoning', async () => {
+test('trace disclosure works by keyboard and shows thinking as plain text', async () => {
   const tool = page.getByRole('button', { name: /Read profile/ });
   await tool.waitFor();
   await tool.focus();
@@ -155,11 +155,16 @@ test('trace disclosure works by keyboard without exposing private reasoning', as
   expect(await page.locator('.chat-activity-step-details').first().textContent()).toContain(
     'Tool failed',
   );
-  await page.getByRole('button', { name: /Thinking/ }).click();
-  expect(await page.getByText('Thinking text is kept private.').isVisible()).toBe(true);
-  expect(await page.locator('body').textContent()).not.toContain(
+  const thinking = page.locator('.chat-activity-step').filter({
+    hasText: 'PRIVATE_REASONING_MUST_NEVER_RENDER',
+  });
+  expect(await thinking.locator('.chat-activity-thinking').textContent()).toBe(
     'PRIVATE_REASONING_MUST_NEVER_RENDER',
   );
+  expect(await thinking.locator('a').count()).toBe(0);
+  expect(await page.getByText('Thinking text is kept private.').count()).toBe(0);
+  await thinking.getByRole('button', { name: /Thinking/ }).click();
+  expect(await thinking.locator('.chat-activity-step-details').textContent()).toContain('Finished');
 });
 
 test('queue disclosure preserves explicit delivery commands', async () => {
