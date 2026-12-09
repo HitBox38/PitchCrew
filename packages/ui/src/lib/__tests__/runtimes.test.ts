@@ -1,6 +1,11 @@
 import type { RuntimeInfo } from '@pitchcrew/core';
 import { describe, expect, it } from 'vitest';
-import { resolveRuntime, runtimeUsable } from '../runtimes.ts';
+import {
+  isolationBlocker,
+  resolveRuntime,
+  runtimeUsable,
+  seatIsolationWarning,
+} from '../runtimes.ts';
 
 const codex: RuntimeInfo = {
   id: 'codex',
@@ -32,5 +37,35 @@ describe('runtime readiness for new work', () => {
     expect(runtimeUsable([missing], 'codex')).toBe(false);
     expect(runtimeUsable([{ ...missing, checking: true }], 'codex')).toBe(true);
     expect(runtimeUsable([codex], 'claude-code')).toBe(false);
+  });
+});
+
+describe('application isolation messages', () => {
+  const isolated = { ...codex, applicationIsolation: true };
+  const grok: RuntimeInfo = { ...codex, id: 'grok' };
+
+  it('names the agent and the runtime that block application work', () => {
+    expect(isolationBlocker([isolated, grok], { name: 'Reviewer', runtime: 'grok' })).toBe(
+      'Reviewer runs on Grok Build, which can’t isolate application work. Choose an isolated runtime for Reviewer in Crew.',
+    );
+    expect(isolationBlocker([isolated, grok], { name: 'Reviewer', runtime: 'codex' })).toBeNull();
+  });
+
+  it('warns only when an application seat uses a runtime without isolation', () => {
+    expect(seatIsolationWarning([isolated, grok], 'reviewer', 'grok')).toBe(
+      'Grok Build can’t isolate application work, so this agent’s packet reviews won’t start. Choose Codex for this seat.',
+    );
+    expect(seatIsolationWarning([isolated, grok], 'scout', 'grok')).toContain(
+      'fit checks and brief extraction',
+    );
+    const claude = { ...isolated, id: 'claude-code' as const };
+    expect(seatIsolationWarning([isolated, claude, grok], 'writer', 'grok')).toContain(
+      'Choose Codex or Claude Code for this seat.',
+    );
+    expect(
+      seatIsolationWarning([{ ...isolated, available: false }, grok], 'writer', 'grok'),
+    ).toContain('Install a runtime that isolates application work in Settings.');
+    expect(seatIsolationWarning([isolated, grok], 'chat', 'grok')).toBeNull();
+    expect(seatIsolationWarning([isolated, grok], 'writer', 'codex')).toBeNull();
   });
 });

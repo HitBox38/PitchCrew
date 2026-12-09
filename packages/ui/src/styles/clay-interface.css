@@ -541,24 +541,6 @@
   font-size: var(--text-detail);
 }
 
-.clay-chat-stage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 2rem;
-  padding: 0.625rem 1.25rem 0.75rem;
-  border-bottom: 1px solid var(--border);
-}
-.clay-chat-stage > .clay-stage-track {
-  flex: 1 1 28rem;
-}
-.clay-chat-stage > .clay-job-now {
-  flex: 0 1 auto;
-  max-width: 22rem;
-}
-.clay-chat-stage .clay-stage-track {
-  max-width: 34rem;
-}
 .clay-stage-track[data-labelled] .clay-track {
   display: grid;
   grid-template-columns: repeat(6, 1fr);

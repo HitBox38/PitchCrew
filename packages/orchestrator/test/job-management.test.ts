@@ -77,6 +77,16 @@ it('lists bounded summaries and changes or deletes explicit jobs from an unattac
     jobs: [{ id: other.id }],
     nextOffset: null,
   });
+  expect((await agent({ action: 'jobs', input: { state: 'lead' } })).result).toMatchObject({
+    jobs: [{ id: card.id }, { id: other.id }],
+  });
+  expect((await agent({ action: 'jobs', input: { state: 'drafting' } })).result).toEqual({
+    jobs: [],
+    nextOffset: null,
+  });
+  expect((await agent({ action: 'jobs', input: { state: 'submitted' } })).response.status).toBe(
+    200,
+  );
   for (const state of states) {
     const moved = await agent({
       action: 'workflow',

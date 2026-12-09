@@ -40,14 +40,14 @@ export const ChatMarkdownTable = ({
           {children}
         </table>
       </section>
-      <figcaption className="chat-table-footer">
-        {overflow ? (
+      <ChatTableCopy table={table} disabled={isAnimating} />
+      {overflow ? (
+        <figcaption className="chat-table-footer">
           <span id={hint} className="chat-table-scroll-hint">
             <ArrowLeftRight size={14} aria-hidden="true" /> Scroll for more columns
           </span>
-        ) : null}
-        <ChatTableCopy table={table} disabled={isAnimating} />
-      </figcaption>
+        </figcaption>
+      ) : null}
     </figure>
   );
 };

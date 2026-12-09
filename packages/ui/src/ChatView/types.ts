@@ -89,6 +89,9 @@ export type ConversationHeadingProps = Pick<
   | 'attached'
   | 'onOpenCard'
   | 'dialog'
+  | 'width'
+  | 'setWidth'
+  | 'insertMention'
 >;
 
 export type ConversationPanelProps = Pick<
@@ -111,11 +114,24 @@ export type ConversationPanelProps = Pick<
   | 'participants'
   | 'sendMode'
   | 'setSendMode'
+  | 'insertMention'
+  | 'replyToMessage'
+  | 'action'
+  | 'working'
 >;
 
 export type ConversationWelcomeProps = Pick<
   ChatViewModel,
-  'thread' | 'roleId' | 'role' | 'applyStarter' | 'attached' | 'conversation' | 'readOnly'
+  | 'thread'
+  | 'roleId'
+  | 'role'
+  | 'applyStarter'
+  | 'attached'
+  | 'conversation'
+  | 'readOnly'
+  | 'participants'
+  | 'name'
+  | 'insertMention'
 >;
 
 export type CrewWorkPanelProps = Pick<
@@ -150,7 +166,13 @@ export type MessageTranscriptProps = Pick<
   | 'thread'
   | 'onOpenCard'
   | 'answerQuestion'
->;
+> &
+  Partial<
+    Pick<
+      ChatViewModel,
+      'replyToMessage' | 'participants' | 'conversation' | 'readOnly' | 'action' | 'working'
+    >
+  >;
 
 export type ConversationEditorProps = Pick<
   ChatViewModel,

@@ -29,7 +29,7 @@ export const activityPreview = (
     const issue = entries.findLast(
       (entry) => entry.status === 'interrupted' && !isUserControlPause(entry),
     );
-    return issue ? [issue] : [];
+    return issue ? [withoutThinking(issue)] : [];
   }
   const steps = entries.filter((entry) => entry.kind !== 'commentary');
   const commentary = entries.findLast((entry) => entry.kind === 'commentary' && entry.text?.trim());
@@ -46,7 +46,14 @@ export const activityPreview = (
       ? steps.findLast((entry) => entry.status !== 'running')
       : (steps.findLast((entry) => entry.status === 'running') ?? steps.at(-1)));
   const ids = new Set([commentary?.id, failure?.id, step?.id]);
-  return entries.filter((entry) => ids.has(entry.id));
+  return entries.filter((entry) => ids.has(entry.id)).map(withoutThinking);
+};
+
+/** A collapsed turn stays one line: its preview never shows thinking text. */
+const withoutThinking = (entry: RunActivity): RunActivity => {
+  if (entry.kind !== 'reasoning' || !entry.text) return entry;
+  const { text: _text, ...rest } = entry;
+  return rest;
 };
 
 export const activitySummary = (entries: RunActivity[]) => {

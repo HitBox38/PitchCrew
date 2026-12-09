@@ -35,6 +35,7 @@ export const formRequirementKey = (form: Omit<InspectedForm, 'status'>) =>
         field.constraints.uploadSizeLimit,
       ],
       field.group && [field.group.role, field.group.label, field.group.required],
+      ...(field.requiredMarker ? [field.requiredMarker] : []),
     ]),
   ]);
 
@@ -46,6 +47,7 @@ export const inspectedFormRequirements = (assessment: FormAssessment): Inspected
     label: field.label,
     type: field.type,
     required: field.required,
+    ...(field.requiredMarker ? { requiredMarker: field.requiredMarker } : {}),
     visible: field.visible,
     disabled: field.disabled,
     accept: field.accept,

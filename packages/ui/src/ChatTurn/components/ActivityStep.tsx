@@ -29,6 +29,11 @@ export const ActivityStep = ({
       >
         <ActivityStepLine entry={entry} waiting={waiting} />
       </TraceCollapsibleTrigger>
+      {entry.kind === 'reasoning' && entry.text ? (
+        <p className="chat-activity-thinking" dir="auto">
+          {entry.text}
+        </p>
+      ) : null}
       {reason ? (
         <p id={reasonId} className="chat-activity-step-reason" dir="auto" title={reason}>
           {reason}

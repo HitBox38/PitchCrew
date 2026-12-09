@@ -42,3 +42,18 @@ it('streams live phases and steps for an ACP workflow run with onActivity', asyn
     expect.objectContaining({ kind: 'tool', status: 'failed' }),
   );
 });
+
+it('appends ACP thought chunks into one thinking step', async () => {
+  const onActivity = vi.fn<(entry: RuntimeActivity) => void>();
+  const script = `let b='';process.stdin.on('data',(c)=>{b+=c;let n;while((n=b.indexOf('\\n'))>=0){const line=b.slice(0,n);b=b.slice(n+1);if(!line.trim())continue;const m=JSON.parse(line);const s=(o)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...o})+'\\n');if(m.id===1)s({id:1,result:{protocolVersion:1}});else if(m.id===2)s({id:2,result:{sessionId:'s'}});else if(m.id===3){const t=(text)=>s({method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_thought_chunk',content:{type:'text',text}}}});t('alpha ');t('beta');s({method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}}}});s({id:3,result:{stopReason:'end_turn'}});}}});`;
+  const context = { ...(await contextFor('kiro-cli')), onActivity };
+  await expect(
+    runAcpText(process.execPath, ['--eval', script], context, 'Fixture prompt'),
+  ).resolves.toBe('ok');
+  expect(
+    onActivity.mock.calls
+      .map(([entry]) => entry)
+      .filter((entry) => entry.kind === 'reasoning')
+      .map((entry) => entry.text),
+  ).toEqual(['alpha ', 'alpha beta']);
+});

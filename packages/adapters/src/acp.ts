@@ -95,7 +95,10 @@ export const runAcpText = async (
           } catch {
             /* A tool parser must never change the reply or the run's result. */
           }
-        if (update?.sessionUpdate === 'agent_thought_chunk') activity.thinking();
+        if (update?.sessionUpdate === 'agent_thought_chunk') {
+          const text = update.content?.type === 'text' ? update.content.text : undefined;
+          activity.thinking(typeof text === 'string' && text ? text : undefined, true);
+        }
         if (update?.sessionUpdate === 'tool_call') {
           activity.boundary();
           assistant = '';

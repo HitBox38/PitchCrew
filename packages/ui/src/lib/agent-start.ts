@@ -84,7 +84,7 @@ export const startBlock = (
   if (application && !isolatesApplications(data.runtimes, runtime))
     return block(
       'isolation',
-      `once you choose an isolated application runtime for ${role.name} in Crew`,
+      `once you move ${role.name} from ${name} to an isolated application runtime in Crew`,
       'crew',
     );
   if (signInMissing(data, runtime, configuration.model ?? role.model))

@@ -15,6 +15,7 @@ export const TranscriptEntry = memo(
       <MessageScrollerItem
         messageId={item.id}
         data-young={young ? '' : undefined}
+        data-continued={continued ? '' : undefined}
         scrollAnchor={fresh && item.kind === 'message' && item.message.from === 'user'}
         className="flex flex-col gap-6"
       >

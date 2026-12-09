@@ -66,8 +66,13 @@ describe('board job actions', () => {
     for (const roles of [[], [{ ...role, enabled: false }], [{ ...role, retiredAt: 'today' }]])
       expect(crewShortcut(card, { ...data, roles })?.reason).toContain('Enable an agent');
     expect(
-      crewShortcut(card, { ...data, roles: [{ ...role, runtime: 'antigravity-cli' }] })?.reason,
-    ).toContain('isolated application');
+      crewShortcut(card, {
+        ...data,
+        roles: [{ ...role, name: 'Fictional Scout', runtime: 'antigravity-cli' }],
+      })?.reason,
+    ).toBe(
+      'Fictional Scout runs on Antigravity CLI, which can’t isolate application work. Choose an isolated runtime for Fictional Scout in Crew.',
+    );
     expect(crewShortcut(card, { ...data, runtimes: [] })?.reason).toContain('Install');
     expect(crewShortcut(card, { ...data, profile: [] })?.reason).toContain('profile notes');
     expect(

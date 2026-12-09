@@ -33,7 +33,10 @@ export const ComposerFooter = (
     >
       <div className="chat-composer-controls">
         <div className="chat-composer-routing">
-          <ComposerRecipient {...props} />
+          <ComposerRecipient
+            {...props}
+            onDelegate={() => props.contextActions.current?.('delegate')}
+          />
         </div>
         <ComposerAttachmentMenu key={props.thread} {...props} />
         <ComposerRuntime {...props} />

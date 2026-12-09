@@ -1,5 +1,5 @@
 import type { ConversationHeadingProps } from './types.ts';
-import type { Card, Role, Snapshot, Conversation } from '@pitchcrew/core';
+import type { Role, Snapshot, Conversation } from '@pitchcrew/core';
 import { conversationQueue, queueNeedsResume } from './queue-presentation.ts';
 import { runtimeUsable } from '@/lib/runtimes.ts';
 
@@ -37,6 +37,3 @@ export const conversationSubtitle = (props: ConversationHeadingProps, lead: Role
     return `${held ?? props.roleState} · ${props.participants.length} agents · ${lead ? `${lead.name} leads` : 'Choose a lead'}`;
   return `${held ?? props.roleState} · ${props.role.name}`;
 };
-/** "Fit 82 · Remote, EU" under a job chat's company and title; empty parts are left out. */
-export const jobHeadingMeta = (card: Pick<Card, 'fit' | 'location'>) =>
-  [card.fit === null ? '' : `Fit ${card.fit}`, card.location.trim()].filter(Boolean).join(' · ');

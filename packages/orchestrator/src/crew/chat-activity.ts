@@ -26,6 +26,21 @@ export { restoreActivityCheckpoints };
 // A bounded tail of evicted active steps preserves their observed start if completion arrives late.
 // Finished runs release these timestamps; this is not another persisted activity history.
 const evictedStarts = new WeakMap<CrewContext, Map<string, Map<string, string>>>();
+// Live thinking text, keyed by run id then step id. Never written to entries, events or checkpoints.
+const thinkingText = new WeakMap<CrewContext, Map<string, Map<string, string>>>();
+const stashThinking = (context: CrewContext, runId: string, id: string, text: string) => {
+  let runs = thinkingText.get(context);
+  if (!runs) thinkingText.set(context, (runs = new Map()));
+  let steps = runs.get(runId);
+  if (!steps) runs.set(runId, (steps = new Map()));
+  steps.set(id, text);
+};
+const dropThinking = (context: CrewContext, runId: string, id: string) => {
+  thinkingText.get(context)?.get(runId)?.delete(id);
+};
+/** Thinking text included in the live snapshot digest. The digest itself is not stored. */
+export const liveThinkingRevision = (context: CrewContext) =>
+  [...(thinkingText.get(context) ?? [])].map(([runId, steps]) => [runId, [...steps]]);
 const rememberEvictedStart = (
   context: CrewContext,
   runId: string,
@@ -45,14 +60,24 @@ export const activityRuns = (context: CrewContext, includeSaved = false): Run[] 
   const runs = includeSaved
     ? context.board.list<Run>('run').filter((run) => !!run.threadId && !run.reviewSeatReservation)
     : [...context.runActivities.keys()].map((id) => context.board.get<Run>('run', id));
+  const thinking = thinkingText.get(context);
   return runs.map((run) => {
     const live = context.runActivities.get(run.id);
     const hasEntries = !!live && (live.entries.length > 0 || live.truncated);
+    const steps = thinking?.get(run.id);
+    const activity =
+      hasEntries && steps?.size
+        ? live!.entries.map((entry) => {
+            if (entry.kind !== 'reasoning') return entry;
+            const text = steps.get(entry.id);
+            return text ? { ...entry, text } : entry;
+          })
+        : live?.entries;
     // Skill/instruction snapshots stay out of live frames; only the effective model remains.
     return {
       ...compactRun(run),
       ...(live?.phase && run.status === 'running' ? { message: live.phase } : {}),
-      ...(hasEntries ? { activity: live.entries, activityTruncated: live.truncated } : {}),
+      ...(hasEntries ? { activity, activityTruncated: live.truncated } : {}),
     };
   });
 };
@@ -129,9 +154,11 @@ export const recordChatActivity = (
       completed !== -1 ? completed : settled !== -1 ? settled : 0,
       1,
     );
+    dropThinking(context, runId, evicted!.id);
     if (evicted!.status === 'running')
       rememberEvictedStart(context, runId, evicted!.id, evicted!.startedAt);
   }
+  if (update.kind === 'reasoning' && update.text) stashThinking(context, runId, id, update.text);
   const now = new Date().toISOString();
   // Rebuilt field by field: anything else an update carries (a transient failure) is dropped.
   const entry: RunActivity = {
@@ -247,5 +274,6 @@ export const finishChatActivity = (context: CrewContext, runId: string) => {
   }
   clearActivityCheckpoint(context, runId);
   evictedStarts.get(context)?.delete(runId);
+  thinkingText.get(context)?.delete(runId);
   context.publishChat(true);
 };

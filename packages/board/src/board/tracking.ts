@@ -16,8 +16,22 @@ import {
 import type { Board } from '../index.ts';
 import { digestPacket } from './helpers.ts';
 
-export const searchApplications = (board: Board, data: unknown) => {
-  const query = applicationQuery.parse(data);
+type ApplicationSearch = {
+  company?: string;
+  title?: string;
+  url?: string;
+  jobIdentifier?: string;
+  state?: string;
+  offset: number;
+  limit: number;
+};
+
+export const searchApplications = (
+  board: Board,
+  data: unknown,
+  parse: (data: unknown) => ApplicationSearch = (input) => applicationQuery.parse(input),
+) => {
+  const query = parse(data);
   const cards = board
     .list<Card>('card')
     .filter(

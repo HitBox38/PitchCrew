@@ -23,6 +23,8 @@ export const formControlEvidence = {
     .optional(),
   optionsTotal: z.number().int().nonnegative().optional(),
   optionsTruncated: z.boolean().optional(),
+  // The visible label is marked required while this control's own required state is not.
+  requiredMarker: z.literal(true).optional(),
   group: z
     .object({
       role: z.enum(['fieldset', 'group', 'radiogroup']),

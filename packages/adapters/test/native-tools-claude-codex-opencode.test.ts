@@ -907,7 +907,14 @@ describe.each(runtimes)('%s chat stream', (runtime, _parser, scenarios) => {
     for (const event of scenarios.flatMap(([, events]) => events)) stream.event(event);
     expect(rows().map(line)).toEqual(expectedRows[runtime]);
     // Pitchcrew arguments and results, tool output and images never become step text.
-    expect(JSON.stringify(onActivity.mock.calls)).not.toMatch(/PRIVATE/);
+    const exposed = onActivity.mock.calls.map(([entry]) =>
+      entry.kind === 'reasoning' ? { ...entry, text: undefined } : entry,
+    );
+    expect(JSON.stringify(exposed)).not.toMatch(/PRIVATE/);
+    if (runtime === 'codex')
+      expect(onActivity.mock.calls.some(([entry]) => entry.text === 'PRIVATE_REASONING')).toBe(
+        true,
+      );
     expect(rows().find((row) => row.failure?.tool)?.failure).toEqual({
       reason: 'invalid_input',
       tool: 'pitchcrew_get_card',

@@ -43,6 +43,24 @@ export const readFormControls = (credentials: string) => {
       .trim();
     return labelledBy || element.getAttribute('aria-label')?.trim() || '';
   };
+  // A label's for= can point at a combobox wrapper, which is not a labelable input.
+  const associatedLabel = (element: Element) => {
+    const id = element.id;
+    if (!id) return '';
+    return Array.from(document.querySelectorAll('label'))
+      .filter((label) => label.htmlFor === id)
+      .map((label) => content(label).trim())
+      .filter(Boolean)
+      .join(' ');
+  };
+  const shown = (node: Element) =>
+    node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+  // The first shown control carries the entry question. Later split inputs keep their own names.
+  const firstShownNative = (entry: Element) =>
+    Array.from(entry.querySelectorAll('input,textarea,select')).find(
+      (candidate) =>
+        !(candidate instanceof HTMLInputElement && candidate.type === 'hidden') && shown(candidate),
+    );
   const ashbyQuestion = (element: Element) => {
     // Ashby labels the field path, which can differ from the option IDs or be absent as an ID.
     const entrySelector = '[data-field-path][data-field-entry-id]';
@@ -118,12 +136,28 @@ export const readFormControls = (credentials: string) => {
         .filter(Boolean)
         .join(' ') ||
       (element.matches(custom) ? content(element).trim() : '') ||
-      element.getAttribute('title')?.trim();
+      element.getAttribute('title')?.trim() ||
+      '';
+    const ancestor = element.parentElement?.closest(
+      '[role="combobox"],[data-field-path][data-field-entry-id]',
+    );
+    const entry = element.closest('[data-field-path][data-field-entry-id]');
+    const combo = ancestor?.getAttribute('role') === 'combobox' ? ancestor : null;
+    const questionLabel =
+      entry && firstShownNative(entry) === element ? ashbyQuestion(element) : '';
+    const inheritedLabel = !controlName.trim()
+      ? (combo && combo !== element ? name(combo) || associatedLabel(combo) : '') || questionLabel
+      : '';
+    const label = question || text(controlName.trim() || inheritedLabel || field.name || '');
+    const nativeRequired =
+      !!field.required ||
+      element.getAttribute('aria-required') === 'true' ||
+      ((role === 'radio' || field.type === 'radio') && group?.required === true);
     const option = question ? text(controlName || '') : '';
     const options = element instanceof HTMLSelectElement ? Array.from(element.options) : undefined;
     return {
       selector,
-      label: question || text(controlName || field.name || ''),
+      label,
       type,
       ...(element instanceof HTMLButtonElement ? { buttonType: element.type } : {}),
       ...(role === 'radio' || role === 'checkbox'
@@ -132,10 +166,15 @@ export const readFormControls = (credentials: string) => {
       ...(element.matches('button[aria-pressed]')
         ? { pressed: choiceState(element.getAttribute('aria-pressed')) }
         : {}),
-      required:
-        !!field.required ||
-        element.getAttribute('aria-required') === 'true' ||
-        ((role === 'radio' || field.type === 'radio') && group?.required === true),
+      required: nativeRequired,
+      // A shared question label repeats on every option, so the marker stays on the control's own label.
+      ...(!question &&
+      !nativeRequired &&
+      (ancestor?.getAttribute('aria-required') === 'true' ||
+        /\*\s*$/.test(label) ||
+        (shown(element) && /\*\s*$/.test(entry ? ashbyQuestion(element) : '')))
+        ? { requiredMarker: true as const }
+        : {}),
       visible:
         element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden',
       disabled: element.matches(':disabled') || !!element.closest('[aria-disabled="true"]'),

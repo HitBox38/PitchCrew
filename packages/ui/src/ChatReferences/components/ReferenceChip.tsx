@@ -13,6 +13,13 @@ import {
 import { Button } from '@pitchcrew/design-system/button';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 
+const catalogName = (reference: ChatReference, catalog: ReferenceCatalog) =>
+  reference.kind === 'agent'
+    ? catalog.roles.find((role) => role.id === reference.id)?.name
+    : reference.kind === 'skill'
+      ? catalog.skills.find((skill) => skill.id === reference.id)?.name
+      : undefined;
+
 export const ReferenceChip = ({
   reference,
   catalog,
@@ -23,21 +30,23 @@ export const ReferenceChip = ({
   mention?: boolean;
 }) => {
   const { type, unavailable, description } = referenceDetails(reference, catalog);
+  const label =
+    reference.label || catalogName(reference, catalog) || reference.token.replace(/^[@$]/, '');
   return (
     <Popover>
       <PopoverTrigger
         render={<Button variant="ghost" className="chat-reference" />}
         data-reference-kind={reference.kind}
         data-unavailable={unavailable || undefined}
-        aria-label={`${type}: ${reference.label}${unavailable ? ', unavailable' : ''}`}
+        aria-label={`${type}: ${label}${unavailable ? ', unavailable' : ''}`}
         data-reference-token={reference.token}
       >
         <ReferenceIcon kind={reference.kind} />
-        <span>{reference.label}</span>
+        <span>{label}</span>
       </PopoverTrigger>
       <PopoverContent className="chat-reference-details">
         <PopoverTitle>
-          {type}: {reference.label}
+          {type}: {label}
         </PopoverTitle>
         <PopoverDescription>
           {mention && !unavailable
