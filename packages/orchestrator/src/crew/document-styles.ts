@@ -173,7 +173,8 @@ export const saveDocumentStyle = (
     if (
       card.documentStyle?.style === settings.style &&
       card.documentStyle.paper === settings.paper &&
-      card.documentStyle.font === settings.font
+      // Styles saved before the font setting have no font and already render the default.
+      (card.documentStyle.font ?? defaultPdfFont) === (settings.font ?? defaultPdfFont)
     )
       return card.documentStyle;
     if (card.state === 'awaiting_approval') {

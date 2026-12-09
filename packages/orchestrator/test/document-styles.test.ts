@@ -63,6 +63,14 @@ it('compares the fictional styles, preserves draft preview bytes, and invalidate
   const next = await request<Approval>(`${path}/approval`, 'POST', { formats: ['pdf'] });
   expect(next.response.status).toBe(201);
   expect(next.result.artifacts?.[0].digest).not.toBe(draft.artifacts[0].digest);
+  // A style saved without a font already renders the default font, so naming it changes nothing.
+  await request(`${path}/document-style`, 'PUT', {
+    style: 'compact',
+    paper: 'letter',
+    font: 'Arial',
+  });
+  expect(board.get<Card>('card', card.id).state).toBe('awaiting_approval');
+  expect(board.get<Approval>('approval', next.result.id).status).not.toBe('rejected');
   await request(`${path}/document-style`, 'PUT', { style: 'roomy', paper: 'a4' });
   expect(board.get<Approval>('approval', next.result.id).status).toBe('rejected');
   expect(board.get<Approval>('approval', approval.result.id).status).toBe('consumed');
