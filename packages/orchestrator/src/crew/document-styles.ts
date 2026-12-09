@@ -131,11 +131,15 @@ export const previewDocumentStyle = async (
     paper: options.pdf!.paper,
     font: selection.font,
   } satisfies PdfStyle;
+  const fonts = await customFontFamilies(join(workspace.directory, 'fonts'));
+  // The sample uses the data folder's fonts too; the key changes when its families do.
+  const sampleKey = JSON.stringify(['sample', pdf, fonts]);
   const rendered =
     content === 'sample'
-      ? await cachedPdf(workspace, `sample:${pdf.style}:${pdf.paper}:${pdf.font}`, () =>
+      ? await cachedPdf(workspace, sampleKey, () =>
           prepareVerifiedArtifacts(documentStyleSample, ['pdf'], 'formatted', {
             pdf,
+            fonts: options.fonts,
           }),
         )
       : await previewDraft(workspace, card, options);
@@ -145,7 +149,7 @@ export const previewDocumentStyle = async (
     requiredPaper: requirements.paper,
     pages: await artifactPages(rendered.artifacts),
     wordAccepted: requirements.wordAccepted,
-    fonts: await customFontFamilies(join(workspace.directory, 'fonts')),
+    fonts,
   };
 };
 

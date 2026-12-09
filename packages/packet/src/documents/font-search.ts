@@ -87,7 +87,7 @@ export const systemFonts = (options: SystemFontOptions = {}): FontSearch => {
     if (family) {
       const prefix = compact(family.split(' ')[0]);
       for (const path of installed.values())
-        if (compact(basename(path)).startsWith(prefix)) locations.push({ path });
+        if (prefix && compact(basename(path)).startsWith(prefix)) locations.push({ path });
       return locations;
     }
     for (const [file, face] of known) {

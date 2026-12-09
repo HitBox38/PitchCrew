@@ -1,6 +1,6 @@
 import fontkit from '@pdf-lib/fontkit';
 import type { Packet, PdfFont } from '@pitchcrew/core';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { systemFonts } from '../src/documents/font-search.ts';
 import { documentFontkit } from '../src/documents/fontkit.ts';
-import { fontBytes, fontStyles } from '../src/documents/fonts.ts';
+import { fontStyles } from '../src/documents/fonts.ts';
+import { writeFictionalFamily } from './fixtures/fictional-font.ts';
 import { readZip } from '../src/documents/zip.ts';
 import {
   customFontFamilies,
@@ -394,26 +395,8 @@ describe('system font search', () => {
     ]);
   });
 
-  // Liberation Sans renamed to a fictional family stands in for an installed font such as Arial.
-  const fictionalFamily = async (styles = fontStyles, file = 'Fictionals') => {
-    const directory = await folder();
-    const swap = (text: string) => [
-      Buffer.from(text, 'latin1'),
-      Buffer.from(text, 'utf16le').swap16(),
-    ];
-    const [latin, utf16] = [swap('Liberation'), swap('Fictionals')];
-    const files = [];
-    for (const style of styles) {
-      const bytes = Buffer.from(await fontBytes(style));
-      for (const [index, from] of latin.entries())
-        for (let at = bytes.indexOf(from); at >= 0; at = bytes.indexOf(from, at + 1))
-          utf16[index].copy(bytes, at);
-      const path = join(directory, `${file}-${style}.ttf`);
-      await writeFile(path, bytes);
-      files.push({ path });
-    }
-    return files;
-  };
+  const fictionalFamily = async (styles = fontStyles, file = 'Fictionals') =>
+    writeFictionalFamily(await folder(), styles, file);
   const styled = resumePacket('# Robin Example\n\nPlain, **bold**, *italic* and ***both***.');
   const fictional = { paper: 'letter', font: 'Fictionals Sans' as PdfFont } as const;
   const fontFindings = (report: { findings: { check: string }[] }) =>
