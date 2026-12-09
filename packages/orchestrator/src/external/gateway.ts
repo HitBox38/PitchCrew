@@ -6,15 +6,24 @@ import {
   deepReviewDetail,
   deepReviewSecondOpinionVerdicts,
   deleteJob,
+  digestArtifacts,
   exportApprovalRequest,
   listDeepReviews,
   runHeaders,
   updateJobDetails,
   runsWithStatus,
 } from '@pitchcrew/board';
-import type { Card, Conversation, DeepReview, Role, Run, RunActivity } from '@pitchcrew/core';
+import type {
+  Approval,
+  Card,
+  Conversation,
+  DeepReview,
+  Role,
+  Run,
+  RunActivity,
+} from '@pitchcrew/core';
 import { externalTools } from '@pitchcrew/mcp/external/tools';
-import { readProfile } from '@pitchcrew/packet';
+import { readProfile, verifiedArtifact } from '@pitchcrew/packet';
 import { z } from 'zod';
 import type { CrewContext } from '../crew/types.ts';
 import { createConversation } from '../crew/conversations.ts';
@@ -176,6 +185,36 @@ export const externalCall = async (
         card: { ...card, currentExportApproval: exportApprovalRequest(context.board, saved) },
         briefDecision: externalBrief(card).briefDecision,
         fitStatus: fitStatus(context, card),
+      };
+    }
+    case 'read_export_files': {
+      const { approvalId } = externalTools.read_export_files.schema.parse(data);
+      let approval: Approval;
+      try {
+        approval = context.board.get<Approval>('approval', approvalId);
+      } catch {
+        throw new Error(
+          'Export approval not found. Read card.currentExportApproval.id with read_job.',
+        );
+      }
+      if (!approval.artifacts?.length)
+        throw new Error(
+          'This export approval has no frozen files. It was requested for Markdown only; request PDF or DOCX formats in Pitchcrew.',
+        );
+      if (approval.artifactDigest !== digestArtifacts(approval.artifacts))
+        throw new Error('Reviewed artifacts changed.');
+      const { id, cardId, status, createdAt, decidedAt } = approval;
+      return {
+        approval: { id, cardId, status, createdAt, decidedAt },
+        files: approval.artifacts.map((artifact) => ({
+          name: artifact.name,
+          mimeType: artifact.mimeType,
+          source: artifact.source,
+          size: verifiedArtifact(artifact).length,
+          digest: artifact.digest,
+          uri: `pitchcrew://approvals/${id}/files/${artifact.name}`,
+          bytes: artifact.bytes,
+        })),
       };
     }
     case 'prepare_application_brief':

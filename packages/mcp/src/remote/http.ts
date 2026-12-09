@@ -7,7 +7,7 @@ import {
   getOAuthProtectedResourceMetadataUrl,
 } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
-import { createExternalMcpServer } from '../external/server.ts';
+import { createExternalMcpServer, externalResult } from '../external/server.ts';
 import { externalTools, type ExternalAction } from '../external/tools.ts';
 import type { RemoteAuthorization } from './authorization.ts';
 import { registerConnectionPage } from './waiting-page.ts';
@@ -104,10 +104,7 @@ export const createRemoteHttpHandler = (options: {
           );
         const result = await options.call(action, input);
         await authorization.touch(String(current.extra?.grantId ?? '')).catch(() => {});
-        return {
-          content: [{ type: 'text', text: JSON.stringify(result) }],
-          structuredContent: result,
-        };
+        return externalResult(result);
       } catch (error) {
         return {
           isError: true,

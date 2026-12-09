@@ -1,7 +1,9 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { saveApplicationContext } from '@pitchcrew/board';
+import { digestBytes } from '@pitchcrew/packet';
 import {
+  cardInput,
   defaultCapabilities,
   type Card,
   type ChatMessage,
@@ -16,6 +18,7 @@ import {
 } from '@pitchcrew/core';
 import { reviewPerspectives, type ReviewPerspective } from '@pitchcrew/core/deep-review-labels';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +29,8 @@ import { cleanup, finish, setup, waitForSnapshot } from '../../orchestrator/test
 import { deepReviewFixture } from '../../orchestrator/test/helpers/deep-reviews.ts';
 import { postingLinks, recordedPostings } from '../../orchestrator/test/helpers/job-links.ts';
 import { rewind } from '../../orchestrator/test/helpers/rewind.ts';
+import { reviewFixturePacket } from '../../board/test/fixtures/application-context.ts';
+import { packet } from '../../board/test/fixtures/packet.ts';
 import {
   disableExternalAccess,
   enableExternalAccess,
@@ -73,7 +78,7 @@ it('connects from another working directory, advertises read-only tools and revo
   expect(config.stdout).not.toContain(access.token);
   const client = await connect(directory, Number(new URL(daemon.url).port));
   const tools = (await client.listTools()).tools;
-  expect(tools).toHaveLength(9);
+  expect(tools).toHaveLength(10);
   expect(tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true);
   const result = await client.callTool({ name: 'pitchcrew_status', arguments: {} });
   expect(result.isError).not.toBe(true);
@@ -510,7 +515,7 @@ it('manages jobs, preserves busy checks and delegates visible crew work through 
   await command(directory, 'enable', '--write');
   const client = await connect(directory, Number(new URL(daemon.url).port));
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(20);
+  expect(tools).toHaveLength(21);
   expect(tools.map((tool) => tool.name)).toContain('pitchcrew_sync_profile_from_repo');
   const call = async <T>(name: string, input: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: `pitchcrew_${name}`, arguments: input });
@@ -672,6 +677,76 @@ it('provides the stable read-only evidence for all ten example-workspace evaluat
   expect(answers).toEqual(
     [...evaluation.matchAll(/<answer>(.*?)<\/answer>/g)].map((match) => match[1]),
   );
+}, 30000);
+
+it('reads frozen export files with digests and exact bytes over read-only stdio without changing state', async () => {
+  const { daemon, directory } = await setup();
+  const { board } = daemon.service;
+  const reviewed = (company: string) => {
+    const created = board.createCard(cardInput.parse({ company, title: 'Engineer' }));
+    board.record('card', { ...created, state: 'agreed', packet }, 'reviewer', 'Fictional review');
+    reviewFixturePacket(board, created.id);
+    return created;
+  };
+  const card = reviewed('Fictional Studio');
+  const markdownOnly = board.requestApproval(reviewed('Other Studio').id);
+  const pdf = Buffer.from('%PDF-1.4\nFictional resume\n%%EOF\n');
+  const frozen = board.requestApproval(card.id, [
+    {
+      name: 'resume.pdf',
+      mimeType: 'application/pdf',
+      source: 'resume',
+      bytes: pdf.toString('base64'),
+      digest: digestBytes(pdf),
+    },
+  ]);
+  await enableExternalAccess(directory);
+  const client = await connect(directory, Number(new URL(daemon.url).port));
+  const read = (approvalId: string) =>
+    client.callTool({ name: 'pitchcrew_read_export_files', arguments: { approvalId } });
+  const state = () => ({
+    events: (board.db.prepare('SELECT count(*) AS n FROM events').get() as { n: number }).n,
+    approvals: board.list('approval'),
+    card: board.get<Card>('card', card.id),
+  });
+  const before = state();
+
+  const result = await read(frozen.id);
+  expect(result.isError).not.toBe(true);
+  const uri = `pitchcrew://approvals/${frozen.id}/files/resume.pdf`;
+  expect(result.structuredContent).toEqual({
+    approval: {
+      id: frozen.id,
+      cardId: card.id,
+      status: 'pending',
+      createdAt: frozen.createdAt,
+      decidedAt: null,
+    },
+    files: [
+      {
+        name: 'resume.pdf',
+        mimeType: 'application/pdf',
+        source: 'resume',
+        size: pdf.length,
+        digest: digestBytes(pdf),
+        uri,
+      },
+    ],
+  });
+  const content = result.content as { type: string; text?: string; resource?: unknown }[];
+  expect(content[0].text).not.toContain(pdf.toString('base64'));
+  expect(content[1]).toEqual({
+    type: 'resource',
+    resource: { uri, mimeType: 'application/pdf', blob: pdf.toString('base64') },
+  });
+
+  const unknown = await read(randomUUID());
+  expect(unknown.isError).toBe(true);
+  expect(JSON.stringify(unknown.content)).toContain('Export approval not found.');
+  const notFrozen = await read(markdownOnly.id);
+  expect(notFrozen.isError).toBe(true);
+  expect(JSON.stringify(notFrozen.content)).toContain('has no frozen files');
+  expect(state()).toEqual(before);
 }, 30000);
 
 it('fetches external job links before supplied text and preserves provenance without adding duplicates', async () => {

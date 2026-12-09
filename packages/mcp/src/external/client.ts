@@ -1,5 +1,5 @@
 import type { ExternalAccess } from './access.ts';
-import type { ExternalCall } from './server.ts';
+import { externalResult, type ExternalCall } from './server.ts';
 
 /** Never accepts remote targets, redirects, or UI cookies. Credentials stay in this process. */
 export const createExternalClient = (url: string, access: ExternalAccess): ExternalCall => {
@@ -26,10 +26,7 @@ export const createExternalClient = (url: string, access: ExternalAccess): Exter
       const result = (await response.json()) as Record<string, unknown>;
       if (!response.ok)
         throw new Error(String(result.error ?? `Pitchcrew returned HTTP ${response.status}.`));
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-        structuredContent: result,
-      };
+      return externalResult(result);
     } catch (error) {
       return {
         isError: true,

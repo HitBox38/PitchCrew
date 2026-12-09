@@ -9,6 +9,25 @@ export type ExternalCall = (
   input: Record<string, unknown>,
 ) => Promise<CallToolResult>;
 
+/** File bytes travel as embedded resources, never inside the text or structured result. */
+export const externalResult = (result: Record<string, unknown>): CallToolResult => {
+  const files = Array.isArray(result.files)
+    ? (result.files as { bytes?: unknown; uri?: unknown; mimeType?: unknown }[])
+    : [];
+  const blobs = files.flatMap(({ bytes, uri, mimeType }) =>
+    typeof bytes === 'string' && typeof uri === 'string'
+      ? [{ type: 'resource' as const, resource: { uri, mimeType: String(mimeType), blob: bytes } }]
+      : [],
+  );
+  const described = blobs.length
+    ? { ...result, files: files.map(({ bytes: _bytes, ...file }) => file) }
+    : result;
+  return {
+    content: [{ type: 'text', text: JSON.stringify(described) }, ...blobs],
+    structuredContent: described,
+  };
+};
+
 export const serveExternalMcp = async (call: ExternalCall, write: boolean) => {
   const server = createExternalMcpServer(call, write);
   await server.connect(new StdioServerTransport());

@@ -171,7 +171,7 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
   const token = await grant(false);
   const client = await connect(token);
   const tools = (await client.listTools()).tools;
-  expect(tools).toHaveLength(9);
+  expect(tools).toHaveLength(10);
   expect(tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true);
   expect(tools.map((tool) => tool.name)).not.toContain('pitchcrew_sync_profile_from_repo');
   expect(tools.map((tool) => tool.name)).not.toContain('pitchcrew_start_deep_review');
@@ -206,7 +206,7 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
 it('exposes and routes write tools after explicit write consent', async () => {
   const client = await connect(await grant(true));
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(20);
+  expect(tools).toHaveLength(21);
   expect(tools.find((tool) => tool.name === 'pitchcrew_sync_profile_from_repo')).toMatchObject({
     annotations: { readOnlyHint: false, openWorldHint: true },
   });
