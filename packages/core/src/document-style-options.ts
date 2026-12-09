@@ -4,9 +4,14 @@ export const documentStyleIds = ['compact', 'roomy'] as const;
 export const paperSizes = ['letter', 'a4'] as const;
 export type DocumentStyleId = (typeof documentStyleIds)[number];
 export type PaperSize = (typeof paperSizes)[number];
-export type DocumentStyleSettings = { style: DocumentStyleId; paper?: PaperSize };
-export type PdfStyle = { style: DocumentStyleId; paper: PaperSize };
-export type PdfLayout = { style?: DocumentStyleId; paper: PaperSize };
+// Formatted PDF body fonts, read from the computer's installed fonts. Arial is the template font
+// (DOCX names it too); a font that is not installed falls back to the metric-compatible Liberation Sans.
+export const pdfFonts = ['Arial', 'Calibri', 'Georgia', 'Times New Roman'] as const;
+export type PdfFont = (typeof pdfFonts)[number];
+export const defaultPdfFont: PdfFont = 'Arial';
+export type DocumentStyleSettings = { style: DocumentStyleId; paper?: PaperSize; font?: PdfFont };
+export type PdfStyle = { style: DocumentStyleId; paper: PaperSize; font?: PdfFont };
+export type PdfLayout = { style?: DocumentStyleId; paper: PaperSize; font?: PdfFont };
 export const defaultDocumentStyle: DocumentStyleId = 'compact';
 export const documentStyleLabels: Record<DocumentStyleId, string> = {
   compact: 'Compact sans-serif',

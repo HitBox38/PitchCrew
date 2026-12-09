@@ -70,7 +70,8 @@ export const decodeEvent = (raw: string): BoardEvent => {
     event.version !== 44 &&
     event.version !== 45 &&
     event.version !== 46 &&
-    event.version !== 47
+    event.version !== 47 &&
+    event.version !== 48
   )
     throw new Error(`Unsupported event version: ${event.version}`);
   return event;
@@ -125,7 +126,8 @@ export interface BoardEvent {
     | 44
     | 45
     | 46
-    | 47;
+    | 47
+    | 48;
   kind:
     | 'writing_guide'
     | 'writing_correction'
@@ -196,6 +198,7 @@ export interface BoardEvent {
   createdAt: string;
 }
 /**
+ * Version 48 adds the optional per-job PDF font setting and font verification findings.
  * Version 47 adds optional per-job PDF style and paper settings and the first Writer style offer.
  * Version 46 records whether a routine run or queued routine request started from the Run button.
  * Version 45 stores run `configuration.role` and `configuration.skills` and card `packet` and
@@ -210,4 +213,4 @@ export interface BoardEvent {
  * Version 39 adds the Accept edits, Auto and Full access browser modes and the mode that approved an
  * automatic browser action. Earlier versions remain readable.
  */
-export const currentEventVersion = 47 as const;
+export const currentEventVersion = 48 as const;

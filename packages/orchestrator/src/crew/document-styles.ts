@@ -7,7 +7,7 @@ import type {
   Packet,
   PdfStyle,
 } from '@pitchcrew/core';
-import { paperSizeLabels } from '@pitchcrew/core';
+import { defaultPdfFont, paperSizeLabels } from '@pitchcrew/core';
 import {
   artifactPages,
   prepareVerifiedArtifacts,
@@ -37,7 +37,11 @@ export const jobDocumentOptions = (
     fonts,
     pdf:
       selection || paper
-        ? { style: selection?.style, paper: paper ?? selection?.paper ?? regionalPaper() }
+        ? {
+            style: selection?.style,
+            paper: paper ?? selection?.paper ?? regionalPaper(),
+            font: selection?.font,
+          }
         : undefined,
     onePageResume,
   };
@@ -95,15 +99,21 @@ export const renderJobPdf = async (
 ) => {
   if (!options.pdf?.style || layout !== 'formatted')
     return prepareVerifiedArtifacts(packet, ['pdf'], layout, options);
-  const fonts = await (options.fonts ?? systemFonts())();
+  const search = options.fonts ?? systemFonts();
+  const font = options.pdf?.font ?? defaultPdfFont;
+  const fonts = await search();
+  const family = await search(font);
   const fontRevision = await Promise.all(
-    fonts.map(async ({ path, face }) => {
+    [...fonts, ...family].map(async ({ path, face }) => {
       const info = await stat(path).catch(() => undefined);
       return [path, face, info?.size, info?.mtimeMs, info?.ctimeMs];
     }),
   );
   return cachedPdf(workspace, JSON.stringify([pdfPreviewKey(card, options), fontRevision]), () =>
-    prepareVerifiedArtifacts(packet, ['pdf'], layout, { ...options, fonts: async () => fonts }),
+    prepareVerifiedArtifacts(packet, ['pdf'], layout, {
+      ...options,
+      fonts: async (name) => (name === font ? family : name ? search(name) : fonts),
+    }),
   );
 };
 
@@ -115,10 +125,14 @@ export const previewDocumentStyle = async (
 ): Promise<DocumentStylePreview> => {
   const requirements = documentStyleRequirements(card);
   const options = jobDocumentOptions(workspace.directory, card, selection);
-  const pdf = { style: selection.style, paper: options.pdf!.paper } satisfies PdfStyle;
+  const pdf = {
+    style: selection.style,
+    paper: options.pdf!.paper,
+    font: selection.font,
+  } satisfies PdfStyle;
   const rendered =
     content === 'sample'
-      ? await cachedPdf(workspace, `sample:${pdf.style}:${pdf.paper}`, () =>
+      ? await cachedPdf(workspace, `sample:${pdf.style}:${pdf.paper}:${pdf.font}`, () =>
           prepareVerifiedArtifacts(documentStyleSample, ['pdf'], 'formatted', {
             pdf,
           }),
@@ -156,7 +170,11 @@ export const saveDocumentStyle = (
     const required = documentStyleRequirements(card).paper;
     if (required && settings.paper && settings.paper !== required)
       throw new Error(`The employer requires ${paperSizeLabels[required]} paper.`);
-    if (card.documentStyle?.style === settings.style && card.documentStyle.paper === settings.paper)
+    if (
+      card.documentStyle?.style === settings.style &&
+      card.documentStyle.paper === settings.paper &&
+      card.documentStyle.font === settings.font
+    )
       return card.documentStyle;
     if (card.state === 'awaiting_approval') {
       if (exportApprovalRequest(board, card)?.status === 'export_incomplete')

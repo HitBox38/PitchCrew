@@ -1,4 +1,9 @@
-import { defaultDocumentStyle, type PaperSize } from '@pitchcrew/core/document-styles';
+import {
+  defaultDocumentStyle,
+  defaultPdfFont,
+  type PaperSize,
+  type PdfFont,
+} from '@pitchcrew/core/document-styles';
 import type { Card } from '@pitchcrew/core';
 import { useState } from 'react';
 import type { Action } from '@/WorkspaceStore/index.ts';
@@ -22,6 +27,7 @@ export const useStyleDialog = (
 ) => {
   const [selected, select] = useState(card.documentStyle?.style ?? defaultDocumentStyle);
   const [paper, setPaper] = useState<PaperSize | undefined>(card.documentStyle?.paper);
+  const [font, setFont] = useState<PdfFont>(card.documentStyle?.font ?? defaultPdfFont);
   const [source, setSource] = useState<PreviewDocument>('resume');
   const [content, setContent] = useState<'sample' | 'draft'>('sample');
   const [file, setFile] = useState<ViewerFile>();
@@ -31,6 +37,7 @@ export const useStyleDialog = (
     content,
     selected,
     paper,
+    font,
   );
   const blocked = results.some((result) =>
     result.reports.some((report) => report.status === 'blocked'),
@@ -55,7 +62,7 @@ export const useStyleDialog = (
     void action(
       `/cards/${card.id}/document-style`,
       'PUT',
-      { style: selected, paper: last?.requiredPaper ? undefined : paper },
+      { style: selected, paper: last?.requiredPaper ? undefined : paper, font },
       'PDF style saved for this job',
     ).then(close, () => setSaving(false));
   };
@@ -76,6 +83,8 @@ export const useStyleDialog = (
     error,
     paper: last?.requiredPaper ?? paper ?? last?.pdf.paper ?? 'letter',
     setPaper,
+    font,
+    setFont,
     requiredPaper: last?.requiredPaper,
     hasDraft: !!card.packet,
     word:

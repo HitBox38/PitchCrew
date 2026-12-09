@@ -62,10 +62,12 @@ const pointedFonts = async (entry: string): Promise<string[]> => {
 
 /**
  * Fonts named by `PITCHCREW_FONTS` (files or folders, separated like PATH), then fonts in the
- * given folders, then well-known CJK fonts in the platform font folders.
+ * given folders, then well-known CJK fonts in the platform font folders. With a family, it lists
+ * the files in all of those places whose names start like the family, such as arialbd.ttf or
+ * Times New Roman Bold.ttf; the caller checks each file's own family name.
  */
 export const systemFonts = (options: SystemFontOptions = {}): FontSearch => {
-  return async () => {
+  return async (family) => {
     const env = options.env ?? process.env;
     const platform = options.platform ?? process.platform;
     const locations: FontLocation[] = [];
@@ -82,6 +84,12 @@ export const systemFonts = (options: SystemFontOptions = {}): FontSearch => {
         const key = fileKey(basename(path));
         if (!installed.has(key)) installed.set(key, path);
       }
+    if (family) {
+      const prefix = compact(family.split(' ')[0]);
+      return [...locations, ...[...installed.values()].map((path) => ({ path }))].filter(
+        (location) => compact(basename(location.path)).startsWith(prefix),
+      );
+    }
     for (const [file, face] of known) {
       const path = installed.get(fileKey(file));
       if (path) locations.push({ path, face });
@@ -100,10 +108,11 @@ export interface FontLocation {
   face?: string;
 }
 /**
- * Lists fallback font files, best first. PDF rendering calls it only when the bundled fonts miss
- * a character, and reads the files itself; nothing is fetched or executed.
+ * Lists fallback font files, best first, or with a family the files that may hold it. PDF
+ * rendering asks for the requested family's files, and for fallbacks only when the chosen fonts
+ * miss a character. It reads the files itself; nothing is fetched or executed.
  */
-export type FontSearch = () => Promise<FontLocation[]>;
+export type FontSearch = (family?: string) => Promise<FontLocation[]>;
 
 export interface SystemFontOptions {
   /** Folders searched before the system folders, such as the data folder's `fonts` folder. */
@@ -170,3 +179,4 @@ const known: [file: string, face?: string][] = [
 
 // macOS may store Japanese file names decomposed, and Windows ignores case.
 const fileKey = (name: string) => name.normalize('NFC').toLowerCase();
+const compact = (name: string) => fileKey(name).replace(/[^\p{L}\p{N}]/gu, '');

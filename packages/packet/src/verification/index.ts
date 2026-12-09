@@ -8,6 +8,7 @@ import {
   type RenderOptions,
 } from '../artifacts.ts';
 import { parseMarkdown } from '../documents/markdown.ts';
+import { requestedPdfFonts } from '../documents/pdf-styles.ts';
 import { visibleText } from '../documents/inline.ts';
 export const missingContent = (expected: string, actual: string) => {
   const available = new Map<string, number>();
@@ -29,6 +30,7 @@ const verifyDocumentUncached = async (
   expected: string | string[],
   timeoutMs = verificationTimeoutMs,
   headings: string[] = [],
+  fonts: string[] = [],
 ): Promise<DocumentVerification> => {
   const report: DocumentVerification = {
     name: artifact.name,
@@ -43,6 +45,7 @@ const verifyDocumentUncached = async (
       text: string;
       findings: DocumentVerification['findings'];
       pages?: number;
+      fonts?: string[];
     }>((resolve, reject) => {
       const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`), {
         execArgv: [],
@@ -54,13 +57,19 @@ const verifyDocumentUncached = async (
           headings,
           bytes,
           mimeType: artifact.mimeType,
+          checkFonts: fonts.length > 0,
         },
         resourceLimits: { maxOldGenerationSizeMb: 256 },
       });
       let settled = false;
       const finish = (
         error?: Error,
-        result?: { text: string; findings: DocumentVerification['findings']; pages?: number },
+        result?: {
+          text: string;
+          findings: DocumentVerification['findings'];
+          pages?: number;
+          fonts?: string[];
+        },
       ) => {
         if (settled) return;
         settled = true;
@@ -100,6 +109,7 @@ const verifyDocumentUncached = async (
         check: 'layout',
         message: `The resume runs to ${result.pages} pages. The target is one page.`,
       });
+    if (fonts.length) report.findings.push(...fontFindings(fonts, result.fonts));
     report.findings.push(...result.findings);
   } catch (error) {
     report.findings.push({
@@ -140,6 +150,7 @@ export const prepareVerifiedArtifacts = async (
                 .filter((block) => block.kind === 'heading')
                 .map((block) => (block.kind === 'heading' ? visibleText(block.runs) : ''))
             : [],
+          layout === 'formatted' && format === 'pdf' ? requestedPdfFonts(options.pdf) : [],
         );
         const verification =
           source === 'resume' && (format === 'pdf' || options.onePageResume)
@@ -196,12 +207,13 @@ export const verifyDocument = async (
   expected: string | string[],
   timeoutMs = verificationTimeoutMs,
   headings: string[] = [],
+  fonts: string[] = [],
 ): Promise<DocumentVerification> => {
   // Validate bytes even on a cache hit; metadata must never authorize changed content.
   try {
     verifiedArtifact(artifact);
   } catch {
-    return verifyDocumentUncached(artifact, expected, timeoutMs, headings);
+    return verifyDocumentUncached(artifact, expected, timeoutMs, headings, fonts);
   }
   const key = createHash('sha256')
     .update(
@@ -212,12 +224,13 @@ export const verifyDocument = async (
         expected,
         timeoutMs,
         headings,
+        fonts,
       ]),
     )
     .digest('hex');
   let pending = verifiedCache.get(key);
   if (!pending) {
-    pending = verifyDocumentUncached(artifact, expected, timeoutMs, headings);
+    pending = verifyDocumentUncached(artifact, expected, timeoutMs, headings, fonts);
     verifiedCache.set(key, pending);
     void pending.then((result) => {
       if (result.status === 'blocked') verifiedCache.delete(key);
@@ -241,7 +254,7 @@ ${
 register();`
 }
 const { extractDocument } = await import(workerData.module);
-parentPort.postMessage(await extractDocument(workerData.bytes, workerData.mimeType, workerData.headings));`;
+parentPort.postMessage(await extractDocument(workerData.bytes, workerData.mimeType, workerData.headings, workerData.checkFonts));`;
 
 export const expectedDocumentText = (source: string, layout: ArtifactLayout) =>
   layout === 'plain'
@@ -267,5 +280,46 @@ const characters = (value: string) =>
         '',
       ),
   );
+
+// ArialMT, Arial-BoldMT and TimesNewRomanPS-BoldMT all reduce to their family's name.
+const fontFamilyKey = (name: string) =>
+  name
+    .split(/[-,]/)[0]
+    .replace(/(?:PS)?(?:MT)?$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+// Every embedded font must be one of the requested fonts; the first is the body font.
+const fontFindings = (
+  requested: string[],
+  embedded: string[] | undefined,
+): DocumentVerification['findings'] => {
+  if (!embedded)
+    return [
+      {
+        severity: 'warn',
+        check: 'font',
+        message: 'Embedded fonts could not be checked. Check the fonts in the page preview.',
+      },
+    ];
+  const wanted = new Set(requested.map(fontFamilyKey));
+  const other = [
+    ...new Set(
+      embedded
+        .filter((name) => !wanted.has(fontFamilyKey(name)))
+        .map((name) => name.split(/[-,]/)[0]),
+    ),
+  ];
+  if (!other.length) return [];
+  const [font] = requested;
+  const missing = !embedded.some((name) => fontFamilyKey(name) === fontFamilyKey(font));
+  return [
+    {
+      severity: 'warn',
+      check: 'font',
+      message: `The PDF embeds ${other.join(', ')}, not the requested font ${font}.${missing ? ` ${font} is not installed on this computer. Install it or choose another PDF font.` : ''}`,
+    },
+  ];
+};
 
 const verifiedCache = new Map<string, Promise<DocumentVerification>>();

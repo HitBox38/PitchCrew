@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { documentStyleIds, paperSizes } from './document-style-options.ts';
+import { documentStyleIds, paperSizes, pdfFonts } from './document-style-options.ts';
 
 export const documentStyleId = z.enum(documentStyleIds);
 export const paperSize = z.enum(paperSizes);
@@ -7,6 +7,7 @@ export const documentStyleSettings = z
   .object({
     style: documentStyleId,
     paper: paperSize.optional(),
+    font: z.enum(pdfFonts).optional(),
   })
   .strict();
 export const documentStylePreviewInput = documentStyleSettings.extend({

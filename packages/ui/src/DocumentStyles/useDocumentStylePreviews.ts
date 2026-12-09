@@ -4,6 +4,7 @@ import {
   type DocumentStyleId,
   type DocumentStylePreview,
   type PaperSize,
+  type PdfFont,
 } from '@pitchcrew/core/document-styles';
 import { useEffect, useState } from 'react';
 import { api } from '@/api.ts';
@@ -19,6 +20,7 @@ export const useDocumentStylePreviews = (
   content: 'sample' | 'draft',
   selected: DocumentStyleId,
   paper?: PaperSize,
+  font?: PdfFont,
 ) => {
   const { id } = card;
   const style = content === 'draft' ? selected : undefined;
@@ -28,6 +30,7 @@ export const useDocumentStylePreviews = (
     content,
     style,
     paper,
+    font,
     card.applicationContext?.revision,
     draft?.resume,
     draft?.coverLetter,
@@ -41,7 +44,7 @@ export const useDocumentStylePreviews = (
         const result = await api<DocumentStylePreview>(
           `/cards/${id}/document-preview`,
           'POST',
-          { content, style: styleId, paper },
+          { content, style: styleId, paper, font },
           controller.signal,
         );
         if (!result) throw new Error('Pitchcrew could not load this preview.');
@@ -61,7 +64,7 @@ export const useDocumentStylePreviews = (
       },
     );
     return () => controller.abort();
-  }, [content, id, key, paper, style]);
+  }, [content, font, id, key, paper, style]);
   return {
     results: state?.key === key ? state.results : [],
     error: state?.key === key ? state.error : undefined,

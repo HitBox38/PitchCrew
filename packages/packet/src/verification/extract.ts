@@ -6,6 +6,7 @@ export const extractDocument = async (
   bytes: Uint8Array,
   mimeType: string,
   headings: string[] = [],
+  checkFonts = false,
 ) => {
   if (mimeType !== 'application/pdf') {
     const { extractRawText } = await import('mammoth');
@@ -21,7 +22,7 @@ export const extractDocument = async (
       ] as DocumentFinding[],
     };
   }
-  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = getDocument(pdfOptions(bytes));
   try {
     const document = await task.promise;
@@ -29,6 +30,8 @@ export const extractDocument = async (
       throw new Error('Document exceeds the 100-page verification limit.');
     const text: string[] = [];
     const findings: DocumentFinding[] = [];
+    // Names of the fonts the pages use without subset tags, such as ArialMT or LiberationSans-Bold.
+    let fonts: Set<string> | undefined = checkFonts ? new Set() : undefined;
     for (let number = 1; number <= document.numPages; number++) {
       const page = await document.getPage(number);
       const content = await page.getTextContent();
@@ -108,9 +111,26 @@ export const extractDocument = async (
             'Layout not checked: advisory geometry analysis could not finish. Review the page preview.',
         });
       }
+      if (fonts)
+        try {
+          const names = fonts;
+          const operators = await page.getOperatorList();
+          operators.fnArray.forEach((fn, index) => {
+            if (fn !== OPS.setFont) return;
+            const font = page.commonObjs.get(operators.argsArray[index][0]) as { name?: string };
+            if (font.name) names.add(font.name.replace(/^[A-Z]{6}\+/, ''));
+          });
+        } catch {
+          fonts = undefined;
+        }
       page.cleanup();
     }
-    return { text: text.join('\n'), findings, pages: document.numPages };
+    return {
+      text: text.join('\n'),
+      findings,
+      pages: document.numPages,
+      fonts: fonts && [...fonts].sort(),
+    };
   } finally {
     await task.destroy();
   }
