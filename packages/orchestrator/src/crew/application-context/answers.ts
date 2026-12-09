@@ -6,6 +6,7 @@ import {
   type ChatMessage,
   type Run,
   type UserInputRequest,
+  type WritingCorrection,
 } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 
@@ -95,3 +96,20 @@ export const applicationUserAnswers = (
     })
     .slice(-40);
 };
+
+/**
+ * The user's packet corrections for this job, oldest first so a later one wins. Each was saved only
+ * after quoting a user-authored message, so it travels to every packet seat, not just one Writer run.
+ */
+export const applicationUserDecisions = (context: CrewContext, cardId: string) =>
+  context.board
+    .list<WritingCorrection>('writing_correction')
+    .filter((correction) => correction.cardId === cardId)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .slice(-20)
+    .map(({ messageId, instruction, preference, createdAt }) => ({
+      messageId,
+      decision: instruction,
+      summary: preference,
+      createdAt,
+    }));
