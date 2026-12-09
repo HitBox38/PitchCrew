@@ -244,6 +244,15 @@ it('answers a slow write with an actionable error before the tunnel would report
     'pitchcrew_sync_profile_from_repo was still running after 1 seconds',
   );
   expect(content!.text).toContain('check in Pitchcrew whether it finished');
+  call.mockImplementationOnce(() => new Promise(() => {}));
+  const message = await client.callTool({
+    name: 'pitchcrew_send_message',
+    arguments: { conversationId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', content: 'Hi' },
+  });
+  expect(message.isError).toBe(true);
+  expect((message.content as { text: string }[])[0]!.text).toContain(
+    'pitchcrew_read_message_receipt',
+  );
 });
 
 it('renders matching-code expiry and expired links in the same protected page shell', async () => {

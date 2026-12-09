@@ -44,6 +44,19 @@ it('gives the Reviewer the recorded user decision and packet note to omit a Prof
     createdAt: new Date().toISOString(),
   };
   daemon.service.board.record('writing_correction', correction, 'user', 'Fixture correction');
+  // Undone and never-applied corrections are one-off requests, not standing decisions.
+  for (const [index, change] of [{ retired: true }, { after: undefined }].entries())
+    daemon.service.board.record(
+      'writing_correction',
+      {
+        ...correction,
+        ...change,
+        id: `f0f0f0f0-0000-4000-8000-00000000001${index}`,
+        instruction: 'Add the promotion line back.',
+      },
+      'user',
+      'Fixture correction',
+    );
   vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue({
     reports: [],
     errors: [],
@@ -60,16 +73,17 @@ it('gives the Reviewer the recorded user decision and packet note to omit a Prof
 
   expect(review!.purpose).toBe('application-review');
   expect(review!.userDecisions).toEqual([
-    expect.objectContaining({ messageId: correction.messageId, decision }),
+    expect.objectContaining({ messageId: correction.messageId, decision, scope: 'resume' }),
   ]);
   const prompt = promptFor(review!);
   expect(prompt).toContain(promotion);
   expect(prompt).toContain(note);
   expect(prompt).toContain(JSON.stringify(decision));
+  expect(prompt).not.toContain('Add the promotion line back.');
   expect(prompt).toContain(
-    'Recorded user decisions, and choices the packet note says the user made, take precedence over Profile completeness',
+    'Never fail the packet, request changes or ask for confirmation because it follows a recorded user decision',
   );
   expect(prompt).toContain(
-    'never fail the packet, request changes or ask for confirmation because it omits something a recorded user decision or the packet note says the user chose to leave out',
+    'a note alone never removes a qualification from a statement the packet keeps',
   );
 });

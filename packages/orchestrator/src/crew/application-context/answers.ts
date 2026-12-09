@@ -1,4 +1,5 @@
 import {
+  detectorRevisionPrefix,
   formHasQuestion,
   hasAttachableFormQuestions,
   type ApplicationContext,
@@ -9,6 +10,7 @@ import {
   type WritingCorrection,
 } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
+import { findEntity } from '../queue/queries.ts';
 
 export const isCurrentApplicationQuestion = (
   application: ApplicationContext,
@@ -104,12 +106,22 @@ export const applicationUserAnswers = (
 export const applicationUserDecisions = (context: CrewContext, cardId: string) =>
   context.board
     .list<WritingCorrection>('writing_correction')
-    .filter((correction) => correction.cardId === cardId)
+    // Skipped, undone and detector-advisory corrections were one-off requests, not standing decisions.
+    .filter(
+      (correction) =>
+        correction.cardId === cardId &&
+        correction.after &&
+        !correction.retired &&
+        !findEntity<ChatMessage>(context, 'message', correction.messageId)?.content.includes(
+          detectorRevisionPrefix,
+        ),
+    )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .slice(-20)
-    .map(({ messageId, instruction, preference, createdAt }) => ({
+    .map(({ messageId, instruction, preference, scope, createdAt }) => ({
       messageId,
       decision: instruction,
       summary: preference,
+      scope,
       createdAt,
     }));

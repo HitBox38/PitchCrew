@@ -38,7 +38,11 @@ export const createRemoteHttpHandler = (options: {
             () =>
               reject(
                 new Error(
-                  `pitchcrew_${action} was still running after ${timeout / 1000} seconds, so this connection stopped waiting. Pitchcrew keeps working on it in the background. Before calling it again, check in Pitchcrew whether it finished (for a Profile sync, look for the updated notes in Profile). A repeat call can fail while the first one is still running.`,
+                  `pitchcrew_${action} was still running after ${timeout / 1000} seconds, so this connection stopped waiting. Pitchcrew keeps working on it in the background. ${
+                    action === 'send_message'
+                      ? 'Check acceptance with pitchcrew_read_message_receipt using the same conversationId and clientRequestId. Retry only with the same ID and exact content.'
+                      : `Before calling it again, check in Pitchcrew whether it finished${action === 'sync_profile_from_repo' ? ' (look for the updated notes in Profile)' : ''}. A repeat call can fail while the first one is still running.`
+                  }`,
                 ),
               ),
             timeout,
