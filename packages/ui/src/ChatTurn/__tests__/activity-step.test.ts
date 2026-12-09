@@ -74,14 +74,29 @@ describe('step rows', () => {
 });
 
 describe('step details', () => {
-  it('keeps thinking text private and offers no copy without a reason', () => {
+  it('offers no copy without a reason and does not repeat thinking text in the details', () => {
     const html = details(
       step({ kind: 'reasoning', label: 'Thinking', text: 'PRIVATE_REASONING_MUST_NEVER_RENDER' }),
     );
-    expect(html).toContain('Thinking text is kept private.');
+    expect(html).not.toContain('Thinking text is kept private.');
     expect(html).not.toContain('PRIVATE_REASONING_MUST_NEVER_RENDER');
     expect(html).not.toContain('Copy reason');
     expect(html).not.toContain('chat-activity-step-target');
+  });
+});
+
+describe('thinking text', () => {
+  it('renders thinking as plain text, so a URL is not a link', () => {
+    const text = 'See https://example.com/secret\nnext line';
+    const html = render(step({ kind: 'reasoning', label: 'Thinking', text }));
+    expect(html).toContain(`<p class="chat-activity-thinking" dir="auto">${text}</p>`);
+    expect(html).not.toContain('<a');
+    expect(html).not.toContain('Copy');
+  });
+
+  it('omits the thinking body when the step has no text', () => {
+    const html = render(step({ kind: 'reasoning', label: 'Thinking' }));
+    expect(html).not.toContain('chat-activity-thinking');
   });
 });
 

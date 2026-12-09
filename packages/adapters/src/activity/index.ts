@@ -1,22 +1,35 @@
-import type { ChatContext, RunContext, RuntimeActivity } from '@pitchcrew/core';
+import {
+  activityLimits,
+  clipText,
+  redactCredentials,
+  redactValues,
+  type ChatContext,
+  type RunContext,
+  type RuntimeActivity,
+} from '@pitchcrew/core';
 import { nativeToolTracker, type NativeToolEvent } from './native-tools.ts';
 
 /** Turns with an activity callback stream live steps; headless runs report only failures. */
 export const showsActivity = (context: RunContext | ChatContext) => Boolean(context.onActivity);
 
+const bidiOverrides = /[\u202A-\u202E\u2066-\u2069]/g;
+
 /**
- * Public text, phase signals and normalized tool steps. Thinking text and raw tool arguments and
- * results stay private; tool steps carry only a redacted one-line detail and failure reason. Runs
- * that show no steps report only failed calls, through `onToolFailure`, in closed words.
+ * Public text, phase signals, live thinking text and normalized tool steps. Thinking text is
+ * redacted and emitted for the live frame only. Raw tool arguments and results stay private;
+ * tool steps carry only a redacted one-line detail and failure reason. Runs that show no steps
+ * report only failed calls, through `onToolFailure`, in closed words.
  */
 export const activityStream = (
   context: RunContext | ChatContext,
-  /** Exact secret values from the runtime's environment, removed from tool text. */
+  /** Exact secret values from the runtime's environment, removed from tool and thinking text. */
   secrets: readonly string[] = [],
 ) => {
   let sequence = 0;
   let commentary: RuntimeActivity | undefined;
   let thinking: RuntimeActivity | undefined;
+  let thinkingRaw = '';
+  let thinkingFrozen = false;
   const emit = (entry: RuntimeActivity) => {
     if (context.signal.aborted) return;
     if (showsActivity(context)) context.onActivity?.(entry);
@@ -27,6 +40,8 @@ export const activityStream = (
   const endThinking = () => {
     if (thinking) emit({ ...thinking, status: 'completed' });
     thinking = undefined;
+    thinkingRaw = '';
+    thinkingFrozen = false;
   };
   const endText = () => {
     if (commentary) emit({ ...commentary, status: 'completed' });
@@ -38,8 +53,38 @@ export const activityStream = (
     endThinking();
   };
   return {
-    thinking: () => {
+    /**
+     * Opens or updates the current thinking step. `append` adds to its raw buffer; otherwise
+     * `text` replaces that buffer. The whole buffer is redacted, then clipped, on every change.
+     */
+    thinking: (text?: string, append = false) => {
       endText();
+      if (text && !thinkingFrozen) {
+        thinkingRaw = append ? thinkingRaw + text : text;
+        const cleaned = redactCredentials(redactValues(thinkingRaw, secrets)).replace(
+          bidiOverrides,
+          '',
+        );
+        const shown = clipText(cleaned, activityLimits.text);
+        // Past the cap the step is frozen so a later chunk cannot grow past the clipped text.
+        if (cleaned.length > activityLimits.text) thinkingFrozen = true;
+        if (!thinking) {
+          thinking = {
+            id: `thinking-${++sequence}`,
+            kind: 'reasoning',
+            label: 'Thinking',
+            status: 'running',
+            ...(shown ? { text: shown } : {}),
+          };
+          emit(thinking);
+          return;
+        }
+        if (shown && shown !== thinking.text) {
+          thinking = { ...thinking, text: shown };
+          emit(thinking);
+        }
+        return;
+      }
       if (!thinking) {
         thinking = {
           id: `thinking-${++sequence}`,

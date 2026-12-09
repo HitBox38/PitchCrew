@@ -106,6 +106,27 @@ export const subscribeChatStream = (
   };
 };
 
+type ActivityRun = NonNullable<ChatStreamState['activityRuns']>[number];
+
+/** A settled frame omits thinking text. Keep text the open window already received. */
+const keepThinkingText = (previous: ActivityRun, incoming: ActivityRun): ActivityRun => {
+  const prior = new Map(
+    (previous.activity ?? [])
+      .filter((entry) => entry.kind === 'reasoning' && entry.text)
+      .map((entry) => [entry.id, entry.text!]),
+  );
+  if (!prior.size || !incoming.activity) return incoming;
+  let changed = false;
+  const activity = incoming.activity.map((entry) => {
+    if (entry.kind !== 'reasoning' || entry.text) return entry;
+    const text = prior.get(entry.id);
+    if (!text) return entry;
+    changed = true;
+    return { ...entry, text };
+  });
+  return changed ? { ...incoming, activity } : incoming;
+};
+
 /** Keep live overlays and recent terminal handoffs; saved history is loaded page by page. */
 const mergeActivityRuns = (
   previous: NonNullable<ChatStreamState['activityRuns']>,
@@ -114,8 +135,9 @@ const mergeActivityRuns = (
 ) => {
   const runs = new Map(previous.map((run) => [run.id, run]));
   for (const run of incoming) {
+    const prior = runs.get(run.id);
     runs.delete(run.id);
-    runs.set(run.id, run);
+    runs.set(run.id, prior ? keepThinkingText(prior, run) : run);
   }
   const values = [...runs.values()];
   return compact

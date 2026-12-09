@@ -1,5 +1,5 @@
 import { adapters } from '@pitchcrew/adapters';
-import type { ChatContext, Run, RunContext } from '@pitchcrew/core';
+import { activityLimits, type ChatContext, type Run, type RunContext } from '@pitchcrew/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { packet } from '../../board/test/fixtures/packet.ts';
 import { cleanup, confirmFixtureApplication, finish, setup } from './helpers/daemon.ts';
@@ -64,7 +64,9 @@ it('streams bounded activity, preserves outcomes on replay and keeps private pay
       }),
     ]),
   );
-  expect(JSON.stringify(live.activity)).not.toContain('private');
+  expect(JSON.stringify(live.activity)).toContain('private reasoning');
+  expect(JSON.stringify(live.activity)).not.toContain('private arguments');
+  expect(JSON.stringify(live.activity)).not.toContain('private secret');
   expect(daemon.service.board.get<Run>('run', run.id).activity).toBeUndefined();
   expect(daemon.service.board.list('message')).toHaveLength(1);
   complete();
@@ -74,7 +76,14 @@ it('streams bounded activity, preserves outcomes on replay and keeps private pay
   );
   daemon.service.board.rebuild();
   const saved = daemon.service.board.get<Run>('run', run.id);
-  expect(saved.activity).toEqual(live.activity);
+  const withoutThinking = (entries: NonNullable<Run['activity']>) =>
+    entries.map((entry) => {
+      if (entry.kind !== 'reasoning') return entry;
+      const { text: _text, ...rest } = entry;
+      return rest;
+    });
+  expect(withoutThinking(saved.activity!)).toEqual(withoutThinking(live.activity!));
+  expect(JSON.stringify(saved.activity)).not.toContain('private');
   expect(daemon.service.chatUpdate(false).activityRuns).toEqual([]);
   expect(daemon.service.chatState().activityRuns!.find((item) => item.id === run.id)?.status).toBe(
     'completed',
@@ -248,4 +257,145 @@ it('streams live phases, thinking and MCP tool steps for workflow runs without g
   const saved = daemon.service.board.get<Run>('run', run.id);
   expect(saved.activity?.map((entry) => entry.label)).toEqual(['Thinking', 'Read profile']);
   expect(JSON.stringify(saved.activity)).not.toContain('Agent started');
+});
+
+const heldChat = async () => {
+  let context!: ChatContext;
+  let complete!: () => void;
+  vi.spyOn(adapters.demo, 'chat').mockImplementation((turn) => {
+    context = turn;
+    return new Promise((resolve) => {
+      complete = () => resolve({ reply: 'Done.' });
+    });
+  });
+  const fixture = await setup();
+  const { result: run } = await fixture.request<Run>('/roles/scout/chat', 'POST', {
+    content: 'Think aloud.',
+  });
+  await vi.waitFor(() => expect(context).toBeDefined());
+  const live = () =>
+    fixture.daemon.service.chatState().activityRuns!.find((item) => item.id === run.id)!;
+  return { ...fixture, context, complete, run, live };
+};
+
+it('shows thinking text only on the live frame, and a completion update keeps it', async () => {
+  const { daemon, request, cookie, context, complete, run, live } = await heldChat();
+  const thought = 'FIXTURE_THOUGHT_ALPHA';
+  context.onActivity!({
+    id: 'thinking-1',
+    kind: 'reasoning',
+    label: 'Thinking',
+    text: thought,
+    status: 'running',
+  });
+  expect(live().activity).toEqual([
+    expect.objectContaining({
+      id: 'thinking-1',
+      kind: 'reasoning',
+      text: thought,
+      status: 'running',
+    }),
+  ]);
+  const checkpoint = daemon.service.board.db
+    .prepare('SELECT json FROM run_activity_checkpoints WHERE run_id = ?')
+    .get(run.id) as { json: string };
+  expect(checkpoint.json).not.toContain(thought);
+  const visible = await daemon.service.externalCall('read_run', { runId: run.id });
+  expect(JSON.stringify(visible)).not.toContain(thought);
+  expect(JSON.stringify(daemon.service.board.get<Run>('run', run.id))).not.toContain(thought);
+
+  const readLive = async (etag?: string | null) => {
+    const response = await fetch(`${daemon.url}/api/snapshot?view=workspace&live=1`, {
+      headers: {
+        cookie,
+        'x-pitchcrew-client': 'ui',
+        ...(etag ? { 'if-none-match': etag } : {}),
+      },
+    });
+    return {
+      status: response.status,
+      etag: response.headers.get('etag'),
+      body: response.status === 304 ? '' : await response.text(),
+    };
+  };
+  const first = await readLive();
+  expect(first.status).toBe(200);
+  expect(first.body).toContain(thought);
+  expect((await readLive(first.etag)).status).toBe(304);
+  const next = 'FIXTURE_THOUGHT_BETA';
+  context.onActivity!({
+    id: 'thinking-1',
+    kind: 'reasoning',
+    label: 'Thinking',
+    text: next,
+    status: 'running',
+  });
+  const second = await readLive(first.etag);
+  expect(second.status).toBe(200);
+  expect(second.body).toContain(next);
+  expect(second.body).not.toContain(thought);
+
+  context.onActivity!({
+    id: 'thinking-1',
+    kind: 'reasoning',
+    label: 'Thinking',
+    status: 'completed',
+  });
+  expect(live().activity![0]).toMatchObject({ status: 'completed', text: next });
+  complete();
+  await finish(request, run.id);
+  await vi.waitFor(() =>
+    expect(daemon.service.board.get<Run>('run', run.id).activity).toBeDefined(),
+  );
+  const savedRow = () =>
+    daemon.service.board
+      .get<Run>('run', run.id)
+      .activity!.find((entry) => entry.kind === 'reasoning')!;
+  expect(savedRow()).toMatchObject({
+    label: 'Thinking',
+    startedAt: expect.any(String),
+    finishedAt: expect.any(String),
+  });
+  expect(savedRow().text).toBeUndefined();
+  expect(JSON.stringify(daemon.service.board.get('run', run.id))).not.toContain(next);
+  daemon.service.board.rebuild();
+  expect(savedRow().text).toBeUndefined();
+  expect(JSON.stringify(daemon.service.board.get('run', run.id))).not.toContain(next);
+  const external = await daemon.service.externalCall('read_run', { runId: run.id });
+  expect(JSON.stringify(external)).not.toContain(next);
+  const settled = external.run as { activity: { kind: string; finishedAt: string | null }[] };
+  expect(settled.activity.find((entry) => entry.kind === 'reasoning')?.finishedAt).toEqual(
+    expect.any(String),
+  );
+});
+
+it('drops thinking text when a step is evicted from the 80-entry window', async () => {
+  const { context, live, complete, request, run } = await heldChat();
+  for (let index = 0; index < activityLimits.entries; index++)
+    context.onActivity!({
+      id: `thinking-${index}`,
+      kind: 'reasoning',
+      label: 'Thinking',
+      text: `thought-${index}`,
+      status: 'running',
+    });
+  context.onActivity!({
+    id: 'thinking-extra',
+    kind: 'reasoning',
+    label: 'Thinking',
+    text: 'thought-extra',
+    status: 'running',
+  });
+  context.onActivity!({
+    id: 'thinking-0',
+    kind: 'reasoning',
+    label: 'Thinking',
+    status: 'completed',
+  });
+  const activity = live().activity!;
+  expect(JSON.stringify(activity)).not.toContain('thought-0');
+  expect(activity.find((entry) => entry.id === 'thinking-0')?.text).toBeUndefined();
+  expect(activity.find((entry) => entry.id === 'thinking-extra')?.text).toBe('thought-extra');
+  complete();
+  await finish(request, run.id);
 });
