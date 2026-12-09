@@ -9,7 +9,7 @@ import { chatEventStream } from '../streaming.ts';
 import { environmentSecrets, runtimeDirectory } from '../activity/native-tools.ts';
 import { runtimeEnvironment } from './environment.ts';
 import { chatPromptFor } from './prompts.ts';
-import { cleanResult, parseWorkflowResult } from './results.ts';
+import { cleanResult, runWorkflowWithRetry } from './results.ts';
 import { runtimeCommand } from './executable.ts';
 import { terminalRedactor } from './sign-in-terminal-redaction.ts';
 import { redactRuntimeConnectionSecrets } from './runtime-connection.ts';
@@ -44,9 +44,8 @@ export const runCli = async (
   env: Record<string, string | undefined> = {},
   failure?: (event: Record<string, unknown>) => string | null,
 ): Promise<RunResult> => {
-  return parseWorkflowResult(
-    await runCliText(command, args, context, prompt, extract, env, failure),
-    context,
+  return runWorkflowWithRetry(context, prompt, (attempt) =>
+    runCliText(command, args, context, attempt, extract, env, failure),
   );
 };
 export const runCliText = async (

@@ -1,8 +1,9 @@
 import { cardInput, runResultSchema, type Packet, type RunContext } from '@pitchcrew/core';
 import { failureCategory } from '@pitchcrew/core/operational-logs';
 import { originalReviewPerspectives } from '@pitchcrew/core/deep-review-labels';
-import { describe, expect, it } from 'vitest';
-import { parseWorkflowResult, promptFor } from '../src/process.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { parseWorkflowResult, promptFor, withChat } from '../src/process.ts';
+import { resultCorrection } from '../src/process/results.ts';
 
 const packet: Packet = {
   resume: 'Fictional resume',
@@ -237,5 +238,65 @@ describe('workflow result diagnostics', () => {
     const unknown = failure(JSON.stringify({ role: 'private-role' }), writer);
     expect(unknown).toMatchObject({ resultProblem: 'schema', fields: ['role'] });
     expect(unknown.message).not.toContain('private-role');
+  });
+});
+
+describe('final answer extraction and retry', () => {
+  const reviewer = context('reviewer', { packet });
+  const review = {
+    role: 'reviewer',
+    changeSummary: 'Checked the packet.',
+    passed: true,
+    feedback: [],
+  };
+  const json = JSON.stringify(review);
+
+  it.each([
+    ['already-valid JSON', json],
+    [
+      'prose + fenced json block',
+      `I checked every claim against the profile.\n\n\`\`\`json\n${json}\n\`\`\``,
+    ],
+    ['prose + bare trailing JSON object', `Looks good overall {mostly}. Final answer:\n${json}`],
+  ])('reads %s', (_name, text) => {
+    expect(parseWorkflowResult(text, reviewer)).toMatchObject(review);
+  });
+
+  const adapter = (answers: string[]) => {
+    const launch = vi.fn(async (_context: unknown, _prompt: string) => answers.shift() ?? '');
+    const runtime = withChat({
+      id: 'opencode',
+      models: [],
+      detect: async () => ({ id: 'opencode', available: true, version: 'fixture', detail: '' }),
+      launch,
+    });
+    return { runtime, launch };
+  };
+
+  it('retries an unparseable answer exactly once with a corrective nudge, then fails', async () => {
+    const { runtime, launch } = adapter(['Not JSON at all.', 'Still prose.', json]);
+    await expect(runtime.run(reviewer)).rejects.toMatchObject({
+      code: 'PITCHCREW_RUNTIME_RESULT_INVALID',
+      resultProblem: 'invalid_json',
+    });
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(launch.mock.calls[0]![1]).not.toContain(resultCorrection);
+    expect(launch.mock.calls[1]![1]).toBe(`${launch.mock.calls[0]![1]}\n${resultCorrection}`);
+  });
+
+  it('accepts the corrected answer from the retry', async () => {
+    const { runtime, launch } = adapter(['Not JSON at all.', json]);
+    await expect(runtime.run(reviewer)).resolves.toMatchObject(review);
+    expect(launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a cancelled run', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { runtime, launch } = adapter(['Not JSON at all.', json]);
+    await expect(runtime.run({ ...reviewer, signal: controller.signal })).rejects.toMatchObject({
+      resultProblem: 'invalid_json',
+    });
+    expect(launch).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,7 +6,7 @@ import type {
   RuntimeId,
 } from '@pitchcrew/core';
 import { chatPromptFor, promptFor } from './prompts.ts';
-import { parseChatResult, parseWorkflowResult } from './results.ts';
+import { parseChatResult, runWorkflowWithRetry } from './results.ts';
 
 export const withChat = (adapter: {
   applicationIsolation?: true;
@@ -26,8 +26,10 @@ export const withChat = (adapter: {
     models: adapter.models,
     listModels: adapter.listModels,
     detect: () => adapter.detect(),
-    run: async (context) =>
-      parseWorkflowResult(await adapter.launch(context, promptFor(context)), context),
+    run: (context) =>
+      runWorkflowWithRetry(context, promptFor(context), (prompt) =>
+        adapter.launch(context, prompt),
+      ),
     chat: async (context) => parseChatResult(await adapter.launch(context, chatPromptFor(context))),
   };
 };
