@@ -59,6 +59,7 @@ export const ConversationHistory = ({
             key={page.anchor ?? 'latest'}
             {...props}
             items={page.items}
+            roundIds={page.roundIds}
             edges={{ oldest: !page.older, newest: !page.newer }}
           />
         </ConversationContent>

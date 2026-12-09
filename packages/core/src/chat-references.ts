@@ -28,10 +28,10 @@ export const skillToken = (name: string, id?: string): string => {
   return `$${slug}${id ? `-${id.slice(0, 8)}` : ''}`;
 };
 
-/** Code, links and URLs cannot accidentally select instructions or recipients. */
+/** Code, links, URLs and quoted lines cannot accidentally select instructions or recipients. */
 const protectedChatRanges = (text: string): [number, number][] => {
   const ranges: [number, number][] = [];
-  const pattern = /(`+|~{3,})|!?\[[^\]\n]*\]\([^\n)]*\)|https?:\/\/\S+/g;
+  const pattern = /(`+|~{3,})|^[ \t]*>[^\n]*|!?\[[^\]\n]*\]\([^\n)]*\)|https?:\/\/\S+/gm;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     let end = match.index + match[0].length;
     if (match[1]) {
@@ -59,15 +59,24 @@ export const chatTokens = (text: string): ChatToken[] => {
   }
   return tokens;
 };
-/** A leading address list owns routing; later mentions remain references, not extra deliveries. */
-export const mentionedParticipants = (content: string, participants: string[]): string[] => {
-  const tokens = chatTokens(content).filter((token) => token.symbol === '@');
+export const leadingChatAddresses = (
+  content: string,
+  tokens = chatTokens(content),
+): ChatToken[] => {
   const addresses: ChatToken[] = [];
   for (const token of tokens) {
+    if (token.symbol !== '@') continue;
     const gap = content.slice(addresses.at(-1)?.end ?? 0, token.start);
     if (!(addresses.length ? /^\s*(?:,\s*|(?:and|&)\s+)?$/i : /^\s*$/).test(gap)) break;
     addresses.push(token);
   }
+  return addresses;
+};
+
+/** A leading address list owns routing; later mentions remain references, not extra deliveries. */
+export const mentionedParticipants = (content: string, participants: string[]): string[] => {
+  const tokens = chatTokens(content).filter((token) => token.symbol === '@');
+  const addresses = leadingChatAddresses(content, tokens);
   // Preserve inline-only addressing for existing callers without a leading address list.
   const mentions = new Set((addresses.length ? addresses : tokens).map((token) => token.query));
   return mentions.size ? participants.filter((id) => mentions.has(id)) : participants;

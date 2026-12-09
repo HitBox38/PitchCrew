@@ -1,4 +1,4 @@
-import { mergeChatState } from './chat-state.ts';
+import { mergeChatState, retainLiveThinking } from './chat-state.ts';
 import { api } from '@/api.ts';
 import { subscribeChatStream } from '@/chat-stream.ts';
 import type { ChatStreamState, Snapshot } from '@pitchcrew/core';
@@ -43,7 +43,10 @@ export const createWorkspaceSync = (set: WorkspaceSet) => {
   };
   // Unchanged parts keep their identity, so views that did not change skip rendering.
   const applySnapshot = (snapshot: Snapshot) =>
-    set(({ data }) => ({ data: shareEqual(data, mergeChatState(snapshot, chatState)), error: '' }));
+    set(({ data }) => ({
+      data: shareEqual(data, retainLiveThinking(data, mergeChatState(snapshot, chatState))),
+      error: '',
+    }));
   const refresh = async (signal?: AbortSignal) => {
     const request = ++requested;
     const base = baseline;

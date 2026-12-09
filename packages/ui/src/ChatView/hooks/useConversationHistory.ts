@@ -1,4 +1,5 @@
 import type { ConversationHistoryPage } from '@pitchcrew/core';
+import { transcriptRoundIds } from '@pitchcrew/core/transcript-order';
 import { useMemo, useState } from 'react';
 import { transcriptItems } from '@/ChatTurn/helpers.ts';
 import type { MessageTranscriptProps } from '../types.ts';
@@ -71,7 +72,19 @@ export const useConversationHistory = (props: MessageTranscriptProps) => {
   });
   if (resolved.changed) setShown(resolved.current);
   if (!remote) {
-    return { page: local, total: localItems.length, loading: false, error: '', retry: () => {} };
+    const roundIds = transcriptRoundIds(
+      localItems,
+      data.chatRequests ?? [],
+      (data.delegationRounds ?? []).filter((round) => round.threadId === thread),
+      local,
+    );
+    return {
+      page: { ...local, roundIds },
+      total: localItems.length,
+      loading: false,
+      error: '',
+      retry: () => {},
+    };
   }
   return remoteHistoryResult({
     saved,

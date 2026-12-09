@@ -275,3 +275,178 @@
   color: var(--muted);
   font-size: var(--text-label);
 }
+
+/* Inline delegation round card inside the transcript: flat hairline sheet, no clay on container. */
+.chat-inline-round {
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--sheet);
+  overflow: hidden;
+}
+.chat-inline-round-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  color: var(--ink);
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-inline-round-trigger:hover {
+    background: var(--paper-deep);
+  }
+}
+.chat-inline-round-trigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.chat-inline-round-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-inline-round-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chat-inline-round-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 160ms var(--ease);
+}
+.chat-inline-round-trigger[data-panel-open] .chat-inline-round-chevron {
+  transform: rotate(180deg);
+}
+.chat-inline-round-members {
+  list-style: none;
+  margin: 0;
+  padding: 4px 12px 10px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  /* minmax(0) stops long nowrap subtasks from widening the track past the card. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.chat-inline-round-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 5px 4px;
+}
+.chat-inline-round-member[data-part='collection'] {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.chat-inline-round-member > .role-avatar.small {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.chat-inline-round-member-body {
+  flex: 1;
+  min-width: 0;
+}
+.chat-inline-round-member-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.chat-inline-round-member-title > strong {
+  color: var(--ink);
+  font-size: var(--chat-ui-size, 0.875rem);
+  line-height: var(--chat-ui-lh, 1.4);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-inline-round-member-title > span {
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  white-space: nowrap;
+}
+.chat-inline-round-subtask {
+  margin: 1px 0 0;
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-inline-round-error {
+  margin: 2px 0 0;
+  color: var(--rose);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  overflow-wrap: anywhere;
+}
+.chat-inline-round-member-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.chat-inline-round-state {
+  color: var(--muted);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  white-space: nowrap;
+}
+.chat-inline-round-open {
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  white-space: nowrap;
+}
+.chat-inline-round-stop {
+  height: 26px;
+  padding: 0 8px;
+  color: var(--rose);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  font-weight: 600;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .chat-inline-round-trigger {
+    min-height: 44px;
+    flex-wrap: wrap;
+  }
+  /* Narrow: status, timer and actions drop under the subtask, aligned with its text. */
+  .chat-inline-round-member {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    row-gap: 2px;
+    padding-block: 6px;
+  }
+  .chat-inline-round-member-meta {
+    grid-column: 3;
+  }
+  .chat-inline-round-stop {
+    min-height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-inline-round-trigger,
+  .chat-inline-round-chevron {
+    transition: none;
+  }
+}

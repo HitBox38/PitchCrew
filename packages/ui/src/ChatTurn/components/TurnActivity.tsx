@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Run } from '@pitchcrew/core';
-import { Collapsible, CollapsibleContent } from '@pitchcrew/design-system/collapsible';
+import { Trace, TraceCollapsible, TraceCollapsibleContent } from '@pitchcrew/design-system/trace';
 import { ActivityEntries } from './ActivityEntries.tsx';
 import { activityPreview, activitySummary, blockedSteps } from '../activity-summary.ts';
 import { TurnActivityTrigger } from './TurnActivityTrigger.tsx';
@@ -19,21 +19,23 @@ export const TurnActivity = ({ run, replying = false }: { run: Run; replying?: b
   const preview = activityPreview(run, waiting, approval ? waitingSteps : undefined);
   return (
     <div className="chat-turn-body ml-7.5" data-active={active || undefined}>
-      <Collapsible
-        open={open}
-        onOpenChange={(next) => setPreference({ active, open: next })}
-        className="chat-turn-activity"
-      >
-        <TurnActivityTrigger run={run} open={open} replying={replying} />
-        <CollapsibleContent className="chat-turn-log">
-          <ActivityEntries entries={entries} waiting={waitingSteps} />
-          {run.activityTruncated ? (
-            <p className="text-detail text-muted-foreground">
-              Activity is limited to 80 entries; some steps are omitted.
-            </p>
-          ) : null}
-        </CollapsibleContent>
-      </Collapsible>
+      <Trace className="chat-turn-trace">
+        <TraceCollapsible
+          open={open}
+          onOpenChange={(next) => setPreference({ active, open: next })}
+          className="chat-turn-activity"
+        >
+          <TurnActivityTrigger run={run} open={open} replying={replying} />
+          <TraceCollapsibleContent className="chat-turn-log">
+            <ActivityEntries entries={entries} waiting={waitingSteps} />
+            {run.activityTruncated ? (
+              <p className="chat-turn-truncated">
+                Activity is limited to 80 entries; some steps are omitted.
+              </p>
+            ) : null}
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      </Trace>
       {!open && preview.length ? (
         <div className="chat-turn-preview">
           <ActivityEntries entries={preview} waiting={waitingSteps} />

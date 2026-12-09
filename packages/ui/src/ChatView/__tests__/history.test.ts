@@ -2,6 +2,7 @@ import type { ChatMessage, Run } from '@pitchcrew/core';
 import { expect, it } from 'vitest';
 import { transcriptItems } from '../../ChatTurn/helpers.ts';
 import { HISTORY_PAGE_SIZE, historyWindow } from '../history.ts';
+import { transcriptRoundIds } from '@pitchcrew/core/transcript-order';
 
 const messages: ChatMessage[] = Array.from({ length: 137 }, (_, index) => ({
   id: `message-${index}`,
@@ -14,6 +15,32 @@ const messages: ChatMessage[] = Array.from({ length: 137 }, (_, index) => ({
   createdAt: new Date(Date.UTC(2026, 9, 1, 0, index)).toISOString(),
 }));
 const items = transcriptItems(messages, [], 'scout');
+
+it('keeps rounds on the trigger page and includes unanchored rounds in page gaps', () => {
+  const turn = { id: 'turn-practice', createdAt: messages[50]!.createdAt };
+  const indexed = [...items.slice(0, 50), turn, ...items.slice(50)];
+  const first = historyWindow(items, items[0]!.id);
+  const gap = '2026-10-01T00:49:30.000Z';
+  const rounds = [
+    {
+      id: 'request-round',
+      requestId: 'practice-request',
+      parentRunId: null,
+      createdAt: indexed[51]!.createdAt,
+    },
+    { id: 'turn-round', requestId: null, parentRunId: 'practice', createdAt: gap },
+    { id: 'fallback-round', requestId: null, parentRunId: 'missing', createdAt: gap },
+    { id: 'boundary-round', requestId: null, parentRunId: null, createdAt: turn.createdAt },
+  ];
+  const requests = [{ id: 'practice-request', messageId: indexed[49]!.id }];
+  expect(transcriptRoundIds(indexed, requests, rounds, first)).toEqual([
+    'request-round',
+    'fallback-round',
+  ]);
+  expect(
+    transcriptRoundIds(indexed, requests, rounds, { start: first.end, end: first.end + 50 }),
+  ).toEqual(['turn-round', 'boundary-round']);
+});
 
 it('opens on a bounded latest page and handles empty, short and missing-anchor histories', () => {
   expect(historyWindow(items, null)).toMatchObject({ start: 87, end: 137, latest: true });

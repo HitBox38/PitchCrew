@@ -33,7 +33,9 @@ import {
   sendFlightOrigin,
 } from '../send-flight.ts';
 import { effectiveComposerMode } from '../composer-retry.ts';
+import { insertAgentMention, insertReplyQuote } from '../draft-insert.ts';
 import { runtimeUsable } from '@/lib/runtimes.ts';
+import { useStableCallbacks } from '@/lib/use-stable-callbacks.ts';
 
 export const useChatView = (props: ChatViewProps) => {
   const { thread, action, working } = props;
@@ -83,14 +85,17 @@ export const useChatView = (props: ChatViewProps) => {
     )
       focusAfterReveal(() => document.getElementById(`answer-${next.id}`));
   }, [thread]);
-  const writeMessage = () => {
-    setPane('conversation');
-    collapseQuestions(
-      thread,
-      questions.map((question) => question.id),
-    );
-    focusAfterReveal(() => inputRef.current);
-  };
+  const { writeMessage } = useStableCallbacks({
+    writeMessage: () => {
+      setPane('conversation');
+      if (activeQuestionId)
+        collapseQuestions(
+          thread,
+          questions.map((question) => question.id),
+        );
+      focusAfterReveal(() => inputRef.current);
+    },
+  });
   const questionResolved = (id: string, intent: QuestionFocusIntent = 'text') => {
     focusAfterReveal(() => {
       if (useQuestionState.getState().recoveries[id])
@@ -222,6 +227,28 @@ export const useChatView = (props: ChatViewProps) => {
     composerDraft.offerDraft(thread, prompt);
     inputRef.current?.focus();
   };
+  const replyContext = useRef({ participants, roles: data.roles });
+  useLayoutEffect(() => {
+    replyContext.current = { participants, roles: data.roles };
+  }, [participants, data.roles]);
+  const insertMention = useCallback(
+    (agent: { id: string; name: string }) => {
+      if (readOnly) return;
+      insertAgentMention(thread, agent);
+      writeMessage();
+    },
+    [readOnly, thread, writeMessage],
+  );
+  const replyToMessage = useCallback(
+    (message: ChatMessage, selectionText?: string) => {
+      if (readOnly) return;
+      const { participants: group, roles } = replyContext.current;
+      const sender = roles.find((agent) => agent.id === message.from)?.name ?? message.from;
+      insertReplyQuote(thread, message, sender, group, selectionText);
+      writeMessage();
+    },
+    [readOnly, thread, writeMessage],
+  );
   useEffect(() => dropSendFlight, [thread]);
   const send = async (text: string, intent: 'queue' | 'interrupt' = 'queue') => {
     if (
@@ -319,6 +346,8 @@ export const useChatView = (props: ChatViewProps) => {
     roleState,
     name,
     applyStarter,
+    insertMention,
+    replyToMessage,
     send,
     sendDelegation,
     conversation,

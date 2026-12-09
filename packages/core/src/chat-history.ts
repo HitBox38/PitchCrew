@@ -12,6 +12,7 @@ export interface ConversationHistoryPage {
   total: number;
   older: string | null;
   newer: string | null;
+  roundIds?: string[];
 }
 export interface WorkspaceMessages {
   /** Workspace mode supplies the latest preview per conversation; full text belongs to history pages. */

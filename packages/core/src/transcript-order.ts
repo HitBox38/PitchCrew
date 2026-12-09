@@ -1,4 +1,5 @@
 import { runLifecycle } from './lifecycles.ts';
+import type { DelegationRound } from './delegation-rounds.ts';
 
 /** Lightweight transcript positions shared by the saved-history index and live renderer. */
 export interface TranscriptMessagePosition {
@@ -31,6 +32,34 @@ export interface TranscriptPosition {
   createdAt: string;
   runId: string | null;
 }
+
+/** Place a round with its trigger. Without a visible trigger, give the gap to the preceding row. */
+export const transcriptRoundIds = (
+  items: readonly Pick<TranscriptPosition, 'id' | 'createdAt'>[],
+  requests: readonly Pick<TranscriptRequestPosition, 'id' | 'messageId'>[],
+  rounds: readonly Pick<DelegationRound, 'id' | 'requestId' | 'parentRunId' | 'createdAt'>[],
+  { start, end }: { start: number; end: number },
+): string[] => {
+  if (!rounds.length) return [];
+  const positions = new Map(items.map((item, index) => [item.id, index]));
+  const requestMessages = new Map(requests.map(({ id, messageId }) => [id, messageId]));
+  return rounds
+    .filter((round) => {
+      if (!items.length) return true;
+      const anchor = round.parentRunId
+        ? `turn-${round.parentRunId}`
+        : requestMessages.get(round.requestId ?? '');
+      const position = anchor ? positions.get(anchor) : undefined;
+      if (position !== undefined) return position >= start && position < end;
+      const first = items[start];
+      const next = items[end];
+      return (
+        (!start || round.createdAt >= first!.createdAt) &&
+        (!next || round.createdAt < next.createdAt)
+      );
+    })
+    .map(({ id }) => id);
+};
 
 /** Settled activity belongs to its own final answer; active work stays chronological. */
 export const transcriptOrder = (

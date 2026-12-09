@@ -32,4 +32,5 @@ export interface QuestionFormProps {
   promptOutsideForm?: boolean;
   /** The owning surface chooses its next focus destination after the question resolves. */
   onResolved?: (id: string, intent?: QuestionFocusIntent) => void;
+  onWriteMessage?: () => void;
 }

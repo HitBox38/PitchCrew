@@ -51,7 +51,7 @@ export const smokeUserQuestions = `(async () => {
   const custom = question?.querySelector('textarea');
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(custom, 'Mention the scheduling project.');
   custom.dispatchEvent(new Event('input', { bubbles: true }));
-  [...document.querySelectorAll('.chat-question-compose-switch button')].find(button => button.textContent === 'Write a message for later')?.click();
+  question?.querySelector('button.chat-question-compose-switch')?.click();
   const compose = document.querySelector('.chat-textarea');
   if (!await waitFor(() => !composer.hidden && !composer.inert && compose.getAttribute('contenteditable') === 'true')) throw new Error('Separate message composer did not open.');
   compose.focus();

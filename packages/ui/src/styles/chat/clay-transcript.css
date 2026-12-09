@@ -16,14 +16,15 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  height: 24px;
+  height: 26px;
   padding: 0 9px 0 8px;
   gap: 6px;
   border-radius: 8px;
   background: var(--sunken-fill);
   box-shadow: var(--clay-sunken);
   color: var(--muted);
-  font-size: var(--text-detail);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -32,70 +33,43 @@
   text-overflow: ellipsis;
 }
 
-/* Job-first header: company, role and fit lead; the conversation's own name follows below. */
-.clay-job-title {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-  gap: 10px;
-}
-.clay-job-title h1 {
-  min-width: 0;
-  font-weight: 500;
-}
-.clay-job-title h1 strong {
-  font-weight: 600;
-}
-.clay-job-title h1 span {
-  color: var(--muted);
-}
-/* Fit and location give way before the company and role do. */
-.clay-job-title-meta {
-  flex: 0 100 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-size: var(--text-detail);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-@variant max-compact {
-  .clay-job-title-meta {
-    display: none;
-  }
-}
-
-/* Answers lead; copying and the incidental timestamp share one quiet footer. */
+/* Answers lead; copying, replying and the incidental timestamp share one quiet footer. */
 .chat-reply-actions {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-left: 30px;
   color: var(--muted);
-  font-size: var(--text-detail);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
+  font-variant-numeric: tabular-nums;
 }
 .chat-copy-reply {
   gap: 6px;
   min-height: 32px;
   padding-inline: 7px;
   color: var(--muted);
-  font-size: var(--text-detail);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
-.chat-copy-reply:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .chat-copy-reply:hover {
+    color: var(--ink);
+  }
 }
 .chat-message-delivery {
   align-self: flex-end;
   color: var(--muted);
-  font-size: var(--text-detail);
+  font-size: var(--chat-meta-size, 0.8125rem);
+  line-height: var(--chat-meta-lh, 1.4);
 }
 @media (hover: hover) and (pointer: fine) {
   .chat-reply-actions {
     /* Keep a metadata line rather than an empty button-height band. The hit area extends
      * into the transcript gap and stays visible when reached with the keyboard. */
-    height: 18px;
+    height: 20px;
     opacity: 0;
+    transition: opacity 140ms ease;
   }
   .chat-copy-reply {
     height: 32px;
@@ -103,6 +77,11 @@
   .chat-message:hover .chat-reply-actions,
   .chat-message:focus-within .chat-reply-actions {
     opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-reply-actions {
+    transition: none;
   }
 }
 @media (max-width: 767px), (pointer: coarse) {

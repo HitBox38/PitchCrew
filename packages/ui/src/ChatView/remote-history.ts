@@ -206,7 +206,7 @@ export const remoteHistoryResult = ({
   const total = saved ? Math.max(saved.total, saved.start + items.length - kept) : 0;
   return {
     page: {
-      ...(saved ?? { start: 0, end: 0, older: null, newer: null }),
+      ...(saved ?? { start: 0, end: 0, older: null, newer: null, roundIds: [] }),
       start,
       items,
       anchor: displayedAnchor,

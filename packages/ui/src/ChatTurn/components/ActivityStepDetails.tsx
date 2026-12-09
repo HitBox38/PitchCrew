@@ -42,6 +42,5 @@ export const ActivityStepDetails = ({ entry, reason }: { entry: RunActivity; rea
         <Copy size={13} aria-hidden="true" /> Copy reason
       </Button>
     ) : null}
-    {entry.kind === 'reasoning' ? <p>Thinking text is kept private.</p> : null}
   </TraceCollapsibleContent>
 );

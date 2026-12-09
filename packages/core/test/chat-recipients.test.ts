@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mentionedParticipants } from '../src/chat-references.ts';
+import { chatTokens, mentionedParticipants } from '../src/chat-references.ts';
 
 const participants = ['writer', 'reviewer', 'scout'];
 
@@ -30,4 +30,14 @@ it('keeps inline-only routing and unaddressed broadcasts compatible', () => {
     participants,
   );
   expect(mentionedParticipants('@unknown Ask @writer later.', participants)).toEqual([]);
+});
+
+it('ignores @mentions and $skills on quoted lines', () => {
+  expect(mentionedParticipants('> Ask @reviewer\n\nok', participants)).toEqual(participants);
+  expect(mentionedParticipants('@writer\n\n> Ask @reviewer\n\nok', participants)).toEqual([
+    'writer',
+  ]);
+  expect(
+    chatTokens('@writer\n\n> Try $tailor-resume first\n\nhi').map(({ query }) => query),
+  ).toEqual(['writer']);
 });

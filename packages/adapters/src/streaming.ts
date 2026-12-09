@@ -159,6 +159,53 @@ export const chatEventStream = (
         claudeStreamedThinking;
       if (context.role.runtime === 'claude-code' && event.type === 'assistant')
         claudeStreamedThinking = false;
+      const thinkingBlocks = (content: unknown) =>
+        (Array.isArray(content) ? content : [])
+          .filter((block) => asRecord(block)?.type === 'thinking')
+          .map((block) => asString(asRecord(block)?.thinking))
+          .filter((value): value is string => !!value)
+          .join('\n');
+      // Antigravity, Hermes and Demo stay marker-only. Claude never reads redacted_thinking or
+      // the replayed assistant message; Pi reads content only on thinking_start and thinking_delta.
+      const thinkingPayload = (): { text: string; append: boolean } | undefined => {
+        if (context.role.runtime === 'claude-code') {
+          const delta = asRecord(nested?.delta);
+          const text = asString(delta?.thinking);
+          if (delta?.type === 'thinking_delta' && text) return { text, append: true };
+          return;
+        }
+        if (context.role.runtime === 'codex' && item?.type === 'reasoning') {
+          const text = asString(asRecord(event.item)?.text);
+          if (text) return { text, append: false };
+          return;
+        }
+        if (context.role.runtime === 'copilot-cli' && event.type === 'assistant.reasoning_delta') {
+          const text = asString(data?.deltaContent);
+          if (text) return { text, append: true };
+          return;
+        }
+        // Goose and Grok stream text as deltas (see their `append` cases below), so thinking appends too.
+        if (context.role.runtime === 'goose') {
+          const text = thinkingBlocks(message?.content);
+          if (text) return { text, append: true };
+          return;
+        }
+        if (context.role.runtime === 'grok' && event.type === 'thought') {
+          const text = asString(event.data);
+          if (text) return { text, append: true };
+          return;
+        }
+        if (context.role.runtime === 'opencode' && part?.type === 'reasoning') {
+          const text = asString(part.text);
+          if (text) return { text, append: false };
+          return;
+        }
+        if (piRuntime && piThinking) {
+          const text = thinkingBlocks(message?.content);
+          if (text) return { text, append: false };
+        }
+        return;
+      };
       if (
         item?.type === 'reasoning' ||
         claudeStreamThinking ||
@@ -176,7 +223,9 @@ export const chatEventStream = (
             (block) => block?.type === 'thinking' || block?.type === 'redacted_thinking',
           ))
       ) {
-        activity.thinking();
+        const payload = thinkingPayload();
+        if (payload) activity.thinking(payload.text, payload.append);
+        else activity.thinking();
         if (
           (item?.type === 'reasoning' && event.type === 'item.completed') ||
           (antigravityThinking && asString(stepUpdate?.state) === 'DONE')
