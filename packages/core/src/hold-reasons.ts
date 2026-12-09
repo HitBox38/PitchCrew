@@ -10,6 +10,7 @@ export const briefHoldReasons = Object.freeze({
 
 /** Why a packet can't be approved, exported or submitted: its formal review is missing or stale. */
 export const packetReviewHoldReasons = Object.freeze({
+  noPacket: 'There is no packet to review yet. Ask the Writer to draft one first.',
   noFormalReview:
     'This packet needs a fresh review: no formal Reviewer review of it is on record, and a status set to agreed in chat doesn’t count. Start a Reviewer review of the current packet (if the Reviewer’s runtime can’t isolate application work, choose another for it in Crew first), then try again.',
   staleReview:

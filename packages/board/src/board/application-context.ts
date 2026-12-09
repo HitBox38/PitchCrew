@@ -67,9 +67,9 @@ export const assertReviewedContext = (card: Card) => {
     throw new Error(
       'Answer the required personal application questions before this packet can be Ready.',
     );
-  if (card.packet && !card.packetReview) throw new Error(packetReviewHoldReasons.noFormalReview);
+  if (!card.packet) throw new Error(packetReviewHoldReasons.noPacket);
+  if (!card.packetReview) throw new Error(packetReviewHoldReasons.noFormalReview);
   if (
-    !card.packet ||
     card.packetContextRevision !== context.revision ||
     card.packetReview?.contextRevision !== context.revision ||
     card.packetReview.packetDigest !== digestPacket(card.id, card.packet)

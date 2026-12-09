@@ -54,6 +54,8 @@ export const packetNeedsReview = (card: Card) =>
 /**
  * Why an agreed or approved packet can't export yet: no formal review is on record (its status was
  * set by hand, such as agreed in chat) or the review is stale. Null when the review holds.
+ * shortcut: compares brief revisions, not the packet digest the server also checks; every packet
+ * write clears packetReview today, so carry a server-side flag if an edit path ever keeps it.
  */
 export const reviewHold = (card: Card): 'missing' | 'stale' | null =>
   (card.state === 'agreed' || card.state === 'awaiting_approval') && packetNeedsReview(card)

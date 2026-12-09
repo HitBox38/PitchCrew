@@ -87,8 +87,11 @@ it.each(['agreed', 'awaiting_approval'] as const)(
   'refuses %s without a current formal review and says what is missing',
   (state) => {
     const { board, card } = setup();
-    board.updateCard(card.id, { packet }, 'writer', 'Fixture packet');
     confirmFixtureJob(board, card.id);
+    expect(() => changeJobState(board, card.id, state, 'reviewer', 'Looks good')).toThrow(
+      packetReviewHoldReasons.noPacket,
+    );
+    board.updateCard(card.id, { packet }, 'writer', 'Fixture packet');
     changeJobState(board, card.id, 'in_review', 'reviewer', 'Ready for review');
     const before = board.events();
     // Agreed in chat with no formal review on record.
