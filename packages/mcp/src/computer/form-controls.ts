@@ -53,6 +53,16 @@ export const readFormControls = (credentials: string) => {
       .filter(Boolean)
       .join(' ');
   };
+  const shown = (node: Element) =>
+    node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+  // One visible text control can take the entry question. Hidden and split inputs keep their own names.
+  const soleShownNative = (entry: Element, node: Element) => {
+    const natives = Array.from(entry.querySelectorAll('input,textarea,select')).filter(
+      (candidate) =>
+        !(candidate instanceof HTMLInputElement && candidate.type === 'hidden') && shown(candidate),
+    );
+    return natives.length === 1 && natives[0] === node;
+  };
   const ashbyQuestion = (element: Element) => {
     // Ashby labels the field path, which can differ from the option IDs or be absent as an ID.
     const entrySelector = '[data-field-path][data-field-entry-id]';
@@ -133,13 +143,18 @@ export const readFormControls = (credentials: string) => {
     const ancestor = element.parentElement?.closest(
       '[role="combobox"],[data-field-path][data-field-entry-id]',
     );
-    const inheritedLabel =
-      !controlName.trim() && ancestor && ancestor !== element
-        ? (ancestor.getAttribute('role') === 'combobox'
-            ? name(ancestor) || associatedLabel(ancestor)
-            : '') || ashbyQuestion(element)
-        : '';
+    const entry = element.closest('[data-field-path][data-field-entry-id]');
+    const combo = ancestor?.getAttribute('role') === 'combobox' ? ancestor : null;
+    const questionLabel = entry && soleShownNative(entry, element) ? ashbyQuestion(element) : '';
+    const inheritedLabel = !controlName.trim()
+      ? (combo && combo !== element ? name(combo) || associatedLabel(combo) : '') || questionLabel
+      : '';
     const label = question || text(controlName.trim() || inheritedLabel || field.name || '');
+    const choice = type === 'radio' || type === 'checkbox' || type === 'toggle';
+    const nativeRequired =
+      !!field.required ||
+      element.getAttribute('aria-required') === 'true' ||
+      ((role === 'radio' || field.type === 'radio') && group?.required === true);
     const option = question ? text(controlName || '') : '';
     const options = element instanceof HTMLSelectElement ? Array.from(element.options) : undefined;
     return {
@@ -153,14 +168,10 @@ export const readFormControls = (credentials: string) => {
       ...(element.matches('button[aria-pressed]')
         ? { pressed: choiceState(element.getAttribute('aria-pressed')) }
         : {}),
-      required:
-        !!field.required ||
-        element.getAttribute('aria-required') === 'true' ||
-        ((role === 'radio' || field.type === 'radio') && group?.required === true),
-      // The visible marker and the inner input disagree; keep the input's own required flag.
-      ...(!field.required &&
-      element.getAttribute('aria-required') !== 'true' &&
-      !((role === 'radio' || field.type === 'radio') && group?.required === true) &&
+      required: nativeRequired,
+      // Choice labels repeat the question, so a trailing * belongs to the question, not each option.
+      ...(!choice &&
+      !nativeRequired &&
       (ancestor?.getAttribute('aria-required') === 'true' || /\*\s*$/.test(label))
         ? { requiredMarker: true as const }
         : {}),

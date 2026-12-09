@@ -31,7 +31,19 @@ export const formConstraintsHtml = `<!doctype html><title>Fictional constraints<
 <div id="city-widget" role="combobox" aria-required="true"><input></div>
 <div data-field-path="motivation-path" data-field-entry-id="fictional-motivation">
 <label for="motivation-path">Why us <span>*</span></label>
+<input type="hidden" name="motivation-token">
 <input>
+</div>
+<div data-field-path="phone-path" data-field-entry-id="fictional-phone">
+<label for="phone-path">Phone *</label>
+<input type="hidden" name="phone-hidden">
+<select name="phone-country"><option>US</option></select>
+<input name="phone-number">
+</div>
+<div data-field-path="shifts-path" data-field-entry-id="fictional-shifts">
+<label for="shifts-path">Shifts *</label>
+<input type="checkbox" aria-label="Day">
+<input type="checkbox" aria-label="Night">
 </div>
 <input type="password" value="fictional-secret">
 <div role="radiogroup" aria-label="${'p'.repeat(490)}fictional-secret"><button type="button" role="radio" aria-checked="false">Public</button></div>`;
@@ -98,5 +110,12 @@ export const assertFormConstraints = (page: BrowserSnapshot) => {
   assert.equal(field('Home city *').requiredMarker, true);
   assert.equal(field('Why us *').required, false);
   assert.equal(field('Why us *').requiredMarker, true);
+  assert.equal(field('motivation-token').requiredMarker, undefined);
+  assert.ok(!page.controls?.some((control) => control.label === 'Phone *'));
+  assert.equal(field('phone-country').requiredMarker, undefined);
+  assert.equal(field('phone-number').requiredMarker, undefined);
+  assert.equal(field('phone-hidden').label, 'phone-hidden');
+  assert.equal(field('Shifts *', 'Day').requiredMarker, undefined);
+  assert.equal(field('Shifts *', 'Night').requiredMarker, undefined);
   assert.equal(field('Available from').visible, true);
 };
