@@ -638,13 +638,25 @@ describe('live thinking text', () => {
     const { stream, texts } = activityContext([secret]);
     stream.thinking('line one\nfixture-sec', true);
     stream.thinking('ret-value\nline two\u202E', true);
+    stream.endThinking();
     expect(texts().at(-1)?.text).toBe('line one\n[redacted]\nline two');
+    expect(texts().some((entry) => entry.text?.includes('fixture'))).toBe(false);
+  });
+
+  it('never shows the start of a secret that the cap cuts off', () => {
+    const { stream, texts } = activityContext(['fixture-secret-value']);
+    stream.thinking(`${'a'.repeat(activityLimits.text - 5)}fixture-sec`, true);
+    stream.thinking('ret-value', true);
+    stream.endThinking();
+    expect(texts().some((entry) => entry.text?.includes('fixture'))).toBe(false);
+    expect(texts().at(-1)?.text?.endsWith('\u2026')).toBe(true);
   });
 
   it('redacts a secret that straddles the text cap instead of leaving its prefix', () => {
     const secret = 'fixture-secret-value';
     const { stream, texts } = activityContext([secret]);
     stream.thinking(`${'a'.repeat(activityLimits.text - 10)}${secret}`);
+    stream.endThinking();
     const text = texts().at(-1)?.text ?? '';
     expect(text).toContain('[redacted]');
     expect(text).not.toContain(secret.slice(0, 8));

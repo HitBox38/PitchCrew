@@ -29,7 +29,33 @@ export const activityStream = (
   let commentary: RuntimeActivity | undefined;
   let thinking: RuntimeActivity | undefined;
   let thinkingRaw = '';
+  let thinkingCleaned = '';
   let thinkingFrozen = false;
+  /** Length of the buffer's end that is the start of a secret still arriving. */
+  const pendingSecret = (text: string) => {
+    let pending = 0;
+    for (const secret of secrets)
+      for (let at = Math.max(0, text.length - secret.length + 1); at < text.length - pending; at++)
+        if (text.charCodeAt(at) === secret.charCodeAt(0) && secret.startsWith(text.slice(at))) {
+          pending = text.length - at;
+          break;
+        }
+    return pending;
+  };
+  // That start waits for the step to end, so a live frame never shows part of a secret.
+  const shownThinking = (release: boolean) => {
+    const text =
+      release && !thinkingFrozen
+        ? thinkingCleaned
+        : thinkingCleaned
+            .slice(0, thinkingCleaned.length - pendingSecret(thinkingCleaned))
+            .replace(/[\uD800-\uDBFF]$/, '');
+    if (!thinkingFrozen) return text;
+    // A frozen step never releases its held tail: it may be the start of a secret cut off by the cap.
+    return text.length > activityLimits.text
+      ? clipText(text, activityLimits.text)
+      : `${text.trimEnd()}…`;
+  };
   const emit = (entry: RuntimeActivity) => {
     if (context.signal.aborted) return;
     if (showsActivity(context)) context.onActivity?.(entry);
@@ -38,9 +64,11 @@ export const activityStream = (
       context.onToolFailure?.({ ...entry.failure, kind: entry.tool ?? 'other' });
   };
   const endThinking = () => {
-    if (thinking) emit({ ...thinking, status: 'completed' });
+    const text = thinkingCleaned && shownThinking(true);
+    if (thinking) emit({ ...thinking, ...(text ? { text } : {}), status: 'completed' });
     thinking = undefined;
     thinkingRaw = '';
+    thinkingCleaned = '';
     thinkingFrozen = false;
   };
   const endText = () => {
@@ -61,13 +89,13 @@ export const activityStream = (
       endText();
       if (text && !thinkingFrozen) {
         thinkingRaw = append ? thinkingRaw + text : text;
-        const cleaned = redactCredentials(redactValues(thinkingRaw, secrets)).replace(
+        thinkingCleaned = redactCredentials(redactValues(thinkingRaw, secrets)).replace(
           bidiOverrides,
           '',
         );
-        const shown = clipText(cleaned, activityLimits.text);
         // Past the cap the step is frozen so a later chunk cannot grow past the clipped text.
-        if (cleaned.length > activityLimits.text) thinkingFrozen = true;
+        if (thinkingCleaned.length > activityLimits.text) thinkingFrozen = true;
+        const shown = shownThinking(false);
         if (!thinking) {
           thinking = {
             id: `thinking-${++sequence}`,
