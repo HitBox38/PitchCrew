@@ -76,6 +76,15 @@ const surfaces = (data: Snapshot) => {
 };
 
 describe('packet decision guidance', () => {
+  it('never calls an agreed packet without a formal review ready for approval', () => {
+    const line = (card: Card) => cardLine(card, {}, snapshot([], { cards: [card] })).text;
+    expect(line(job({ state: 'agreed' }))).toBe('Ready for your approval');
+    // Agreed in chat: no formal review is on record, so export stays blocked.
+    expect(line(job({ state: 'agreed', packetReview: undefined }))).toBe(
+      'No formal review recorded',
+    );
+  });
+
   it('asks how to apply once the packet is approved but not exported', () => {
     const view = surfaces(
       snapshot([approval({ status: 'approved', decidedAt: '2026-11-02T01:00:00.000Z' })]),

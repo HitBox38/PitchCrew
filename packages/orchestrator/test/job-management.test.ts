@@ -94,6 +94,12 @@ it('lists bounded summaries and changes or deletes explicit jobs from an unattac
       state,
       reason: 'User requested\nboard correction',
     });
+    // Only a formal review marks a packet reviewed; a chat status change is refused with why.
+    if (state === 'agreed' || state === 'awaiting_approval') {
+      expect(moved.response.status).toBe(400);
+      expect(JSON.stringify(moved.result)).toContain('application brief first');
+      continue;
+    }
     expect(moved.response.status).toBe(200);
     expect(moved.result).toMatchObject({ card: { id: card.id, state } });
     if (state !== 'lead')

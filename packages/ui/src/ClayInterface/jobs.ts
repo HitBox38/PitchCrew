@@ -4,7 +4,13 @@ import { stateLabels } from '../lib/labels.ts';
 import { roleName } from '../lib/run-labels.ts';
 import { runActivityLabel } from '../lib/work-queue.ts';
 import { workflowSeat } from '@pitchcrew/core/states';
-import { jobStep, snapshotStepFacts, type JobStep } from '../lib/job-step.ts';
+import {
+  jobStep,
+  reviewHold,
+  reviewHoldLabels,
+  snapshotStepFacts,
+  type JobStep,
+} from '../lib/job-step.ts';
 import { jobBeadTone, trackIndex } from './helpers.ts';
 import { cardPacketStage, packetTitle } from './packet-guidance.ts';
 import { jobSignals, signalAsks, type Decision, type JobSignal } from './signals.ts';
@@ -131,6 +137,8 @@ export const cardLine = (card: Card, signal: JobSignal, data: Snapshot): CardLin
   const index = trackIndex(card.state);
   if (index === null || index === 5) return { text: stateLabels[card.state] };
   if (index < 2) return { text: card.location || '' };
+  const hold = reviewHold(card);
+  if (hold) return { text: reviewHoldLabels[hold] };
   const writer = seatName(data, 'writer', 'Writer');
   const wait: Partial<Record<Card['state'], string>> = {
     drafting: `Ready for ${writer}`,

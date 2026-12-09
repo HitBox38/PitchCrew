@@ -5,7 +5,7 @@ import {
   applicationFormIsCurrent,
   inspectedApplicationForm,
 } from '../../../../core/src/application-form.ts';
-import { jobStep, snapshotStepFacts, type JobStepFacts } from '../job-step.ts';
+import { jobStep, reviewHold, snapshotStepFacts, type JobStepFacts } from '../job-step.ts';
 
 const ready: JobStepFacts = {
   hasBrief: true,
@@ -67,6 +67,26 @@ describe('job step', () => {
     expect(jobStep(awaiting, { ...ready, exported: true })).toBe('apply');
     for (const state of ['submitted', 'interviewing', 'offer', 'rejected'] as const)
       expect(jobStep(card({ state }), ready)).toBe('outcome');
+  });
+
+  it('tells a packet agreed without a formal review apart from a stale review', () => {
+    const packet = {} as Card['packet'];
+    const applicationContext = context();
+    // Agreed in chat: the status moved but no formal review was ever recorded.
+    expect(reviewHold(card({ state: 'agreed', packet, applicationContext }))).toBe('missing');
+    expect(
+      reviewHold(
+        card({
+          state: 'awaiting_approval',
+          packet,
+          applicationContext,
+          packetReview: { contextRevision: 'old' } as Card['packetReview'],
+        }),
+      ),
+    ).toBe('stale');
+    const reviewed = { packet, applicationContext, packetReview: { contextRevision: 'r1' } };
+    expect(reviewHold(card({ state: 'agreed', ...reviewed } as Partial<Card>))).toBeNull();
+    expect(reviewHold(card({ state: 'in_review', packet, applicationContext }))).toBeNull();
   });
 
   it('derives snapshot facts from the confirmed revision, form choice and answers', () => {
