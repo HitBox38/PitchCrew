@@ -748,6 +748,12 @@ it('reads frozen export files with digests and exact bytes over read-only stdio 
   expect(notFrozen.isError).toBe(true);
   expect(JSON.stringify(notFrozen.content)).toContain('has no frozen files');
   expect(state()).toEqual(before);
+
+  board.decideApproval(frozen.id, false);
+  expect((await read(frozen.id)).structuredContent).toMatchObject({
+    approval: { status: 'rejected', current: false },
+    files: [{ digest: digestBytes(pdf) }],
+  });
 }, 30000);
 
 it('fetches external job links before supplied text and preserves provenance without adding duplicates', async () => {
