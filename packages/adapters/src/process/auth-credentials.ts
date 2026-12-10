@@ -207,7 +207,7 @@ export const workspaceGrokCredentialState = async (): Promise<
 > => {
   try {
     const base = await privateBase(false);
-    return base && (await readCredentials(base)) ? 'present' : 'missing';
+    return base && (await readSettledCredentials(base)) ? 'present' : 'missing';
   } catch {
     return 'invalid';
   }
@@ -323,7 +323,7 @@ export const withWorkspaceGrokCredentials = async <T>(
       } catch (error) {
         let current: CredentialFile | undefined;
         try {
-          current = await readCredentials(base);
+          current = await readSettledCredentials(base);
         } catch {
           /* A failed file read is reported below; credential data never enters diagnostics. */
         }
