@@ -198,6 +198,10 @@ const readCredentials = async (base: string): Promise<CredentialFile | undefined
   }
 };
 
+// A running Grok may atomically replace auth.json between the identity checks; one re-read rides it out.
+const readSettledCredentials = (base: string) =>
+  readCredentials(base).catch(() => readCredentials(base));
+
 export const workspaceGrokCredentialState = async (): Promise<
   'missing' | 'present' | 'invalid'
 > => {
@@ -301,13 +305,13 @@ export const withWorkspaceGrokCredentials = async <T>(
   const configured = runtimeConnectionDirectory();
   if (!configured) return fallbackHome ? action(fallbackHome) : isolatedModelRead(action);
   const base = await privateBase(!fallbackHome);
-  const candidate = base ? await readCredentials(base) : undefined;
+  const candidate = base ? await readSettledCredentials(base) : undefined;
   if (!candidate && fallbackHome) return action(fallbackHome);
   if (!base) return action(fallbackHome);
   const execute = async (): Promise<T> => {
     signal?.throwIfAborted();
     if ((await privateBase(false)) !== base) throw failure();
-    const original = candidate ? await readCredentials(base) : undefined;
+    const original = candidate ? await readSettledCredentials(base) : undefined;
     if (!original && fallbackHome) return await action(fallbackHome);
     const home = await mkdtemp(join(base, '.run-'));
     let result: T | undefined, actionFailure: Error | undefined;
