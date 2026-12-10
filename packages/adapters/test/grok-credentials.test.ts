@@ -15,14 +15,17 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { withRuntimeConnection } from '../src/process/runtime-connection.ts';
 import {
-  withNativeCredentialLease,
+  GrokSignInInUseError,
+  holdGrokCredentialWrite,
   withWorkspaceGrokCredentials,
   workspaceGrokCredentialState,
 } from '../src/process/auth-credentials.ts';
+import { startNativeRuntimeSignIn, startNativeRuntimeSignOut } from '../src/runtime-auth/index.ts';
 import { checkRuntimeAuthentication } from '../src/maintenance/authentication.ts';
 import { grok } from '../src/grok/index.ts';
 import { runCliText } from '../src/process.ts';
 import { contextFor, cleanup } from './helpers/runtime.ts';
+import { runtimeTimeLimit } from '@pitchcrew/core/run-limits';
 
 const roots: string[] = [];
 const credentials = (key: string) =>
@@ -60,27 +63,24 @@ afterEach(async () => {
   }
 });
 
-test('binds only workspace auth.json outside job run folders and saves native token rotation before cleanup', async () => {
+test('runs OAuth operations in a private home beside the workspace sign-in without copying it', async () => {
   const { base, fallback, scoped } = await fixture();
   await writeFile(join(base, 'config.toml'), 'foreign-config = true');
   await mkdir(join(base, 'plugins'));
   await writeFile(join(base, 'plugins', 'foreign-plugin.js'), 'foreign');
   let operationHome = '';
   const result = await scoped(() =>
-    withWorkspaceGrokCredentials(fallback, undefined, async (home) => {
+    withWorkspaceGrokCredentials(fallback, undefined, async (home, authPath) => {
       operationHome = home!;
       expect(dirname(home!)).toBe(await realpath(base));
       expect(home).not.toContain(join('runs', 'fixture-job'));
-      expect(await readdir(home!)).toEqual(['auth.json']);
-      expect(await readFile(join(home!, 'auth.json'), 'utf8')).toBe(
-        credentials('fictional-original-token'),
-      );
+      expect(await readdir(home!)).toEqual([]);
+      expect(authPath).toBe(join(await realpath(base), 'auth.json'));
       await writeFile(join(home!, 'config.toml'), 'generated-scoped-config = true', {
         mode: 0o600,
       });
-      await writeFile(join(home!, 'auth.json'), credentials('fictional-rotated-token'), {
-        mode: 0o600,
-      });
+      // Grok rotates the token in place through GROK_AUTH_PATH; Pitchcrew writes nothing back.
+      await writeFile(authPath!, credentials('fictional-rotated-token'), { mode: 0o600 });
       return 'fictional completed run';
     }),
   );
@@ -91,56 +91,100 @@ test('binds only workspace auth.json outside job run folders and saves native to
   expect(await readFile(join(base, 'config.toml'), 'utf8')).toBe('foreign-config = true');
   await expect(stat(operationHome)).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(stat(fallback)).rejects.toMatchObject({ code: 'ENOENT' });
-  if (process.platform !== 'win32')
-    expect((await stat(join(base, 'auth.json'))).mode & 0o777).toBe(0o600);
 });
 
-test.each(['replace', 'remove'] as const)(
-  'does not overwrite an intervening external %s of the persistent sign-in',
-  async (change) => {
-    const { base, fallback, scoped } = await fixture();
-    await scoped(() =>
+test('runs OAuth operations in parallel instead of taking turns on the sign-in', async () => {
+  const { fallback, scoped } = await fixture();
+  const enteredA = deferred(),
+    enteredB = deferred(),
+    release = deferred();
+  const operation = (entered: ReturnType<typeof deferred>) =>
+    scoped(() =>
       withWorkspaceGrokCredentials(fallback, undefined, async (home) => {
-        await writeFile(join(home!, 'auth.json'), credentials('fictional-old-run-refresh'));
-        if (change === 'replace')
-          await writeFile(join(base, 'auth.json'), credentials('fictional-new-login'));
-        else await rm(join(base, 'auth.json'));
+        entered.resolve();
+        await release.promise;
+        return home;
       }),
     );
-    if (change === 'replace')
-      expect(await readFile(join(base, 'auth.json'), 'utf8')).toBe(
-        credentials('fictional-new-login'),
-      );
-    else await expect(stat(join(base, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
-    expect((await readdir(base)).filter((name) => name.startsWith('.run-'))).toEqual([]);
-  },
-);
+  const first = operation(enteredA),
+    second = operation(enteredB);
+  await Promise.all([enteredA.promise, enteredB.promise]);
+  release.resolve();
+  const [homeA, homeB] = await Promise.all([first, second]);
+  expect(homeA).not.toBe(homeB);
+});
 
-test('serializes native refresh-token operations and cancels queued admission without starting it', async () => {
-  const firstEntered = deferred(),
-    releaseFirst = deferred();
-  const order: string[] = [];
-  const first = withNativeCredentialLease('fictional-lease', undefined, async () => {
-    order.push('first');
-    firstEntered.resolve();
-    await releaseFirst.promise;
-    order.push('first finished');
+test('refuses sign-in and sign-out while runs use the sign-in and names how many', async () => {
+  const { base, fallback, scoped } = await fixture();
+  const entered = [deferred(), deferred()],
+    release = deferred();
+  const runs = entered.map((started) =>
+    scoped(() =>
+      withWorkspaceGrokCredentials(fallback, undefined, async () => {
+        started.resolve();
+        await release.promise;
+      }),
+    ),
+  );
+  await Promise.all(entered.map((started) => started.promise));
+  const options = {
+    command: process.execPath,
+    signal: new AbortController().signal,
+    onAction: () => {},
+  };
+  await scoped(async () => {
+    expect(() => startNativeRuntimeSignOut('grok', options)).toThrow(
+      '2 Grok runs are using this sign-in. Wait for them to finish or stop them, then try again.',
+    );
+    expect(() => startNativeRuntimeSignIn('grok', options)).toThrow(GrokSignInInUseError);
+    expect(() =>
+      startNativeRuntimeSignIn('grok', { ...options, methodId: 'acp:grok.com' }),
+    ).toThrow(GrokSignInInUseError);
   });
-  await firstEntered.promise;
+  expect(await readFile(join(base, 'auth.json'), 'utf8')).toBe(
+    credentials('fictional-original-token'),
+  );
+  release.resolve();
+  await Promise.all(runs);
+  holdGrokCredentialWrite(base)();
+});
+
+test('a run waits with a reported phase while a sign-in change is open and can be cancelled', async () => {
+  const { base, fallback, scoped } = await fixture();
+  const releaseSignIn = holdGrokCredentialWrite(base);
+  const action = vi.fn(async () => 'started');
+  const onWait = vi.fn();
   const controller = new AbortController();
-  const waiting = withNativeCredentialLease('fictional-lease', controller.signal, async () => {
-    order.push('cancelled waiter');
-  });
-  const rejected = expect(waiting).rejects.toThrow('Run cancelled');
-  const next = withNativeCredentialLease('fictional-lease', undefined, async () => {
-    order.push('next');
-  });
+  const cancelled = scoped(() =>
+    withWorkspaceGrokCredentials(fallback, controller.signal, action, onWait),
+  );
+  const waiting = scoped(() => withWorkspaceGrokCredentials(fallback, undefined, action, onWait));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(onWait).toHaveBeenCalledTimes(2);
+  expect(action).not.toHaveBeenCalled();
   controller.abort();
-  await rejected;
-  expect(order).toEqual(['first']);
-  releaseFirst.resolve();
-  await Promise.all([first, next]);
-  expect(order).toEqual(['first', 'first finished', 'next']);
+  await expect(cancelled).rejects.toThrow('Run cancelled');
+  releaseSignIn();
+  expect(await waiting).toBe('started');
+  expect(action).toHaveBeenCalledTimes(1);
+});
+
+test('refuses a sign-in change during a model read without counting it as a run', async () => {
+  const { base, scoped } = await fixture();
+  const entered = deferred(),
+    release = deferred();
+  const read = scoped(() =>
+    withWorkspaceGrokCredentials(undefined, undefined, async (home, authPath) => {
+      expect(await readdir(home!)).toEqual([]);
+      expect(authPath).toBe(join(await realpath(base), 'auth.json'));
+      entered.resolve();
+      await release.promise;
+    }),
+  );
+  await entered.promise;
+  expect(() => holdGrokCredentialWrite(base)).toThrow('reading its model list');
+  release.resolve();
+  await read;
 });
 
 test('keeps API-key-only runs parallel and does not create credential copies', async () => {
@@ -164,33 +208,28 @@ test('keeps API-key-only runs parallel and does not create credential copies', a
   await Promise.all([first, second]);
 });
 
-test('persists a refresh and removes the operation home when an owned process is cancelled', async () => {
-  const { base, fallback, scoped } = await fixture();
+test('removes the operation home when an owned process is cancelled', async () => {
+  const { fallback, scoped } = await fixture();
   let operationHome = '';
   await expect(
     scoped(() =>
       withWorkspaceGrokCredentials(fallback, undefined, async (home) => {
         operationHome = home!;
-        await writeFile(join(home!, 'auth.json'), credentials('fictional-cancelled-refresh'));
         throw new Error('Run cancelled.');
       }),
     ),
   ).rejects.toThrow('Run cancelled');
-  expect(await readFile(join(base, 'auth.json'), 'utf8')).toBe(
-    credentials('fictional-cancelled-refresh'),
-  );
   await expect(stat(operationHome)).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(
     scoped(() => withWorkspaceGrokCredentials(fallback, undefined, async () => 'next')),
   ).resolves.toBe('next');
 });
 
-test('preserves the primary run failure when refresh persistence also fails and redacts native credentials', async () => {
+test('preserves the primary run failure when the sign-in becomes unreadable and redacts native credentials', async () => {
   const { base, fallback, scoped } = await fixture();
   await expect(
     scoped(() =>
-      withWorkspaceGrokCredentials(fallback, undefined, async (home) => {
-        await writeFile(join(home!, 'auth.json'), credentials('fictional-refresh'));
+      withWorkspaceGrokCredentials(fallback, undefined, async () => {
         await writeFile(join(base, 'auth.json'), 'fictional malformed storage');
         throw Object.assign(new Error('Run failed using fictional-original-token'), {
           code: 'FIXTURE_RUN_FAILURE',
@@ -205,8 +244,8 @@ test('redacts tokens rotated by the native process before reporting a failed run
   const { base, fallback, scoped } = await fixture();
   await expect(
     scoped(() =>
-      withWorkspaceGrokCredentials(fallback, undefined, async (home) => {
-        await writeFile(join(home!, 'auth.json'), credentials('fictional-new-token'));
+      withWorkspaceGrokCredentials(fallback, undefined, async (_home, authPath) => {
+        await writeFile(authPath!, credentials('fictional-new-token'));
         throw new Error('Native error fictional-new-token with old fictional-original-token');
       }),
     ),
@@ -285,13 +324,13 @@ test('keeps the Grok tool and configuration boundary while using a private OAuth
       expect(args[args.indexOf('--allow') + 1]).toBe('MCPTool(pitchcrew__*)');
       expect(args[args.indexOf('--deny') + 1]).toBe('Read(**)');
       expect(environment!.GROK_AUTH).toBeUndefined();
+      expect(environment!.GROK_AUTH_PATH).toBe(join(await realpath(base), 'auth.json'));
+      expect(args).toContain('--verbatim');
+      expect(await readdir(operationHome)).not.toContain('auth.json');
       const config = await readFile(join(operationHome, 'config.toml'), 'utf8');
       expect(config).toContain('imported = true');
       expect(config).toContain('load_envrc = false');
       expect(config).toContain('[mcp_servers.pitchcrew]');
-      expect(await readFile(join(operationHome, 'auth.json'), 'utf8')).toBe(
-        credentials('fictional-original-token'),
-      );
       return JSON.stringify({ role: 'scout', fit: 87, reasons: ['Fixture result'] });
     },
   );
@@ -300,13 +339,102 @@ test('keeps the Grok tool and configuration boundary while using a private OAuth
   expect(await readdir(context.directory)).not.toContain('auth.json');
 });
 
-test('keeps shared execution deadlines while waiting for native credentials and starts no expired run', async () => {
+test('an expired caller deadline starts no run', async () => {
   const { scoped } = await fixture();
   const context = await contextFor('grok');
   context.deadline = { expiresAt: Date.now() - 1 };
   vi.mocked(runCliText).mockClear();
   await expect(scoped(() => grok.run(context))).rejects.toMatchObject({ code: 'ETIMEDOUT' });
   expect(runCliText).not.toHaveBeenCalled();
+});
+
+const fitResult = JSON.stringify({ role: 'scout', fit: 87, reasons: ['Fixture result'] });
+
+test('keeps API-key runs on their run home with --verbatim and ignores an ambient auth path', async () => {
+  const { scoped } = await fixture(false);
+  vi.stubEnv('GROK_AUTH_PATH', join(tmpdir(), 'fictional-ambient-auth.json'));
+  const context = await contextFor('grok');
+  vi.mocked(runCliText).mockImplementationOnce(async (_command, args, _context, _p, _e, env) => {
+    expect(env!.GROK_HOME).toBe(join(context.directory, 'grok-home'));
+    expect(env).toHaveProperty('GROK_AUTH_PATH', undefined);
+    expect(args).toContain('--verbatim');
+    return fitResult;
+  });
+  expect(await scoped(() => grok.run(context))).toMatchObject({ fit: 87 });
+});
+
+test('starts two OAuth runs at the same time', async () => {
+  const { scoped } = await fixture();
+  const started = [deferred(), deferred()],
+    finish = deferred();
+  let calls = 0;
+  vi.mocked(runCliText).mockImplementation(async () => {
+    started[calls++]!.resolve();
+    await finish.promise;
+    return fitResult;
+  });
+  const runs = [await contextFor('grok'), await contextFor('grok')].map((context) =>
+    scoped(() => grok.run(context)),
+  );
+  await Promise.all(started.map((entry) => entry.promise));
+  finish.resolve();
+  await Promise.all(runs);
+  vi.mocked(runCliText).mockReset();
+});
+
+test('starts the ordinary limit with the prompt and keeps it for the retry', async () => {
+  const { scoped } = await fixture();
+  const context = await contextFor('grok');
+  expect(context.deadline).toBeUndefined();
+  const deadlines: unknown[] = [];
+  const before = Date.now();
+  vi.mocked(runCliText)
+    .mockImplementationOnce(async (_command, _args, actual) => {
+      deadlines.push(actual.deadline);
+      return 'not JSON';
+    })
+    .mockImplementationOnce(async (_command, _args, actual) => {
+      deadlines.push(actual.deadline);
+      return fitResult;
+    });
+  expect(await scoped(() => grok.run(context))).toMatchObject({ fit: 87 });
+  expect(deadlines).toHaveLength(2);
+  expect(deadlines[0]).toBe(context.deadline);
+  expect(deadlines[1]).toBe(context.deadline);
+  expect(context.deadline!.expiresAt).toBeGreaterThanOrEqual(before + runtimeTimeLimit);
+});
+
+test('waits for an open sign-in change with a phase, then starts the limit at the prompt', async () => {
+  const { base, scoped } = await fixture();
+  const context = await contextFor('grok');
+  const phases: string[] = [];
+  context.onPhase = (phase) => phases.push(phase);
+  vi.mocked(runCliText).mockClear();
+  vi.mocked(runCliText).mockImplementationOnce(async () => fitResult);
+  const releaseSignIn = holdGrokCredentialWrite(base);
+  const run = scoped(() => grok.run(context));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(phases).toEqual(['Waiting for the Grok sign-in to finish…']);
+  expect(runCliText).not.toHaveBeenCalled();
+  expect(context.deadline).toBeUndefined();
+  const released = Date.now();
+  releaseSignIn();
+  expect(await run).toMatchObject({ fit: 87 });
+  expect(context.deadline!.expiresAt).toBeGreaterThanOrEqual(released + runtimeTimeLimit);
+});
+
+test('a caller deadline also caps the wait for a sign-in change', async () => {
+  const { base, scoped } = await fixture();
+  const context = await contextFor('grok');
+  context.deadline = { expiresAt: Date.now() + 50 };
+  vi.mocked(runCliText).mockClear();
+  const releaseSignIn = holdGrokCredentialWrite(base);
+  try {
+    await expect(scoped(() => grok.run(context))).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    expect(runCliText).not.toHaveBeenCalled();
+  } finally {
+    releaseSignIn();
+  }
 });
 
 vi.mock('../src/process.ts', async (importOriginal) => {

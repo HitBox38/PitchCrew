@@ -18,6 +18,7 @@ import {
   nativeRuntimeAuthCredentialScope,
   discoverNativeRuntimeAuthMethods,
   startNativeRuntimeSignOut,
+  GrokSignInInUseError,
   type NativeSignInProcess,
 } from '@pitchcrew/adapters';
 import type { CrewContext } from '../crew/types.ts';
@@ -354,9 +355,11 @@ export class RuntimeAuthManager {
       entry.state.stage = entry.controller.signal.aborted ? 'cancelled' : 'failed';
       entry.state.detail = entry.controller.signal.aborted
         ? 'Sign-in cancelled. Recheck to confirm the CLI’s current account.'
-        : entry.operation === 'logout'
-          ? 'Sign-out could not be completed. Recheck the CLI’s current account before continuing.'
-          : runtimeSignInFailure(error);
+        : error instanceof GrokSignInInUseError
+          ? error.message
+          : entry.operation === 'logout'
+            ? 'Sign-out could not be completed. Recheck the CLI’s current account before continuing.'
+            : runtimeSignInFailure(error);
     } finally {
       try {
         // A cancelled OAuth flow can race with a browser callback. Clear cached readiness.

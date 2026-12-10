@@ -14,8 +14,10 @@ import { RuntimeTimeoutError } from '@pitchcrew/core/run-limits';
 import { withWorkspaceGrokCredentials } from '../process/auth-credentials.ts';
 import { watchRuntimeDeadline } from '../process/deadline.ts';
 
-const grokEnvironment = (home?: string): Record<string, string | undefined> => ({
+const grokEnvironment = (home?: string, authPath?: string): Record<string, string | undefined> => ({
   GROK_HOME: home,
+  // Only the validated workspace sign-in; an ambient path must never select another account.
+  GROK_AUTH_PATH: authPath,
   GROK_AUTH: undefined,
   GROK_CONFIG: undefined,
   GROK_CONFIG_PATH: undefined,
@@ -85,14 +87,14 @@ export const grok = withChat({
       ...(signal ? [signal] : []),
       AbortSignal.timeout(modelDiscoveryTimeout),
     ]);
-    return withWorkspaceGrokCredentials(undefined, boundedSignal, async (home) => {
+    return withWorkspaceGrokCredentials(undefined, boundedSignal, async (home, authPath) => {
       if (home) await writeConfiguration(home, home);
       return parseGrokModels(
         await modelListCommand(
           'grok',
           ['--no-auto-update', 'models'],
           boundedSignal,
-          grokEnvironment(home),
+          grokEnvironment(home, authPath),
         ),
       );
     });
@@ -100,21 +102,21 @@ export const grok = withChat({
   launch: async (context, prompt) => {
     if (context.signal.aborted) throw new Error('Run cancelled.');
     const deadlineController = new AbortController();
-    const launchContext = {
-      ...context,
-      deadline: context.deadline ?? { expiresAt: Date.now() + runtimeTimeLimit },
-      signal: AbortSignal.any([context.signal, deadlineController.signal]),
-    };
     let timedOut = false;
-    const stopDeadline = watchRuntimeDeadline(launchContext, () => {
+    const expire = () => {
       timedOut = true;
       deadlineController.abort();
-    });
+    };
+    // A caller's deadline also caps setup and any wait for a sign-in change; otherwise the ordinary
+    // limit starts with the prompt (runCliText watches it) and is written back so the workflow
+    // retry check sees it.
+    const stopDeadline = context.deadline ? watchRuntimeDeadline(context, expire) : () => {};
+    const signal = AbortSignal.any([context.signal, deadlineController.signal]);
     try {
       return await withWorkspaceGrokCredentials(
         join(context.directory, 'grok-home'),
-        launchContext.signal,
-        async (selectedHome) => {
+        signal,
+        async (selectedHome, authPath) => {
           const grokHome = selectedHome!;
           const promptPath = join(context.directory, 'grok-prompt.txt');
           await writeFile(promptPath, prompt, { mode: 0o600 });
@@ -144,10 +146,11 @@ export const grok = withChat({
           if (context.role.reasoning) args.push('--reasoning-effort', context.role.reasoning);
           let assistant = '',
             failed = false;
+          context.deadline ??= { expiresAt: Date.now() + runtimeTimeLimit };
           return runCliText(
             'grok',
             args,
-            launchContext,
+            { ...context, signal },
             '',
             (event) => {
               if (event.type === 'tool_call') assistant = '';
@@ -159,9 +162,10 @@ export const grok = withChat({
                 ? assistant || 'Grok returned no assistant answer.'
                 : null;
             },
-            grokEnvironment(grokHome),
+            grokEnvironment(grokHome, authPath),
           );
         },
+        () => context.onPhase?.('Waiting for the Grok sign-in to finish…'),
       );
     } catch (error) {
       if (timedOut && !context.signal.aborted) throw new RuntimeTimeoutError();

@@ -8,6 +8,7 @@ if (mode === 'logout') {
   if (!process.env.GROK_HOME || args.join(' ') !== '--no-auto-update logout') process.exit(3);
   if (
     process.env.GROK_AUTH ||
+    process.env.GROK_AUTH_PATH ||
     process.env.GROK_CONFIG ||
     process.env.GROK_CONFIG_PATH ||
     process.env.GROK_AGENT
@@ -29,6 +30,7 @@ if (mode === 'logout') {
     mode === 'grok' &&
     (!process.env.GROK_HOME ||
       process.env.GROK_AUTH ||
+      process.env.GROK_AUTH_PATH ||
       process.env.GROK_CONFIG ||
       process.env.GROK_CONFIG_PATH ||
       process.env.GROK_AGENT)

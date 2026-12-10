@@ -5,6 +5,7 @@ import {
   runtimeConnectionEnvironment,
   runtimeConnectionDirectory,
 } from '../process/runtime-connection.ts';
+import { holdGrokCredentialWrite } from '../process/auth-credentials.ts';
 import { signInChild } from './process.ts';
 import type { NativeSignInOptions, NativeSignInProcess } from './types.ts';
 
@@ -38,27 +39,36 @@ export const nativeSignOut = (
       : runtime === 'grok'
         ? ['--no-auto-update', 'logout']
         : ['logout'];
-  const child = signInChild(
-    args,
-    runtime === 'grok'
-      ? {
-          ...options,
-          env: {
-            ...options.env,
-            GROK_HOME: runtimeConnectionDirectory(),
-            GROK_DISABLE_AUTOUPDATER: '1',
-            GROK_AUTH: undefined,
-            GROK_CONFIG: undefined,
-            GROK_CONFIG_PATH: undefined,
-            GROK_AGENT: undefined,
-          },
-        }
-      : options,
-  );
+  const release =
+    runtime === 'grok' ? holdGrokCredentialWrite(runtimeConnectionDirectory()) : () => {};
+  let child: ReturnType<typeof signInChild>;
+  try {
+    child = signInChild(
+      args,
+      runtime === 'grok'
+        ? {
+            ...options,
+            env: {
+              ...options.env,
+              GROK_HOME: runtimeConnectionDirectory(),
+              GROK_DISABLE_AUTOUPDATER: '1',
+              GROK_AUTH_PATH: undefined,
+              GROK_AUTH: undefined,
+              GROK_CONFIG: undefined,
+              GROK_CONFIG_PATH: undefined,
+              GROK_AGENT: undefined,
+            },
+          }
+        : options,
+    );
+  } catch (error) {
+    release();
+    throw error;
+  }
   child.receive(child.stdout, () => {});
   child.receive(child.stderr, () => {});
   return {
-    completion: child.completion,
+    completion: child.completion.finally(release),
     respond: () => {
       throw new Error('Sign-out does not accept input.');
     },
