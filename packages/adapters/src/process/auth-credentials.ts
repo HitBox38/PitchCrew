@@ -1,16 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import {
-  chmod,
-  lstat,
-  mkdir,
-  mkdtemp,
-  open,
-  realpath,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, open, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { runtimeConnectionDirectory } from './runtime-connection.ts';
@@ -20,69 +10,114 @@ interface CredentialFile {
   bytes: Buffer;
   digest: string;
 }
-interface Waiter {
-  signal?: AbortSignal;
-  resolve: (release: () => void) => void;
-  reject: (error: Error) => void;
-  abort: () => void;
+interface CredentialGate {
+  /** Runs and model reads using the workspace sign-in; they never wait for one another. */
+  readers: number;
+  runs: number;
+  /** Sign-in, sign-out and credential replacement. */
+  writers: number;
+  waiting: Set<() => void>;
 }
-interface CredentialLock {
-  active: boolean;
-  waiters: Waiter[];
-}
-const locks = new Map<string, CredentialLock>();
+const gates = new Map<string, CredentialGate>();
 const cancelled = () => new Error('Run cancelled while waiting for native authentication.');
 const failure = () =>
   new Error('The workspace Grok sign-in cannot be read safely. Sign out and sign in again.');
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-
-const enter = (key: string, signal?: AbortSignal): Promise<() => void> => {
-  if (signal?.aborted) return Promise.reject(cancelled());
-  const lock = locks.get(key) ?? { active: false, waiters: [] };
-  locks.set(key, lock);
-  const release = () => {
-    const next = lock.waiters.shift();
-    if (next) {
-      next.signal?.removeEventListener('abort', next.abort);
-      next.resolve(release);
-    } else {
-      lock.active = false;
-      locks.delete(key);
-    }
-  };
-  if (!lock.active) {
-    lock.active = true;
-    return Promise.resolve(release);
-  }
-  return new Promise((resolveWaiter, reject) => {
-    const waiter: Waiter = {
-      signal,
-      resolve: resolveWaiter,
-      reject,
-      abort: () => {
-        const index = lock.waiters.indexOf(waiter);
-        if (index >= 0) lock.waiters.splice(index, 1);
-        reject(cancelled());
-      },
-    };
-    lock.waiters.push(waiter);
-    signal?.addEventListener('abort', waiter.abort, { once: true });
-  });
+const gateKey = (directory: string) => {
+  const key = resolve(directory);
+  return process.platform === 'win32' ? key.toLowerCase() : key;
+};
+const gateFor = (key: string) => {
+  let gate = gates.get(key);
+  if (!gate) gates.set(key, (gate = { readers: 0, runs: 0, writers: 0, waiting: new Set() }));
+  return gate;
+};
+const settle = (key: string, gate: CredentialGate) => {
+  if (!gate.writers) for (const wake of [...gate.waiting]) wake();
+  if (!gate.readers && !gate.writers && !gate.waiting.size) gates.delete(key);
 };
 
-/** Abortable serialization for native refresh tokens; no credentials cross this interface. */
-export const withNativeCredentialLease = async <T>(
+/** Locally authored and safe to show: a sign-in change would race the refresh tokens of active runs. */
+export class GrokSignInInUseError extends Error {
+  constructor(runs: number) {
+    super(
+      runs
+        ? `${runs} Grok ${runs === 1 ? 'run is' : 'runs are'} using this sign-in. Wait for ${runs === 1 ? 'it' : 'them'} to finish or stop ${runs === 1 ? 'it' : 'them'}, then try again.`
+        : 'Grok is reading its model list with this sign-in. Try again in a moment.',
+    );
+    this.name = 'GrokSignInInUseError';
+  }
+}
+
+/**
+ * Shared hold on the workspace sign-in. Holders run in parallel and Grok coordinates its own
+ * refreshes; a holder waits only while a sign-in, sign-out or credential replacement is open.
+ */
+const withCredentialRead = async <T>(
   key: string,
+  run: boolean,
   signal: AbortSignal | undefined,
+  onWait: (() => void) | undefined,
   action: () => Promise<T>,
 ): Promise<T> => {
-  const release = await enter(process.platform === 'win32' ? key.toLowerCase() : key, signal);
+  signal?.throwIfAborted();
+  const gate = gateFor(key);
+  const enter = () => {
+    gate.readers++;
+    if (run) gate.runs++;
+  };
+  if (!gate.writers) enter();
+  else {
+    onWait?.();
+    await new Promise<void>((resolveWait, reject) => {
+      const abort = () => {
+        gate.waiting.delete(wake);
+        settle(key, gate);
+        reject(cancelled());
+      };
+      // Counted synchronously on wake so a new writer cannot start between wake and admission.
+      const wake = () => {
+        if (gate.writers) return;
+        gate.waiting.delete(wake);
+        signal?.removeEventListener('abort', abort);
+        enter();
+        resolveWait();
+      };
+      gate.waiting.add(wake);
+      signal?.addEventListener('abort', abort, { once: true });
+    });
+  }
   try {
     signal?.throwIfAborted();
     return await action();
   } finally {
-    release();
+    gate.readers--;
+    if (run) gate.runs--;
+    settle(key, gate);
   }
+};
+
+/**
+ * Exclusive hold for an operation that writes the workspace sign-in. It never waits: with runs or
+ * model reads using the sign-in it is refused, so a running Grok cannot write an old account back.
+ */
+export const holdGrokCredentialWrite = (directory: string | undefined): (() => void) => {
+  if (!directory) return () => {};
+  const key = gateKey(directory),
+    gate = gateFor(key);
+  if (gate.readers) {
+    const error = new GrokSignInInUseError(gate.runs);
+    settle(key, gate);
+    throw error;
+  }
+  gate.writers++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    gate.writers--;
+    settle(key, gate);
+  };
 };
 
 /** Only the server-owned workspace auth home is eligible; ambient user files are never read. */
@@ -163,12 +198,16 @@ const readCredentials = async (base: string): Promise<CredentialFile | undefined
   }
 };
 
+// A running Grok may atomically replace auth.json between the identity checks; one re-read rides it out.
+const readSettledCredentials = (base: string) =>
+  readCredentials(base).catch(() => readCredentials(base));
+
 export const workspaceGrokCredentialState = async (): Promise<
   'missing' | 'present' | 'invalid'
 > => {
   try {
     const base = await privateBase(false);
-    return base && (await readCredentials(base)) ? 'present' : 'missing';
+    return base && (await readSettledCredentials(base)) ? 'present' : 'missing';
   } catch {
     return 'invalid';
   }
@@ -193,25 +232,6 @@ const assertOwnedHome = async (base: string, home: string) => {
 const cleanOwnedHome = async (base: string, home: string) => {
   const current = await assertOwnedHome(base, home);
   await rm(current, { recursive: true, force: true });
-};
-
-const persistRefresh = async (base: string, home: string, original: CredentialFile) => {
-  if ((await privateBase(false)) !== base) throw failure();
-  await assertOwnedHome(base, home);
-  const refreshed = await readCredentials(home);
-  if (!refreshed || refreshed.digest === original.digest) return;
-  const current = await readCredentials(base);
-  if (current?.digest !== original.digest) return;
-  const temporary = join(base, `.auth-${randomUUID()}.tmp`);
-  try {
-    await writeFile(temporary, refreshed.bytes, { mode: 0o600, flag: 'wx' });
-    await chmod(temporary, 0o600);
-    // A login/logout outside this owned run must win over its old refreshed copy.
-    if ((await readCredentials(base))?.digest === original.digest)
-      await rename(temporary, join(base, 'auth.json'));
-  } finally {
-    await rm(temporary, { force: true }).catch(() => {});
-  }
 };
 
 const safeActionFailure = (
@@ -269,55 +289,49 @@ const isolatedModelRead = async <T>(action: (home: string) => Promise<T>): Promi
 };
 
 /**
- * Grok refreshes native auth.json. OAuth-backed operations serialize and use a disposable
- * private home containing only that file plus caller-generated scoped config. API-key runs
- * retain their existing independent run homes. Credentials never enter a job run folder.
+ * OAuth-backed operations run in parallel, each in a disposable private home beside the workspace
+ * sign-in with GROK_AUTH_PATH naming its auth.json, so Grok coordinates refreshes across processes
+ * itself and nothing is copied. API-key runs keep their independent run homes. Credentials never
+ * enter a job run folder.
  */
 export const withWorkspaceGrokCredentials = async <T>(
   fallbackHome: string | undefined,
   signal: AbortSignal | undefined,
-  action: (home: string | undefined) => Promise<T>,
+  action: (home: string | undefined, authPath?: string) => Promise<T>,
+  /** Called once if the operation must wait for a sign-in change to finish. */
+  onWait?: () => void,
 ): Promise<T> => {
   signal?.throwIfAborted();
   const configured = runtimeConnectionDirectory();
   if (!configured) return fallbackHome ? action(fallbackHome) : isolatedModelRead(action);
   const base = await privateBase(!fallbackHome);
-  const candidate = base ? await readCredentials(base) : undefined;
+  const candidate = base ? await readSettledCredentials(base) : undefined;
   if (!candidate && fallbackHome) return action(fallbackHome);
   if (!base) return action(fallbackHome);
   const execute = async (): Promise<T> => {
     signal?.throwIfAborted();
     if ((await privateBase(false)) !== base) throw failure();
-    const original = candidate ? await readCredentials(base) : undefined;
+    const original = candidate ? await readSettledCredentials(base) : undefined;
     if (!original && fallbackHome) return await action(fallbackHome);
     const home = await mkdtemp(join(base, '.run-'));
     let result: T | undefined, actionFailure: Error | undefined;
     try {
       await chmod(home, 0o700);
-      if (original)
-        await writeFile(join(home, 'auth.json'), original.bytes, { mode: 0o600, flag: 'wx' });
       signal?.throwIfAborted();
       try {
-        result = await action(home);
+        result = await action(home, original ? join(base, 'auth.json') : undefined);
       } catch (error) {
-        let refreshed: CredentialFile | undefined;
+        let current: CredentialFile | undefined;
         try {
-          await assertOwnedHome(base, home);
-          refreshed = await readCredentials(home);
+          current = await readSettledCredentials(base);
         } catch {
           /* A failed file read is reported below; credential data never enters diagnostics. */
         }
-        actionFailure = safeActionFailure(error, original, refreshed);
+        // Grok may have rotated the token during the run; redact the old and the current values.
+        actionFailure = safeActionFailure(error, original, current);
       }
     } catch {
       actionFailure = signal?.aborted ? cancelled() : failure();
-    }
-    try {
-      if (original) await persistRefresh(base, home, original);
-    } catch {
-      actionFailure ??= new Error(
-        'Grok finished, but its refreshed sign-in could not be saved. Sign in again before continuing.',
-      );
     }
     try {
       await cleanOwnedHome(base, resolve(home));
@@ -329,5 +343,7 @@ export const withWorkspaceGrokCredentials = async <T>(
     if (actionFailure) throw actionFailure;
     return result as T;
   };
-  return candidate ? withNativeCredentialLease(base, signal, execute) : execute();
+  return candidate
+    ? withCredentialRead(gateKey(configured), !!fallbackHome, signal, onWait, execute)
+    : execute();
 };

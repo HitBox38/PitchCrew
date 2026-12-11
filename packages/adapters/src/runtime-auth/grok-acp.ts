@@ -3,6 +3,7 @@ import { writeFile, rename, rm } from 'node:fs/promises';
 import { join, parse } from 'node:path';
 import { homedir } from 'node:os';
 import { runtimeConnectionDirectory } from '../process/runtime-connection.ts';
+import { holdGrokCredentialWrite } from '../process/auth-credentials.ts';
 import { acpSignIn, discoverAcpAuthMethods, type AcpAuthOptions } from './acp.ts';
 import { nativeSignInUrl } from './url.ts';
 import type { NativeSignInOptions, NativeSignInProcess } from './types.ts';
@@ -57,6 +58,7 @@ const optionsForGrok = async (options: NativeSignInOptions): Promise<AcpAuthOpti
       NO_OPEN_BROWSER: '1',
       BROWSER: 'none',
       GROK_HOME: directory,
+      GROK_AUTH_PATH: undefined,
       GROK_AUTH: undefined,
       GROK_CONFIG: undefined,
       GROK_CONFIG_PATH: undefined,
@@ -80,11 +82,14 @@ export const discoverGrokAuthMethods = async (options: NativeSignInOptions) =>
 
 export const grokAcpSignIn = (options: NativeSignInOptions): NativeSignInProcess => {
   let active: NativeSignInProcess | undefined;
+  const release = holdGrokCredentialWrite(runtimeConnectionDirectory());
   return {
-    completion: optionsForGrok(options).then((prepared) => {
-      active = acpSignIn(prepared);
-      return active.completion;
-    }),
+    completion: optionsForGrok(options)
+      .then((prepared) => {
+        active = acpSignIn(prepared);
+        return active.completion;
+      })
+      .finally(release),
     respond: () => {
       throw new Error('Use the current ACP authentication interaction.');
     },
