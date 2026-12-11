@@ -60,7 +60,8 @@ const writeConfiguration = async (home: string, directory: string, mcp?: RunCont
             '[mcp_servers.pitchcrew]',
             `command = ${JSON.stringify(mcp.command)}`,
             `args = ${JSON.stringify(mcp.args)}`,
-            ...Object.entries(mcp.env).map(
+            // Grok inherits the workspace sign-in path and passes its environment to stdio servers.
+            ...Object.entries({ ...mcp.env, GROK_AUTH_PATH: '' }).map(
               ([key, value]) => `env.${JSON.stringify(key)} = ${JSON.stringify(value)}`,
             ),
           ]

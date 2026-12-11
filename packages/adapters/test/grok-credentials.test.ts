@@ -330,7 +330,10 @@ test('keeps the Grok tool and configuration boundary while using a private OAuth
       const config = await readFile(join(operationHome, 'config.toml'), 'utf8');
       expect(config).toContain('imported = true');
       expect(config).toContain('load_envrc = false');
-      expect(config).toContain('[mcp_servers.pitchcrew]');
+      const mcp = config.split('[mcp_servers.pitchcrew]')[1];
+      expect(mcp).toContain('env."GROK_AUTH_PATH" = ""');
+      for (const key of ['PITCHCREW_RUN_TOKEN', 'PITCHCREW_DAEMON_URL'])
+        expect(mcp).toContain(`env."${key}" = ${JSON.stringify(context.mcp.env[key])}`);
       return JSON.stringify({ role: 'scout', fit: 87, reasons: ['Fixture result'] });
     },
   );
