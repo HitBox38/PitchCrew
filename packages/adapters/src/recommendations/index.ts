@@ -54,6 +54,13 @@ export const recommendRuntime = (
     ? installed
     : runtimes.filter((runtime) => runtime.id === plan.runtime);
   if (!candidates.length) throw new Error('The recommended runtime is not registered.');
+  // Antigravity has a static catalog only. Allow its first-choice model for Reviewer
+  // without promoting other suggestions over verified alternatives.
+  const preferred = candidates.find((runtime) => runtime.id === plan.runtime);
+  if (preferred?.id === 'antigravity-cli') {
+    const model = selectModel(preferred, plan.models[0], plan.reasoning);
+    if (model) return configuration(preferred, model, plan.reasoning);
+  }
   // Native catalogs win over unverified suggestions, then model fit, then runtime preference.
   for (const source of ['runtime', 'fallback'] as const)
     for (const key of [...plan.models, ...previousModels])
