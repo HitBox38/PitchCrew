@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
+  GrokSignInInUseError,
   withRuntimeConnection,
   type NativeSignInOptions,
   type NativeSignInProcess,
@@ -120,6 +121,17 @@ it('does not retain a submitted one-time code or expose raw failure output', asy
   await expect.poll(() => manager.current('codex').stage).toBe('failed');
   expect(JSON.stringify(manager.current('codex'))).not.toContain('SECRET_RAW_OUTPUT');
   expect(manager.current('codex').url).toBeUndefined();
+});
+
+it('shows how many runs are using the sign-in when a sign-in change is refused', async () => {
+  start.mockImplementation(() => {
+    throw new GrokSignInInUseError(3);
+  });
+  manager.start('codex');
+  await expect.poll(() => manager.current('codex').stage).toBe('failed');
+  expect(manager.current('codex').detail).toBe(
+    '3 Grok runs are using this sign-in. Wait for them to finish or stop them, then try again.',
+  );
 });
 
 it('reports completed but unverified when a native auth command finishes without account proof', async () => {

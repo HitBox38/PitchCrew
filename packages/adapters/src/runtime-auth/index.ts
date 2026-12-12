@@ -14,6 +14,7 @@ import type { NativeSignInOptions, NativeSignInProcess } from './types.ts';
 export type { NativeSignInAction, NativeSignInOptions, NativeSignInProcess } from './types.ts';
 export { nativeRuntimeAuthMethods, nativeRuntimeCanLogout, nativeRuntimeAuthCredentialScope };
 export const startNativeRuntimeSignOut = nativeSignOut;
+export { GrokSignInInUseError } from '../process/auth-credentials.ts';
 export const discoverNativeRuntimeAuthMethods = async (
   runtime: RuntimeId,
   options: NativeSignInOptions,

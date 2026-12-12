@@ -13,6 +13,8 @@ bun run desktop      # Electron desktop app
 bun run check        # lint, format check, typecheck, tests, app & landing builds
 ```
 
+Once the desktop workspace opens, closing its window asks whether to shut down Pitchcrew, keep it running, or cancel. Keeping it running hides the app on macOS and minimizes it on Windows and Linux. You can turn off **Ask before closing Pitchcrew** in **Settings → General**. The startup screen closes without asking.
+
 ## Architecture & privacy
 
 - **Local-first:** Profile notes, exported packets, and the SQLite board live in `~/.pitchcrew` (or `PITCHCREW_HOME`), never in this repository. The daemon listens exclusively on `127.0.0.1`.

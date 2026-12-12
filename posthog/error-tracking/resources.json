@@ -3,8 +3,8 @@
   "projectId": 295060,
   "dashboard": {
     "preferredExistingId": 999694,
-    "name": "Pitchcrew · Diagnostics Coverage",
-    "description": "App renderer error tracking is manually instrumented with sanitized fixed categories; collection begins after shipping. Other diagnostics must be described according to their own instrumentation. Empty charts never imply healthy behavior."
+    "name": "Pitchcrew \u00b7 Diagnostics Coverage",
+    "description": "Compare desktop startup, requests and runs with sample counts. Renderer errors, tool failures and agent reports have different collection rules, and gaps can hide failures."
   },
   "coverageUpdate": {
     "existingInsightId": 6355551,
@@ -16,7 +16,7 @@
   "insights": [
     {
       "key": "sanitized-errors-by-source",
-      "name": "Sanitized error reports by source",
+      "name": "Renderer errors by source",
       "description": "Manually instrumented app renderer errors. Reports are consent-dependent and deduplicated to one category/source/action per minute, capped at 20 per minute. Empty values do not mean zero errors. Messages, stacks, paths, component names and app content are excluded.",
       "preferredExistingInsightId": 6355551,
       "query": {
@@ -44,7 +44,7 @@
           }
         ],
         "dateRange": {
-          "date_from": "-30d"
+          "date_from": "-7d"
         },
         "filterTestAccounts": true,
         "interval": "day",
@@ -60,7 +60,7 @@
     },
     {
       "key": "sanitized-error-report-volume",
-      "name": "Reported exceptions and anonymous devices",
+      "name": "Renderer error reports and anonymous devices",
       "description": "Captured reports and distinct anonymous device IDs per day. Counts are bounded and best effort; device IDs are not verified people or installations. This is report coverage, not an error frequency or crash-free rate.",
       "query": {
         "kind": "TrendsQuery",
@@ -109,7 +109,7 @@
           }
         ],
         "dateRange": {
-          "date_from": "-30d"
+          "date_from": "-7d"
         },
         "filterTestAccounts": true,
         "interval": "day"
@@ -137,7 +137,7 @@
           }
         ],
         "dateRange": {
-          "date_from": "-30d"
+          "date_from": "-7d"
         },
         "filterTestAccounts": true,
         "interval": "day",
@@ -153,7 +153,7 @@
     },
     {
       "key": "sanitized-error-categories",
-      "name": "Sanitized error reports by category",
+      "name": "Renderer errors by category",
       "description": "Fixed native error categories and request failure categories. No actual error names, messages or stacks are collected. Different defects can share a category, and repeated occurrences are deduplicated.",
       "query": {
         "kind": "TrendsQuery",
@@ -180,7 +180,7 @@
           }
         ],
         "dateRange": {
-          "date_from": "-30d"
+          "date_from": "-7d"
         },
         "filterTestAccounts": true,
         "interval": "day",
@@ -196,7 +196,7 @@
     },
     {
       "key": "sanitized-errors-by-version",
-      "name": "Sanitized error reports by shipped version",
+      "name": "Renderer errors by shipped version",
       "description": "Reported renderer errors by root package version. Totals are not normalized for release adoption and cannot establish comparative reliability; opting out and rate limits affect coverage.",
       "query": {
         "kind": "TrendsQuery",
@@ -223,7 +223,7 @@
           }
         ],
         "dateRange": {
-          "date_from": "-30d"
+          "date_from": "-7d"
         },
         "filterTestAccounts": true,
         "interval": "day",
@@ -234,6 +234,68 @@
               "type": "event"
             }
           ]
+        }
+      }
+    },
+    {
+      "key": "tool-and-agent-reports",
+      "id": 8192077,
+      "name": "Tool failures and agent reports by source",
+      "description": "Noncanonical counts of relayed reports. Expected rejections can appear here. Agent reports are unverified and can overlap tool failures.",
+      "query": {
+        "kind": "TrendsQuery",
+        "interval": "day",
+        "dateRange": {
+          "date_from": "-7d"
+        },
+        "filterTestAccounts": true,
+        "series": [
+          {
+            "kind": "EventsNode",
+            "event": "$exception",
+            "custom_name": "Pitchcrew tool failures",
+            "math": "total",
+            "properties": [
+              {
+                "key": "error_source",
+                "type": "event",
+                "operator": "exact",
+                "value": ["tool_call"]
+              }
+            ]
+          },
+          {
+            "kind": "EventsNode",
+            "event": "$exception",
+            "custom_name": "Runtime tool failures",
+            "math": "total",
+            "properties": [
+              {
+                "key": "error_source",
+                "type": "event",
+                "operator": "exact",
+                "value": ["runtime_tool"]
+              }
+            ]
+          },
+          {
+            "kind": "EventsNode",
+            "event": "$exception",
+            "custom_name": "Agent reports",
+            "math": "total",
+            "properties": [
+              {
+                "key": "error_source",
+                "type": "event",
+                "operator": "exact",
+                "value": ["agent_report"]
+              }
+            ]
+          }
+        ],
+        "trendsFilter": {
+          "display": "ActionsLineGraph",
+          "showLegend": true
         }
       }
     }
@@ -290,7 +352,7 @@
     "alerts": [
       {
         "key": "tool-faults-daily",
-        "name": "Pitchcrew · tool faults (daily)",
+        "name": "Pitchcrew \u00b7 tool faults (daily)",
         "description": "Fires when a completed day has any reported tool fault: error_category timeout, unavailable, internal or unclassified (toolFaultReasons). Deliberate refusals, tool errors and the user's own outcomes are excluded. No absence alert: closed apps, opt-out and the report limits create intentional gaps.",
         "query": {
           "kind": "TrendsQuery",
@@ -349,8 +411,8 @@
     ]
   },
   "validation": {
-    "date": "2026-10-12",
-    "method": "Read-only connected docs-search and query-trends; all five queries executed successfully.",
-    "result": "No production exception property taxonomy exists yet. Empty queries are expected until builds ship; no exception events or live resources created."
+    "date": "2026-12-12",
+    "method": "Ran the Diagnostics dashboard and verified the separate tool and agent series.",
+    "result": "Renderer reports and relayed reports use separate source filters. Counts are consent-dependent and can be rate limited."
   }
 }

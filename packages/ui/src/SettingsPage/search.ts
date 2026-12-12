@@ -24,6 +24,16 @@ export const settingEntries: SettingEntry[] = [
     target: 'notification-sounds',
     keywords: ['audio', 'mute', 'alerts'],
   },
+  ...(typeof window !== 'undefined' && window.pitchcrewSetAskOnClose
+    ? [
+        {
+          label: 'Ask before closing Pitchcrew',
+          section: 'general' as const,
+          target: 'ask-on-close',
+          keywords: ['quit', 'close', 'exit', 'shutdown', 'shut down', 'minimize', 'background'],
+        },
+      ]
+    : []),
   {
     label: 'Show introduction',
     section: 'general',

@@ -23,29 +23,51 @@ const sol: RuntimeModel = {
   label: 'Sol',
   reasoning: { levels: ['low', 'medium', 'high'] },
 };
-const astra: RuntimeModel = { ...sol, value: 'gpt-6.2-astra', label: 'Astra' };
+const astra: RuntimeModel = { ...sol, value: 'gpt-6.3-astra', label: 'Astra' };
 const terra: RuntimeModel = { ...sol, value: 'gpt-6.1-terra', label: 'Terra' };
 const luna: RuntimeModel = { ...sol, value: 'gpt-6-luna', label: 'Luna' };
+const opus: RuntimeModel = { ...sol, value: 'opus', label: 'Opus' };
 const sonnet: RuntimeModel = { ...sol, value: 'sonnet', label: 'Sonnet' };
 
 describe('role runtime recommendations', () => {
   it('selects role-specific models and supported reasoning without changing the catalogs', () => {
     const runtimes = [
-      runtime('codex', [sol, astra, terra, luna]),
-      runtime('claude-code', [sonnet]),
+      runtime('codex', [sol, { ...astra, value: 'gpt-6.2-astra' }, astra, terra, luna]),
+      runtime('claude-code', [sonnet, opus]),
     ];
     const before = structuredClone(runtimes);
     expect(defaultRoleIds.map((id) => recommendRuntime(id, runtimes))).toMatchObject([
       { runtime: 'codex', model: sol.value, reasoning: 'medium' },
-      { runtime: 'claude-code', model: 'sonnet', reasoning: 'high' },
+      { runtime: 'claude-code', model: 'opus', reasoning: 'high' },
       { runtime: 'codex', model: astra.value, reasoning: 'high' },
       { runtime: 'codex', model: terra.value, reasoning: 'medium' },
-      { runtime: 'codex', model: luna.value, reasoning: 'high' },
-      { runtime: 'codex', model: sol.value, reasoning: 'medium' },
+      { runtime: 'codex', model: luna.value, reasoning: 'medium' },
+      { runtime: 'claude-code', model: 'sonnet', reasoning: 'medium' },
       { runtime: 'codex', model: astra.value, reasoning: 'high' },
-      { runtime: 'codex', model: sol.value, reasoning: 'high' },
+      { runtime: 'claude-code', model: 'sonnet', reasoning: 'high' },
     ]);
     expect(runtimes).toEqual(before);
+  });
+
+  it('prefers Neon specifically for review even when Carbon is listed first', () => {
+    const catalog = suggestedModels(adapters['antigravity-cli']);
+    const agy = {
+      ...runtime('antigravity-cli'),
+      ...catalog,
+      models: [...catalog.models].reverse(),
+    };
+    const codex = runtime('codex', [astra]);
+    expect(recommendRuntime('reviewer', [codex, agy])).toMatchObject({
+      runtime: 'antigravity-cli',
+      model: 'gemini-4-neon',
+      reasoning: 'high',
+      modelSource: 'fallback',
+    });
+    expect(recommendRuntime('pipeline-coach', [codex, agy]).model).toBe(astra.value);
+    const models = agy.models.filter((model) => model.value === 'gemini-4-carbon');
+    expect(recommendRuntime('reviewer', [codex, runtime('antigravity-cli', models)]).model).toBe(
+      astra.value,
+    );
   });
 
   it('uses the preferred model through another installed runtime before a weaker model', () => {
@@ -94,13 +116,13 @@ describe('role runtime recommendations', () => {
     }));
     expect(recommendRuntime('writer', runtimes)).toMatchObject({
       runtime: 'claude-code',
-      model: 'sonnet',
+      model: 'opus',
       reasoning: 'high',
       available: false,
     });
     expect(recommendRuntime('reviewer', runtimes)).toMatchObject({
-      runtime: 'codex',
-      model: astra.value,
+      runtime: 'antigravity-cli',
+      model: 'gemini-4-neon',
       available: false,
     });
   });

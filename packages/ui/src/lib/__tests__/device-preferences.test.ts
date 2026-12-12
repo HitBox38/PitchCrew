@@ -16,6 +16,16 @@ afterEach(() => {
 });
 
 describe('shared device preferences', () => {
+  it('asks on close by default and remembers an explicit opt-out', async () => {
+    storage();
+    const { useDevicePreferences } = await import('../device-preferences.ts');
+    expect(useDevicePreferences.getState().askOnClose).toBe(true);
+    useDevicePreferences.getState().setAskOnClose(false);
+    vi.resetModules();
+    const reloaded = await import('../device-preferences.ts');
+    expect(reloaded.useDevicePreferences.getState().askOnClose).toBe(false);
+  });
+
   it('defaults analytics on and preserves an explicit opt-out across reloads', async () => {
     const entries = storage();
     const first = await import('../device-preferences.ts');

@@ -33,6 +33,9 @@ const exposeBootBridge = () => {
 };
 
 const exposeAppBridges = () => {
+  contextBridge.exposeInMainWorld('pitchcrewSetAskOnClose', (enabled: boolean) =>
+    ipcRenderer.send('pitchcrew:ask-on-close', enabled),
+  );
   const updates: DesktopUpdateBridge = {
     getState: () => ipcRenderer.invoke(updateChannels.state),
     check: () => ipcRenderer.invoke(updateChannels.check),

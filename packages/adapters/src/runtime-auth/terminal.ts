@@ -4,6 +4,7 @@ import type { RuntimeId } from '@pitchcrew/core';
 import { cliEnvironment } from '../process/environment.ts';
 import { runtimeCommand } from '../process/executable.ts';
 import { runtimeConnectionDirectory } from '../process/runtime-connection.ts';
+import { holdGrokCredentialWrite } from '../process/auth-credentials.ts';
 import { startSignInTerminal } from '../process/sign-in-terminal.ts';
 import type { NativeSignInOptions, NativeSignInProcess } from './types.ts';
 
@@ -23,46 +24,55 @@ export const terminalSignIn = (
   let transcript = '',
     total = 0;
   const environment: NodeJS.ProcessEnv = { ...options.env, NO_OPEN_BROWSER: '1', BROWSER: 'none' };
+  let release = () => {};
   if (runtime === 'grok') {
     const directory = runtimeConnectionDirectory();
     if (!directory) throw new Error('The private runtime authentication folder is unavailable.');
+    release = holdGrokCredentialWrite(directory);
     Object.assign(environment, {
       GROK_HOME: directory,
       GROK_DISABLE_AUTOUPDATER: '1',
+      GROK_AUTH_PATH: undefined,
       GROK_AUTH: undefined,
       GROK_CONFIG: undefined,
       GROK_CONFIG_PATH: undefined,
       GROK_AGENT: undefined,
     });
   }
-  const invocation = runtimeCommand(options.command, [
-    ...(options.prefix ?? []),
-    ...nativeArguments(runtime),
-  ]);
-  const child = startSignInTerminal({
-    command: invocation.file,
-    args: invocation.args,
-    cwd: tmpdir(),
-    env: cliEnvironment(environment),
-    signal: options.signal,
-    timeout: options.timeout ?? 5 * 60_000,
-    onOutput: (text) => {
-      total += text.length;
-      // The PTY helper emits an already-redacted stream. Publish its cumulative
-      // end position so resumed terminals append the retained suffix correctly.
-      transcript = (transcript + text).slice(-16_384);
-      options.onAction({
-        interaction: {
-          id,
-          type: 'terminal',
-          output: transcript,
-          outputOffset: total,
-        },
-      });
-    },
-  });
+  let child: ReturnType<typeof startSignInTerminal>;
+  try {
+    const invocation = runtimeCommand(options.command, [
+      ...(options.prefix ?? []),
+      ...nativeArguments(runtime),
+    ]);
+    child = startSignInTerminal({
+      command: invocation.file,
+      args: invocation.args,
+      cwd: tmpdir(),
+      env: cliEnvironment(environment),
+      signal: options.signal,
+      timeout: options.timeout ?? 5 * 60_000,
+      onOutput: (text) => {
+        total += text.length;
+        // The PTY helper emits an already-redacted stream. Publish its cumulative
+        // end position so resumed terminals append the retained suffix correctly.
+        transcript = (transcript + text).slice(-16_384);
+        options.onAction({
+          interaction: {
+            id,
+            type: 'terminal',
+            output: transcript,
+            outputOffset: total,
+          },
+        });
+      },
+    });
+  } catch (error) {
+    release();
+    throw error;
+  }
   return {
-    completion: child.completion,
+    completion: child.completion.finally(release),
     respond: () => {
       throw new Error('Use the native sign-in terminal response.');
     },

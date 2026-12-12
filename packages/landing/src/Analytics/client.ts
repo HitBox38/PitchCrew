@@ -13,11 +13,32 @@ export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) 
   let generation = 0;
   let pageCaptured = false;
   let nativePageCaptured = false;
+  // Only the four allowlisted numeric measurements may arrive during the SDK import.
+  let pendingVitals: Record<string, number> | undefined;
+  const captureWebVital = (metric: { name: string; value: number }) => {
+    if ((!enabled && !pendingVitals) || !allowed()) return;
+    const event = sanitizeEvent({
+      event: '$web_vitals',
+      properties: { [`$web_vitals_${metric.name}_value`]: metric.value },
+    });
+    if (!event) return;
+    if (pendingVitals) {
+      pendingVitals[metric.name] = metric.value;
+      return;
+    }
+    try {
+      sdk?.capture(event.event, event.properties);
+    } catch {
+      /* Performance reporting never affects the page. */
+    }
+  };
   return {
     setEnabled: async (next: boolean) => {
+      if (next && enabled && allowed()) return;
       const current = ++generation;
       enabled = false;
       if (!next || !allowed()) {
+        pendingVitals = undefined;
         nativePageCaptured = false;
         try {
           sdk?.opt_out_capturing();
@@ -29,9 +50,13 @@ export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) 
         return;
       }
       try {
+        pendingVitals ??= {};
         loading ??= load();
         const loaded = await loading;
-        if (current !== generation || !allowed()) return;
+        if (current !== generation) return;
+        const vitals = pendingVitals;
+        pendingVitals = undefined;
+        if (!allowed()) return;
         sdk = loaded;
         if (!initialized) {
           const send = sdk._send_request?.bind(sdk);
@@ -71,7 +96,11 @@ export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) 
           sdk.capture('landing_page_viewed', analyticsContext);
           pageCaptured = true;
         }
+        for (const [name, value] of Object.entries(vitals)) captureWebVital({ name, value });
       } catch {
+        if (current !== generation) return;
+        pendingVitals = undefined;
+        enabled = false;
         loading = undefined;
       }
     },
@@ -83,19 +112,7 @@ export const createAnalytics = (load: () => Promise<Sdk>, allowed = () => true) 
         /* BFCache restoration never depends on analytics. */
       }
     },
-    captureWebVital: (metric: { name: string; value: number }) => {
-      if (!enabled || !sdk || !allowed()) return;
-      const event = sanitizeEvent({
-        event: '$web_vitals',
-        properties: { [`$web_vitals_${metric.name}_value`]: metric.value },
-      });
-      if (!event) return;
-      try {
-        sdk.capture(event.event, event.properties);
-      } catch {
-        /* Performance reporting never affects the page. */
-      }
-    },
+    captureWebVital,
     capture: (installer: Installer) => {
       if (!enabled || !sdk || !allowed()) return;
       try {
@@ -165,8 +182,8 @@ export const analytics = createAnalytics(
   async () => {
     const [{ PostHog }] = await Promise.all([
       import('posthog-js/no-external'),
-      // Locally bundled detector; no recording and no remotely loaded scripts.
-      import('posthog-js/dist/dead-clicks-autocapture'),
+      // A failed optional detector must not disable visits or ordinary heatmaps.
+      import('posthog-js/dist/dead-clicks-autocapture').catch(() => undefined),
     ]);
     return new PostHog();
   },

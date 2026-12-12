@@ -13,7 +13,7 @@ export const recommendationModel = (runtime: RuntimeId, model: RuntimeModel): st
   value = value.replace(/^(claude-(?:sonnet|opus|haiku)-\d+)\.(\d+)/, '$1-$2');
   if (/^claude-haiku-4-5(?:-\d{8})?$/.test(value)) return 'claude-haiku-4-5';
   if (runtime === 'antigravity-cli') {
-    if (value === 'gemini-4-neon' || value === 'gemini-4-carbon') return 'gemini-pro';
+    if (value === 'gemini-4-carbon') return 'gemini-pro';
     if (value === 'gemini-4-hydrogen') return 'gemini-flash';
   }
   if (/^gemini-3(?:\.\d+)?-pro(?:-preview)?$/.test(value)) return 'gemini-pro';

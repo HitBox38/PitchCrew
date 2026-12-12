@@ -1,6 +1,12 @@
 import type { ThemeChoice } from '@/theme.ts';
 import { create } from 'zustand';
 
+declare global {
+  interface Window {
+    pitchcrewSetAskOnClose?: (enabled: boolean) => void;
+  }
+}
+
 const readAutomaticUpdates = (): boolean => {
   try {
     return localStorage.getItem(updatesKey) !== 'false';
@@ -9,7 +15,7 @@ const readAutomaticUpdates = (): boolean => {
   }
 };
 
-const readTelemetryPreference = (key: string, fallback: boolean): boolean => {
+const readBooleanPreference = (key: string, fallback: boolean): boolean => {
   try {
     const value = localStorage.getItem(key);
     return value === null ? fallback : value === 'true';
@@ -49,11 +55,11 @@ const readSound = (): boolean => {
   }
 };
 
-const persistTelemetryPreference = (key: string, value: boolean) => {
+const persistBooleanPreference = (key: string, value: boolean) => {
   try {
     localStorage.setItem(key, String(value));
   } catch {
-    /* Consent still applies for this session when storage is unavailable. */
+    /* The preference still applies for this session when storage is unavailable. */
   }
 };
 
@@ -77,6 +83,7 @@ export const synchronizeTelemetryPreferences = (event: Pick<StorageEvent, 'key' 
 };
 
 const themeKey = 'pitchcrew-theme';
+const askOnCloseKey = 'pitchcrew-ask-on-close-v1';
 const soundKey = 'pitchcrew-notifications-preferences-v1';
 export const analyticsKey = 'pitchcrew-analytics-enabled-v1';
 export const diagnosticsKey = 'pitchcrew-diagnostics-enabled-v1';
@@ -87,6 +94,8 @@ const jsonFormatOnPasteKey = 'pitchcrew-json-format-on-paste-v1';
 const jsonFormatOnTypeKey = 'pitchcrew-json-format-on-type-v1';
 
 interface DevicePreferences {
+  askOnClose: boolean;
+  setAskOnClose: (enabled: boolean) => void;
   jsonFormatOnPaste: boolean;
   setJsonFormatOnPaste: (enabled: boolean) => void;
   jsonFormatOnType: boolean;
@@ -109,33 +118,38 @@ interface DevicePreferences {
 
 // Keep the existing storage keys so upgrading preserves the user's choices.
 export const useDevicePreferences = create<DevicePreferences>((set) => ({
-  jsonFormatOnPaste: readTelemetryPreference(jsonFormatOnPasteKey, false),
+  askOnClose: readBooleanPreference(askOnCloseKey, true),
+  setAskOnClose: (askOnClose) => {
+    set({ askOnClose });
+    persistBooleanPreference(askOnCloseKey, askOnClose);
+  },
+  jsonFormatOnPaste: readBooleanPreference(jsonFormatOnPasteKey, false),
   setJsonFormatOnPaste: (jsonFormatOnPaste) => {
     set({ jsonFormatOnPaste });
-    persistTelemetryPreference(jsonFormatOnPasteKey, jsonFormatOnPaste);
+    persistBooleanPreference(jsonFormatOnPasteKey, jsonFormatOnPaste);
   },
-  jsonFormatOnType: readTelemetryPreference(jsonFormatOnTypeKey, false),
+  jsonFormatOnType: readBooleanPreference(jsonFormatOnTypeKey, false),
   setJsonFormatOnType: (jsonFormatOnType) => {
     set({ jsonFormatOnType });
-    persistTelemetryPreference(jsonFormatOnTypeKey, jsonFormatOnType);
+    persistBooleanPreference(jsonFormatOnTypeKey, jsonFormatOnType);
   },
-  jsonFormatOnSave: readTelemetryPreference(jsonFormatOnSaveKey, false),
+  jsonFormatOnSave: readBooleanPreference(jsonFormatOnSaveKey, false),
   setJsonFormatOnSave: (jsonFormatOnSave) => {
     set({ jsonFormatOnSave });
-    persistTelemetryPreference(jsonFormatOnSaveKey, jsonFormatOnSave);
+    persistBooleanPreference(jsonFormatOnSaveKey, jsonFormatOnSave);
   },
   theme: readTheme(),
   sound: readSound(),
   analytics: readAnalytics(),
-  diagnostics: readTelemetryPreference(diagnosticsKey, true),
-  replay: readTelemetryPreference(replayKey, false),
+  diagnostics: readBooleanPreference(diagnosticsKey, true),
+  replay: readBooleanPreference(replayKey, false),
   setDiagnostics: (diagnostics) => {
     set({ diagnostics });
-    persistTelemetryPreference(diagnosticsKey, diagnostics);
+    persistBooleanPreference(diagnosticsKey, diagnostics);
   },
   setReplay: (replay) => {
     set({ replay });
-    persistTelemetryPreference(replayKey, replay);
+    persistBooleanPreference(replayKey, replay);
   },
   automaticUpdates: readAutomaticUpdates(),
   setAutomaticUpdates: (automaticUpdates) => {
@@ -151,7 +165,7 @@ export const useDevicePreferences = create<DevicePreferences>((set) => ({
     try {
       localStorage.setItem(analyticsKey, String(analytics));
     } catch {
-      /* Consent still applies for this session when storage is unavailable. */
+      /* The preference still applies for this session when storage is unavailable. */
     }
   },
   setTheme: (theme) => {

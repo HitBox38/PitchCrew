@@ -2,7 +2,7 @@ import { mkdtemp, writeFile, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, basename, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import {
   nativeRuntimeAuthMethods,
   nativeRuntimeCanLogout,
@@ -14,6 +14,9 @@ import { nativeSignInUrl } from '../src/runtime-auth/url.ts';
 import { withRuntimeConnection } from '../src/process/runtime-connection.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/runtime-auth-native.mjs', import.meta.url));
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 it('declares native auth-only methods and leaves unsupported login commands external', () => {
   expect(nativeRuntimeAuthMethods('codex')).toMatchObject([{ id: 'chatgpt', kind: 'browser' }]);
   expect(nativeRuntimeAuthMethods('opencode')).toMatchObject([{ id: 'native', kind: 'terminal' }]);
@@ -46,6 +49,8 @@ it.each(['opencode', 'copilot-cli', 'grok'] as const)(
   'runs only %s native login in a real terminal with scoped/redacted output',
   async (runtime) => {
     const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-auth-methods-'));
+    // The fixture exits if an ambient Grok auth path reaches the sign-in.
+    vi.stubEnv('GROK_AUTH_PATH', join(directory, 'ambient-auth.json'));
     try {
       await withRuntimeConnection(
         runtime,
@@ -114,6 +119,7 @@ it.each(['opencode', 'copilot-cli', 'grok'] as const)(
 
 it('signs out only the private Grok account even when an API key is configured', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-auth-methods-'));
+  vi.stubEnv('GROK_AUTH_PATH', join(directory, 'ambient-auth.json'));
   try {
     await writeFile(join(directory, 'auth.json'), '{}');
     await withRuntimeConnection(
