@@ -37,7 +37,7 @@ it('detects all runtimes and seeds paused production roles from native models an
     })),
   ).toEqual([
     { id: 'scout', runtime: 'codex', model: 'gpt-6.2-sol', reasoning: 'medium', enabled: false },
-    { id: 'writer', runtime: 'claude-code', model: 'sonnet', reasoning: 'high', enabled: false },
+    { id: 'writer', runtime: 'claude-code', model: 'opus', reasoning: 'high', enabled: false },
     { id: 'reviewer', runtime: 'codex', model: 'gpt-6.2-astra', reasoning: 'high', enabled: false },
     {
       id: 'submitter',
@@ -46,11 +46,11 @@ it('detects all runtimes and seeds paused production roles from native models an
       reasoning: 'medium',
       enabled: false,
     },
-    { id: 'tracker', runtime: 'codex', model: 'gpt-6-luna', reasoning: 'high', enabled: false },
+    { id: 'tracker', runtime: 'codex', model: 'gpt-6-luna', reasoning: 'medium', enabled: false },
     {
       id: 'documenter',
-      runtime: 'codex',
-      model: 'gpt-6.2-sol',
+      runtime: 'claude-code',
+      model: 'sonnet',
       reasoning: 'medium',
       enabled: false,
     },
@@ -63,8 +63,8 @@ it('detects all runtimes and seeds paused production roles from native models an
     },
     {
       id: 'career-coach',
-      runtime: 'codex',
-      model: 'gpt-6.2-sol',
+      runtime: 'claude-code',
+      model: 'sonnet',
       reasoning: 'high',
       enabled: false,
     },
