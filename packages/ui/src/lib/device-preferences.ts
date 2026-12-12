@@ -118,7 +118,7 @@ interface DevicePreferences {
 
 // Keep the existing storage keys so upgrading preserves the user's choices.
 export const useDevicePreferences = create<DevicePreferences>((set) => ({
-  askOnClose: readTelemetryPreference(askOnCloseKey, false),
+  askOnClose: readTelemetryPreference(askOnCloseKey, true),
   setAskOnClose: (askOnClose) => {
     set({ askOnClose });
     persistTelemetryPreference(askOnCloseKey, askOnClose);
