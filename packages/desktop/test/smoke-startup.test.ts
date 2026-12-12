@@ -27,6 +27,7 @@ const electron = vi.hoisted(() => ({
       show: ReturnType<typeof vi.fn>;
       focus: ReturnType<typeof vi.fn>;
       restore: ReturnType<typeof vi.fn>;
+      minimize: Mock;
       close: ReturnType<typeof vi.fn>;
       isDestroyed: ReturnType<typeof vi.fn>;
     }
@@ -48,6 +49,7 @@ vi.mock('electron', () => ({
     show = vi.fn();
     focus = vi.fn();
     restore = vi.fn();
+    minimize = vi.fn();
     close = vi.fn();
     isDestroyed = vi.fn(() => false);
     webContents = Object.assign(new EventEmitter(), {
@@ -63,7 +65,7 @@ vi.mock('electron', () => ({
       electron.windows.push(this);
     }
   },
-  dialog: { showErrorBox: vi.fn() },
+  dialog: { showErrorBox: vi.fn(), showMessageBox: vi.fn() },
   ipcMain: Object.assign(new EventEmitter(), { handle: vi.fn() }),
   nativeImage: { createFromPath: vi.fn() },
   nativeTheme: { shouldUseDarkColors: false },
@@ -126,6 +128,42 @@ test.each([false])(
     expect(window.show).toHaveBeenCalledOnce();
     expect(window.focus).toHaveBeenCalledOnce();
     expect(electron.app.setActivationPolicy).not.toHaveBeenCalled();
+  },
+);
+
+test.each(['shutdown', 'minimize', 'cancel'])(
+  'close prompt handles %s before cleanup',
+  async (choice) => {
+    const window = await start();
+    const { ipcMain, dialog } = await import('electron');
+    const { webContents } = window as unknown as StartupWindow;
+    const event = { preventDefault: vi.fn() };
+    window.emit('close', event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    ipcMain.emit(
+      'pitchcrew:ask-on-close',
+      { sender: webContents, senderFrame: webContents.mainFrame },
+      true,
+    );
+    vi.mocked(dialog.showMessageBox)
+      .mockClear()
+      .mockResolvedValue({
+        response: ['shutdown', 'minimize', 'cancel'].indexOf(choice),
+        checkboxChecked: false,
+      });
+    window.emit('close', event);
+    window.emit('close', event);
+    await Promise.resolve();
+    expect(event.preventDefault).toHaveBeenCalledTimes(2);
+    expect(dialog.showMessageBox).toHaveBeenCalledOnce();
+    expect(electron.native.closeGuests).not.toHaveBeenCalled();
+    expect(window.minimize).toHaveBeenCalledTimes(choice === 'minimize' ? 1 : 0);
+    expect(electron.app.quit).toHaveBeenCalledTimes(choice === 'shutdown' ? 1 : 0);
+    if (choice === 'shutdown') {
+      electron.app.emit('before-quit', event);
+      window.emit('close', event);
+      expect(event.preventDefault).toHaveBeenCalledTimes(2);
+    }
   },
 );
 

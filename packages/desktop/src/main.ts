@@ -78,7 +78,34 @@ const createWindow = () => {
   });
   let browserCloseReady = false;
   let browserClosePending = false;
+  let asking = false;
   created.on('close', (event) => {
+    if (askOnClose && !desktopCheckFile && !quitting && !updates?.isInstalling() && !handedOff) {
+      event.preventDefault();
+      if (asking || checkingMaintenanceQuit || browserQuitPending) return;
+      asking = true;
+      void dialog
+        .showMessageBox(created, {
+          type: 'question',
+          title: 'Pitchcrew',
+          message: 'Shut down Pitchcrew?',
+          detail: 'Shutting down can interrupt active work. Minimize to keep Pitchcrew running.',
+          buttons: ['Shut down', 'Minimize', 'Cancel'],
+          defaultId: 1,
+          cancelId: 2,
+          noLink: true,
+        })
+        .then(({ response }) => {
+          if (created.isDestroyed() || quitting || updates?.isInstalling()) return;
+          if (response === 0) app.quit();
+          if (response === 1) created.minimize();
+        })
+        .catch((error: unknown) => console.error('Could not confirm shutdown.', error))
+        .finally(() => {
+          asking = false;
+        });
+      return;
+    }
     if (browserCloseReady || !nativeBrowsers?.hasGuests?.()) return;
     event.preventDefault();
     if (browserClosePending) return;
@@ -200,13 +227,20 @@ const chromeColors = {
   light: { color: '#f2f1ec', symbolColor: '#2b2d31' },
   dark: { color: '#1a1b1e', symbolColor: '#e9e7e1' },
 };
+let askOnClose = false;
+const fromWorkspace = (event: Electron.IpcMainEvent) =>
+  !!window &&
+  event.sender === window.webContents &&
+  !!event.senderFrame &&
+  event.senderFrame === window.webContents.mainFrame &&
+  new URL(event.senderFrame.url).origin === new URL(url).origin;
+ipcMain.on('pitchcrew:ask-on-close', (event, enabled: unknown) => {
+  if (typeof enabled === 'boolean' && fromWorkspace(event)) askOnClose = enabled;
+});
 ipcMain.on('pitchcrew:theme', (event, theme: unknown, source: unknown) => {
   if (
     !window ||
-    event.sender !== window.webContents ||
-    event.senderFrame !== window.webContents.mainFrame ||
-    !event.senderFrame ||
-    new URL(event.senderFrame.url).origin !== new URL(url).origin ||
+    !fromWorkspace(event) ||
     (theme !== 'light' && theme !== 'dark') ||
     (source !== 'system' && source !== 'light' && source !== 'dark')
   )
@@ -315,6 +349,7 @@ if (primaryInstance)
       app.quit();
     });
 let maintenanceQuitApproved = false;
+let quitting = false;
 let checkingMaintenanceQuit = false;
 let browserQuitReady = false;
 let browserQuitPending = false;
@@ -351,6 +386,7 @@ app.on('before-quit', (event) => {
       });
     return;
   }
+  quitting = true;
   void nativeBrowsers?.closeGuests();
   if (!updates?.isInstalling()) stopPackagedDaemon();
 });

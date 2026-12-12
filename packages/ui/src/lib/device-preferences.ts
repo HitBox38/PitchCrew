@@ -1,6 +1,12 @@
 import type { ThemeChoice } from '@/theme.ts';
 import { create } from 'zustand';
 
+declare global {
+  interface Window {
+    pitchcrewSetAskOnClose?: (enabled: boolean) => void;
+  }
+}
+
 const readAutomaticUpdates = (): boolean => {
   try {
     return localStorage.getItem(updatesKey) !== 'false';
@@ -77,6 +83,7 @@ export const synchronizeTelemetryPreferences = (event: Pick<StorageEvent, 'key' 
 };
 
 const themeKey = 'pitchcrew-theme';
+const askOnCloseKey = 'pitchcrew-ask-on-close-v1';
 const soundKey = 'pitchcrew-notifications-preferences-v1';
 export const analyticsKey = 'pitchcrew-analytics-enabled-v1';
 export const diagnosticsKey = 'pitchcrew-diagnostics-enabled-v1';
@@ -87,6 +94,8 @@ const jsonFormatOnPasteKey = 'pitchcrew-json-format-on-paste-v1';
 const jsonFormatOnTypeKey = 'pitchcrew-json-format-on-type-v1';
 
 interface DevicePreferences {
+  askOnClose: boolean;
+  setAskOnClose: (enabled: boolean) => void;
   jsonFormatOnPaste: boolean;
   setJsonFormatOnPaste: (enabled: boolean) => void;
   jsonFormatOnType: boolean;
@@ -109,6 +118,11 @@ interface DevicePreferences {
 
 // Keep the existing storage keys so upgrading preserves the user's choices.
 export const useDevicePreferences = create<DevicePreferences>((set) => ({
+  askOnClose: readTelemetryPreference(askOnCloseKey, false),
+  setAskOnClose: (askOnClose) => {
+    set({ askOnClose });
+    persistTelemetryPreference(askOnCloseKey, askOnClose);
+  },
   jsonFormatOnPaste: readTelemetryPreference(jsonFormatOnPasteKey, false),
   setJsonFormatOnPaste: (jsonFormatOnPaste) => {
     set({ jsonFormatOnPaste });
