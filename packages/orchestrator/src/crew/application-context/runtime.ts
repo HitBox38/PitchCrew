@@ -1,9 +1,10 @@
-import { adapters } from '@pitchcrew/adapters';
-import type { Role } from '@pitchcrew/core';
+import type { Role, RuntimeInfo } from '@pitchcrew/core';
 
-export const assertApplicationRuntime = (role: Role) => {
-  if (!adapters[role.runtime]?.applicationIsolation)
+export const assertApplicationRuntime = (role: Role, runtimes: readonly RuntimeInfo[]) => {
+  const runtime = runtimes.find((item) => item.id === role.runtime);
+  if (!runtime?.applicationIsolation)
     throw new Error(
-      'This runtime does not support isolated application runs. Choose Codex, Claude Code or OpenCode, or prepare a brief manually.',
+      runtime?.applicationIsolationProblem ??
+        'This runtime does not support isolated application runs. Choose an isolated runtime in Crew or prepare a brief manually.',
     );
 };

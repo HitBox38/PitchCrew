@@ -39,6 +39,8 @@ export interface RuntimeInfo extends RuntimeHealth, RuntimeModelCatalog {
   usageLimit?: import('./run-limits.ts').RuntimeUsageLimit;
   /** Adapter traits copied by the daemon for the UI. Absent means false. */
   applicationIsolation?: boolean;
+  /** How to enable isolation when the installed version only supports chat. */
+  applicationIsolationProblem?: string;
   customReasoning?: boolean;
   /** Configuration can block execution independently of a compatible installation. */
   configurationError?: {
@@ -104,6 +106,8 @@ export interface RunContext {
 export interface RuntimeAdapter {
   /** Audited launch disables native tools and ambient sessions for restricted application runs. */
   applicationIsolation?: true;
+  /** Some CLI versions can still run chat but lack the restricted launch contract. */
+  applicationIsolationProblem?(version: string): string | undefined;
   /** Audited independent restricted CLI children; no native shell/subagent tools. */
   reviewSubagents?: { maxConcurrent: number };
   /** Launch forwards `role.reasoning` as an explicit argument, so custom models may declare levels. */

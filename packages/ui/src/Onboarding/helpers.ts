@@ -12,7 +12,10 @@ const readySeats = (data: Snapshot, scripted = true) =>
           !role.retiredAt &&
           role.enabled &&
           (scripted || role.runtime !== 'demo') &&
-          data.runtimes.some((runtime) => runtime.id === role.runtime && runtime.available),
+          data.runtimes.some(
+            (runtime) =>
+              runtime.id === role.runtime && runtime.available && runtime.applicationIsolation,
+          ),
       )
       .map(workflowSeat),
   );
@@ -26,7 +29,7 @@ export const setupProgress = (data: Snapshot) => {
   };
 };
 
-/** Workflow seats without an enabled agent on an installed runtime, by seat name. */
+/** Workflow seats without an enabled agent capable of isolated application work. */
 export const missingSeats = (data: Snapshot) => {
   const ready = readySeats(data);
   return seats.filter((seat) => !ready.has(seat)).map((seat) => seatNames[seat]);
@@ -40,7 +43,8 @@ export const scriptedSeats = (data: Snapshot) => {
 };
 
 const crewDescription = (missing: string[], scripted: string[]) => {
-  if (missing.length) return `Needs an enabled, installed ${missing.join(', ')}.`;
+  if (missing.length)
+    return `Set up ${missing.join(', ')} in Crew with a runtime that isolates application work.`;
   if (scripted.length)
     return `${scripted.join(', ')} ${scripted.length > 1 ? 'use' : 'uses'} scripted Demo replies, with no AI calls. Choose real runtimes in Crew.`;
   return 'Scout, Writer and Reviewer are ready.';

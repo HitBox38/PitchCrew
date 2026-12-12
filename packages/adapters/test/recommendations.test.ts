@@ -10,6 +10,7 @@ import { adapters, recommendRuntime, suggestedModels } from '../src/index.ts';
 const runtime = (id: RuntimeId, models: RuntimeModel[] = [], available = true): RuntimeInfo => {
   return {
     id,
+    applicationIsolation: adapters[id].applicationIsolation === true,
     available,
     version: 'fixture',
     detail: '',
@@ -68,6 +69,22 @@ describe('role runtime recommendations', () => {
     expect(recommendRuntime('reviewer', [codex, runtime('antigravity-cli', models)]).model).toBe(
       astra.value,
     );
+  });
+
+  it('skips chat-only installs before ranking preferred models for application seats', () => {
+    const agy = {
+      ...runtime('antigravity-cli'),
+      ...suggestedModels(adapters['antigravity-cli']),
+      applicationIsolation: false,
+    };
+    const codex = runtime('codex', [astra]);
+    for (const id of ['reviewer', 'writer', 'scout'])
+      expect(recommendRuntime(id, [agy, codex]).runtime).toBe('codex');
+    expect(recommendRuntime('reviewer', [agy, codex], 'chat').runtime).toBe('antigravity-cli');
+    expect(recommendRuntime('reviewer', [agy, { ...codex, available: false }])).toMatchObject({
+      runtime: 'codex',
+      available: false,
+    });
   });
 
   it('uses the preferred model through another installed runtime before a weaker model', () => {
@@ -141,7 +158,7 @@ describe('role runtime recommendations', () => {
     ['grok', 'grok-4.7'],
   ] as const)('considers %s when it is the installed alternative', (id, value) => {
     expect(
-      recommendRuntime('reviewer', [runtime(id, [{ value, label: 'Fixture' }])]),
+      recommendRuntime('pipeline-coach', [runtime(id, [{ value, label: 'Fixture' }])]),
     ).toMatchObject({ runtime: id, model: value, reasoning: null, available: true });
   });
 });

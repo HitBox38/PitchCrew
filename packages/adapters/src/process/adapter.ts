@@ -10,6 +10,7 @@ import { parseChatResult, runWorkflowWithRetry } from './results.ts';
 
 export const withChat = (adapter: {
   applicationIsolation?: true;
+  applicationIsolationProblem?: RuntimeAdapter['applicationIsolationProblem'];
   reviewSubagents?: { maxConcurrent: number };
   customReasoning?: true;
   id: RuntimeId;
@@ -20,6 +21,7 @@ export const withChat = (adapter: {
 }): RuntimeAdapter => {
   return {
     applicationIsolation: adapter.applicationIsolation,
+    applicationIsolationProblem: adapter.applicationIsolationProblem,
     reviewSubagents: adapter.reviewSubagents,
     customReasoning: adapter.customReasoning,
     id: adapter.id,

@@ -1,3 +1,4 @@
+import { workflowSeat } from '@pitchcrew/core/states';
 import type {
   ReasoningLevel,
   RuntimeInfo,
@@ -42,17 +43,21 @@ const configuration = (
 export const recommendRuntime = (
   roleId: string,
   runtimes: readonly RuntimeInfo[],
+  seat = workflowSeat({ id: roleId }),
 ): RuntimeRecommendation => {
   if (!hasRuntimeRecommendation(roleId))
     throw new Error('Runtime recommendations are available for built-in agents.');
   const plan = recommendationPlans[roleId];
   const order = [plan.runtime, ...recommendedRuntimeOrder.filter((id) => id !== plan.runtime)];
-  const installed = order.flatMap((id) =>
-    runtimes.filter((runtime) => runtime.id === id && runtime.available),
+  // Filter before the preferred model shortcut. A chat-only install must never displace a
+  // compatible runtime, even when its model is a better match.
+  const eligible = order.flatMap((id) =>
+    runtimes.filter(
+      (runtime) => runtime.id === id && (seat === 'chat' || runtime.applicationIsolation),
+    ),
   );
-  const candidates = installed.length
-    ? installed
-    : runtimes.filter((runtime) => runtime.id === plan.runtime);
+  const installed = eligible.filter((runtime) => runtime.available);
+  const candidates = installed.length ? installed : eligible.slice(0, 1);
   if (!candidates.length) throw new Error('The recommended runtime is not registered.');
   // Antigravity has a static catalog only. Allow its first-choice model for Reviewer
   // without promoting other suggestions over verified alternatives.

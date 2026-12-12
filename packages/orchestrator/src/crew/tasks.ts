@@ -254,7 +254,9 @@ export const drainTasks = async (context: CrewContext): Promise<void> => {
       try {
         if (card) checkQueuedWorkflow(context, taskRole, card, task);
         const prepare = card && workflowSeat(taskRole) === 'writer' && needsFirstDraftBrief(card);
-        const prerequisite = card ? workflowContextProblem(taskRole, card, prepare) : '';
+        const prerequisite = card
+          ? workflowContextProblem(taskRole, card, context.runtimes, prepare)
+          : '';
         if (prerequisite) {
           context.queueChains.delete(taskLane(context, task));
           if (task.error !== prerequisite)

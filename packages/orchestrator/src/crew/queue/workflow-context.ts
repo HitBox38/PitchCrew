@@ -7,17 +7,21 @@ import {
   type Card,
   type ChatRequest,
   type Role,
+  type RuntimeInfo,
 } from '@pitchcrew/core';
 
 /** Missing user-owned prerequisites hold work; they are not runtime failures. */
-export const workflowContextProblem = (role: Role, card: Card, preparingDraft = false): string => {
+export const workflowContextProblem = (
+  role: Role,
+  card: Card,
+  runtimes: readonly RuntimeInfo[],
+  preparingDraft = false,
+): string => {
   const seat = workflowSeat(role);
   if (seat === 'chat') return '';
   try {
-    if (preparingDraft) {
-      assertApplicationRuntime(role);
-      return '';
-    }
+    assertApplicationRuntime(role, runtimes);
+    if (preparingDraft) return '';
     if (seat === 'scout') assertExtractedContext(card);
     else assertConfirmedContext(card);
     if (writerAwaitsReview(role, card))

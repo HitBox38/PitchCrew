@@ -2,13 +2,15 @@ import { adapters } from '@pitchcrew/adapters';
 import {
   baseRoutines,
   defaultRoleIds,
+  type Card,
   type Role,
+  type Run,
   type RuntimeId,
   type RuntimeRecommendation,
   type Snapshot,
 } from '@pitchcrew/core';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, setup } from './helpers/daemon.ts';
+import { cleanup, confirmFixtureApplication, finish, setup } from './helpers/daemon.ts';
 const installed = (ids: RuntimeId[]) => {
   for (const adapter of Object.values(adapters)) {
     vi.spyOn(adapter, 'detect').mockImplementation(async () => ({
@@ -22,6 +24,74 @@ const installed = (ids: RuntimeId[]) => {
 };
 
 afterEach(cleanup);
+
+it('recommends and runs an isolated Antigravity packet review only on a compatible installation', async () => {
+  installed(['demo', 'codex', 'antigravity-cli']);
+  const agy = adapters['antigravity-cli'];
+  let version = '1.5.29';
+  vi.mocked(agy.detect).mockImplementation(async () => ({
+    id: agy.id,
+    available: true,
+    version,
+    detail: '',
+  }));
+  const run = vi.spyOn(agy, 'run').mockImplementation(adapters.demo.run);
+  const { request, daemon } = await setup();
+  const { service } = daemon;
+  expect((await service.runtimeRecommendation('reviewer')).runtime).toBe('codex');
+  expect(service.runtimes.find((runtime) => runtime.id === agy.id)).toMatchObject({
+    available: true,
+    applicationIsolation: false,
+    applicationIsolationProblem: expect.stringContaining('1.5.30'),
+  });
+  const reviewer = service.board.get<Role>('role', 'reviewer');
+  const saved = await request('/roles/reviewer', 'PUT', {
+    ...reviewer,
+    runtime: agy.id,
+    model: 'gemini-4-neon',
+    reasoning: 'high',
+  });
+  expect(saved.response.status).toBe(200);
+  await request('/profile', 'PUT', {
+    name: 'profile.md',
+    content: '# Example Candidate\n\n- Built React interfaces.\n',
+  });
+  const card = service.createCard({
+    company: 'Fixture',
+    title: 'Engineer',
+    description: 'Raw posting text.',
+  });
+  await confirmFixtureApplication(request, card.id);
+  await request(`/cards/${card.id}/move`, 'POST', { state: 'shortlisted' });
+  const start = (roleId: string) => request<Run>(`/cards/${card.id}/run`, 'POST', { roleId });
+  const draft = await start('writer');
+  expect(draft.response.status).toBe(202);
+  await finish(request, draft.result.id);
+  expect((await start('reviewer')).response.status).toBe(400);
+  expect(run).not.toHaveBeenCalled();
+
+  version = '1.5.30';
+  expect(await service.runtimeRecommendation('reviewer')).toMatchObject({
+    runtime: agy.id,
+    model: 'gemini-4-neon',
+    reasoning: 'high',
+  });
+  const snapshot = (await request<Snapshot>('/snapshot')).result;
+  expect(snapshot.runtimes.find((runtime) => runtime.id === agy.id)).toMatchObject({
+    available: true,
+    applicationIsolation: true,
+  });
+  const review = await start('reviewer');
+  expect(review.response.status).toBe(202);
+  await finish(request, review.result.id);
+  expect(run).toHaveBeenCalledWith(
+    expect.objectContaining({
+      purpose: 'application-review',
+      card: expect.objectContaining({ description: '', packet: expect.any(Object) }),
+    }),
+  );
+  expect(service.board.get<Card>('card', card.id).state).toBe('agreed');
+});
 
 it('detects all runtimes and seeds paused production roles from native models and reasoning', async () => {
   installed(['codex', 'claude-code', 'opencode']);

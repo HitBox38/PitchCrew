@@ -14,10 +14,13 @@ export const isolatesApplications = (runtimes: readonly RuntimeInfo[], id: Runti
 export const isolationBlocker = (
   runtimes: readonly RuntimeInfo[],
   role: Pick<Role, 'name' | 'runtime'>,
-): string | null =>
-  isolatesApplications(runtimes, role.runtime)
-    ? null
+): string | null => {
+  if (isolatesApplications(runtimes, role.runtime)) return null;
+  const problem = runtimes.find((entry) => entry.id === role.runtime)?.applicationIsolationProblem;
+  return problem
+    ? `${role.name} can’t start. ${problem}`
     : `${role.name} runs on ${runtimeLabel(role.runtime)}, which can’t isolate application work. Choose an isolated runtime for ${role.name} in Crew.`;
+};
 
 const seatWork = {
   scout: 'fit checks and brief extraction',
@@ -32,6 +35,8 @@ export const seatIsolationWarning = (
   runtime: RuntimeId,
 ): string | null => {
   if (seat === 'chat' || isolatesApplications(runtimes, runtime)) return null;
+  const problem = runtimes.find((entry) => entry.id === runtime)?.applicationIsolationProblem;
+  if (problem) return `This agent’s ${seatWork[seat]} won’t start. ${problem}`;
   const isolated = runtimes
     .filter((entry) => entry.available && entry.applicationIsolation)
     .map((entry) => runtimeLabel(entry.id));
