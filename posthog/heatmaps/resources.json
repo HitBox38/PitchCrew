@@ -1,13 +1,13 @@
 {
   "project_id": 295060,
-  "activation": "native_resources_created_collection_awaits_release",
+  "activation": "Native resources enabled. Coverage depends on public visits and delivery.",
   "validation": {
     "heatmaps_columns": "confirmed_read_only_2026-10-12",
-    "queries": "five native queries executed and saved; project ingestion enabled; genuine captures await deployment"
+    "queries": "All five saved queries ran with no rows in the rolling 30-day window on 2026-12-12."
   },
   "dashboard": {
     "name": "Pitchcrew Website Heatmaps & Friction",
-    "description": "One-page public landing interaction dashboard. Native coordinate maps, observed scroll reach and heuristic rage/dead clicks. No private app recording, DOM text, element identity or raw current URLs."
+    "description": "Homepage clicks and scroll reach over a rolling 30 days. Empty maps can reflect missing visits or capture gaps, and repeated clicks alone cannot establish frustration."
   },
   "insights": [
     {

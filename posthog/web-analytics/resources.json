@@ -1,14 +1,14 @@
 {
   "project_id": 295060,
-  "activation": "created_awaiting_release_and_real_captures",
+  "activation": "Historical landing measurements verified. Check sample counts for the selected period.",
   "dashboard": {
     "name": "Pitchcrew Website",
-    "description": "Public landing traffic, anonymous browsers, sessions, download interest and measured Web Vitals. No attribution, private content or reliable native bounce metrics."
+    "description": "Public landing visits, download clicks and Web Vitals from anonymous browsers. Check sample counts before interpreting zeros or comparing performance."
   },
   "insights": [
     {
       "name": "Website pageviews",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. Native public landing pageviews. Legacy landing_page_viewed is excluded to avoid double counting.",
+      "description": "Noncanonical. Native public landing pageviews. Legacy landing_page_viewed is excluded to avoid double counting.",
       "query": {
         "kind": "InsightVizNode",
         "source": {
@@ -41,7 +41,7 @@
     },
     {
       "name": "Website anonymous browsers",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. Unique anonymous website browser IDs, not verified people. SDK identity is stored only while website analytics is enabled.",
+      "description": "Noncanonical. Unique anonymous website browser IDs, not verified people. SDK identity is stored only while website analytics is enabled.",
       "query": {
         "kind": "InsightVizNode",
         "source": {
@@ -77,7 +77,7 @@
     },
     {
       "name": "Website sessions",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. Native SDK sessions observed with a public landing pageview. No private daemon UI traffic.",
+      "description": "Noncanonical. Native SDK sessions observed with a public landing pageview. No private daemon UI traffic.",
       "query": {
         "kind": "InsightVizNode",
         "source": {
@@ -113,7 +113,7 @@
     },
     {
       "name": "Website download interest",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. Clicks to installer assets or release pages, grouped by fixed platform. Does not prove a download completed or an app was installed.",
+      "description": "Noncanonical. Clicks to installer assets or release pages, grouped by fixed platform. Does not prove a download completed or an app was installed.",
       "query": {
         "kind": "InsightVizNode",
         "source": {
@@ -153,8 +153,103 @@
       }
     },
     {
+      "id": 8192099,
+      "name": "Website performance sample counts",
+      "description": "Number of public landing measurements behind each duration and percentile. Zero samples means performance is unknown. Counts are noncanonical.",
+      "query": {
+        "kind": "InsightVizNode",
+        "source": {
+          "kind": "TrendsQuery",
+          "interval": "day",
+          "dateRange": {
+            "date_from": "-7d"
+          },
+          "filterTestAccounts": true,
+          "series": [
+            {
+              "kind": "EventsNode",
+              "event": "$pageleave",
+              "custom_name": "Leave duration",
+              "math": "total",
+              "properties": [
+                {
+                  "key": "$prev_pageview_duration",
+                  "operator": "is_set",
+                  "type": "event"
+                }
+              ]
+            },
+            {
+              "kind": "EventsNode",
+              "event": "$web_vitals",
+              "custom_name": "LCP",
+              "math": "total",
+              "properties": [
+                {
+                  "key": "$web_vitals_LCP_value",
+                  "operator": "is_set",
+                  "type": "event"
+                }
+              ]
+            },
+            {
+              "kind": "EventsNode",
+              "event": "$web_vitals",
+              "custom_name": "CLS",
+              "math": "total",
+              "properties": [
+                {
+                  "key": "$web_vitals_CLS_value",
+                  "operator": "is_set",
+                  "type": "event"
+                }
+              ]
+            },
+            {
+              "kind": "EventsNode",
+              "event": "$web_vitals",
+              "custom_name": "INP",
+              "math": "total",
+              "properties": [
+                {
+                  "key": "$web_vitals_INP_value",
+                  "operator": "is_set",
+                  "type": "event"
+                }
+              ]
+            },
+            {
+              "kind": "EventsNode",
+              "event": "$web_vitals",
+              "custom_name": "FCP",
+              "math": "total",
+              "properties": [
+                {
+                  "key": "$web_vitals_FCP_value",
+                  "operator": "is_set",
+                  "type": "event"
+                }
+              ]
+            }
+          ],
+          "trendsFilter": {
+            "display": "ActionsBarValue",
+            "showLegend": true
+          },
+          "properties": [
+            {
+              "key": "renderer",
+              "type": "event",
+              "operator": "exact",
+              "value": ["landing"]
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "Website measured leave duration",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. Mean observed pageleave duration in seconds. Best effort delivery; not time-on-task and not complete sessions.",
+      "description": "Noncanonical. Mean observed pageleave duration in seconds. Best effort delivery; not time-on-task and not complete sessions.",
       "query": {
         "kind": "InsightVizNode",
         "source": {
@@ -189,7 +284,7 @@
     },
     {
       "name": "Website LCP p75",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. 75th percentile of observed numeric LCP samples; milliseconds. No attribution or performance entries.",
+      "description": "Noncanonical. 75th percentile of observed numeric LCP samples; milliseconds. No attribution or performance entries.",
       "query": {
         "kind": "InsightVizNode",
         "source": {
@@ -224,7 +319,7 @@
     },
     {
       "name": "Website CLS p75",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. 75th percentile of observed numeric CLS samples; unitless. No attribution or performance entries.",
+      "description": "Noncanonical. 75th percentile of observed numeric CLS samples; unitless. No attribution or performance entries.",
       "query": {
         "kind": "InsightVizNode",
         "source": {
@@ -258,7 +353,7 @@
     },
     {
       "name": "Website INP p75",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. 75th percentile of observed numeric INP samples; milliseconds. No attribution or performance entries.",
+      "description": "Noncanonical. 75th percentile of observed numeric INP samples; milliseconds. No attribution or performance entries.",
       "query": {
         "kind": "InsightVizNode",
         "source": {
@@ -293,7 +388,7 @@
     },
     {
       "name": "Website FCP p75",
-      "description": "Instrumented, awaiting release. Noncanonical: no approved catalog definition. 75th percentile of observed numeric FCP samples; milliseconds. No attribution or performance entries.",
+      "description": "Noncanonical. 75th percentile of observed numeric FCP samples; milliseconds. No attribution or performance entries.",
       "query": {
         "kind": "InsightVizNode",
         "source": {

@@ -1,12 +1,12 @@
 {
   "project_id": 295060,
   "dashboard_id": 999694,
-  "activation_state": "real consented release observations verified; audit detail fields pending release",
+  "activation_state": "Consented request and run observations verified",
   "event_definitions": [
     {
       "id": "01a10db6-42d2-0000-1e93-e018561a8a1d",
       "name": "api_request_finished",
-      "description": "Emitted when an allowlisted UI action request settles in a consented renderer. Includes a fixed operation, duration_ms, optional integer http_status (100–599), and a result of success, http_error, network_error, invalid_response, or aborted. Excludes polling, URLs, request and response bodies, entity IDs, and error text.",
+      "description": "Emitted when an allowlisted UI action request settles in a consented renderer. Includes a fixed operation, duration_ms, optional integer http_status (100\u2013599), and a result of success, http_error, network_error, invalid_response, or aborted. Excludes polling, URLs, request and response bodies, entity IDs, and error text.",
       "updated_at": "2026-11-30T17:37:29.818936Z",
       "description_read_back": true
     }
@@ -50,32 +50,37 @@
   },
   "dashboard_insights": [
     {
-      "name": "Deliberate API requests by operation and result",
+      "name": "Observed action request results",
       "event": "api_request_finished",
       "measure": "count",
-      "breakdowns": ["operation", "result"],
+      "breakdowns": ["result"],
       "replace_matching_unsupported_tile": true
     },
     {
-      "name": "Deliberate API request latency",
+      "name": "Observed successful action latency · p95 ms",
       "event": "api_request_finished",
-      "measure": "average duration_ms",
+      "measure": "p95 duration_ms",
       "breakdowns": ["operation"],
-      "replace_matching_unsupported_tile": true
+      "replace_matching_unsupported_tile": true,
+      "filters": {
+        "result": "success"
+      },
+      "aggregationAxisFormat": "duration_ms"
     },
     {
       "name": "Observed run outcomes",
       "event": "run_finished",
       "measure": "count",
-      "breakdowns": ["outcome", "mode"],
+      "breakdowns": ["outcome"],
       "replace_matching_unsupported_tile": true
     },
     {
-      "name": "Observed run duration",
+      "name": "Observed run duration · p95 ms",
       "event": "run_finished",
-      "measure": "average duration_ms; exclude absent duration_ms",
+      "measure": "p95 duration_ms excluding absent timings",
       "breakdowns": ["mode"],
-      "replace_matching_unsupported_tile": true
+      "replace_matching_unsupported_tile": true,
+      "aggregationAxisFormat": "duration_ms"
     }
   ],
   "measurement_notes": [

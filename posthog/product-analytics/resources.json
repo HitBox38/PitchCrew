@@ -3,8 +3,8 @@
   "projectId": 295060,
   "dashboard": {
     "preferredExistingId": 999571,
-    "name": "PitchCrew \u00b7 Activation and Adoption",
-    "description": "Privacy-preserving usage, setup observations and proposed activation proxies. Anonymous device counts are not verified people or installations. Collection starts with shipped builds; empty series do not imply zero usage."
+    "name": "PitchCrew Crew & Feature Adoption",
+    "description": "Which features do consenting devices use, and which setup steps are ready? Readiness can recur and does not establish first use."
   },
   "governance": {
     "status": "proposed",
@@ -198,9 +198,50 @@
       }
     },
     {
+      "key": "workflow-activity",
+      "dashboardId": 999572,
+      "id": 8192098,
+      "name": "Workflow starts, export requests and exports",
+      "description": "Daily event counts across all cards, including older jobs. Requests and exports can occur on different days. These noncanonical totals cannot establish a conversion rate.",
+      "query": {
+        "kind": "TrendsQuery",
+        "interval": "day",
+        "dateRange": {
+          "date_from": "-7d"
+        },
+        "filterTestAccounts": true,
+        "series": [
+          {
+            "kind": "EventsNode",
+            "event": "workflow_started",
+            "custom_name": "Workflow starts",
+            "math": "total"
+          },
+          {
+            "kind": "EventsNode",
+            "event": "packet_export_requested",
+            "custom_name": "Export requests",
+            "math": "total"
+          },
+          {
+            "kind": "EventsNode",
+            "event": "packet_exported",
+            "custom_name": "Packet exports",
+            "math": "total"
+          }
+        ],
+        "trendsFilter": {
+          "display": "ActionsLineGraph",
+          "showLegend": true
+        }
+      }
+    },
+    {
       "key": "workflow-funnel",
-      "name": "Job creation to exported packet \u2014 30-day funnel",
-      "description": "Proposed, noncanonical activation proxy: same anonymous device creates a job, starts a workflow and exports a packet in order within 30 days; unrelated events may occur between steps. No shared card ID is collected, so steps can concern different jobs.",
+      "dashboardId": 999572,
+      "id": 6354585,
+      "name": "Job creation to packet export within 7 days",
+      "description": "Noncanonical device funnel across jobs. Recent entrants have partial follow-up and age out after seven days. Exports depend on an opted-in renderer polling the one-minute buffer. An export alone cannot establish submission.",
       "query": {
         "kind": "FunnelsQuery",
         "series": [
@@ -223,7 +264,7 @@
         "filterTestAccounts": true,
         "funnelsFilter": {
           "funnelOrderType": "ordered",
-          "funnelWindowInterval": 30,
+          "funnelWindowInterval": 7,
           "funnelWindowIntervalUnit": "day"
         }
       }
@@ -342,10 +383,10 @@
     }
   ],
   "validation": {
-    "date": "2026-10-12",
+    "date": "2026-12-12",
     "projectId": 295060,
-    "method": "Read-only native query-trends, query-funnel, query-retention",
-    "result": "Initial eight native queries were accepted read-only. Subsequent authorized activation reused existing charts and added missing coverage: all nineteen current native dashboard queries passed force_blocking; see activation.json for exact live queries, IDs and weekly selection."
+    "method": "Ran the usage, adoption and workflow dashboards and rechecked changed queries.",
+    "result": "The weekly device funnel had no recent job creation entries. The independent activity chart recorded starts, requests and exports. The activation artifact records the original October configuration."
   },
   "activationArtifact": "activation.json"
 }
