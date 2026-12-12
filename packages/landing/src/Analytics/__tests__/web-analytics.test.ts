@@ -93,7 +93,42 @@ describe('native landing web analytics', () => {
     expect(sdk.capture).toHaveBeenCalledTimes(2);
   });
 
-  it('rechecks consent before sends and discards vitals measured before SDK readiness', async () => {
+  it('keeps only valid vitals during a consented import and counts hydration once', async () => {
+    const sdk = makeSdk();
+    const analytics = createAnalytics(async () => sdk);
+    const startup = analytics.setEnabled(true);
+    analytics.captureWebVital({ name: 'FCP', value: 500 });
+    analytics.captureWebVital({ name: 'FCP', value: 600 });
+    analytics.captureWebVital({ name: 'CLS', value: Number.NaN });
+    analytics.captureWebVital({ name: 'unknown', value: 10 });
+    await Promise.all([startup, analytics.setEnabled(true)]);
+    await analytics.setEnabled(true);
+    expect(sdk.init).toHaveBeenCalledOnce();
+    expect(sdk.opt_in_capturing).toHaveBeenCalledOnce();
+    expect(sdk.capture.mock.calls.map(([name]) => name)).toEqual([
+      '$pageview',
+      'landing_page_viewed',
+      '$web_vitals',
+    ]);
+    expect(sdk.capture).toHaveBeenLastCalledWith(
+      '$web_vitals',
+      expect.objectContaining({ $web_vitals_FCP_value: 600 }),
+    );
+  });
+
+  it('drops pending measurements on opt-out even when the SDK import is reused', async () => {
+    const sdk = makeSdk();
+    const analytics = createAnalytics(async () => sdk);
+    const startup = analytics.setEnabled(true);
+    analytics.captureWebVital({ name: 'LCP', value: 1000 });
+    await analytics.setEnabled(false);
+    await startup;
+    expect(sdk.init).not.toHaveBeenCalled();
+    await analytics.setEnabled(true);
+    expect(sdk.capture).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechecks consent before sends and discards vitals measured before opt-in', async () => {
     let allowed = true;
     const sdk = makeSdk();
     const analytics = createAnalytics(

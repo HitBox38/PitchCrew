@@ -1,5 +1,6 @@
 {
   "project_id": 295060,
+  "collection_health": "../web-analytics/resources.json#/collection_health",
   "activation": "Native resources enabled. Coverage depends on public visits and delivery.",
   "validation": {
     "heatmaps_columns": "confirmed_read_only_2026-10-12",

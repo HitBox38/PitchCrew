@@ -422,6 +422,25 @@
       }
     }
   ],
+  "collection_health": {
+    "id": 8192976,
+    "shortId": "CPvxx2MV",
+    "dashboardIds": [1018299, 1018295],
+    "name": "Website and heatmap collection \u00b7 last seen",
+    "description": "Raw public homepage observations, including pointer movement. The default 90 days give context for sparse weeks. A blank timestamp means no matching observations. Counts include test traffic and are noncanonical.",
+    "query": {
+      "kind": "DataVisualizationNode",
+      "source": {
+        "kind": "HogQLQuery",
+        "query": "SELECT 'Pageviews' AS signal, count() AS observations, maxOrNull(timestamp) AS last_seen\nFROM events WHERE {filters} AND event = '$pageview' AND properties.renderer = 'landing'\nUNION ALL\nSELECT 'Page leaves' AS signal, count() AS observations, maxOrNull(timestamp) AS last_seen\nFROM events WHERE {filters} AND event = '$pageleave' AND properties.renderer = 'landing'\nUNION ALL\nSELECT 'Web Vitals' AS signal, count() AS observations, maxOrNull(timestamp) AS last_seen\nFROM events WHERE {filters} AND event = '$web_vitals' AND properties.renderer = 'landing'\nUNION ALL\nSELECT 'Heatmap points' AS signal, count() AS observations, maxOrNull(timestamp) AS last_seen\nFROM heatmaps WHERE {filters(timestamp AS timestamp)} AND current_url = 'https://pitch-crew.tomer-norman.dev/' AND type IN ('click', 'mousemove', 'deadclick', 'rageclick')\nUNION ALL\nSELECT 'Scroll samples' AS signal, count() AS observations, maxOrNull(timestamp) AS last_seen\nFROM heatmaps WHERE {filters(timestamp AS timestamp)} AND current_url = 'https://pitch-crew.tomer-norman.dev/' AND type = 'scrolldepth'\nLIMIT 10",
+        "filters": {
+          "dateRange": {
+            "date_from": "-90d"
+          }
+        }
+      }
+    }
+  },
   "native_web_analytics": {
     "url": "https://eu.posthog.com/project/295060/web",
     "filters": [
