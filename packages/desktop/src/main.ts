@@ -78,31 +78,54 @@ const createWindow = () => {
   });
   let browserCloseReady = false;
   let browserClosePending = false;
-  let asking = false;
+  let prompt: AbortController | undefined;
+  let sessionEnding = false;
+  // A Windows shutdown request can be canceled elsewhere. Only session-end is final.
+  created.on('query-session-end', () => prompt?.abort());
+  created.on('session-end', () => {
+    sessionEnding = true;
+    prompt?.abort();
+  });
   created.on('close', (event) => {
+    if (sessionEnding) return;
     if (askOnClose && !desktopCheckFile && !quitting && !updates?.isInstalling() && !handedOff) {
       event.preventDefault();
-      if (asking || checkingMaintenanceQuit || browserQuitPending) return;
-      asking = true;
+      if (prompt || checkingMaintenanceQuit || browserQuitPending) return;
+      prompt = new AbortController();
+      const { signal } = prompt;
+      const mac = process.platform === 'darwin';
       void dialog
         .showMessageBox(created, {
           type: 'question',
           title: 'Pitchcrew',
           message: 'Shut down Pitchcrew?',
-          detail: 'Shutting down can interrupt active work. Minimize to keep Pitchcrew running.',
-          buttons: ['Shut down', 'Minimize', 'Cancel'],
+          detail: mac
+            ? 'Shutting down quits Pitchcrew and can interrupt active work. Hide it to keep working in the background.'
+            : 'Shutting down can interrupt active work. Minimize to keep Pitchcrew running.',
+          buttons: ['Shut down', mac ? 'Hide Pitchcrew' : 'Minimize', 'Cancel'],
+          signal,
           defaultId: 1,
           cancelId: 2,
           noLink: true,
         })
         .then(({ response }) => {
-          if (created.isDestroyed() || quitting || updates?.isInstalling()) return;
+          if (
+            signal.aborted ||
+            created.isDestroyed() ||
+            quitting ||
+            updates?.isInstalling() ||
+            handedOff
+          )
+            return;
           if (response === 0) app.quit();
-          if (response === 1) created.minimize();
+          if (response === 1) {
+            if (mac) app.hide();
+            else created.minimize();
+          }
         })
         .catch((error: unknown) => console.error('Could not confirm shutdown.', error))
         .finally(() => {
-          asking = false;
+          prompt = undefined;
         });
       return;
     }
@@ -227,6 +250,7 @@ const chromeColors = {
   light: { color: '#f2f1ec', symbolColor: '#2b2d31' },
   dark: { color: '#1a1b1e', symbolColor: '#e9e7e1' },
 };
+// The boot page has no device preferences. The workspace sends its saved choice on mount.
 let askOnClose = false;
 const fromWorkspace = (event: Electron.IpcMainEvent) =>
   !!window &&

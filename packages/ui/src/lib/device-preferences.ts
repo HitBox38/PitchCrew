@@ -15,7 +15,7 @@ const readAutomaticUpdates = (): boolean => {
   }
 };
 
-const readTelemetryPreference = (key: string, fallback: boolean): boolean => {
+const readBooleanPreference = (key: string, fallback: boolean): boolean => {
   try {
     const value = localStorage.getItem(key);
     return value === null ? fallback : value === 'true';
@@ -55,11 +55,11 @@ const readSound = (): boolean => {
   }
 };
 
-const persistTelemetryPreference = (key: string, value: boolean) => {
+const persistBooleanPreference = (key: string, value: boolean) => {
   try {
     localStorage.setItem(key, String(value));
   } catch {
-    /* Consent still applies for this session when storage is unavailable. */
+    /* The preference still applies for this session when storage is unavailable. */
   }
 };
 
@@ -118,38 +118,38 @@ interface DevicePreferences {
 
 // Keep the existing storage keys so upgrading preserves the user's choices.
 export const useDevicePreferences = create<DevicePreferences>((set) => ({
-  askOnClose: readTelemetryPreference(askOnCloseKey, true),
+  askOnClose: readBooleanPreference(askOnCloseKey, true),
   setAskOnClose: (askOnClose) => {
     set({ askOnClose });
-    persistTelemetryPreference(askOnCloseKey, askOnClose);
+    persistBooleanPreference(askOnCloseKey, askOnClose);
   },
-  jsonFormatOnPaste: readTelemetryPreference(jsonFormatOnPasteKey, false),
+  jsonFormatOnPaste: readBooleanPreference(jsonFormatOnPasteKey, false),
   setJsonFormatOnPaste: (jsonFormatOnPaste) => {
     set({ jsonFormatOnPaste });
-    persistTelemetryPreference(jsonFormatOnPasteKey, jsonFormatOnPaste);
+    persistBooleanPreference(jsonFormatOnPasteKey, jsonFormatOnPaste);
   },
-  jsonFormatOnType: readTelemetryPreference(jsonFormatOnTypeKey, false),
+  jsonFormatOnType: readBooleanPreference(jsonFormatOnTypeKey, false),
   setJsonFormatOnType: (jsonFormatOnType) => {
     set({ jsonFormatOnType });
-    persistTelemetryPreference(jsonFormatOnTypeKey, jsonFormatOnType);
+    persistBooleanPreference(jsonFormatOnTypeKey, jsonFormatOnType);
   },
-  jsonFormatOnSave: readTelemetryPreference(jsonFormatOnSaveKey, false),
+  jsonFormatOnSave: readBooleanPreference(jsonFormatOnSaveKey, false),
   setJsonFormatOnSave: (jsonFormatOnSave) => {
     set({ jsonFormatOnSave });
-    persistTelemetryPreference(jsonFormatOnSaveKey, jsonFormatOnSave);
+    persistBooleanPreference(jsonFormatOnSaveKey, jsonFormatOnSave);
   },
   theme: readTheme(),
   sound: readSound(),
   analytics: readAnalytics(),
-  diagnostics: readTelemetryPreference(diagnosticsKey, true),
-  replay: readTelemetryPreference(replayKey, false),
+  diagnostics: readBooleanPreference(diagnosticsKey, true),
+  replay: readBooleanPreference(replayKey, false),
   setDiagnostics: (diagnostics) => {
     set({ diagnostics });
-    persistTelemetryPreference(diagnosticsKey, diagnostics);
+    persistBooleanPreference(diagnosticsKey, diagnostics);
   },
   setReplay: (replay) => {
     set({ replay });
-    persistTelemetryPreference(replayKey, replay);
+    persistBooleanPreference(replayKey, replay);
   },
   automaticUpdates: readAutomaticUpdates(),
   setAutomaticUpdates: (automaticUpdates) => {
@@ -165,7 +165,7 @@ export const useDevicePreferences = create<DevicePreferences>((set) => ({
     try {
       localStorage.setItem(analyticsKey, String(analytics));
     } catch {
-      /* Consent still applies for this session when storage is unavailable. */
+      /* The preference still applies for this session when storage is unavailable. */
     }
   },
   setTheme: (theme) => {

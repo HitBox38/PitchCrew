@@ -10,7 +10,7 @@ export const CloseSetting = () => {
     <SettingRow
       id="ask-on-close"
       title="Ask before closing Pitchcrew"
-      description="Choose whether to shut down Pitchcrew or keep it running minimized."
+      description="Choose whether to shut down Pitchcrew or keep it running in the background."
     >
       <Switch
         id="ask-on-close"
