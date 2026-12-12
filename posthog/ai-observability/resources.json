@@ -1,14 +1,14 @@
 {
   "project_id": 295060,
   "dashboard_name": "Pitchcrew \u00b7 AI and MCP",
-  "activation_state": "native dashboard charts created or updated; instrumentation awaits release",
-  "coverage_banner": "AI runtime boundaries only. New events have no live samples yet. Token usage, cost, model generations and content are not collected. Empty charts do not establish healthy operation.",
+  "activation_state": "Observed runtime traces and spans verified",
+  "coverage_banner": "Consented CLI runtime timings and scoped MCP calls. Provider generations, prompts, tokens and costs are outside this coverage.",
   "native_surface": "AI Observability traces and spans",
   "canonical": false,
   "validation": {
-    "date": "2026-10-12",
-    "method": "Read-only query-trends on connected PitchCrew EU project",
-    "result": "All three exact queries execute; outcome/mode charts report no data. Latency output contains zero placeholders because there are no samples; these are not measured zero durations."
+    "date": "2026-12-12",
+    "method": "Re-ran all three saved insights on EU project 295060.",
+    "result": "Observed CLI turns and execution spans. Latencies use seconds."
   },
   "dashboard_insights": [
     {
@@ -43,10 +43,10 @@
           ]
         }
       },
-      "description": "Observed CLI runtime boundary, not a model-call generation. Requires master usage and diagnostic consent. No live samples yet."
+      "description": "Observed CLI turns by outcome, including waiting. A turn can include multiple model calls. Requires usage and diagnostic consent."
     },
     {
-      "name": "AI turn duration by mode",
+      "name": "Mean AI turn duration by mode",
       "query": {
         "kind": "TrendsQuery",
         "series": [
@@ -76,12 +76,15 @@
               "type": "event"
             }
           ]
+        },
+        "trendsFilter": {
+          "aggregationAxisFormat": "duration"
         }
       },
-      "description": "Observed CLI runtime boundary, not a model-call generation. Requires master usage and diagnostic consent. No live samples yet."
+      "description": "Elapsed seconds per observed CLI turn, grouped by mode. Reporting depends on usage and diagnostics consent."
     },
     {
-      "name": "Runtime execution latency",
+      "name": "Runtime execution time \u00b7 mean and p95",
       "query": {
         "kind": "TrendsQuery",
         "series": [
@@ -89,13 +92,15 @@
             "kind": "EventsNode",
             "event": "$ai_span",
             "math": "avg",
-            "math_property": "$ai_latency"
+            "math_property": "$ai_latency",
+            "custom_name": "Mean execution time"
           },
           {
             "kind": "EventsNode",
             "event": "$ai_span",
             "math": "p95",
-            "math_property": "$ai_latency"
+            "math_property": "$ai_latency",
+            "custom_name": "p95 execution time"
           }
         ],
         "properties": [
@@ -109,9 +114,13 @@
         "dateRange": {
           "date_from": "-7d"
         },
-        "filterTestAccounts": true
+        "filterTestAccounts": true,
+        "trendsFilter": {
+          "aggregationAxisFormat": "duration",
+          "showLegend": true
+        }
       },
-      "description": "Observed CLI runtime boundary, not a model-call generation. Requires master usage and diagnostic consent. No live samples yet."
+      "description": "Observed CLI execution spans in seconds. Each span measures a runtime boundary and may include multiple model calls."
     }
   ],
   "integration": {

@@ -3,14 +3,153 @@
   "projectId": 295060,
   "dashboard": {
     "preferredExistingId": 999571,
-    "name": "PitchCrew \u00b7 Activation and Adoption",
-    "description": "Privacy-preserving usage, setup observations and proposed activation proxies. Anonymous device counts are not verified people or installations. Collection starts with shipped builds; empty series do not imply zero usage."
+    "name": "PitchCrew Crew & Feature Adoption",
+    "description": "Which features do consenting devices use, and which setup steps are ready? Readiness can recur and does not establish first use."
   },
+  "navigationDashboards": [
+    {
+      "id": 999476,
+      "name": "Pitchcrew · App overview",
+      "description": "App navigation and job creation on consenting browser and Electron devices. Storage resets and historical smoke tests can inflate device counts.",
+      "filters": {},
+      "coverage": {
+        "tileId": 7151810,
+        "body": "# Pitchcrew app overview\nAnonymous browser and Electron devices can appear more than once after storage resets. Historical smoke tests may inflate navigation. [Usage](https://eu.posthog.com/project/295060/dashboard/999570) · [Diagnostics](https://eu.posthog.com/project/295060/dashboard/999694)"
+      },
+      "insightIds": [6353834, 6353835, 6353836, 6353837, 6353838, 6353839, 6353840, 6353841]
+    },
+    {
+      "id": 999570,
+      "name": "PitchCrew Usage Overview",
+      "description": "App pageviews and SDK sessions exclude the public website and untagged traffic. Weekly return tracks anonymous devices over 90 days.",
+      "filters": {},
+      "coverage": {
+        "tileId": 7152969,
+        "body": "## App coverage\nThese charts count opted-in browser and Electron navigation. A device can appear again after a storage reset. Historical smoke tests may inflate visits and weekly return. Untagged events and public landing visits are excluded.\n\nDaily charts use UTC. Weekly return follows first visits over 90 days across eight weekly intervals. The newest cohorts have less follow-up."
+      },
+      "insightIds": [6353834, 6353835, 6353836, 6353837, 6354578, 6353839]
+    }
+  ],
   "governance": {
     "status": "proposed",
     "catalogCheck": "Coordinator verified complete metrics count/list = 0. No approved match; proposed noncanonical activation definitions are valid fallbacks. Native catalog writes remain unavailable and drafts remain unapproved."
   },
   "insights": [
+    {
+      "key": "weekly-active-devices",
+      "dashboardId": 999476,
+      "id": 6353838,
+      "name": "Weekly active anonymous app devices",
+      "description": "Distinct consented anonymous browser/Electron devices with navigation observations per week; not users or installations. Historical smoke traffic can affect counts.",
+      "query": {
+        "kind": "TrendsQuery",
+        "series": [
+          {
+            "custom_name": "Weekly active devices",
+            "event": "$pageview",
+            "kind": "EventsNode",
+            "math": "dau"
+          }
+        ],
+        "properties": [
+          {
+            "key": "renderer",
+            "operator": "exact",
+            "type": "event",
+            "value": ["browser", "electron"]
+          }
+        ],
+        "interval": "week",
+        "dateRange": {
+          "date_from": "-90d"
+        },
+        "filterTestAccounts": true,
+        "trendsFilter": {
+          "display": "ActionsLineGraph"
+        }
+      }
+    },
+    {
+      "key": "navigation-by-renderer",
+      "dashboardId": 999476,
+      "id": 6353840,
+      "name": "App navigation by renderer",
+      "description": "Anonymous browser/Electron devices by renderer. Referrers are intentionally excluded from collection.",
+      "query": {
+        "kind": "TrendsQuery",
+        "series": [
+          {
+            "event": "$pageview",
+            "kind": "EventsNode",
+            "math": "dau",
+            "name": "$pageview"
+          }
+        ],
+        "properties": [
+          {
+            "key": "renderer",
+            "operator": "exact",
+            "type": "event",
+            "value": ["browser", "electron"]
+          }
+        ],
+        "interval": "day",
+        "dateRange": {
+          "date_from": "-7d"
+        },
+        "filterTestAccounts": true,
+        "trendsFilter": {
+          "display": "ActionsBarValue"
+        },
+        "breakdownFilter": {
+          "breakdown": "renderer",
+          "breakdown_type": "event"
+        }
+      }
+    },
+    {
+      "key": "visit-to-job",
+      "dashboardId": 999476,
+      "id": 6353841,
+      "name": "App visit to explicit job creation",
+      "description": "App visits over 28 days followed by job creation within 14 days on the same anonymous device. Recent visitors have less follow-up. Historical smoke traffic may inflate entries.",
+      "query": {
+        "kind": "FunnelsQuery",
+        "series": [
+          {
+            "custom_name": "Viewed a page",
+            "event": "$pageview",
+            "kind": "EventsNode",
+            "name": "$pageview"
+          },
+          {
+            "custom_name": "Created a job",
+            "event": "job_created",
+            "kind": "EventsNode",
+            "name": "job_created"
+          }
+        ],
+        "properties": [
+          {
+            "key": "renderer",
+            "operator": "exact",
+            "type": "event",
+            "value": ["browser", "electron"]
+          }
+        ],
+        "interval": "day",
+        "dateRange": {
+          "date_from": "-28d"
+        },
+        "filterTestAccounts": true,
+        "funnelsFilter": {
+          "funnelOrderType": "ordered",
+          "funnelWindowInterval": 14,
+          "funnelWindowIntervalUnit": "day",
+          "hideIncompleteConversionWindowPeriods": false
+        }
+      }
+    },
     {
       "key": "core-adoption",
       "name": "Core workflow adoption \u2014 anonymous devices",
@@ -198,9 +337,50 @@
       }
     },
     {
+      "key": "workflow-activity",
+      "dashboardId": 999572,
+      "id": 8192098,
+      "name": "Workflow starts, export requests and exports",
+      "description": "Daily event counts across all cards, including older jobs. Requests and exports can occur on different days. These noncanonical totals cannot establish a conversion rate.",
+      "query": {
+        "kind": "TrendsQuery",
+        "interval": "day",
+        "dateRange": {
+          "date_from": "-7d"
+        },
+        "filterTestAccounts": true,
+        "series": [
+          {
+            "kind": "EventsNode",
+            "event": "workflow_started",
+            "custom_name": "Workflow starts",
+            "math": "total"
+          },
+          {
+            "kind": "EventsNode",
+            "event": "packet_export_requested",
+            "custom_name": "Export requests",
+            "math": "total"
+          },
+          {
+            "kind": "EventsNode",
+            "event": "packet_exported",
+            "custom_name": "Packet exports",
+            "math": "total"
+          }
+        ],
+        "trendsFilter": {
+          "display": "ActionsLineGraph",
+          "showLegend": true
+        }
+      }
+    },
+    {
       "key": "workflow-funnel",
-      "name": "Job creation to exported packet \u2014 30-day funnel",
-      "description": "Proposed, noncanonical activation proxy: same anonymous device creates a job, starts a workflow and exports a packet in order within 30 days; unrelated events may occur between steps. No shared card ID is collected, so steps can concern different jobs.",
+      "dashboardId": 999572,
+      "id": 6354585,
+      "name": "Job creation to packet export within 7 days",
+      "description": "Noncanonical device funnel across jobs. Recent entrants have partial follow-up and age out after seven days. Exports depend on an opted-in renderer polling the one-minute buffer. An export alone cannot establish submission.",
       "query": {
         "kind": "FunnelsQuery",
         "series": [
@@ -223,7 +403,7 @@
         "filterTestAccounts": true,
         "funnelsFilter": {
           "funnelOrderType": "ordered",
-          "funnelWindowInterval": 30,
+          "funnelWindowInterval": 7,
           "funnelWindowIntervalUnit": "day"
         }
       }
@@ -342,10 +522,10 @@
     }
   ],
   "validation": {
-    "date": "2026-10-12",
+    "date": "2026-12-12",
     "projectId": 295060,
-    "method": "Read-only native query-trends, query-funnel, query-retention",
-    "result": "Initial eight native queries were accepted read-only. Subsequent authorized activation reused existing charts and added missing coverage: all nineteen current native dashboard queries passed force_blocking; see activation.json for exact live queries, IDs and weekly selection."
+    "method": "Ran the usage, adoption and workflow dashboards and rechecked changed queries.",
+    "result": "The weekly device funnel had no recent job creation entries. The independent activity chart recorded starts, requests and exports. The activation artifact records the original October configuration."
   },
   "activationArtifact": "activation.json"
 }
