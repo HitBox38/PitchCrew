@@ -37,6 +37,7 @@ const launch = async (
   prompt: string,
   env: NodeJS.ProcessEnv,
   settings: object,
+  isolated: boolean,
 ) => {
   const agentsDir = join(context.directory, '.agents');
   const mcpConfigPath = join(agentsDir, 'mcp_config.json');
@@ -51,10 +52,18 @@ const launch = async (
       });
       wroteMcp = true;
     }
-    await writeFile(settingsPath, JSON.stringify({ ...sessionSettings, ...settings }), {
-      mode: 0o600,
-      flag: 'wx',
-    });
+    const permissions =
+      context.purpose === 'source-extraction'
+        ? { ...sessionSettings.permissions, allow: [] }
+        : sessionSettings.permissions;
+    await writeFile(
+      settingsPath,
+      JSON.stringify({ ...sessionSettings, permissions, ...settings }),
+      {
+        mode: 0o600,
+        flag: 'wx',
+      },
+    );
     const args = [
       '--input-format',
       'stream-json',
@@ -64,7 +73,7 @@ const launch = async (
       '--settings',
       settingsPath,
     ];
-    if (context.purpose) args.push('--agent', 'pitchcrew');
+    if (isolated) args.push('--agent', 'pitchcrew');
     if (context.role.model) args.push('--model', context.role.model);
     if (context.role.reasoning) args.push('--effort', context.role.reasoning);
     const stdinPayload = `${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`;
@@ -115,9 +124,10 @@ export const antigravityCli = withChat({
   launch: async (context, prompt) => {
     if (context.signal.aborted) throw new Error('Run cancelled.');
     const command = await executable();
-    if (!context.purpose) return launch(command, context, prompt, cliEnv, {});
+    if (!context.purpose && 'messages' in context)
+      return launch(command, context, prompt, cliEnv, {}, false);
     return withApplicationSession(command, context, (session, env, settings) =>
-      launch(command, session, prompt, env, settings),
+      launch(command, session, prompt, env, settings, true),
     );
   },
 });

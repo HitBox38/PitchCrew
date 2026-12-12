@@ -87,6 +87,26 @@ describe('startBlock', () => {
     // As the server checks, a runtime that cannot isolate comes before a missing sign-in.
     const signedOutToo = { ...data, runtimeMaintenance: signedOut('') };
     expect(requestStartBlock(signedOutToo, fit, 'scout')?.kind).toBe('isolation');
+
+    const outdated = snapshot({
+      roles: roles.map((role) =>
+        role.id === 'scout' ? { ...role, runtime: 'antigravity-cli' as const } : role,
+      ),
+      runtimes: [
+        {
+          ...runtime('antigravity-cli'),
+          applicationIsolation: false,
+          applicationIsolationProblem:
+            'Update Antigravity CLI to 1.5.30 or newer for isolated application work.',
+        },
+      ],
+    });
+    expect(requestStartBlock(outdated, fit, 'scout')).toEqual({
+      kind: 'isolation',
+      title: 'Needs an isolated runtime',
+      until: 'once you update Antigravity CLI in Settings',
+      target: 'settings',
+    });
   });
 
   it('holds a queue for the first waiting agent that cannot start its next request', () => {

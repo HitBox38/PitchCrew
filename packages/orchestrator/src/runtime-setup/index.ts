@@ -321,6 +321,7 @@ export class RuntimeSetupManager {
       controller.signal.throwIfAborted();
       stage('verifying', 'Verifying the installed executable and compatible version…');
       const executable = await this.host.installed(this.directory, id);
+      const check = startRuntimeCheck(this.context(), id);
       const health = await withRuntimeExecutables({ ...this.store.paths(), [id]: executable }, () =>
         this.host.detect(id),
       );
@@ -331,9 +332,7 @@ export class RuntimeSetupManager {
       controller.signal.throwIfAborted();
       this.invalidate(id);
       this.adopt(id, { path: executable, source: 'managed' });
-      this.context().runtimes = this.context().runtimes.map((entry) =>
-        entry.id === id ? { ...entry, ...health } : entry,
-      );
+      check.health(health);
       stage(
         'succeeded',
         'Runtime installed and verified. Continue with sign-in and model selection.',

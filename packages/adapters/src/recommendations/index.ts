@@ -58,7 +58,12 @@ export const recommendRuntime = (
   );
   const installed = eligible.filter((runtime) => runtime.available);
   const candidates = installed.length ? installed : eligible.slice(0, 1);
-  if (!candidates.length) throw new Error('The recommended runtime is not registered.');
+  if (!candidates.length)
+    throw new Error(
+      seat !== 'chat' && runtimes.some((runtime) => order.includes(runtime.id))
+        ? 'No registered runtime can isolate application work for this seat.'
+        : 'The recommended runtime is not registered.',
+    );
   // Antigravity has a static catalog only. Allow its first-choice model for Reviewer
   // without promoting other suggestions over verified alternatives.
   const preferred = candidates.find((runtime) => runtime.id === plan.runtime);

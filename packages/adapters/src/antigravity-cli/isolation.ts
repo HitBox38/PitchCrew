@@ -41,6 +41,11 @@ const providerSettings = async () => {
   }
 };
 
+const envValue = (env: NodeJS.ProcessEnv, name: string) =>
+  process.platform === 'win32'
+    ? Object.entries(env).findLast(([key]) => key.toUpperCase() === name.toUpperCase())?.[1]
+    : env[name];
+
 const isolatedEnvironment = async (home: string) => {
   const native = runtimeConnectionEnvironment();
   const env: NodeJS.ProcessEnv = {
@@ -55,8 +60,13 @@ const isolatedEnvironment = async (home: string) => {
     XDG_STATE_HOME: home,
   };
   // ADC normally looks under the user's home. Point to its native file without copying it.
-  if (native.AGY_ADC_AUTH === 'true' && !native.GOOGLE_APPLICATION_CREDENTIALS) {
-    const config = process.platform === 'win32' ? native.APPDATA : join(homedir(), '.config');
+  if (
+    envValue(native, 'AGY_ADC_AUTH') === 'true' &&
+    !envValue(native, 'GOOGLE_APPLICATION_CREDENTIALS') &&
+    !envValue(native, 'CLOUDSDK_CONFIG')
+  ) {
+    const config =
+      process.platform === 'win32' ? envValue(native, 'APPDATA') : join(homedir(), '.config');
     if (config) {
       const adc = join(config, 'gcloud', 'application_default_credentials.json');
       // Leave other ADC sources available if there is no local gcloud sign-in.
@@ -100,6 +110,6 @@ export const withApplicationSession = async (
     }
     return await launch({ ...context, directory }, env, await providerSettings());
   } finally {
-    await rm(root, { force: true, recursive: true, maxRetries: 3 });
+    await rm(root, { force: true, recursive: true, maxRetries: 3 }).catch(() => {});
   }
 };

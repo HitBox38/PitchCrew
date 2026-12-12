@@ -67,3 +67,73 @@ it.each(['Fixture installer requires interactive input.'])(
     }
   },
 );
+
+it('recomputes isolation traits when an update finds a compatible version already installed', async () => {
+  const operation: NonNullable<RuntimeUpdateInfo['operation']> = {
+    id: 'fixture-current',
+    stage: 'preparing',
+    startedAt: '2026-01-01T00:00:00Z',
+    finishedAt: null,
+    detail: '',
+    output: '',
+  };
+  const update = {
+    id: 'antigravity-cli',
+    latestVersion: '1.5.30',
+    installedVersion: '1.5.29',
+    operation,
+  } as RuntimeUpdateInfo;
+  const installation = {
+    identity: 'fixture-agy',
+    executable: '/fixture/agy',
+    command: { file: '/fixture/agy', args: ['update'] },
+  };
+  const installed = {
+    id: 'antigravity-cli' as const,
+    version: '1.5.30',
+    available: true,
+    detail: 'Installed.',
+  };
+  vi.spyOn(adapters['antigravity-cli'], 'detect').mockResolvedValue(installed);
+  const store = { state: { updates: [update], running: {}, lastHealth: {} }, save: vi.fn() };
+  const context = {
+    closing: false,
+    initializing: true,
+    runtimes: [
+      {
+        ...installed,
+        version: '1.5.29',
+        applicationIsolation: false,
+        applicationIsolationProblem:
+          'Update Antigravity CLI to 1.5.30 or newer for isolated application work.',
+      },
+    ],
+    modelCatalogs: new Map(),
+    runtimeMaintenance: { store },
+    drainTasks: vi.fn(),
+  };
+  const manager = {
+    store,
+    installations: new Map([['antigravity-cli', installation]]),
+    controller: new AbortController(),
+    active: new Map(),
+    context: () => context,
+    clearAuthentication: vi.fn(),
+    authenticate: vi.fn(),
+    output: vi.fn(),
+    host: {
+      resolve: async () => installation,
+      latest: async () => '1.5.30',
+      run: vi.fn(),
+    },
+  } as unknown as RuntimeMaintenance;
+  await executeRuntimeUpdate(manager, 'antigravity-cli');
+  expect(operation.stage).toBe('succeeded');
+  expect(manager.host.run).not.toHaveBeenCalled();
+  expect(context.runtimes[0]).toMatchObject({
+    id: 'antigravity-cli',
+    version: '1.5.30',
+    applicationIsolation: true,
+    applicationIsolationProblem: undefined,
+  });
+});

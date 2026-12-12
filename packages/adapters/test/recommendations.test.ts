@@ -85,6 +85,9 @@ describe('role runtime recommendations', () => {
       runtime: 'codex',
       available: false,
     });
+    expect(() => recommendRuntime('reviewer', [agy])).toThrow(
+      'No registered runtime can isolate application work for this seat.',
+    );
   });
 
   it('uses the preferred model through another installed runtime before a weaker model', () => {

@@ -124,6 +124,8 @@ it('keeps extraction free of MCP, profile and chat history and removes files aft
     expect(stdin).toContain('Fictional posting');
     expect(stdin).not.toContain('Fictional Candidate');
     expect(await readdir(join(session.directory, '.agents'))).toEqual(['agents']);
+    const settings = JSON.parse(await readFile(args[args.indexOf('--settings') + 1]!, 'utf8'));
+    expect(settings.permissions.allow).toEqual([]);
     const environment = runtimeEnvironment(session, env);
     expect(environment.PITCHCREW_RUN_TOKEN).toBeUndefined();
     expect(environment.PITCHCREW_DAEMON_URL).toBeUndefined();
@@ -165,6 +167,42 @@ it('keeps a native ADC sign-in accessible without copying it into the workspace'
     fit: 75,
   });
   expect(await readFile(adc, 'utf8')).toBe('fictional-credentials');
+});
+
+it('leaves CLOUDSDK_CONFIG intact when ADC uses a custom gcloud directory', async () => {
+  const context = await contextFor('antigravity-cli');
+  const config = join(native, '.config');
+  const adc = join(config, 'gcloud', 'application_default_credentials.json');
+  await mkdir(join(config, 'gcloud'), { recursive: true });
+  await writeFile(adc, 'fictional-credentials');
+  vi.stubEnv('AGY_ADC_AUTH', 'true');
+  vi.stubEnv('GOOGLE_APPLICATION_CREDENTIALS', undefined);
+  vi.stubEnv('CLOUDSDK_CONFIG', join(native, 'custom-gcloud'));
+  vi.stubEnv('APPDATA', config);
+  vi.mocked(runCliText).mockImplementationOnce(
+    async (_, _args, _session, _stdin, _extract, env) => {
+      expect(env?.GOOGLE_APPLICATION_CREDENTIALS).toBeUndefined();
+      return JSON.stringify({ role: 'scout', fit: 75, reasons: ['Fixture'] });
+    },
+  );
+  await expect(antigravityCli.run({ ...context, purpose: 'fit' })).resolves.toMatchObject({
+    fit: 75,
+  });
+});
+
+it('isolates workflow runs even when purpose is omitted', async () => {
+  const context = await contextFor('antigravity-cli');
+  vi.mocked(detectCli).mockResolvedValueOnce({ ...installed, version: '1.5.29' });
+  await expect(antigravityCli.run(context)).rejects.toThrow('1.5.30');
+  expect(runCliText).not.toHaveBeenCalled();
+
+  vi.mocked(runCliText).mockImplementationOnce(async (_, args, session, _stdin, _extract, env) => {
+    expect(args).toContain('--agent');
+    expect(session.directory).not.toBe(context.directory);
+    expect(env?.HOME).not.toBe(native);
+    return JSON.stringify({ role: 'scout', fit: 80, reasons: ['Fixture'] });
+  });
+  await expect(antigravityCli.run(context)).resolves.toMatchObject({ fit: 80 });
 });
 
 it('keeps ordinary chat available when the installed CLI cannot isolate a review', async () => {

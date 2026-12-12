@@ -225,7 +225,9 @@ export const documentReviewCycle = async (
     const roles = context.board.list<Role>('role');
     const available = (r: Role) =>
       r.enabled &&
-      context.runtimes.some((runtime) => runtime.id === r.runtime && runtime.applicationIsolation);
+      context.runtimes.some(
+        (runtime) => runtime.id === r.runtime && runtime.available && runtime.applicationIsolation,
+      );
     const candidates = [
       ...roles.filter((r) => r.id === parent.roleId),
       ...roles.filter((r) => r.id !== parent.roleId),

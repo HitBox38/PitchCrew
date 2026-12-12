@@ -1,5 +1,14 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vi } from 'vitest';
+
+let capturedCliRequest: string | null = null;
+export const consumeCapturedCliRequest = () => {
+  const value = capturedCliRequest;
+  capturedCliRequest = null;
+  return value;
+};
 
 export const processMock = async () => {
   const actual =
@@ -13,13 +22,19 @@ export const processMock = async () => {
       version: id === 'opencode' ? 'opencode 1.14.0 (fixture)' : '2026.09.26-fixture',
       detail: command,
     })),
-    runCliText: vi.fn((...args: Parameters<typeof actual.runCliText>) => {
-      const [command, flags, ...rest] = args;
-      return actual.runCliText(
+    runCliText: vi.fn(async (...args: Parameters<typeof actual.runCliText>) => {
+      const [command, flags, context, ...rest] = args;
+      const result = await actual.runCliText(
         process.execPath,
         [fileURLToPath(new URL('../fixtures/runtime-cli.ts', import.meta.url)), command, ...flags],
+        context,
         ...rest,
       );
+      capturedCliRequest = await readFile(
+        join(context.directory, 'cli-request.json'),
+        'utf8',
+      ).catch(() => null);
+      return result;
     }),
   };
 };
