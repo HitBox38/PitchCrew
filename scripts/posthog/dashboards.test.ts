@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toolFaultReasons, userToolOutcomes } from '../../packages/core/src/tool-failures.ts';
+import metrics from '../../posthog/application-metrics/resources.json' with { type: 'json' };
 import mcp from '../../posthog/mcp-analytics/resources.json' with { type: 'json' };
+import activation from '../../posthog/product-analytics/activation.json' with { type: 'json' };
 import product from '../../posthog/product-analytics/resources.json' with { type: 'json' };
 import web from '../../posthog/web-analytics/resources.json' with { type: 'json' };
 
@@ -30,7 +32,44 @@ test('MCP outcome groups match the gateway and retain low-volume flags without r
   assert.equal(filters.filterTestAccounts, true);
 });
 
-test('rolling product funnels keep entrants for at least their conversion window', () => {
+test('app navigation tiles resolve to app-only queries with test accounts filtered', () => {
+  const usage = activation.dashboards.find((board) => board.id === 999570);
+  assert.ok(usage);
+  for (const board of product.navigationDashboards) {
+    for (const id of board.insightIds) {
+      const query: { filterTestAccounts: boolean; properties?: unknown } | undefined =
+        product.insights.find((i) => i.id === id)?.query ??
+        usage.insights.find((i) => i.id === id)?.query.source;
+      assert.ok(query, `Missing navigation insight ${id}`);
+      assert.equal(query.filterTestAccounts, true);
+      assert.deepEqual(query.properties, [
+        { key: 'renderer', type: 'event', operator: 'exact', value: ['browser', 'electron'] },
+      ]);
+    }
+  }
+});
+
+test('diagnostic drilldowns isolate unsuccessful operations and failed run modes', () => {
+  for (const [event, key, values, dimension] of [
+    [
+      'api_request_finished',
+      'result',
+      ['http_error', 'network_error', 'invalid_response'],
+      'operation',
+    ],
+    ['run_finished', 'outcome', ['failed'], 'mode'],
+  ] as const) {
+    const query = metrics.diagnostic_drilldowns.find(
+      (d) => d.query.series[0].event === event,
+    )?.query;
+    assert.ok(query);
+    assert.equal(query.filterTestAccounts, true);
+    assert.deepEqual(query.properties, [{ key, type: 'event', operator: 'exact', value: values }]);
+    assert.ok(query.breakdownFilter.breakdowns.some((b) => b.property === dimension));
+  }
+});
+
+test('product funnel entry ranges are at least as long as their conversion windows', () => {
   const funnels = product.insights.filter(({ query }) => query.kind === 'FunnelsQuery');
   assert.ok(funnels.length);
   for (const { key, query } of funnels) {

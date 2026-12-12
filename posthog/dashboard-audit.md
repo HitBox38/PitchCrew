@@ -12,6 +12,14 @@ The nine dashboards in EU project 295060 originally contained 74 insight tiles b
 - [Website](https://eu.posthog.com/project/295060/dashboard/1018299) now shows [sample counts](https://eu.posthog.com/project/295060/insights/wwlMJQtq) beside performance charts. The weekly window was empty while a 90-day query returned earlier observations. [Heatmaps](https://eu.posthog.com/project/295060/dashboard/1018295) had no rows in their fixed 30-day window. Missing traffic and missing capture cannot be distinguished from these charts alone.
 - [Engineering](https://eu.posthog.com/project/295060/dashboard/1018325) describes optional scheduled imports and backfills. Queries retain their rolling seven-day window and Jerusalem week boundaries, independent of dashboard date filters.
 
+## Review scope and follow-up
+
+The live audit preceded PR #379. Merging the PR does not apply or roll back PostHog settings. The [product resources](product-analytics/resources.json) record the navigation dashboards and the three updated App overview queries. The [October snapshot](product-analytics/activation.json) holds the unchanged Usage queries by ID. The [engineering resources](engineering-analytics/resources.json) include the dashboard and insight descriptions.
+
+The Diagnostics summaries kept their existing breakdowns by result and outcome. To investigate unsuccessful requests by operation or failed runs by mode, run either `diagnostic_drilldowns[].query` from the [application metrics](application-metrics/resources.json) with `query-trends`. Both queries were verified read-only. HTTP errors can include expected refusals. The successful-request latency chart excludes these observations.
+
+The follow-up [collection table](https://eu.posthog.com/project/295060/insights/CPvxx2MV) appears on Website and Heatmaps. Website now uses each chart's default period so the 90-day table can sit alongside weekly trends. The landing code changes take effect on deployment.
+
 ## Verification
 
 Read back all nine dashboards and ran every new or changed query. The MCP flagged total matched the reason breakdown and the sum of failures, user outcomes and missing reasons. The connection lacked Data Catalog read access, so these measures remain noncanonical. No events were generated, backfilled or deleted. Alert settings, subscription selections and collection preferences were unchanged.

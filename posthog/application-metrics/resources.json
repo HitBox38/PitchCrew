@@ -83,7 +83,91 @@
       "aggregationAxisFormat": "duration_ms"
     }
   ],
+  "diagnostic_drilldowns": [
+    {
+      "name": "Unsuccessful requests by operation and result",
+      "sourceInsightId": 6355553,
+      "query": {
+        "kind": "TrendsQuery",
+        "dateRange": {
+          "date_from": "-7d"
+        },
+        "filterTestAccounts": true,
+        "interval": "day",
+        "series": [
+          {
+            "kind": "EventsNode",
+            "math": "total",
+            "event": "api_request_finished"
+          }
+        ],
+        "properties": [
+          {
+            "key": "result",
+            "type": "event",
+            "operator": "exact",
+            "value": ["http_error", "network_error", "invalid_response"]
+          }
+        ],
+        "breakdownFilter": {
+          "breakdowns": [
+            {
+              "type": "event",
+              "property": "operation"
+            },
+            {
+              "type": "event",
+              "property": "result"
+            }
+          ]
+        },
+        "trendsFilter": {
+          "display": "ActionsBarValue"
+        }
+      }
+    },
+    {
+      "name": "Failed runs by mode",
+      "sourceInsightId": 6355552,
+      "query": {
+        "kind": "TrendsQuery",
+        "dateRange": {
+          "date_from": "-7d"
+        },
+        "filterTestAccounts": true,
+        "interval": "day",
+        "series": [
+          {
+            "kind": "EventsNode",
+            "math": "total",
+            "event": "run_finished"
+          }
+        ],
+        "properties": [
+          {
+            "key": "outcome",
+            "type": "event",
+            "operator": "exact",
+            "value": ["failed"]
+          }
+        ],
+        "breakdownFilter": {
+          "breakdowns": [
+            {
+              "type": "event",
+              "property": "mode"
+            }
+          ]
+        },
+        "trendsFilter": {
+          "display": "ActionsBarValue"
+        }
+      }
+    }
+  ],
   "measurement_notes": [
+    "The two diagnostic drilldowns are read-only query-trends inputs. The saved summary charts retain their original result and outcome breakdowns.",
+    "Unsuccessful requests include HTTP errors, including expected refusals, network failures and invalid responses. Aborted requests and cancelled runs are excluded.",
     "Request counts cover reviewed UI mutations, not polling or all backend requests.",
     "Run metrics require a new-session active observation before a terminal outcome; no historical backfill.",
     "Waiting is not a terminal outcome. Missing timestamps omit duration, never zero.",
