@@ -1,6 +1,7 @@
 import { useAppReducedMotion } from '@/AppMotion/hooks/useAppReducedMotion.ts';
 import { useAttention } from '@/hooks/useAttention.ts';
 import { copyDataDirectory } from '@/lib/data-directory.ts';
+import { useDevicePreferences } from '@/lib/device-preferences.ts';
 import { useShortcuts } from '@/shortcuts.ts';
 import { useTheme } from '@/theme.ts';
 import { useWorkspaceNavigation } from '@/workspace-navigation.ts';
@@ -62,6 +63,10 @@ export const useApp = () => {
     () => !document.cookie.split('; ').includes('sidebar_state=false'),
   );
   const [theme, setTheme] = useTheme();
+  const askOnClose = useDevicePreferences((state) => state.askOnClose);
+  useEffect(() => {
+    window.pitchcrewSetAskOnClose?.(askOnClose);
+  }, [askOnClose]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMounted, setPaletteMounted] = useState(false);
   if (paletteOpen && !paletteMounted) setPaletteMounted(true);
