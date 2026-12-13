@@ -29,11 +29,13 @@ it('recommends and runs an isolated Antigravity packet review only on a compatib
   installed(['demo', 'codex', 'antigravity-cli']);
   const agy = adapters['antigravity-cli'];
   let version = '1.5.29';
+  let applicationSettingsProblem: string | undefined;
   vi.mocked(agy.detect).mockImplementation(async () => ({
     id: agy.id,
     available: true,
     version,
     detail: '',
+    ...(applicationSettingsProblem ? { applicationSettingsProblem } : {}),
   }));
   const run = vi.spyOn(agy, 'run').mockImplementation(adapters.demo.run);
   const { request, daemon } = await setup();
@@ -71,15 +73,27 @@ it('recommends and runs an isolated Antigravity packet review only on a compatib
   expect(run).not.toHaveBeenCalled();
 
   version = '1.5.30';
+  applicationSettingsProblem = 'Repair the native settings file.';
+  expect((await service.runtimeRecommendation('reviewer')).runtime).toBe('codex');
+  expect(service.runtimes.find((runtime) => runtime.id === agy.id)).toMatchObject({
+    available: true,
+    applicationIsolation: false,
+    applicationIsolationProblem: applicationSettingsProblem,
+  });
+  expect((await start('reviewer')).response.status).toBe(400);
+  expect(run).not.toHaveBeenCalled();
+
+  applicationSettingsProblem = undefined;
+  await service.runtimeModels(agy.id, true);
+  const snapshot = (await request<Snapshot>('/snapshot')).result;
+  const repaired = snapshot.runtimes.find((runtime) => runtime.id === agy.id);
+  expect(repaired).toMatchObject({ available: true, applicationIsolation: true });
+  expect(repaired?.applicationSettingsProblem).toBeUndefined();
+  expect(repaired?.applicationIsolationProblem).toBeUndefined();
   expect(await service.runtimeRecommendation('reviewer')).toMatchObject({
     runtime: agy.id,
     model: 'gemini-4-neon',
     reasoning: 'high',
-  });
-  const snapshot = (await request<Snapshot>('/snapshot')).result;
-  expect(snapshot.runtimes.find((runtime) => runtime.id === agy.id)).toMatchObject({
-    available: true,
-    applicationIsolation: true,
   });
   const review = await start('reviewer');
   expect(review.response.status).toBe(202);

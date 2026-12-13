@@ -16,15 +16,19 @@ const runtimeAdapters = (context: CrewContext) =>
   (Object.values(adapters) as RuntimeAdapter[]).filter(
     (adapter) => context.dev || adapter.id !== 'demo',
   );
-const traits = (adapter: RuntimeAdapter, health?: Pick<RuntimeHealth, 'available' | 'version'>) => {
+const traits = (
+  adapter: RuntimeAdapter,
+  health?: Pick<RuntimeHealth, 'available' | 'version' | 'applicationSettingsProblem'>,
+) => {
   // A missing installation can still be recommended for setup. A present one must pass
   // the adapter's version check, including when its version output is empty.
   const problem = health?.available
-    ? adapter.applicationIsolationProblem?.(health.version)
+    ? (adapter.applicationIsolationProblem?.(health.version) ?? health.applicationSettingsProblem)
     : undefined;
   return {
     applicationIsolation: adapter.applicationIsolation === true && !problem,
     applicationIsolationProblem: problem,
+    applicationSettingsProblem: health?.applicationSettingsProblem,
     customReasoning: adapter.customReasoning === true,
   };
 };

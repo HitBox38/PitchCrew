@@ -28,6 +28,55 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+it('reports broken native settings before a review and clears the warning after repair', async () => {
+  const context = await contextFor('antigravity-cli');
+  const config = join(native, '.gemini', 'antigravity-cli');
+  const path = join(config, 'settings.json');
+  expect(await antigravityCli.detect()).toEqual(installed);
+  await mkdir(config, { recursive: true });
+  await writeFile(path, '{"fictional-private-setting":');
+  await expect(antigravityCli.run(context)).rejects.toThrow('settings.json');
+  const health = await antigravityCli.detect();
+  expect(health).toMatchObject({
+    available: true,
+    detail: expect.stringContaining('settings.json'),
+    applicationSettingsProblem: expect.stringContaining('settings.json'),
+  });
+  expect(health.applicationSettingsProblem).not.toContain('fictional-private-setting');
+  expect(health.applicationSettingsProblem).not.toContain(native);
+  expect(runCliText).not.toHaveBeenCalled();
+  vi.mocked(runCliText).mockResolvedValueOnce(JSON.stringify({ reply: 'Still available' }));
+  await expect(antigravityCli.chat({ ...context, messages: [] })).resolves.toMatchObject({
+    reply: 'Still available',
+  });
+
+  await writeFile(path, '{"modelProvider":"gemini"}');
+  expect(await antigravityCli.detect()).toEqual(installed);
+});
+
+it.each(['[]', 'null', '{}'.padEnd(1024 * 1024 + 1)])(
+  'rejects a non-object or oversized settings file for isolated work (case %#)',
+  async (contents) => {
+    const config = join(native, '.gemini', 'antigravity-cli');
+    await mkdir(config, { recursive: true });
+    await writeFile(join(config, 'settings.json'), contents);
+    expect((await antigravityCli.detect()).applicationSettingsProblem).toContain('settings.json');
+  },
+);
+
+it('rechecks the executable before sending a corrected prompt on retry', async () => {
+  const context = await contextFor('antigravity-cli');
+  vi.mocked(detectCli)
+    .mockResolvedValueOnce(installed)
+    .mockResolvedValueOnce({
+      ...installed,
+      version: '1.5.29',
+    });
+  vi.mocked(runCliText).mockResolvedValueOnce('malformed');
+  await expect(antigravityCli.run({ ...context, purpose: 'fit' })).rejects.toThrow('1.5.30');
+  expect(runCliText).toHaveBeenCalledTimes(1);
+});
+
 it('starts each packet review attempt with no native tools, history or ambient configuration', async () => {
   const context = await contextFor('antigravity-cli');
   context.role = { ...context.role, id: 'reviewer', model: 'gemini-4-neon', reasoning: 'high' };

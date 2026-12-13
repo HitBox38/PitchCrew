@@ -1,4 +1,4 @@
-import type { ChatContext, RunContext } from '@pitchcrew/core';
+import type { ChatContext, RunContext, RuntimeHealth } from '@pitchcrew/core';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,19 +26,34 @@ tools: []
 Use the supplied application context and return the requested structured result.
 `;
 
+const settingsProblem =
+  'Pitchcrew can’t read ~/.gemini/antigravity-cli/settings.json for isolated work. Check file permissions and make sure it contains a JSON object no larger than 1 MiB. Then recheck Antigravity CLI in Settings.';
+
 // The CLI uses the OS keyring by default. Respect an explicit Gemini API connection without
 // importing any permissions, hooks, plugins, instructions or credentials into the new home.
 const providerSettings = async () => {
   const path = join(homedir(), '.gemini', 'antigravity-cli', 'settings.json');
   try {
     const info = await stat(path);
-    if (!info.isFile() || info.size > 1024 * 1024) throw new Error('Invalid CLI settings.');
+    if (!info.isFile() || info.size > 1024 * 1024) return null;
     const settings = asRecord(JSON.parse(await readFile(path, 'utf8')));
-    return settings?.modelProvider === 'gemini' ? { modelProvider: 'gemini' } : {};
+    if (!settings) return null;
+    return settings.modelProvider === 'gemini' ? { modelProvider: 'gemini' } : {};
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new Error('Cannot read the Antigravity CLI authentication settings.');
+    return null;
   }
+};
+
+export const detectAntigravity = async (command: string): Promise<RuntimeHealth> => {
+  const health = await detectCli('antigravity-cli', command, undefined, cliEnv);
+  if (!health.available || applicationIsolationProblem(health.version)) return health;
+  if (await providerSettings()) return health;
+  return {
+    ...health,
+    applicationSettingsProblem: settingsProblem,
+    detail: `Installed. ${settingsProblem}`,
+  };
 };
 
 const envValue = (env: NodeJS.ProcessEnv, name: string) =>
@@ -101,6 +116,9 @@ export const withApplicationSession = async (
     if (!health.available) throw new Error('Could not verify the Antigravity CLI version.');
     const problem = applicationIsolationProblem(health.version);
     if (problem) throw new Error(problem);
+    // Settings can change after detection. Never fall back to another account on a read error.
+    const settings = await providerSettings();
+    if (!settings) throw new Error(settingsProblem);
     const agents = join(directory, '.agents', 'agents');
     await mkdir(agents, { recursive: true, mode: 0o700 });
     await writeFile(join(agents, 'pitchcrew.md'), agent, { mode: 0o600, flag: 'wx' });
@@ -108,7 +126,7 @@ export const withApplicationSession = async (
       env.PITCHCREW_RUN_TOKEN = undefined;
       env.PITCHCREW_DAEMON_URL = undefined;
     }
-    return await launch({ ...context, directory }, env, await providerSettings());
+    return await launch({ ...context, directory }, env, settings);
   } finally {
     await rm(root, { force: true, recursive: true, maxRetries: 3 }).catch(() => {});
   }

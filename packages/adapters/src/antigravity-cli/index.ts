@@ -4,9 +4,14 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { asRecord } from '../activity/native-tools.ts';
 import { findRuntimeExecutable } from '../maintenance/installation.ts';
-import { detectCli, runCliText, withChat } from '../process.ts';
+import { runCliText, withChat } from '../process.ts';
 import { modelReasoning } from '../reasoning.ts';
-import { applicationIsolationProblem, cliEnv, withApplicationSession } from './isolation.ts';
+import {
+  applicationIsolationProblem,
+  cliEnv,
+  detectAntigravity,
+  withApplicationSession,
+} from './isolation.ts';
 
 const extendedReasoning = modelReasoning(['low', 'medium', 'high', 'xhigh'], 'medium');
 const standardReasoning = modelReasoning(['low', 'medium', 'high'], 'medium');
@@ -120,7 +125,7 @@ export const antigravityCli = withChat({
     { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', reasoning: standardReasoning },
     { value: 'claude-opus-5-5', label: 'Claude Opus 5.5', reasoning: standardReasoning },
   ],
-  detect: async () => detectCli('antigravity-cli', await executable(), undefined, cliEnv),
+  detect: async () => detectAntigravity(await executable()),
   launch: async (context, prompt) => {
     if (context.signal.aborted) throw new Error('Run cancelled.');
     const command = await executable();

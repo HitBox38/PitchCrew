@@ -19,6 +19,8 @@ export interface RuntimeHealth {
   detail: string;
   /** The version check was killed by its own timeout, not found missing. */
   timedOut?: boolean;
+  /** A safe, actionable settings error that blocks isolated work while chat remains available. */
+  applicationSettingsProblem?: string;
 }
 export interface RuntimeModel {
   value: string;
@@ -39,7 +41,7 @@ export interface RuntimeInfo extends RuntimeHealth, RuntimeModelCatalog {
   usageLimit?: import('./run-limits.ts').RuntimeUsageLimit;
   /** Adapter traits copied by the daemon for the UI. Absent means false. */
   applicationIsolation?: boolean;
-  /** How to enable isolation when the installed version only supports chat. */
+  /** How to enable isolation for this installation. */
   applicationIsolationProblem?: string;
   customReasoning?: boolean;
   /** Configuration can block execution independently of a compatible installation. */

@@ -107,6 +107,23 @@ describe('startBlock', () => {
       until: 'once you update Antigravity CLI in Settings',
       target: 'settings',
     });
+    const settingsProblem = 'Repair the native settings file.';
+    const broken = snapshot({
+      roles: outdated.roles,
+      runtimes: [
+        {
+          ...outdated.runtimes[0],
+          applicationSettingsProblem: settingsProblem,
+          applicationIsolationProblem: settingsProblem,
+        },
+      ],
+    });
+    expect(requestStartBlock(broken, fit, 'scout')).toMatchObject({
+      kind: 'isolation',
+      until: 'once you fix the Antigravity CLI settings file and recheck the installation',
+      target: 'settings',
+    });
+    expect(requestStartBlock(broken, { threadId: 't-chat' }, 'scout')).toBeUndefined();
   });
 
   it('holds a queue for the first waiting agent that cannot start its next request', () => {
