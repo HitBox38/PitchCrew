@@ -44,6 +44,25 @@ describe('application isolation messages', () => {
   const isolated = { ...codex, applicationIsolation: true };
   const grok: RuntimeInfo = { ...codex, id: 'grok' };
 
+  it('shows an upgrade path for an old review runtime and clears it when rechecked', () => {
+    const current: RuntimeInfo = { ...isolated, id: 'antigravity-cli', version: '1.5.30' };
+    const previous = {
+      ...current,
+      version: '1.5.29',
+      applicationIsolation: false,
+      applicationIsolationProblem:
+        'Update Antigravity CLI to 1.5.30 or newer for isolated application work.',
+    };
+    const role = { name: 'Reviewer', runtime: current.id };
+    expect(seatIsolationWarning([previous], 'reviewer', current.id)).toContain(
+      'packet reviews won’t start. Update Antigravity CLI to 1.5.30',
+    );
+    expect(isolationBlocker([previous], role)).toContain('Update Antigravity CLI');
+    expect(seatIsolationWarning([previous], 'chat', current.id)).toBeNull();
+    expect(seatIsolationWarning([current], 'reviewer', current.id)).toBeNull();
+    expect(isolationBlocker([current], role)).toBeNull();
+  });
+
   it('names the agent and the runtime that block application work', () => {
     expect(isolationBlocker([isolated, grok], { name: 'Reviewer', runtime: 'grok' })).toBe(
       'Reviewer runs on Grok Build, which can’t isolate application work. Choose an isolated runtime for Reviewer in Crew.',

@@ -132,8 +132,7 @@ export const reviewAgentAction = async (
   const support = adapters[role.runtime]?.reviewSubagents;
   if (
     !support ||
-    !adapters[role.runtime]?.applicationIsolation ||
-    !context.runtimes.some((r) => r.id === role.runtime && r.available)
+    !context.runtimes.some((r) => r.id === role.runtime && r.available && r.applicationIsolation)
   ) {
     const now = new Date().toISOString();
     const reason = isRetiredRuntime(role.runtime)

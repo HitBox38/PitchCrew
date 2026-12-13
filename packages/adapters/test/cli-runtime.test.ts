@@ -63,11 +63,13 @@ describe.each([
     // Process arguments are visible to other local users; the scoped token stays off argv.
     expect(request.args.some((arg) => arg.includes('fictional-token'))).toBe(false);
     if (runtime === 'antigravity-cli') {
-      expect(vi.mocked(runCliText).mock.lastCall?.[5]).toEqual({
+      expect(vi.mocked(runCliText).mock.lastCall?.[5]).toMatchObject({
         AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+        HOME: expect.any(String),
+        USERPROFILE: expect.any(String),
       });
       const settingsPath = request.settingsConfig?.path;
-      expect(settingsPath?.startsWith(resolve(context.directory))).toBe(true);
+      expect(settingsPath?.startsWith(resolve(context.directory))).toBe(false);
       expect(request.args).toEqual([
         '--input-format',
         'stream-json',
@@ -76,6 +78,8 @@ describe.each([
         '--disable-slash-commands',
         '--settings',
         settingsPath,
+        '--agent',
+        'pitchcrew',
         '--model',
         'fixture-model',
       ]);

@@ -44,7 +44,7 @@ const extractApplicationContextPrepared = async (
 ): Promise<Run> => {
   if (context.closing) throw new Error('The daemon is stopping.');
   const role = requireRole(context, roleId);
-  assertApplicationRuntime(role);
+  assertApplicationRuntime(role, context.runtimes);
   if (!role.enabled || !context.runtimes.find((r) => r.id === role.runtime)?.available)
     throw new Error('Enable an available extraction runtime in Crew first.');
   const card = context.board.get<Card>('card', cardId);

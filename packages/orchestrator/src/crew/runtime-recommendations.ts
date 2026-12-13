@@ -1,6 +1,11 @@
 import { hasRuntimeRecommendation, recommendRuntime } from '@pitchcrew/adapters';
 import { defaultRoles } from '@pitchcrew/board';
-import type { Role, RuntimeInfo, RuntimeRecommendation } from '@pitchcrew/core';
+import {
+  workflowSeat,
+  type Role,
+  type RuntimeInfo,
+  type RuntimeRecommendation,
+} from '@pitchcrew/core';
 import type { CrewContext } from './types.ts';
 
 const recommendationRuntimes = async (
@@ -47,5 +52,5 @@ export const runtimeRecommendation = async (
   if (role.retiredAt) throw new Error('This agent is retired.');
   if (!hasRuntimeRecommendation(roleId))
     throw new Error('Runtime recommendations are available for built-in agents.');
-  return recommendRuntime(roleId, await recommendationRuntimes(context, true));
+  return recommendRuntime(roleId, await recommendationRuntimes(context, true), workflowSeat(role));
 };

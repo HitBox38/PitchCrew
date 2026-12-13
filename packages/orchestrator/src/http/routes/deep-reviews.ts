@@ -10,7 +10,7 @@ export const registerDeepReviewRoutes = (app: FastifyInstance, service: CrewServ
     runtimes: service.runtimes.map((runtime) => ({
       ...runtime,
       reviewSubagents: adapters[runtime.id].reviewSubagents ?? null,
-      applicationIsolation: adapters[runtime.id].applicationIsolation === true,
+      applicationIsolation: runtime.applicationIsolation === true,
     })),
   }));
   app.post<IdRoute>('/api/cards/:id/deep-reviews', async (req, res) =>

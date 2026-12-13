@@ -280,10 +280,12 @@ describe('packet rules', () => {
 
   it('fails closed when the rules path cannot be inspected', async () => {
     const { daemon, directory } = await setup();
-    await symlink('packet-rules.json', join(directory, 'packet-rules.json'));
+    const path = join(directory, 'packet-rules.json');
+    // A self-referencing junction also fails stat on Windows without symlink privileges.
+    await symlink(path, path, process.platform === 'win32' ? 'junction' : 'file');
     expect(daemon.service.packetRules.current()).toMatchObject({
       custom: true,
-      error: expect.any(String),
+      error: 'packet-rules.json could not be inspected.',
     });
   });
   it('refreshes same-size rules edits even when their modification time is preserved', async () => {

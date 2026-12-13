@@ -140,13 +140,13 @@ export const requestProblem = async (
     preparingBrief ||= !!prepare;
     if (request.boardAction || prepare) {
       try {
-        assertApplicationRuntime(role);
+        assertApplicationRuntime(role, context.runtimes);
       } catch (error) {
         return error instanceof Error ? error.message : 'Choose an isolated application runtime.';
       }
     }
     if (request.mode === 'workflow' && !request.boardAction && card && !prepare) {
-      const problem = workflowContextProblem(role, card);
+      const problem = workflowContextProblem(role, card, context.runtimes);
       if (problem) return problem;
     }
     if (context.configuring.has(role.id)) return 'Agent settings are being updated.';

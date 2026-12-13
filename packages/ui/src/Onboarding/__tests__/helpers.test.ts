@@ -14,7 +14,7 @@ const roles: Role[] = (['scout', 'writer', 'reviewer'] as const).map((workflow) 
 }));
 const data = {
   roles,
-  runtimes: [{ id: 'codex', available: true }],
+  runtimes: [{ id: 'codex', available: true, applicationIsolation: true }],
   profile: [],
   cards: [],
 } as unknown as Snapshot;
@@ -51,6 +51,17 @@ describe('onboarding readiness', () => {
     expect(
       setupProgress({ ...data, runtimes: [{ ...data.runtimes[0], available: false }] }).crew,
     ).toBe(false);
+  });
+  it('keeps a chat-only Reviewer out of the ready seats', () => {
+    const reviewer = { ...roles[2], runtime: 'antigravity-cli' as const };
+    const runtime = { ...data.runtimes[0], id: reviewer.runtime, applicationIsolation: false };
+    const snapshot = {
+      ...data,
+      roles: [roles[0], roles[1], reviewer],
+      runtimes: [...data.runtimes, runtime],
+    };
+    expect(missingSeats(snapshot)).toEqual(['Reviewer']);
+    expect(setupProgress(snapshot).crew).toBe(false);
   });
   it('supports legacy built-in seats without requiring specific custom role identities', () => {
     expect(

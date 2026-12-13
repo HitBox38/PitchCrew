@@ -106,7 +106,7 @@ const startRunPrepared = async (
   if (card.owner) throw new Error('This application is owned by another run.');
   if (seat === 'chat') throw new Error('This role has no application workflow seat. Use chat.');
   if (seat === 'writer' && card.state === 'drafting') throw new Error(strandedDraftMessage);
-  assertApplicationRuntime(role);
+  assertApplicationRuntime(role, crewContext.runtimes);
   const skip = !task && !packetEvaluation && queuedWorkflowStateSkip(role, card);
   if (skip) throw new StaleWorkflowError(skip);
   if (task && writerAwaitsReview(role, card))

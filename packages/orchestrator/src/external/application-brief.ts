@@ -1,4 +1,3 @@
-import { adapters } from '@pitchcrew/adapters';
 import { assertExtractedContext, runsWithStatus } from '@pitchcrew/board';
 import {
   workflowSeat,
@@ -108,8 +107,10 @@ export const confirmApplicationBrief = (
           role.enabled &&
           !role.retiredAt &&
           workflowSeat(role) === 'scout' &&
-          adapters[role.runtime]?.applicationIsolation &&
-          context.runtimes.some((runtime) => runtime.id === role.runtime && runtime.available),
+          context.runtimes.some(
+            (runtime) =>
+              runtime.id === role.runtime && runtime.available && runtime.applicationIsolation,
+          ),
       );
     if (scout) {
       try {
