@@ -1,5 +1,4 @@
-import { Link } from '@tanstack/react-router';
-import { Button } from '@pitchcrew/design-system/button';
+import { OpenQuestionChat } from '@/UserQuestions/components/OpenQuestionChat.tsx';
 import { QuestionAnswerForm } from '@/UserQuestions/components/QuestionAnswerForm.tsx';
 import { QuestionPrompt } from '@/UserQuestions/components/QuestionPrompt.tsx';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
@@ -40,16 +39,7 @@ export const QuestionBody = ({ item, data, open, focusWithin }: BodyProps) => {
         onResolved={resolved}
       />
       <p className="needs-gate">{questionGate}</p>
-      {item.threadId ? (
-        <Button
-          variant="ghost"
-          className="needs-link"
-          nativeButton={false}
-          render={<Link to="/chat/$thread" params={{ thread: item.threadId }} />}
-        >
-          Open the conversation
-        </Button>
-      ) : null}
+      {item.threadId && <OpenQuestionChat thread={item.threadId} />}
     </>
   );
 };

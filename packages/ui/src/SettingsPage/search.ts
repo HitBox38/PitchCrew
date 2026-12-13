@@ -7,6 +7,12 @@ export interface SettingEntry {
 }
 export const settingEntries: SettingEntry[] = [
   {
+    label: 'Thread workspace',
+    section: 'general',
+    target: 'thread-workspace',
+    keywords: ['experimental', 'beta', 'layout', 'interface', 'T3', 'classic', 'jobs'],
+  },
+  {
     label: 'Appearance and theme',
     section: 'general',
     target: 'appearance-heading',

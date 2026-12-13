@@ -3,24 +3,40 @@ import { isListedProfileFilename } from '@pitchcrew/core/profile-filenames';
 import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { noteRevisions } from './note-revision.ts';
 import { readDataVersion, readEventHead } from './board-cursor.ts';
 import { liveThinkingRevision } from './chat-activity.ts';
 import type { CrewContext } from './types.ts';
 
-/** Match readProfile's inputs without reading note contents or the board's large projections. */
-const profileRevision = async (directory: string) => {
-  const path = join(directory, 'profile');
+/** Use file metadata for stable notes and avoid the board's large projections. */
+const profileRevision = async (context: CrewContext) => {
+  const path = join(context.directory, 'profile');
   const files = await readdir(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [];
     throw error;
   });
   const names = files.filter(isListedProfileFilename).sort();
-  return Promise.all(
+  const fingerprint =
+    process.platform === 'win32'
+      ? noteRevisions(
+          context,
+          names.map((name) => join(path, name)),
+        )
+      : undefined;
+  const revisions = await Promise.all(
     names.map(async (name) => {
-      const info = await stat(join(path, name));
-      return [name, info.ino, info.size, info.mtimeMs, info.ctimeMs];
+      const file = join(path, name);
+      try {
+        const info = await stat(file);
+        if (fingerprint) return [name, ...(await fingerprint(file, info))];
+        return [name, info.ino, info.size, info.mtimeMs, info.ctimeMs];
+      } catch (error) {
+        // The user may have moved a note since readdir.
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
     }),
   );
+  return revisions.filter((entry) => entry !== undefined);
 };
 
 /**
@@ -83,7 +99,7 @@ export const snapshotRevision = async (
   context: CrewContext,
   { live = true }: { live?: boolean } = {},
 ): Promise<string> => {
-  const profile = await profileRevision(context.directory);
+  const profile = await profileRevision(context);
   const revision = {
     database: readEventHead(context.board.db),
     externalDatabase: readDataVersion(context.board.db),

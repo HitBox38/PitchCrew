@@ -58,10 +58,12 @@ export const answerFieldMeta = (question: UserInputRequest, form: AnswerFieldMet
   const label = detail
     ? 'Add detail (optional)'
     : hasOptions
-      ? 'Or write your own answer'
+      ? form.answerOnSubmit
+        ? 'Choose an option or write your own answer'
+        : 'Or write your own answer'
       : 'Your answer';
   const placeholder =
-    form.answerOnSubmit && detail ? undefined : hasOptions ? 'Add detail…' : 'Write an answer…';
+    form.answerOnSubmit && hasOptions ? undefined : hasOptions ? 'Add detail…' : 'Write an answer…';
   return {
     proposedNote: proposedContent ?? null,
     showMultiSelectHint: question.multiSelect && hasOptions,

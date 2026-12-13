@@ -84,11 +84,15 @@ export class PacketRulesStore {
         error: 'packet-rules.json could not be inspected.',
       };
     }
-    if (this.cache?.key === key) return this.cache.state;
+    // NTFS can report identical change times for consecutive same-size writes.
+    // Check the bounded source before reusing parsed rules on Windows.
+    const cached = this.cache?.key === key ? this.cache.state : undefined;
+    if (cached && process.platform !== 'win32') return cached;
     let input: unknown;
     let source: string;
     try {
       source = readFileSync(this.path, 'utf8');
+      if (cached?.source === source) return cached;
       input = JSON.parse(source);
     } catch {
       return this.remember(key, 'packet-rules.json is not valid JSON.');

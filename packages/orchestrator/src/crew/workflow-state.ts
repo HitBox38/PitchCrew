@@ -63,9 +63,10 @@ export const checkQueuedWorkflow = (
   task: AgentTask,
 ) => {
   const isWriter = workflowSeat(role) === 'writer';
-  const userCorrection =
-    task.writingCorrectionId &&
-    !findEntity<ChatRequest>(context, 'chat_request', task.rootRunId)?.external;
+  const origin = task.writingCorrectionId
+    ? findEntity<ChatRequest>(context, 'chat_request', task.rootRunId)
+    : undefined;
+  const userCorrection = task.writingCorrectionId && !origin?.external && !origin?.fromHandoff;
   if (isWriter && userCorrection && correctableDraft(card))
     return currentWritingCorrection(context, card, task, true);
   const skip = queuedWorkflowStateSkip(role, card, task);

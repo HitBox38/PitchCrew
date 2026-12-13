@@ -1,0 +1,111 @@
+.thread-insights {
+  container: insights / inline-size;
+}
+.thread-insights :is(.ui-section, .ui-section + .ui-section) {
+  margin: 0;
+}
+.thread-insights :is(.ui-tray, .ui-empty) {
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0;
+}
+.thread-weights .ui-section-heading {
+  display: none;
+}
+.thread-insights > :is(.thread-plans, .insights-tags, .insights-lessons) {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.thread-plans > .thread-pref-tools {
+  margin-bottom: 12px;
+}
+.thread-plans .career-plan {
+  padding-inline: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.thread-plans .career-plan + .career-plan {
+  border-top: 1px solid var(--border);
+}
+.thread-insights .insights-filters {
+  padding-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.thread-insights-empty {
+  display: block;
+  margin-top: 12px;
+}
+.thread-insights .insights-filters > .field {
+  max-width: none;
+}
+@container insights (width < 46rem) {
+  .thread-insights .insights-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container insights (width < 24rem) {
+  .thread-insights .insights-tidy-trigger {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+  }
+  .thread-insights .insights-tidy-trigger > svg {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .thread-insights .insights-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.thread-insights .insights-table-tray,
+.thread-insights .insights-lesson-segment {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.thread-insights .numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.thread-insights .ui-section-heading {
+  margin-bottom: 12px;
+}
+.thread-outcomes {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px 4px;
+  color: var(--ink-soft);
+  font: 400 14px/20px var(--font-sans);
+}
+.thread-outcomes > div {
+  display: grid;
+  grid-template-columns: minmax(9rem, 30%) 1fr;
+  gap: 12px;
+}
+.thread-outcomes dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4ch;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.thread-outcomes dd > span,
+.thread-outcomes i {
+  display: block;
+  height: 6px;
+  background: rgb(var(--tint) / 0.08);
+  border-radius: 4px;
+}
+.thread-outcomes i {
+  background: var(--ink-soft);
+}
+@container insights (width < 24rem) {
+  .thread-outcomes > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

@@ -72,7 +72,7 @@ const prepareInterrupt = (context: CrewContext, id: string, effects: (() => void
   }
 };
 
-const publishAccepted = (context: CrewContext, effects: (() => void)[]) => {
+export const publishAccepted = (context: CrewContext, effects: (() => void)[] = []) => {
   // Durable acceptance survives failed observers; remaining aborts and dispatch still run.
   for (const effect of [...effects, () => context.publishChat(true)]) {
     try {
@@ -233,6 +233,7 @@ const sendConversationPrepared = async (
     const request: ChatRequest = {
       ...(submission ? { submission } : {}),
       ...(external ? { external: true } : {}),
+      ...(!external && input.allowNextStep && item.cardId ? { allowNextStep: true } : {}),
       id: randomUUID(),
       threadId: id,
       messageId: randomUUID(),
@@ -713,6 +714,8 @@ export const updateRequest = (context: CrewContext, id: string, data: unknown): 
     return context.board.get<ChatRequest>('chat_request', id);
   }
   if (input.action === 'edit') {
+    if (request.fromHandoff)
+      throw new Error('The handoff is already saved. Send a follow-up instead.');
     if (request.userInputId)
       throw new Error('Your answer is already saved. Send a correction instead.');
     if (

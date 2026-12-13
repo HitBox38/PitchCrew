@@ -9,13 +9,14 @@ export const typing = (target: EventTarget | null) => {
   );
 };
 // Global shortcuts: ⌘K / Ctrl+K anywhere, single keys only when not typing or in a dialog.
-export const useShortcuts = (handlers: { search: () => void; newJob: () => void }) => {
+export const useShortcuts = (handlers: { search: () => void; newJob: () => void } | null) => {
   const ref = useRef(handlers);
   useLayoutEffect(() => {
     ref.current = handlers;
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (!ref.current) return;
       if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         ref.current.search();

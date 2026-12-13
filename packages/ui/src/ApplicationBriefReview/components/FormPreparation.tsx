@@ -25,7 +25,7 @@ export const FormPreparation = ({
   return (
     <section className="grid gap-3" aria-label="Application form inspection">
       <div className="-my-1 flex min-h-8 items-center justify-between gap-2">
-        <h4>Application form</h4>
+        <h4 className="form-preparation-heading">Application form</h4>
         {view.showInspectAgain ? <InspectAgain model={model} /> : null}
         {/* Without a link there is nothing to inspect; adding one is the job's own edit. */}
         {view.showAddLink ? (

@@ -61,6 +61,8 @@ export const PendingQuestions = (props: PendingQuestionsProps) => {
                       action={props.action}
                       working={props.working}
                       active={open}
+                      answerOnSubmit={props.confirmChoice}
+                      answerFirst={props.confirmChoice}
                       onWriteMessage={open ? writeMessage : undefined}
                     />
                   </CollapsibleContent>

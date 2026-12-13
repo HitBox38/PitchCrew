@@ -22,13 +22,7 @@ export const QueueOrderMenu = ({
   onPause?: () => void;
   disabled?: boolean;
 }) => {
-  const items = [
-    ['Move to top', ArrowUpToLine, moves.makeNext],
-    ['Move up', ArrowUp, moves.up],
-    ['Move down', ArrowDown, moves.down],
-    ['Move to end', ArrowDownToLine, moves.toEnd],
-  ] as const;
-  const hasOrder = items.some(([, , run]) => run);
+  const hasOrder = Object.values(moves).some(Boolean);
   if (!hasOrder && !onPause) return null;
   return (
     <DropdownMenu>
@@ -40,18 +34,7 @@ export const QueueOrderMenu = ({
         <Ellipsis size={16} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label="Queue order">
-        {hasOrder ? (
-          <DropdownMenuGroup>
-            {items.map(([label, Icon, run]) =>
-              run ? (
-                <DropdownMenuItem key={label} onClick={run}>
-                  <Icon size={14} />
-                  {label}
-                </DropdownMenuItem>
-              ) : null,
-            )}
-          </DropdownMenuGroup>
-        ) : null}
+        {hasOrder ? <QueueMoveItems moves={moves} /> : null}
         {hasOrder && onPause ? <DropdownMenuSeparator /> : null}
         {onPause ? (
           <DropdownMenuGroup>
@@ -64,4 +47,25 @@ export const QueueOrderMenu = ({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+};
+export const QueueMoveItems = ({ moves }: { moves: QueueMoves }) => {
+  const items = [
+    ['Move to top', ArrowUpToLine, moves.makeNext],
+    ['Move up', ArrowUp, moves.up],
+    ['Move down', ArrowDown, moves.down],
+    ['Move to end', ArrowDownToLine, moves.toEnd],
+  ] as const;
+  const hasOrder = items.some(([, , run]) => run);
+  return hasOrder ? (
+    <DropdownMenuGroup>
+      {items.map(([label, Icon, run]) =>
+        run ? (
+          <DropdownMenuItem key={label} onClick={run}>
+            <Icon size={14} />
+            {label}
+          </DropdownMenuItem>
+        ) : null,
+      )}
+    </DropdownMenuGroup>
+  ) : null;
 };

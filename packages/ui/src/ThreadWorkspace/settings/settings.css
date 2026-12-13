@@ -1,0 +1,135 @@
+.thread-prefs {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  color: var(--ink);
+  container: settings / inline-size;
+}
+.thread-pref-scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.thread-pref-column {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: min(100%, 52rem);
+  margin-inline: auto;
+  padding: clamp(20px, 4cqi, 36px) clamp(16px, 4cqi, 32px) 56px;
+}
+.thread-prefs[data-area='rules'] .thread-pref-column {
+  width: min(100%, 74rem);
+}
+.thread-pref-column > * {
+  min-width: 0;
+}
+.thread-pref-column h2 {
+  font: 600 16px/22px var(--font-sans);
+  margin: 0;
+  letter-spacing: 0;
+}
+.thread-pref-column .quiet,
+.thread-pref-scope,
+.thread-pref-wait,
+.thread-pref-summary {
+  font: 400 13px/19px var(--font-sans);
+  color: var(--muted);
+  margin: 0;
+}
+.thread-pref-wait {
+  padding: 32px;
+}
+.thread-pref-scope {
+  margin-bottom: -8px;
+}
+.thread-pref-controls .ui-section + .ui-section {
+  margin-top: 0;
+}
+.thread-pref-controls .settings-row {
+  padding-block: 14px;
+}
+.thread-pref-controls .settings-list {
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding-inline: 0;
+}
+.thread-pref-controls .settings-section-head {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.thread-pref-controls .thread-pref-theme {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.thread-pref-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.thread-pref-tools > :is(p, label, input) {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.thread-pref-tools > h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.thread-pref-tools > input {
+  height: 32px;
+  font-size: 14px;
+}
+.thread-pref-empty {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding-block: 16px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.thread-pref-empty p {
+  margin: 0;
+}
+.thread-pref-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.thread-pref-items > li + li {
+  border-top: 1px solid var(--border);
+}
+@container settings (width < 38rem) {
+  .thread-pref-column {
+    gap: 20px;
+  }
+  .thread-pref-controls .settings-introduction {
+    flex-wrap: wrap;
+  }
+}
+@container settings (width < 23rem) {
+  .thread-pref-controls .thread-pref-theme svg {
+    display: none;
+  }
+  .thread-pref-controls .settings-segment-option {
+    padding-inline: 8px;
+  }
+}
+@media (pointer: coarse) {
+  .thread-pref-tools > :is(input, button),
+  .thread-pref-controls .checkbox-label {
+    min-height: 44px;
+  }
+  .thread-pref-tools > button[data-size^='icon'],
+  .thread-pref-controls button[data-size^='icon'] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

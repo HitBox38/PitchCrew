@@ -81,12 +81,30 @@ export const createDemo = ({
       status: 'completed',
     });
     const latest = context.request ?? context.messages.at(-1)?.content ?? '';
-    const reply = `I’m ${context.role.name}. ${context.role.description}\n\n${context.card ? `We’re discussing ${context.card.title} at ${context.card.company}. The application is ${context.card.state.replaceAll('_', ' ')}.` : 'Attach a job to discuss its workflow, or ask about my role and capabilities.'}\n\nYou said: “${latest}”\n\nThis is a demo reply. Use Claude Code or Codex for conversational reasoning and tool actions.`;
+    const reply = `I’m ${context.role.name}. ${context.role.description}\n\n${context.card ? `We’re discussing ${context.card.title} at ${context.card.company}. The current stage is “${context.card.state.replaceAll('_', ' ')}”.` : 'Attach a job to discuss its workflow, or ask about my role and capabilities.'}\n\n${context.fromHandoff ? 'Next step' : 'You said'}: “${latest}”\n\nThis is a demo reply. Use Claude Code or Codex for conversational reasoning and tool actions.`;
     for (let end = 32; end < reply.length; end += 32) {
       context.onReply?.(reply.slice(0, end));
       await delay(30, context.signal);
     }
     context.onReply?.(reply);
+    if (
+      context.card &&
+      workflowSeat(context.role) === 'scout' &&
+      context.nextStepAgents?.some((r) => r.id === 'writer')
+    ) {
+      return {
+        reply,
+        nextStep: {
+          title: 'Choose examples for the application',
+          participants: ['writer'],
+          brief:
+            `We discussed the ${context.card.title} role at ${context.card.company}. Compare the requirements with the available experience and identify examples to feature in the application.`.slice(
+              0,
+              1600,
+            ),
+        },
+      };
+    }
     return { reply };
   },
   run: async (context) => {

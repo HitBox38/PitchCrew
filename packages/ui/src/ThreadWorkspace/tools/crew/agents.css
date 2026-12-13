@@ -1,0 +1,93 @@
+.tw-tool[data-tool='crew'] .search-input {
+  flex: 1 1 15rem;
+  min-width: 0;
+  margin: 0;
+}
+.tw-crew-filter {
+  padding-bottom: 10px;
+  font-size: var(--text-caption);
+}
+.tw-crew-filter output {
+  margin-right: auto;
+}
+.tw-tool[data-tool='crew'] .crew-waiting-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tw-agent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px 12px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border);
+}
+.tw-agent .tw-tool-line {
+  gap: 0;
+  flex-wrap: nowrap;
+}
+.tw-agent .tw-agent-name {
+  min-width: 0;
+  height: auto;
+  flex: 1;
+  justify-content: start;
+  gap: 8px;
+  padding: 6px 8px;
+  text-align: start;
+}
+.tw-agent-name > span:last-child,
+.tw-agent-name small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tw-agent-name small {
+  color: var(--muted);
+  font: 400 var(--text-caption)/1.4 var(--font-sans);
+}
+.tw-agent .crew-status {
+  background: transparent;
+  box-shadow: none;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 8px;
+}
+.tw-agent a.crew-status:hover,
+.tw-agent-more:hover {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+.tw-agent-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  width: 100%;
+  padding-inline: 8px;
+  border-radius: 8px;
+  text-align: start;
+  color: var(--muted);
+  font: 400 var(--text-caption)/1.45 var(--font-sans);
+}
+.tw-agent-more[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.tw-agent .crew-timeline {
+  margin: 10px 8px;
+}
+.tw-tool[data-tool='crew'] :is(.crew-decision, .crew-lens-row, .crew-lens-rows) {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.tw-tool[data-tool='crew'] :is(.crew-decision, .crew-lens-row) {
+  border-top: 1px solid var(--border);
+}
+@container thread-tool (width >= 42rem) {
+  .tw-agent {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+  .tw-agent > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+}

@@ -14,7 +14,7 @@ const kindNotes: Record<QueueNeedsKind, string> = {
   start: 'Can’t start',
 };
 
-const waitingPauseNote = (queue: WorkQueueView) => {
+export const waitingPauseNote = (queue: WorkQueueView) => {
   if (queue.pauseKind === 'failed') return 'Failed';
   if (queue.pauseKind === 'interrupted') return 'Interrupted';
   if (queue.pauseKind === 'limit' && queue.runtimeHold) return 'Runtime limit';

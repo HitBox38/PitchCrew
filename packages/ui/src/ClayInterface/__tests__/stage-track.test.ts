@@ -117,6 +117,10 @@ describe('job details footer at the handoff', () => {
     expect(preparing.label).toBe('Open on Home');
     expect(preparing.alternates).toBeUndefined();
     expect(preparing.hint).toContain('Check its progress and any approval requests on Home.');
+    const thread = model(job(), snapshot([fixtures.agent]));
+    const next = jobNextAction({ ...thread, packetLocation: 'in Needs you' });
+    expect(next.label).toBe('View queue');
+    expect(next.hint).toContain('Check for approval requests in Needs you.');
     const approved = model(job(), snapshot([fixtures.approved]), { exported: false });
     expect(jobNextAction(approved)).toMatchObject({
       label: 'Open on Home',

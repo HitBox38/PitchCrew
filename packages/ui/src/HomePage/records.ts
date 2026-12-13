@@ -274,13 +274,16 @@ export const createDeskRecords = (workspace: DeskWorkspace) => {
     });
   };
   /** Job details closed: watched rows get a few polls to show their result, then are dropped. */
-  const release = () => {
+  const release = (cardId?: string) => {
     const state = store.getState();
+    if (!Object.keys(state.watched).length && !Object.keys(state.unsettled).length) return;
     const until = now() + settleMs;
     const watched = Object.fromEntries(
       Object.entries(state.watched).map(([key, entry]) => [
         key,
-        { ...entry, until: Math.min(entry.until, until) },
+        cardId && entry.view.item.cardId !== cardId
+          ? entry
+          : { ...entry, until: Math.min(entry.until, until) },
       ]),
     );
     store.setState({ watched });

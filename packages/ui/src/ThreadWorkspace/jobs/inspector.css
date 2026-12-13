@@ -1,0 +1,146 @@
+.tw-inspector {
+  container: tw-panel / inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  max-width: calc(100% - 360px);
+  border-left: 1px solid var(--border);
+  background-color: var(--paper);
+}
+.tw-inspector-heading,
+.tw-inspector-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+}
+.tw-inspector-heading h2 {
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 1rem/1.35 var(--font-sans);
+}
+.tw-inspector-meta {
+  flex-wrap: wrap;
+  padding-block: 0 8px;
+  font-size: 0.875rem;
+  max-height: 15%;
+  overflow-y: auto;
+}
+.tw-job-tabs {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.tw-job-tabs [role='tablist'] {
+  min-width: 0;
+  overflow-x: auto;
+}
+.tw-job-tabs .tw-tab-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 16px 20px;
+  flex: 1;
+}
+.tw-tab-body[hidden] {
+  display: none;
+}
+.tw-inspector > footer {
+  max-height: 38%;
+  overflow-y: auto;
+  flex-shrink: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+}
+.tw-inspector[data-full] {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  min-width: 100%;
+  max-width: 100%;
+}
+.tw-main:has(.tw-inspector[data-full]) > .tw-bar .tw-tools,
+.tw-body:has(.tw-inspector[data-full]) > .tw-lane,
+.tw-inspector[data-full] > .tw-grip {
+  display: none;
+}
+@container tw-main (width < 820px) {
+  .tw-main:has(.tw-inspector) > .tw-bar .tw-tools,
+  .tw-body:has(.tw-inspector) > .tw-lane {
+    display: none;
+  }
+  .tw-body .tw-inspector {
+    min-width: 100%;
+    max-width: 100%;
+    border-left: 0;
+  }
+  .tw-inspector > .tw-grip {
+    display: none;
+  }
+}
+@media (height < 520px) {
+  .tw-inspector-meta {
+    display: none;
+  }
+}
+.tw-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tw-panel-tabs {
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.tw-panel-tabs [role='tablist'] {
+  border: 0;
+}
+.tw-panel-tabs [role='tab'] {
+  padding-inline: 8px;
+}
+.tw-inspector .job-dock-actions {
+  max-width: 100%;
+  width: 100%;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+.tw-inspector .job-dock-actions > [data-slot='button'] {
+  padding-inline: 10px;
+}
+@container tw-panel (width >= 390px) {
+  .tw-inspector .job-dock-actions > [data-slot='button']:last-child {
+    flex: none;
+  }
+}
+.tw-inspector .form-inspect-action {
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+.tw-inspector .form-preparation-heading {
+  font: 600 var(--text-body)/1.35 var(--font-sans);
+  margin-top: 4px;
+  color: var(--ink);
+}
+.tw-inspector section:has(.form-preparation-heading) .field > label {
+  font-size: var(--text-label);
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.tw-shortlist:empty {
+  display: none;
+}
+.tw-shortlist > button {
+  font-size: var(--text-label);
+  padding-inline: 8px;
+}

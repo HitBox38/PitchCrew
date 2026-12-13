@@ -89,11 +89,17 @@ export const analyticsKey = 'pitchcrew-analytics-enabled-v1';
 export const diagnosticsKey = 'pitchcrew-diagnostics-enabled-v1';
 export const replayKey = 'pitchcrew-replay-enabled-v1';
 export const updatesKey = 'pitchcrew-automatic-updates-v1';
+export const workingShelfKey = 'pitchcrew-thread-working-shelf-v1';
+export const threadWorkspaceKey = 'pitchcrew-thread-workspace-v1';
 const jsonFormatOnSaveKey = 'pitchcrew-json-format-on-save-v1';
 const jsonFormatOnPasteKey = 'pitchcrew-json-format-on-paste-v1';
 const jsonFormatOnTypeKey = 'pitchcrew-json-format-on-type-v1';
 
 interface DevicePreferences {
+  workingShelf: boolean;
+  setWorkingShelf: (enabled: boolean) => void;
+  threadWorkspace: boolean;
+  setThreadWorkspace: (enabled: boolean) => void;
   askOnClose: boolean;
   setAskOnClose: (enabled: boolean) => void;
   jsonFormatOnPaste: boolean;
@@ -118,6 +124,16 @@ interface DevicePreferences {
 
 // Keep the existing storage keys so upgrading preserves the user's choices.
 export const useDevicePreferences = create<DevicePreferences>((set) => ({
+  workingShelf: readBooleanPreference(workingShelfKey, true),
+  setWorkingShelf: (workingShelf) => {
+    persistBooleanPreference(workingShelfKey, workingShelf);
+    set({ workingShelf });
+  },
+  threadWorkspace: readBooleanPreference(threadWorkspaceKey, false),
+  setThreadWorkspace: (threadWorkspace) => {
+    persistBooleanPreference(threadWorkspaceKey, threadWorkspace);
+    set({ threadWorkspace });
+  },
   askOnClose: readBooleanPreference(askOnCloseKey, true),
   setAskOnClose: (askOnClose) => {
     set({ askOnClose });

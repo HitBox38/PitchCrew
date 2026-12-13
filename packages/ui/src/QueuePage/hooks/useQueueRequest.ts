@@ -31,6 +31,7 @@ export const useQueueRequest = (
     deliveryLifecycle.is('stopped', delivery.status),
   );
   const editable =
+    !request.fromHandoff &&
     !request.boardAction &&
     !request.routine &&
     !request.deliveries.some((delivery) => delivery.runId);

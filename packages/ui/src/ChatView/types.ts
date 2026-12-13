@@ -6,6 +6,7 @@ import type { ComposerRetryMode } from './composer-retry.ts';
 export type ChatThread = RoleId | 'crew';
 
 export interface ChatViewProps {
+  allowNextStep?: boolean;
   data: Snapshot;
   thread: ChatThread;
   focusRunId?: string;

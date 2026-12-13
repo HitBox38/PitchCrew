@@ -1,10 +1,12 @@
 import {
   Activity,
   BookOpen,
+  BriefcaseBusiness,
   CalendarClock,
   House,
   IdCard,
   Inbox,
+  ListChecks,
   Lightbulb,
   ListOrdered,
   MessageSquare,
@@ -35,3 +37,22 @@ export const paletteViews: { id: View; title: string; context: string; icon: Luc
   { id: 'activity', title: 'Activity', context: 'Everything that happened', icon: Activity },
   { id: 'settings', title: 'Settings', context: 'Accounts, runtimes and data', icon: Settings },
 ];
+
+/** Shared by the thread workspace's command palette and Go to menu. */
+export const threadSettingsViews = paletteViews.filter((view) =>
+  ['profile', 'skills', 'routines', 'insights'].includes(view.id),
+);
+export const threadViews = paletteViews
+  .filter((view) => view.id !== 'inbox' && !threadSettingsViews.includes(view))
+  .map((view) => {
+    switch (view.id) {
+      case 'home':
+        return { ...view, title: 'Needs you', icon: ListChecks };
+      case 'pipeline':
+        return { ...view, title: 'Manage jobs', icon: BriefcaseBusiness };
+      case 'chat':
+        return { ...view, title: 'Chats', context: 'Resume a conversation' };
+      default:
+        return view;
+    }
+  });

@@ -8,12 +8,14 @@ import {
   ContextMenuTrigger,
 } from '@pitchcrew/design-system/context-menu';
 import { copyText } from '@/lib/clipboard.ts';
+import { useDevicePreferences } from '@/lib/device-preferences.ts';
 import { useAppContextMenu } from './hooks/useAppContextMenu.ts';
 import { NavigationMenu } from './components/NavigationMenu.tsx';
 import type { AppContextMenuProps } from './types.ts';
 
 export const AppContextMenu = (props: AppContextMenuProps) => {
   const model = useAppContextMenu(props);
+  const threads = useDevicePreferences((state) => state.threadWorkspace);
   return (
     <ContextMenu open={model.open} onOpenChange={model.openChange}>
       <ContextMenuTrigger
@@ -54,17 +56,17 @@ export const AppContextMenu = (props: AppContextMenuProps) => {
             <ContextMenuGroup>
               <ContextMenuItem onClick={model.search}>
                 <Search />
-                Search workspace…
+                {threads ? 'Thread commands…' : 'Search workspace…'}
               </ContextMenuItem>
               <ContextMenuItem disabled={props.working} onClick={model.addJob}>
                 <Plus />
-                Add job…
+                {threads ? 'New job project' : 'Add job…'}
               </ContextMenuItem>
               <ContextMenuItem disabled={props.working} onClick={model.newConversation}>
                 <MessageSquarePlus />
-                New conversation…
+                {threads ? 'New standalone chat' : 'New conversation…'}
               </ContextMenuItem>
-              <NavigationMenu view={props.view} navigate={model.navigate} />
+              <NavigationMenu view={props.view} navigate={model.navigate} threads={threads} />
             </ContextMenuGroup>
             <ContextMenuSeparator />
             <ContextMenuItem disabled={props.working} onClick={model.refresh}>

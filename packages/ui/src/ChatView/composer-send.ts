@@ -15,7 +15,7 @@ import {
 export const sendComposerDraft = async (
   thread: string,
   action: Action,
-  options: { intent?: 'queue' | 'interrupt'; roleIds?: string[] } = {},
+  options: { intent?: 'queue' | 'interrupt'; roleIds?: string[]; allowNextStep?: boolean } = {},
 ) => {
   const current = composerState(thread).draft;
   if ((!current.text.trim() && !current.files.length) || current.text.trim().length > 8000)
@@ -32,6 +32,7 @@ export const sendComposerDraft = async (
       ? { content: operation.payload.text.trim(), roleIds: options.roleIds }
       : {
           clientRequestId: operation.payload.submission!.id,
+          ...(options.allowNextStep ? { allowNextStep: true } : {}),
           content: operation.payload.text.trim(),
           references: referenceInputs(operation.payload.text, operation.payload.references),
           attachments: await Promise.all(operation.payload.files.map(encodeAttachment)),

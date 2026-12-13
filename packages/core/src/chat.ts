@@ -55,6 +55,7 @@ export const chatReferenceInput = z
 export const chatInput = z
   .object({
     clientRequestId: z.uuid().optional(),
+    allowNextStep: z.literal(true).optional(),
     content: z.string().trim().max(chatMessageLimit).default(''),
     references: z.array(chatReferenceInput).max(32).optional(),
     attachments: z
@@ -95,9 +96,27 @@ export const chatInput = z
       ) <= chatAttachmentLimits.bytes,
     'Attachments must total 10 MB or less.',
   );
+// Bad optional advice must never discard an otherwise valid reply.
+const nextStepSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .regex(/^[^\r\n]+$/),
+    participants: z
+      .array(roleIdSchema)
+      .min(1)
+      .max(6)
+      .transform((ids) => [...new Set(ids)]),
+    brief: z.string().trim().min(1).max(1600),
+  })
+  .strict();
 export const chatResultSchema = z
   .object({
     reply: z.string().trim().max(12000),
+    nextStep: nextStepSchema.optional().catch(undefined),
     silent: z.boolean().optional(),
     checkpoint: z.boolean().optional(),
   })

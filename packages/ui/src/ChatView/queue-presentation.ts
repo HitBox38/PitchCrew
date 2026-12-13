@@ -46,6 +46,7 @@ export const hasUnstartedMessages = (requests: readonly ChatRequest[]) =>
 
 export const canEditQueuedMessage = (request: ChatRequest) =>
   !request.userInputId &&
+  !request.fromHandoff &&
   request.deliveries.every(
     (delivery) => !delivery.runId && deliveryLifecycle.is('unsent', delivery.status),
   );

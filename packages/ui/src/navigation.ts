@@ -68,12 +68,22 @@ export const validateChatSearch = (search: Record<string, unknown>): { run?: str
 };
 
 /** Home opens one Needs you item from a link: its key, `<kind>:<record id>`. */
-export const validateHomeSearch = (search: Record<string, unknown>): { item?: string } => ({
-  item:
-    typeof search.item === 'string' && /^[a-z-]+:[\w:.-]{1,200}$/.test(search.item)
-      ? search.item
-      : undefined,
-});
+export const validateHomeSearch = (
+  search: Record<string, unknown>,
+): { item?: string; job?: string; draft?: true; agent?: string } => {
+  if (typeof search.item === 'string' && /^[a-z-]+:[\w:.-]{1,200}$/.test(search.item))
+    return { item: search.item };
+  const job = decisionKey(search.job);
+  const draft = search.draft === true || search.draft === 'true';
+  const agent =
+    draft && typeof search.agent === 'string' && isRoleId(search.agent) ? search.agent : undefined;
+  return {
+    item: undefined,
+    ...(job && { job }),
+    ...(draft && { draft: true }),
+    ...(agent && { agent }),
+  };
+};
 
 /** Pipeline shows the board or the table, optionally on one saved view of the table. */
 export const validatePipelineSearch = (

@@ -49,6 +49,8 @@ export type QueueStory = {
   control?: { label: string; name: string };
   /** A waiting story's index in the workspace's ready line, which orders the Waiting group. */
   line?: number;
+  /** Place in the waiting line, excluding jobs that already hold a slot. */
+  position?: number;
 };
 
 type Words = (item: AttentionItem, data: Snapshot) => string;
@@ -212,6 +214,7 @@ const queueStory = (
       agent,
       text: said('waiting for a slot'),
       meta: ordinal(place.place),
+      position: place.place,
       line: place.index,
     });
   }

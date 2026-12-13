@@ -6,7 +6,7 @@ import { validatePipelineSearch } from '@/navigation.ts';
 import type { HomeLinks } from '../../HomeRail/types.ts';
 import { sinceHint } from '../helpers.ts';
 
-type SinceLineProps = { line: Line; links: HomeLinks };
+type SinceLineProps = { line: Line; links: HomeLinks; hint?: string };
 
 /**
  * One thing recorded since the user was last here: its time, its bead after the bead law (rose for
@@ -15,8 +15,7 @@ type SinceLineProps = { line: Line; links: HomeLinks };
  * Work interrupted when Pitchcrew stopped shows no time: nothing recorded when it stopped, and its
  * text names the restart that found it.
  */
-export const SinceLine = ({ line, links }: SinceLineProps) => {
-  const hint = sinceHint(line.target);
+export const SinceLine = ({ line, links, hint = sinceHint(line.target) }: SinceLineProps) => {
   const body = (
     <>
       {line.kind === 'interrupted' ? (

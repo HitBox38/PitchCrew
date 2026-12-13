@@ -29,7 +29,7 @@ export const useCardDetails = (props: CardDetailsContentProps) => {
   // Comparing the brief with the original posting widens the sheet while Application is open.
   const [comparing, setComparing] = useState(false);
   const dirty = briefDirty || activityDirty;
-  const guard = useUnsavedChanges(dirty);
+  const guard = useUnsavedChanges(dirty, props.onNavigateAway);
   const [document, setDocument] = useState<keyof Omit<Packet, 'claims'>>('resume');
   // Untouched (null), Application opens on the current step and follows it as the job moves.
   const [sections, setSections] = useState<ApplicationSection[] | null>(
@@ -41,9 +41,10 @@ export const useCardDetails = (props: CardDetailsContentProps) => {
   const run = agents.find(({ run }) => run.status === 'running')?.run;
   // Only work the daemon confirmed blocks the job; a pending request disables just its own control.
   const busy = Boolean(run) || Boolean(card.owner) || work.preparing;
+  const closeForNavigation = props.onNavigateAway ?? props.onClose;
   const leaveTo = (navigateTo: () => unknown) =>
     guard.requestLeave(() => {
-      props.onClose();
+      closeForNavigation();
       void navigateTo();
     });
   const brief = useApplicationBrief({
@@ -101,7 +102,7 @@ export const useCardDetails = (props: CardDetailsContentProps) => {
         void prepareShortenDraft(card, data, action).then(
           (thread) => {
             if (thread) {
-              props.onClose();
+              closeForNavigation();
               void navigate({ to: '/chat/$thread', params: { thread } });
             }
           },

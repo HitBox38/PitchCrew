@@ -1,0 +1,273 @@
+.tc-lane .tc-compose,
+.tc-lane .tc-readonly {
+  flex-shrink: 0;
+  width: calc(100% - 2 * var(--tc-gutter));
+  max-width: var(--chat-content-width);
+  margin-inline: auto;
+  padding: 6px 0 clamp(10px, 2dvh, 20px);
+}
+.tc-lane .pending-user-questions + .tc-compose {
+  padding-top: 0;
+}
+.tc-lane .pending-user-questions {
+  padding-inline: calc(var(--tc-gutter) - 4px);
+}
+.tc-lane .pending-question-stage {
+  max-width: calc(var(--chat-content-width) + 8px);
+}
+.tc-lane .pending-user-questions-lane {
+  box-shadow: none;
+  border-radius: 14px 14px 8px 8px;
+}
+.tc-lane[data-has-composer-hidden] .pending-user-questions {
+  margin-bottom: 12px;
+}
+.tc-readonly,
+.tc-runtime-help {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.tc-readonly > svg {
+  flex: none;
+}
+.tc-runtime-help {
+  margin-block: 6px;
+  justify-content: space-between;
+  color: var(--ink-soft);
+}
+.tc-prompt {
+  container: tc-prompt / inline-size;
+}
+.tc-prompt > [data-slot='input-group'] {
+  height: auto;
+  overflow: visible;
+  align-items: stretch;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
+  background: var(--surface-bright);
+  box-shadow: none;
+}
+.tc-prompt > [data-slot='input-group']:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+.tc-prompt .chat-rich-input {
+  max-height: min(32dvh, 14rem);
+  min-height: 53px;
+  padding: 12px 14px 2px;
+}
+.tc-prompt .chat-editor-placeholder {
+  top: 12px;
+}
+.tc-prompt .tc-answer {
+  align-self: flex-end;
+  margin: 6px 10px 0;
+  color: var(--ochre);
+}
+.tc-prompt .chat-composer-context {
+  padding: 8px 10px 0;
+}
+.tc-prompt .tc-note,
+.tc-prompt .tc-followup {
+  padding: 2px 12px 4px;
+  color: var(--muted);
+  font-size: var(--chat-meta-size);
+}
+.tc-followup [data-slot='select-trigger'] {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+}
+.tc-followup [data-slot='select-value'] {
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.tc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  flex-wrap: wrap;
+  min-height: 42px;
+  padding: 4px 8px 8px;
+}
+.tc-toolbar > button,
+.tc-actions > button,
+.tc-toolbar .chat-composer-mode {
+  flex-shrink: 0;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: 0.84375rem;
+}
+.tc-toolbar .chat-composer-recipient {
+  flex: 0 1 auto;
+  font-size: 0.84375rem;
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  font-weight: 500;
+  color: var(--ink-soft);
+  max-width: min(14rem, 30%);
+  min-width: 0;
+  padding-inline: 5px;
+}
+.tc-toolbar .chat-composer-recipient[data-group]:hover {
+  background: var(--sunken-fill);
+}
+.tc-toolbar .chat-composer-browser-options {
+  display: none;
+}
+.tc-toolbar .chat-composer-options {
+  display: flex;
+}
+.tc-toolbar .chat-composer-mode {
+  gap: 6px;
+}
+.tc-toolbar .chat-composer-mode[data-acts-alone] {
+  color: var(--plum);
+  background-color: var(--plum-soft);
+}
+.tc-toolbar .chat-composer-runtime[data-slot='select-trigger'] {
+  width: auto;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.tc-toolbar .chat-composer-runtime {
+  flex: 0 1 auto;
+  margin-left: auto;
+  max-width: min(18rem, 100%);
+  color: var(--muted);
+  font-weight: 500;
+  gap: 5px;
+}
+.tc-toolbar .chat-composer-runtime > svg:first-child {
+  display: none;
+}
+.tc-toolbar .chat-stop-response {
+  width: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+.tc-toolbar .chat-stop-response > span {
+  display: none;
+}
+.tc-toolbar .tc-send {
+  height: 32px;
+  min-width: 32px;
+  width: auto;
+  border-radius: 999px;
+  padding-inline: 7px;
+  color: white;
+  background: var(--glaze-fill);
+  box-shadow: var(--glaze);
+  transition-property: box-shadow;
+}
+.tc-toolbar .tc-send:disabled {
+  background: var(--paper-deep);
+  box-shadow: none;
+  opacity: 1;
+  color: var(--ink-soft);
+}
+.tc-toolbar .tc-send > svg {
+  stroke-width: 2.25px;
+  width: 17px;
+  height: 17px;
+}
+@container tc-prompt (width < 36rem) {
+  .tc-toolbar .chat-composer-recipient {
+    max-width: 33%;
+  }
+  .tc-toolbar .chat-composer-mode:not([data-acts-alone]) {
+    padding-inline: 6px;
+  }
+}
+@container tc-prompt (width < 27rem) {
+  .tc-toolbar {
+    padding-inline: 4px;
+    gap: 1px;
+  }
+  .tc-toolbar .tc-actions {
+    flex-basis: 6.75rem;
+  }
+  .tc-toolbar .chat-composer-recipient {
+    max-width: 44%;
+    padding-inline: 3px;
+    gap: 4px;
+  }
+  .tc-toolbar .chat-composer-recipient-avatars {
+    display: inline-flex;
+  }
+  .tc-toolbar .chat-composer-mode > svg {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+  }
+  .tc-toolbar .chat-composer-mode {
+    padding-inline: 4px;
+  }
+  .tc-toolbar .chat-composer-mode > span {
+    max-width: 7rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container chat-desk (width < 28rem) {
+  .tc-lane .tc-compose,
+  .tc-lane .tc-readonly,
+  .tc-lane .pending-user-questions {
+    --tc-gutter: 12px;
+  }
+}
+@media (height < 40rem) {
+  .tc-lane .tc-compose {
+    padding-block: 2px 8px;
+  }
+  .tc-prompt .chat-rich-input {
+    min-height: 42px;
+  }
+}
+@media (pointer: coarse), (width < 768px) {
+  .tc-prompt .chat-rich-input {
+    font-size: 1rem;
+  }
+  .tc-toolbar > button,
+  .tc-actions > button,
+  .tc-toolbar .chat-composer-mode {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+.tc-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 10rem;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+.tc-toolbar .tc-send:enabled:hover {
+  background: var(--glaze-fill-hover);
+}
+.tc-toolbar .tc-send:enabled:active {
+  box-shadow: var(--glaze-pressed);
+}
+@container tc-prompt (width >= 16rem) {
+  .tc-lane:has(.tw-request [data-kind='browser']) .chat-stop-response {
+    width: auto;
+    padding-inline: 10px;
+    border-radius: 16px;
+  }
+  .tc-lane:has(.tw-request [data-kind='browser']) .chat-stop-response > span {
+    display: inline;
+  }
+}

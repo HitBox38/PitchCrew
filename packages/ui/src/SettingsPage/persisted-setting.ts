@@ -4,6 +4,8 @@ import {
   diagnosticsKey,
   replayKey,
   updatesKey,
+  threadWorkspaceKey,
+  workingShelfKey,
 } from '@/lib/device-preferences.ts';
 import { useChatPreferenceStore } from '@/ChatView/preferences.ts';
 
@@ -29,6 +31,8 @@ export const persistedSetting = (control: HTMLElement): boolean => {
         JSON.stringify({ sound: preferences.sound })
       );
     const keys: Record<string, [string, boolean]> = {
+      'working-shelf': [workingShelfKey, preferences.workingShelf],
+      'thread-workspace': [threadWorkspaceKey, preferences.threadWorkspace],
       'usage-analytics': [analyticsKey, preferences.analytics],
       'diagnostic-analytics': [diagnosticsKey, preferences.diagnostics],
       'session-replay': [replayKey, preferences.replay],

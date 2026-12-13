@@ -65,11 +65,16 @@ const env: NodeJS.ProcessEnv = {
   PITCHCREW_NATIVE_SMOKE_RESULT: resultFile,
 };
 delete env.ELECTRON_RUN_AS_NODE;
-const child = spawn(electronExecutable, [join(directory, 'main.mjs')], {
-  env,
-  stdio: ['ignore', 'ignore', 'inherit'],
-  windowsHide: true,
-});
+// The floating-window fixture asserts exact renderer sizes after setContentSize().
+const child = spawn(
+  electronExecutable,
+  ['--force-device-scale-factor=1', join(directory, 'main.mjs')],
+  {
+    env,
+    stdio: ['ignore', 'ignore', 'inherit'],
+    windowsHide: true,
+  },
+);
 const wait = async <T>(
   read: () => Promise<T | undefined>,
   label = 'Native browser fixture',

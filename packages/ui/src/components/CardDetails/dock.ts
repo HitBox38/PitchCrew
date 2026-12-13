@@ -34,7 +34,6 @@ const lines: Partial<Record<JobNowKind, string>> = {
   drafting: 'No agent is drafting right now',
   review: 'Draft ready for Reviewer',
   export: 'Packet reviewed · ready to export',
-  approve: 'Approve the exact files on Home',
   choose: 'Packet approved · choose how to apply',
   apply: 'Files saved · apply when you’re ready',
   preparing: 'An agent is preparing your application',
@@ -171,6 +170,8 @@ export const jobDock = (model: CardDetailsModel, next: JobNextAction): JobDock =
           ? 'It was agreed without a formal Reviewer review, such as in chat, so it can’t be exported yet.'
           : 'It hasn’t been reviewed against the current brief.',
     };
+  if (kind === 'approve')
+    return { ...base, line: `Approve the exact files ${model.packetLocation ?? 'on Home'}` };
   if (kind === 'shortlist') return { ...base, line: 'Worth applying?', detail: next.hint };
   if (kind === 'brief-loading' && model.brief.error)
     return { ...base, material: 'raised', tone: 'rose', line: 'The brief didn’t load' };

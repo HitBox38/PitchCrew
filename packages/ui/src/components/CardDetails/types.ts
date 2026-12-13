@@ -12,7 +12,10 @@ export interface CardDetailsProps {
   working: boolean;
   initialSection?: JobSection;
   onClose: () => void;
-  /** Opens the job's packet row on Home, or its other waiting decision in Decisions. */
+  /** Close without returning focus when navigating to a different surface. */
+  onNavigateAway?: () => void;
+  /** Where the workspace shows this job's exact packet decision. */
+  packetLocation?: 'on Home' | 'in Needs you';
   onPacket: () => void;
   onChat: (thread: string, runId: string) => void;
 }
