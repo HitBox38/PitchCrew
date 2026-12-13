@@ -62,6 +62,17 @@ it.each([
   expect(prompt.includes('pitchcrew_check_job_postings')).toBe(fixture.visible);
 });
 
+it('only offers next-step suggestions when the chat has an eligible team', () => {
+  const chat = { ...context, messages: [] };
+  expect(chatPromptFor(chat)).not.toContain('"nextStep"');
+  const prompt = chatPromptFor({ ...chat, nextStepAgents: [{ id: 'writer', name: 'Writer' }] });
+  expect(prompt).toContain('"nextStep"');
+  expect(prompt).toContain('"id":"writer"');
+  expect(prompt).toContain('automatically starts');
+  expect(prompt).not.toContain('Begin the accepted task');
+  expect(chatPromptFor({ ...chat, fromHandoff: true })).toContain('Begin the accepted task');
+});
+
 it('normalizes a headless JSONL subprocess without using a provider account', async () => {
   const result = await runCli(
     process.execPath,

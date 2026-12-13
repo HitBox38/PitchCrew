@@ -14,9 +14,10 @@ import { renderArtifacts } from '../packages/packet/src/artifacts.ts';
 import { runtimeExternals } from './bundle-runtime.ts';
 import { countFiles } from './installer-runtime.ts';
 
-// Packaged builds counted 1,455 to 1,501 files before build-only packages were pruned (about
-// 42 fewer on every platform); a runtime above the gate fails the check.
-const fileGate = 1500;
+// 2.7.0 macOS packages counted 1,616 files. 2.6.1 counted 1,468 on macOS, 1,422 on Linux
+// and 1,125 on Windows. The added files are thread-workspace UI assets. A runtime above
+// the gate fails the check, so a build-only package of about 40 files still fails.
+const fileGate = 1650;
 // The packet the fixture runtime checks and attaches: a Hebrew line needs the installed font.
 const hebrewPacket = { ...packet, resume: `${packet.resume}\n\nשפות: עברית` };
 const exists = (path: string) =>

@@ -1,0 +1,159 @@
+@import './timeline.css';
+@import './composer.css';
+
+/* Measure the available conversation space, including any workspace panels open beside it. */
+.tc-session,
+.tc-chat,
+.tc-lane {
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+}
+.tc-session {
+  container: tc-session / inline-size;
+}
+.tc-chat {
+  position: relative;
+  --chat-prose-size: 0.96875rem;
+  --chat-meta-size: 0.8125rem;
+  --chat-content-width: 46rem;
+}
+.tc-chat[data-chat-width='wide'] {
+  --chat-content-width: 72rem;
+}
+.tc-chat[data-chat-width='full'] {
+  --chat-content-width: 100%;
+}
+.tc-lane {
+  --tc-gutter: 16px;
+  flex-direction: column;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  isolation: isolate;
+}
+.tc-chat > .chat-side-panel-slot,
+.tc-chat > .agent-browser-panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(26.25rem, 100%);
+  z-index: 4;
+}
+.tc-chat > .agent-browser-panel {
+  /* DesktopBrowserHost places the actual page above this frame at z-index 1. */
+  z-index: auto;
+  width: 100%;
+  background-color: var(--surface);
+}
+.tc-chat .chat-side-panel {
+  position: relative;
+  width: 100%;
+  max-height: 100%;
+  box-shadow: none;
+}
+@container tc-session (width >= 47rem) {
+  .tc-chat:not([data-has-browser-panel]) > .chat-side-panel-slot {
+    position: relative;
+    width: clamp(22rem, 44%, 26.25rem);
+  }
+  .tc-chat > .agent-browser-panel {
+    position: relative;
+    width: clamp(22.5rem, var(--browser-width), calc(100% - 23rem));
+  }
+}
+.tc-tools.chat-heading {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.tc-tools > button {
+  position: relative;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.tc-tools > button:is(:hover, [aria-expanded='true'], [data-popup-open]) {
+  color: var(--ink);
+  background: var(--sunken-fill);
+}
+.tc-tools > button > svg {
+  width: 16px;
+  height: 16px;
+}
+.tc-tools .chat-browser > span:not(.clay-bead) {
+  display: none;
+}
+.tc-tools .clay-bead {
+  position: absolute;
+  top: 1px;
+  right: 0;
+}
+.tc-crew .chat-side-panel-body {
+  padding: 12px 16px;
+}
+.tc-crew .chat-side-panel-body > [data-slot='tabs'] {
+  min-height: max-content;
+}
+.tc-crew .chat-work-section {
+  padding: 18px 0;
+  min-width: 0;
+}
+.tc-crew .chat-work-section + .chat-work-section,
+.tc-crew .tc-related {
+  border-top: 1px solid var(--border);
+}
+.tc-crew .chat-work-heading h3,
+.tc-crew .tc-related h3 {
+  font: 600 0.9375rem / 1.4 var(--font-sans);
+}
+.tc-crew .chat-work-empty {
+  padding: 12px 0;
+  justify-content: flex-start;
+  background: none;
+  box-shadow: none;
+}
+.tc-crew-people {
+  margin-block: 8px;
+}
+.tc-crew-people > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 4px;
+  font-size: 0.90625rem;
+}
+.tc-crew-people > li > span:not(.role-avatar) {
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tc-crew-people small {
+  color: var(--muted);
+}
+.tc-related {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 12px;
+}
+.tc-related > button {
+  justify-content: start;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-chat .chat-side-panel,
+  .tc-chat .chat-reply-actions {
+    transition: none;
+  }
+}

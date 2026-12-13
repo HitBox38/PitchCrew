@@ -121,11 +121,11 @@ export const useRoleSettings = ({
   }, [registerLeaveGuard, guard.requestLeave]);
   const close = () => guard.requestLeave(onClose);
   const manageSkills = () => guard.requestLeave(onManageSkills);
-  const { openChat } = useWorkspaceNavigation();
+  const { openRoleChat } = useWorkspaceNavigation();
   const chat = () =>
     guard.requestLeave(() => {
       onClose();
-      void openChat(role.id);
+      void openRoleChat(role.id);
     });
   const runtimeCatalog = resolveRuntime(data.runtimes, runtime);
   const runtimes = data.runtimes.some((item) => item.id === runtime)

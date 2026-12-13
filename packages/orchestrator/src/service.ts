@@ -1,3 +1,4 @@
+import { acceptStep } from './crew/next-step.ts';
 import type { BoardOpenOptions } from '@pitchcrew/board';
 import { startSubmission, completeSubmission } from './crew/submission-handoff.ts';
 import { queueBoardAction } from './crew/queue/requests.ts';
@@ -140,6 +141,7 @@ export class CrewService {
   cancelUserQuestion = (id: string) => {
     return cancelUserQuestion(this.context, id);
   };
+  createNextStep = (id: string, data: unknown) => acceptStep(this.context, id, data);
   createConversation = (data: unknown) => {
     return createConversation(this.context, data);
   };

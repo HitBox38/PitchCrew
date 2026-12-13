@@ -1,0 +1,72 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { Conversation, Snapshot } from '@pitchcrew/core';
+import { expect, it, vi } from 'vitest';
+import { EarlierWork } from '../EarlierWork.tsx';
+import { EarlierHistory } from '../EarlierHistory.tsx';
+import { useThreadFrame } from '../../context.ts';
+
+vi.mock('../../context.ts', () => ({ useThreadFrame: vi.fn() }));
+
+const sibling = (id: string, fields: Partial<Conversation> = {}) =>
+  ({
+    id,
+    title: id,
+    cardId: 'job',
+    kind: 'direct',
+    participants: ['scout'],
+    ...fields,
+  }) as Conversation;
+const current = sibling('Current');
+const data = {
+  roles: [{ id: 'scout', name: 'Scout' }],
+  runs: [],
+  tasks: [],
+  chatRequests: [],
+  messages: ['Current', 'Older'].map((threadId) => ({
+    id: threadId,
+    threadId,
+    from: 'scout',
+    to: 'user',
+    runId: null,
+    cardId: 'job',
+    createdAt: '2026-06-03T16:00:00Z',
+    content: `Message in ${threadId}`,
+  })),
+} as unknown as Snapshot;
+const render = (conversations: Conversation[], chat: Conversation | null = current) => {
+  vi.mocked(useThreadFrame).mockReturnValue({
+    chat,
+    card: { id: 'job' },
+    current: { conversations },
+    app: { data },
+  } as unknown as ReturnType<typeof useThreadFrame>);
+  return renderToStaticMarkup(createElement(EarlierWork));
+};
+
+it('shows only real siblings and keeps archived and read-only history reachable', () => {
+  const unrelated = [
+    current,
+    sibling('Removed', { deletedAt: '2026-06-03' }),
+    sibling('Elsewhere', { cardId: 'elsewhere' }),
+  ];
+  expect(render(unrelated)).toBe('');
+  const result = render([
+    ...unrelated,
+    sibling('Archive', { archived: true }),
+    sibling('Crew', { kind: 'agent_dm' }),
+  ]);
+  expect(result).toContain('aria-label="Earlier conversations"');
+  expect(result).toContain('<span>2</span>');
+  expect(result).toContain('aria-expanded="false"');
+  expect(result).not.toContain('Current');
+  expect(render([sibling('Archive', { archived: true })], null)).toContain('Earlier conversations');
+});
+
+it('previews only the selected history without exposing its message actions', () => {
+  const html = renderToStaticMarkup(createElement(EarlierHistory, { data, thread: 'Older' }));
+  expect(html).toContain('Message in Older');
+  expect(html).not.toContain('Message in Current');
+  expect(html).not.toContain('Reply');
+  expect(html).not.toContain('<button');
+});

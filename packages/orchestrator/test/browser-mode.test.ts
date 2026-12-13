@@ -100,6 +100,53 @@ const fixture = async (browserMode?: BrowserMode) => {
 
 afterEach(cleanup);
 
+it('keeps an agent-authored next step and its follow-ups supervised even with Full access', async () => {
+  const { service, turns, bound } = await fixture('full');
+  const card = service.createCard({
+    company: 'Fictional Studio',
+    title: 'Designer',
+    description: 'Design accessible scheduling software for small teams.',
+    url: 'https://example.com/jobs/1',
+  });
+  const source = service.createConversation({
+    title: 'Assess fit',
+    cardId: card.id,
+    participants: ['scout'],
+  });
+  const sent = await service.sendConversation(source.id, {
+    content: 'Check the role.',
+    allowNextStep: true,
+  });
+  await expect.poll(() => turns.length).toBe(1);
+  turns[0].complete({
+    reply: 'The job looks promising.',
+    nextStep: {
+      title: 'Check examples',
+      brief: 'Compare the two projects.',
+      participants: ['writer'],
+    },
+  });
+  await expect
+    .poll(() => service.board.get<ChatRequest>('chat_request', sent.id).deliveries[0].status)
+    .toBe('completed');
+  const { nextStep } = service.board.get<Conversation>('conversation', source.id);
+  const next = service.createNextStep(source.id, { messageId: nextStep!.messageId });
+  await expect.poll(() => turns.length).toBe(2);
+  expect(await bound(turns[1])).toBe('supervised');
+  await service.agentCall(turns[1].token, 'invoke', {
+    roleId: 'scout',
+    content: 'Check the fictional company.',
+  });
+  turns[1].complete();
+  await expect.poll(() => turns.length).toBe(3);
+  expect(await bound(turns[2])).toBe('supervised');
+  turns[2].complete();
+  await service.sendConversation(next.id, { content: 'Check it again.' });
+  await expect.poll(() => turns.length).toBe(4);
+  expect(await bound(turns[3])).toBe('full');
+  turns[3].complete();
+});
+
 const routine = {
   name: 'Fictional browser check',
   roleId: 'writer',

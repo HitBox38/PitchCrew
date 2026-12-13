@@ -1,0 +1,100 @@
+.tw-tool .queue-slot-summary {
+  margin: 0;
+}
+.tw-queue-group {
+  container-type: inline-size;
+}
+
+.tw-queue-group :is(.queue-reason, .queue-head-summary) {
+  margin: 0 8px 2px 22px;
+}
+.tw-queue-group .queue-agent-runs {
+  margin: 0 8px 0 18px;
+}
+.tw-queue-group .queue-card {
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding-block: 4px;
+}
+.tw-queue-line .queue-row-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 2px;
+}
+.tw-queue-line .queue-identity-note {
+  overflow-wrap: anywhere;
+}
+.tw-queue-detail {
+  margin: 0 8px 8px 20px;
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+.tw-queue-detail > button {
+  display: flex;
+  margin-inline-start: auto;
+}
+.tw-queue-group .tw-queue-line .queue-card-heading {
+  min-height: 40px;
+  padding-block: 2px;
+}
+@container thread-tool (width >= 39rem) {
+  /* The handle is 44px wide with a 10px gap before the bead. */
+  .tw-queue-line .queue-card-heading:not(:has(> .queue-grip)) {
+    padding-inline-start: 58px;
+  }
+}
+.tw-queue-group :is(.queue-card-heading, .queue-running-card-heading) {
+  min-height: 44px;
+  padding: 6px 4px;
+}
+.tw-queue-group .queue-list-item[data-dragging] {
+  background: var(--paper-deep);
+}
+.tw-queue-group > .queue-list > .queue-list-item[data-drop='before']::before {
+  top: 0;
+}
+.tw-queue-group > .queue-list > .queue-list-item[data-drop='after']::after {
+  bottom: 0;
+}
+.tw-queue-group > .queue-list > .queue-list-item {
+  padding: 0;
+}
+@container thread-tool (width < 34rem) {
+  .tw-queue-group
+    :is(
+      .queue-card-heading,
+      .queue-running-card-heading,
+      .queue-agent-run-head,
+      .queue-head-summary
+    ) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .tw-queue-group .queue-identity {
+    flex: 1 1 7.5rem;
+  }
+  .tw-queue-group .queue-row-actions {
+    margin-left: auto;
+  }
+  .tw-queue-group .queue-row-actions[data-actions='multi'] {
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    padding-left: 18px;
+  }
+  .tw-queue-group .queue-agent-name {
+    margin-right: auto;
+  }
+  .tw-queue-group .queue-agent-action {
+    flex: 1 0 100%;
+    order: 3;
+    padding-left: 28px;
+  }
+  .tw-queue-group .queue-agent-step {
+    margin-left: 28px;
+  }
+  .tw-queue-group :is(.queue-agent-action, .queue-head-action, .queue-agent-step) {
+    white-space: normal;
+  }
+}

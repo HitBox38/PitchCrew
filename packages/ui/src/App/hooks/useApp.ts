@@ -70,7 +70,8 @@ export const useApp = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMounted, setPaletteMounted] = useState(false);
   if (paletteOpen && !paletteMounted) setPaletteMounted(true);
-  useShortcuts({ search: () => setPaletteOpen(true), newJob: () => setAdd(true) });
+  const threads = useDevicePreferences((state) => state.threadWorkspace);
+  useShortcuts(threads ? null : { search: () => setPaletteOpen(true), newJob: () => setAdd(true) });
   useEffect(
     () =>
       router.subscribe('onBeforeNavigate', ({ fromLocation, toLocation }) => {

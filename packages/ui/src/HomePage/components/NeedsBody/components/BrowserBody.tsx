@@ -1,3 +1,4 @@
+import { clockLabel } from '@/lib/time.ts';
 import { useState } from 'react';
 import { Button } from '@pitchcrew/design-system/button';
 import {
@@ -26,7 +27,7 @@ import { WaitingOn } from './WaitingOn.tsx';
  * otherwise reach one.
  */
 export const BrowserBody = ({ item, data, armedAt }: BodyProps) => {
-  const { act } = useDeskTools();
+  const { act, compactBrowser } = useDeskTools();
   const working = useWorkspaceStore((state) => state.working);
   const approval = data.computerApprovals.find((entry) => entry.id === item.entityId);
   const uploads = approval?.uploadContent !== undefined || !!approval?.uploadPreview;
@@ -36,10 +37,18 @@ export const BrowserBody = ({ item, data, armedAt }: BodyProps) => {
   return (
     <Collapsible open={details} onOpenChange={setDetails} className="needs-browser">
       <div className="needs-figure">
-        <OpenHeader item={item} data={data}>
+        <OpenHeader
+          item={item}
+          data={data}
+          deadline={
+            compactBrowser && item.expiresAt ? (
+              <time dateTime={item.expiresAt}> · Ends about {clockLabel(item.expiresAt)}</time>
+            ) : null
+          }
+        >
           <CapturedPage approval={approval} />
         </OpenHeader>
-        <WaitingOn item={item} data={data} />
+        {!compactBrowser && <WaitingOn item={item} data={data} />}
         <div className="needs-decide">
           <BrowserDecisionFooter
             computerApprovals={[approval]}
@@ -54,7 +63,8 @@ export const BrowserBody = ({ item, data, armedAt }: BodyProps) => {
         </div>
       </div>
       <CollapsibleContent keepMounted className="needs-review-panel">
-        <BrowserApprovalDetails approval={approval} omitScreenshot />
+        {compactBrowser && <WaitingOn item={item} data={data} />}
+        <BrowserApprovalDetails approval={approval} omitScreenshot expandPayload={compactBrowser} />
       </CollapsibleContent>
     </Collapsible>
   );

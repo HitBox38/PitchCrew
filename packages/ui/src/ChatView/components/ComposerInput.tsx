@@ -10,6 +10,7 @@ import { runtimeUsable } from '@/lib/runtimes.ts';
 export const ComposerInput = (
   props: ChatComposerProps & {
     disabled: boolean;
+    jobLocked?: boolean;
     onAction: (action: NonNullable<ComposerSuggestion['action']>) => void;
   },
 ) => {
@@ -20,7 +21,7 @@ export const ComposerInput = (
         props.data.skills,
         props.participants,
         props.draft,
-        props.busy || !!props.messages.length,
+        props.busy || !!props.jobLocked || !!props.messages.length,
         (role) => {
           if (role.retiredAt) return 'Retired';
           if (!role.enabled) return 'Paused';
@@ -35,6 +36,7 @@ export const ComposerInput = (
       props.participants,
       props.draft,
       props.busy,
+      props.jobLocked,
       props.messages.length,
       props.conversation,
     ],

@@ -1,0 +1,38 @@
+.tw-draft > h2 {
+  font: 500 clamp(1.75rem, 3.4cqw, 2.375rem)/1.2 var(--font-serif);
+  letter-spacing: -0.035em;
+  margin: auto 16px 22px;
+  text-align: center;
+  padding-top: 20px;
+}
+.tw-draft:not([data-job]) .tc-compose {
+  margin-bottom: auto;
+}
+.tw-timeline {
+  flex: 1;
+  min-height: 84px;
+  overflow: auto;
+  width: 100%;
+}
+.tw-timeline > div {
+  width: calc(100% - 2 * var(--tc-gutter));
+  max-width: var(--chat-content-width);
+  margin: 24px auto;
+}
+.tw-timeline .tw-starter {
+  justify-self: start;
+  color: var(--ink-soft);
+  border: 1px solid var(--border);
+}
+.tw-timeline:not(:has(.tw-job-events)) {
+  display: flex;
+  flex-direction: column;
+}
+.tw-timeline:not(:has(.tw-job-events)) .tw-job-origin {
+  margin-block: auto;
+  justify-items: center;
+  padding-block: 18px;
+}
+.tw-timeline:not(:has(.tw-job-events)) .tw-job-links {
+  justify-content: center;
+}

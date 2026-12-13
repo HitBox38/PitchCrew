@@ -13,6 +13,11 @@ import { NotFoundPage } from './components/NotFoundPage/index.tsx';
 import { RouteLoadError } from './LoadRecovery/index.tsx';
 import { retryableLazy } from './lib/retryable-lazy.ts';
 import { WorkspaceLoading } from './App/components/WorkspaceLoading.tsx';
+import { workspaceRoute } from './App/workspace-route.tsx';
+import { useDevicePreferences } from './lib/device-preferences.ts';
+import { useWorkspaceStore } from './WorkspaceStore/index.ts';
+import { chatDestination } from './lib/chat-destination.ts';
+import { ChatIndex } from './ThreadWorkspace/ChatIndex.tsx';
 import type { Role } from '@pitchcrew/core';
 import type { View } from './navigation.ts';
 import {
@@ -60,32 +65,39 @@ const homeRoute = createRoute({
   path: '/',
   staticData: { view: 'home' },
   validateSearch: validateHomeSearch,
-  component: retryableLazy(() => import('@/HomePage/index.tsx'), 'HomePage'),
+  component: workspaceRoute(retryableLazy(() => import('@/HomePage/index.tsx'), 'HomePage')),
 });
 const pipelineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/pipeline',
   staticData: { view: 'pipeline' },
   validateSearch: validatePipelineSearch,
-  component: retryableLazy(() => import('@/BoardPage/index.tsx'), 'BoardPage'),
+  component: workspaceRoute(retryableLazy(() => import('@/BoardPage/index.tsx'), 'BoardPage')),
 });
 const queueRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/queue',
   staticData: { view: 'queue' },
-  component: retryableLazy(() => import('@/QueuePage/index.tsx'), 'QueuePage'),
+  component: workspaceRoute(retryableLazy(() => import('@/QueuePage/index.tsx'), 'QueuePage')),
 });
 const crewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/crew',
   validateSearch: validateUpdateSearch,
   staticData: { view: 'crew' },
-  component: retryableLazy(() => import('@/CrewPage/index.tsx'), 'CrewPage'),
+  component: workspaceRoute(retryableLazy(() => import('@/CrewPage/index.tsx'), 'CrewPage')),
 });
 const chatIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/chat',
+  staticData: { view: 'chat' },
+  component: ChatIndex,
   beforeLoad: ({ context }) => {
+    if (useDevicePreferences.getState().threadWorkspace) {
+      const { data } = useWorkspaceStore.getState();
+      if (!data) return;
+      throw redirect({ ...chatDestination(data.conversations), replace: true });
+    }
     throw redirect({
       to: '/chat/$thread',
       params: {
@@ -113,40 +125,52 @@ const chatRoute = createRoute({
     )
       throw notFound();
   },
-  component: retryableLazy(() => import('@/pages/components/ChatPage.tsx'), 'ChatPage'),
+  component: workspaceRoute(
+    retryableLazy(() => import('@/pages/components/ChatPage.tsx'), 'ChatPage'),
+  ),
 });
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/inbox',
   staticData: { view: 'inbox' },
   validateSearch: validateInboxSearch,
-  component: retryableLazy(() => import('@/pages/components/InboxPage.tsx'), 'InboxPage'),
+  component: workspaceRoute(
+    retryableLazy(() => import('@/pages/components/InboxPage.tsx'), 'InboxPage'),
+  ),
 });
 const profileRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/profile',
   staticData: { view: 'profile' },
-  component: retryableLazy(() => import('@/pages/components/ProfilePage.tsx'), 'ProfilePage'),
+  component: workspaceRoute(
+    retryableLazy(() => import('@/pages/components/ProfilePage.tsx'), 'ProfilePage'),
+  ),
 });
 const skillsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/skills',
   staticData: { view: 'skills' },
   validateSearch: validateSkillSearch,
-  component: retryableLazy(() => import('@/pages/components/SkillsPage.tsx'), 'SkillsPage'),
+  component: workspaceRoute(
+    retryableLazy(() => import('@/pages/components/SkillsPage.tsx'), 'SkillsPage'),
+  ),
 });
 const activityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/activity',
   staticData: { view: 'activity' },
   validateSearch: validateActivitySearch,
-  component: retryableLazy(() => import('@/ActivityPage/index.tsx'), 'ActivityPage'),
+  component: workspaceRoute(
+    retryableLazy(() => import('@/ActivityPage/index.tsx'), 'ActivityPage'),
+  ),
 });
 const routinesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/routines',
   staticData: { view: 'routines' },
-  component: retryableLazy(() => import('@/RoutinesPage/index.tsx'), 'RoutinesPage'),
+  component: workspaceRoute(
+    retryableLazy(() => import('@/RoutinesPage/index.tsx'), 'RoutinesPage'),
+  ),
 });
 
 const insightsRoute = createRoute({
@@ -154,7 +178,9 @@ const insightsRoute = createRoute({
   path: '/insights',
   staticData: { view: 'insights' },
   validateSearch: validateInsightsSearch,
-  component: retryableLazy(() => import('@/InsightsPage/index.tsx'), 'InsightsPage'),
+  component: workspaceRoute(
+    retryableLazy(() => import('@/InsightsPage/index.tsx'), 'InsightsPage'),
+  ),
 });
 
 const settingsRoute = createRoute({
@@ -162,7 +188,9 @@ const settingsRoute = createRoute({
   path: '/settings',
   staticData: { view: 'settings' },
   validateSearch: validateSettingsSearch,
-  component: retryableLazy(() => import('@/SettingsPage/index.tsx'), 'SettingsPage'),
+  component: workspaceRoute(
+    retryableLazy(() => import('@/SettingsPage/index.tsx'), 'SettingsPage'),
+  ),
 });
 
 const routeTree = rootRoute.addChildren([

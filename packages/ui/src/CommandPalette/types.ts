@@ -4,6 +4,7 @@ import type { ThemeChoice } from '@/theme.ts';
 import type { Card, Role, RoleId } from '@pitchcrew/core';
 
 export interface CommandPaletteProps {
+  threadWorkspace?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   cards: Card[];
@@ -29,7 +30,10 @@ export type JobCommandsProps = Pick<
   'cards' | 'run' | 'onOpenCard' | 'recentIds'
 >;
 
-export type NavigationCommandsProps = Pick<CommandPaletteModel, 'run' | 'onNavigate'>;
+export type NavigationCommandsProps = Pick<
+  CommandPaletteModel,
+  'run' | 'onNavigate' | 'threadWorkspace'
+>;
 
 export type ConversationCommandsProps = Pick<
   CommandPaletteModel,
@@ -38,7 +42,7 @@ export type ConversationCommandsProps = Pick<
 
 export type WorkspaceCommandsProps = Pick<
   CommandPaletteModel,
-  'run' | 'onAddJob' | 'onNewConversation' | 'onNewNote'
+  'run' | 'onAddJob' | 'onNewConversation' | 'onNewNote' | 'threadWorkspace'
 >;
 
 export type SettingsCommandsProps = Pick<

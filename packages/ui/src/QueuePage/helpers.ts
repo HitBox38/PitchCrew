@@ -59,7 +59,11 @@ export const isSingleEditable = (requests: readonly ChatRequest[], tasksCount: n
   if (requests.length !== 1 || tasksCount) return false;
   const [single] = requests;
   return Boolean(
-    single && !single.boardAction && !single.routine && !single.deliveries.some((d) => d.runId),
+    single &&
+    !single.boardAction &&
+    !single.routine &&
+    !single.fromHandoff &&
+    !single.deliveries.some((d) => d.runId),
   );
 };
 

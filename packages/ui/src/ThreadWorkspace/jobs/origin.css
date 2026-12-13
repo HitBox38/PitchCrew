@@ -1,0 +1,28 @@
+.tw-job-origin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.tw-added,
+.tw-job-events li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 0;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+.tw-job-origin .tw-added {
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--chat-meta-size);
+}
+.tw-job-origin span {
+  overflow-wrap: anywhere;
+}
+.tw-job-origin time {
+  margin-left: auto;
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}

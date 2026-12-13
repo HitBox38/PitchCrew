@@ -180,7 +180,9 @@ export const startDesktop = async () => {
     delete env.PITCHCREW_SMOKE_FILE;
     electron = await _electron.launch({
       executablePath: electronExecutable,
-      args: [resolve('packages/desktop/dist/main.mjs')],
+      // The native fixture checks exact CSS pixels against the guest's 1x viewport.
+      // Host display scaling otherwise rounds each edge independently on Windows.
+      args: ['--force-device-scale-factor=1', resolve('packages/desktop/dist/main.mjs')],
       env,
       timeout: 30000,
     });

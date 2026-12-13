@@ -70,7 +70,7 @@ export const useAddOpportunity = (props: AddOpportunityProps) => {
   // Keep the opened version stable while polling updates the workspace behind this form.
   const [card] = useState(props.card);
   const [dirty, setDirty] = useState(false);
-  const guard = useUnsavedChanges(!!card && dirty);
+  const guard = useUnsavedChanges(!!card && dirty, props.onRouteDiscard);
   const markDirty = () => setDirty(true);
   const onClose = () => {
     if (!working) guard.requestLeave(props.onClose);

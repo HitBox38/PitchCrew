@@ -13,7 +13,7 @@ export const CreationSuccess = ({
   close(): void;
 }) => {
   const setRoleId = useWorkspaceStore((state) => state.setRoleId);
-  const { openChat } = useWorkspaceNavigation();
+  const { openRoleChat } = useWorkspaceNavigation();
   return (
     <div className="agent-wizard-body agent-wizard-step">
       <p>{role.description}</p>
@@ -29,7 +29,7 @@ export const CreationSuccess = ({
             className="button small primary"
             onClick={() => {
               close();
-              openChat(role.id);
+              void openRoleChat(role.id);
             }}
           >
             Open chat

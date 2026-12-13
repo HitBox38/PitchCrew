@@ -22,10 +22,22 @@ export interface Conversation {
   notifyAll?: boolean;
   configurations: Record<string, Partial<RuntimeConfiguration>>;
   parentId?: string;
+  /** A suggested handoff belongs to a specific completed reply. */
+  nextStep?: NonNullable<import('./chat.ts').ChatResult['nextStep']> & {
+    messageId: string;
+    roleId: string;
+    requestId?: string;
+  };
+  /** The accepted proposal is also the durable receipt for retried clicks. */
+  handoff?: { threadId: string; messageId: string };
   routineId?: string;
   summary?: { content: string; through: string; sources: string[] };
 }
 export interface ChatRequest {
+  /** The sending client can display and accept a next-step suggestion for this turn. */
+  allowNextStep?: true;
+  /** The user accepted a next step. Its message is the proposing agent's handoff, not user text. */
+  fromHandoff?: true;
   /** Durable receipt for one user send; retries must carry the same normalized payload. */
   submission?: { id: string; digest: string };
   submissionApprovalId?: string;

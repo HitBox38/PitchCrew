@@ -41,5 +41,6 @@ describe('truthful queued message presentation', () => {
     expect(canEditQueuedMessage(partial)).toBe(false);
     expect(canEditQueuedMessage(request('b'))).toBe(true);
     expect(canEditQueuedMessage({ ...request('b'), userInputId: 'saved-answer' })).toBe(false);
+    expect(canEditQueuedMessage({ ...request('b'), fromHandoff: true })).toBe(false);
   });
 });

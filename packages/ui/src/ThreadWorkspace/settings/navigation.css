@@ -1,0 +1,130 @@
+.thread-pref-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: 10px;
+  padding: 6px 10px 0;
+}
+.thread-pref-nav .thread-pref-link {
+  width: 100%;
+  min-height: 32px;
+  height: auto;
+  padding: 6px 10px;
+  justify-content: flex-start;
+  gap: 9px;
+  color: var(--ink-soft);
+  font: 500 14px/20px var(--font-sans);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.thread-pref-nav .thread-pref-link[aria-current='page'] {
+  background: var(--clay-fill);
+  box-shadow: var(--clay);
+  font-weight: 600;
+  color: var(--ink);
+}
+.thread-pref-link[aria-selected='true'] {
+  background: rgb(var(--tint) / 0.08);
+  color: var(--ink);
+}
+.thread-pref-count {
+  margin-left: auto;
+  color: var(--ochre);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.thread-pref-groups {
+  min-height: 0;
+  padding: 0 8px 20px;
+  margin-inline: -8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.thread-pref-nav .thread-pref-command {
+  flex: none;
+  min-height: 0;
+  height: auto;
+  gap: 10px;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+.thread-pref-nav .thread-pref-command[data-results] {
+  flex: 1;
+}
+.thread-pref-command .thread-pref-groups {
+  max-height: none;
+}
+.thread-pref-command .thread-pref-groups[hidden] {
+  display: none;
+}
+.thread-pref-groups section + section {
+  margin-top: 16px;
+}
+.thread-pref-groups h2,
+.thread-pref-groups p,
+.thread-pref-link small {
+  margin: 0;
+  color: var(--muted);
+  font: 500 12px/16px var(--font-sans);
+}
+.thread-pref-link small {
+  display: block;
+}
+.thread-pref-groups h2,
+.thread-pref-groups p {
+  padding: 5px 10px;
+}
+.thread-pref-search {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+.thread-pref-search [data-slot='command-input-wrapper'] {
+  width: 100%;
+  height: auto;
+  padding-inline: 10px 34px;
+  border: none;
+  background: var(--sunken-fill);
+  box-shadow: var(--clay-sunken);
+  border-radius: var(--radius-md);
+}
+.thread-pref-search [data-slot='command-input-wrapper']:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.thread-pref-search input {
+  min-width: 0;
+  padding-inline: 0;
+  color: var(--ink);
+  height: 34px;
+  font-size: 14px;
+}
+.thread-pref-search > :is(kbd, button) {
+  position: absolute;
+  inset-inline-end: 6px;
+}
+.thread-pref-search kbd {
+  width: 20px;
+  text-align: center;
+  font: 12px/18px var(--font-mono);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  pointer-events: none;
+}
+@media (pointer: coarse) {
+  .thread-pref-nav .thread-pref-link,
+  .thread-pref-search input {
+    min-height: 44px;
+  }
+  .thread-pref-search button {
+    width: 44px;
+    height: 44px;
+    inset-inline-end: 0;
+  }
+}
