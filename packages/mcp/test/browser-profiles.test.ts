@@ -61,8 +61,12 @@ it('refuses symlinked profiles for launch and reset', async () => {
   const board = new Board(join(directory, 'board.db'));
   const launch = vi.fn();
   const manager = new ComputerManager(board, directory, launch);
-  await symlink(outside, join(directory, 'browser-profiles'), 'dir');
   try {
+    await symlink(
+      outside,
+      join(directory, 'browser-profiles'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
     await expect(manager.browsers.openRole('writer', 'chat', null)).rejects.toThrow(
       'symbolic links',
     );
