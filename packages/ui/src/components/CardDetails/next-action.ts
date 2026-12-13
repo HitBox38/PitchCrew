@@ -40,7 +40,7 @@ export type JobNextAction = {
   /** A launch that setup (agent, runtime or profile notes) blocks; the hint names what to fix. */
   blocked?: boolean;
   /** A stable name for actions other surfaces defer to, independent of the label's wording. */
-  intent?: 'extract-brief' | 'write-brief';
+  intent?: 'extract-brief' | 'write-brief' | 'shortlist';
   /** Shown as a clay button: a live run's Cancel, or an equal alternative. */
   secondary?: boolean;
   /** Shown as a quiet text button: navigation or a less common route. */
@@ -112,6 +112,7 @@ const briefReviewAction = ({
 
 export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
   const { card, brief, data, run, agents, openApplication, setTab, runRole, act } = model;
+  const packetLocation = model.packetLocation ?? 'on Home';
   const goBrief = () => openApplication('brief');
   // The loaded context also compares the source revision, which the snapshot cannot. Until a
   // current one arrives the saved card decides, as on the board: a source change clears its brief.
@@ -210,7 +211,9 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       perform: resolve(true),
       disabled: model.working,
       alternates: [
-        { label: 'Other evidence', quiet: true, perform: () => setTab('activity') },
+        ...(model.packetLocation === 'in Needs you' && model.tab === 'activity'
+          ? []
+          : [{ label: 'Other evidence', quiet: true, perform: () => setTab('activity') }]),
         {
           label: 'I verified it was not submitted',
           secondary: true,
@@ -256,6 +259,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       act(`/cards/${card.id}/run`, { roleId: runRole }, 'Fit evaluation started'),
     );
   const shortlist: JobNextAction = {
+    intent: 'shortlist',
     label: 'Shortlist',
     acts: true,
     perform: () => act(`/cards/${card.id}/move`, { state: 'shortlisted' }, 'Shortlisted'),
@@ -413,7 +417,7 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       const open = model.tab === 'application' && model.sections?.includes('export');
       return at({
         label: 'Request export approval',
-        hint: `${files}. You approve the exact files on Home. Nothing is sent.`,
+        hint: `${files}. You approve the exact files ${packetLocation}. Nothing is sent.`,
         disabled: requesting || model.busy,
         perform: request,
         ...(open
@@ -429,12 +433,17 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       // The files and the posting live in the packet handoff on Home's packet row; recording stays a
       // separate, secondary move for after the user has really applied. The dock names where it
       // goes: applying happens in the handoff, not in the sheet.
-      const continueApplication = { label: 'Open on Home', perform: model.openPacket };
+      const continueApplication = { label: `Open ${packetLocation}`, perform: model.openPacket };
       if (cardPacketStage(card, data.approvals) === 'preparing')
         return {
-          ...continueApplication,
+          ...(model.packetLocation === 'in Needs you'
+            ? { label: 'View queue', perform: model.openQueue }
+            : continueApplication),
           kind: 'preparing',
-          hint: 'This application was handed to an agent. Check its progress and any approval requests on Home.',
+          hint:
+            packetLocation === 'on Home'
+              ? 'This application was handed to an agent. Check its progress and any approval requests on Home.'
+              : 'An agent is preparing the application. Check for approval requests in Needs you.',
         };
       return at({
         ...continueApplication,
@@ -459,12 +468,12 @@ export const jobNextAction = (model: CardDetailsModel): JobNextAction => {
       return cardPacketStage(card, data.approvals) === 'choose'
         ? {
             kind: 'choose',
-            label: 'Open on Home',
-            hint: 'Packet approved. Choose how to apply on Home. Nothing has been sent.',
+            label: `Open ${packetLocation}`,
+            hint: `Packet approved. Choose how to apply ${packetLocation}. Nothing has been sent.`,
             perform: model.openPacket,
           }
         : at({
-            label: 'Open on Home',
+            label: `Open ${packetLocation}`,
             hint: 'Review the exact documents before export.',
             perform: model.openPacket,
           });

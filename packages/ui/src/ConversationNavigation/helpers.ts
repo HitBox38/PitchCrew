@@ -1,7 +1,11 @@
 import type { Snapshot } from '@pitchcrew/core';
 import type { ConversationNavigationRow } from './types.ts';
+export type NavigationData = Pick<
+  Snapshot,
+  'roles' | 'messages' | 'runs' | 'chatRequests' | 'conversations' | 'messageHistory' | 'userInputs'
+>;
 export const conversationRows = (
-  data: Snapshot,
+  data: NavigationData,
   query: string,
   includeArchived: boolean,
   readAt: Record<string, string>,

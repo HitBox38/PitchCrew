@@ -25,6 +25,7 @@ export const FormInspect = ({ model }: { model: Model }) => (
       <p className="quiet">Enable an agent with browser and form assessment tools in Crew.</p>
     )}
     <Button
+      className="form-inspect-action"
       variant="ghost"
       size="sm"
       disabled={model.disabled || model.editing || !model.formRoleId}

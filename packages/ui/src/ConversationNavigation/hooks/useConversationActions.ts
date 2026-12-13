@@ -15,7 +15,7 @@ export const useConversationActions = () => {
       const target = trigger.current?.isConnected
         ? trigger.current
         : document.querySelector<HTMLElement>(
-            '.sidebar-conversations a, .sidebar-conversations button',
+            '.sidebar-conversations a, .sidebar-conversations button, .tw-side:not([inert]) .tw-link, #tw-search',
           );
       target?.focus();
     });

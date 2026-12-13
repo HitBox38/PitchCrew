@@ -51,7 +51,8 @@ export const CapturedPage = ({ approval }: { approval: ComputerApproval }) => {
         </span>
       </button>
       <figcaption id={caption} className="needs-capture-caption">
-        Page as captured at {captured}
+        <span>Page as captured at </span>
+        <time dateTime={approval.createdAt}>{captured}</time>
       </figcaption>
       {viewing ? (
         <FileViewer

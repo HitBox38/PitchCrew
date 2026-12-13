@@ -220,6 +220,9 @@ it('keeps packet review, export approval and manual submission as distinct decis
   // Exported files continue on Home; recording stays a secondary move after applying.
   const exported = jobNextAction({ ...base, card: awaiting, exported: true });
   expect(exported.label).toBe('Open on Home');
+  expect(jobNextAction({ ...base, card: awaiting, packetLocation: 'in Needs you' }).label).toBe(
+    'Open in Needs you',
+  );
   // Recording moves the job, so it waits for any request in flight even though it is quiet.
   expect(exported.alternates?.map((item) => [item.label, item.acts])).toEqual([
     ['Record manual submission', true],
@@ -491,10 +494,21 @@ it('verifies captured submission evidence from the dock and keeps other evidence
     status: 'uncertain',
     confirmation: { url: 'https://example.com', text: 'Received.' },
   };
-  const next = jobNextAction({
+  const card = {
+    ...base.card,
+    submissionAttempts: [attempt],
+  } as unknown as CardDetailsModel['card'];
+  const next = jobNextAction({ ...base, card });
+  const activity = jobNextAction({
     ...base,
-    card: { ...base.card, submissionAttempts: [attempt] } as unknown as CardDetailsModel['card'],
+    card,
+    tab: 'activity',
+    packetLocation: 'in Needs you',
   });
+  expect(activity.label).toBe('I verified submission');
+  expect(activity.alternates?.map((item) => item.label)).toEqual([
+    'I verified it was not submitted',
+  ]);
   expect(next).toMatchObject({ label: 'I verified submission', kind: 'uncertain' });
   expect(next.alternates?.map((item) => item.label)).toEqual([
     'Other evidence',

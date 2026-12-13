@@ -6,6 +6,7 @@ import {
   AccordionTrigger,
 } from '@pitchcrew/design-system/accordion';
 import type { AttentionItem } from '@/lib/attention.ts';
+import { isBoundQuestion } from '@/lib/question-preview.ts';
 import { deepEqual } from '@/lib/share-equal.ts';
 import { useDeskTools } from '../hooks/useDeskTools.ts';
 import type { RowLine } from '../types.ts';
@@ -33,7 +34,17 @@ const same = ({ data: a, ...prev }: NeedsRowProps, { data: b, ...next }: NeedsRo
  * focus back to the desk.
  */
 export const NeedsRow = memo(({ item, line, open, kept, data, armedAt }: NeedsRowProps) => {
-  const { lost } = useDeskTools();
+  const { lost, keepRequestLabel } = useDeskTools();
+  const question =
+    keepRequestLabel && open && item.kind === 'question'
+      ? data?.userInputs?.find((entry) => entry.id === item.entityId)
+      : undefined;
+  // The expanded trigger already emphasizes the whole prompt. Preserve the full
+  // body for quoted requirements, links, multiple blocks and truncated previews.
+  const inRow =
+    question &&
+    !isBoundQuestion(question) &&
+    question.question.replace(/\*\*([^*\n]+)\*\*/gu, '$1') === line.ask;
   const row = useRef<HTMLDivElement>(null);
   const [focusWithin, setFocusWithin] = useState(false);
   useLayoutEffect(() => {
@@ -49,6 +60,7 @@ export const NeedsRow = memo(({ item, line, open, kept, data, armedAt }: NeedsRo
       className="needs-row"
       data-kind={item.kind}
       data-tone={item.tone}
+      data-full-question={inRow || undefined}
       data-needs-key={item.key}
       onFocus={() => setFocusWithin(true)}
       onBlur={(event) => {
@@ -56,7 +68,7 @@ export const NeedsRow = memo(({ item, line, open, kept, data, armedAt }: NeedsRo
       }}
     >
       <AccordionTrigger className="needs-trigger" data-needs-trigger={item.key}>
-        <NeedsRowLine line={line} tone={item.tone} open={open} />
+        <NeedsRowLine line={line} tone={item.tone} open={open && !keepRequestLabel} />
       </AccordionTrigger>
       <AccordionContent keepMounted={kept} className="needs-panel">
         {data ? (

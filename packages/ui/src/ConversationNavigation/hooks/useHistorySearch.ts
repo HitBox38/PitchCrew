@@ -1,6 +1,8 @@
 import { api } from '@/api.ts';
 import { useEffect, useState } from 'react';
 
+const noMatches: string[] = [];
+
 export const useHistorySearch = (query: string, revision?: string) => {
   const [result, setResult] = useState<{ query: string; threads: string[] }>({
     query: '',
@@ -31,7 +33,7 @@ export const useHistorySearch = (query: string, revision?: string) => {
   }, [query, revision]);
   // An error belongs to the query that failed; a cleared search shows none.
   return {
-    matches: result.query === query ? result.threads : [],
+    matches: result.query === query ? result.threads : noMatches,
     error: query.trim() ? error : '',
   };
 };

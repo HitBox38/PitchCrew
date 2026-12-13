@@ -1,0 +1,215 @@
+.tw-manager {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: min(100%, 50rem);
+  margin-inline: auto;
+}
+.tw-job-filters {
+  padding: 10px clamp(8px, 2.5cqi, 16px);
+  padding-bottom: 2px;
+}
+.tw-job-filters .search-input {
+  margin-left: 0;
+  min-width: 0;
+  flex: 1 1 12rem;
+  height: 32px;
+}
+.tw-job-filters [data-slot='select-trigger'] {
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+}
+.tw-job-filters output {
+  margin-left: auto;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.tw-job-list {
+  margin: 0;
+  padding: 4px clamp(6px, 2cqi, 12px);
+  list-style: none;
+}
+.tw-managed-job {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 6px;
+  border-radius: 6px;
+}
+.tw-managed-job:is(:hover, :focus-within) {
+  background: var(--paper-deep);
+}
+.tw-managed-job[data-selected] {
+  background: var(--primary-soft);
+}
+.tw-managed-job .tw-job-open {
+  display: flex;
+  flex: 1;
+  justify-content: start;
+  gap: 10px;
+  min-width: 0;
+  height: auto;
+  min-height: 48px;
+  padding: 6px 4px;
+  background: transparent;
+  box-shadow: none;
+  text-align: start;
+}
+.tw-job-summary {
+  flex: 1;
+  min-width: 0;
+}
+.tw-job-summary > * {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tw-job-summary strong {
+  color: var(--ink);
+  font: 600 var(--text-label)/1.4 var(--font-sans);
+}
+.tw-job-summary > span {
+  color: var(--muted);
+  font: 400 var(--text-caption)/1.45 var(--font-sans);
+}
+.tw-fit {
+  padding: 8px clamp(10px, 2.5cqi, 16px);
+  border-top: 1px solid var(--border);
+  max-height: 45%;
+  overflow: auto;
+}
+.tw-fit .bulk-result {
+  margin: 0 0 6px;
+  background: transparent;
+  box-shadow: none;
+}
+.tw-fit label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tw-fit .tw-tool-line > button {
+  margin-left: auto;
+}
+@container thread-tool (width < 34rem) {
+  .tw-job-filters .search-input {
+    flex-basis: 100%;
+  }
+  .tw-job-filters [data-slot='select-trigger'] {
+    flex: 1;
+  }
+  .tw-job-filters [data-slot='select-value'] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@container thread-tool (width < 23rem) {
+  .tw-job-filters output {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+.tw-stage-counts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 clamp(8px, 2.5cqi, 16px);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tw-stage-counts button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  gap: 7px;
+  padding: 0 8px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font: 500 var(--text-label)/1.3 var(--font-sans);
+}
+.tw-stage-counts button:hover,
+.tw-stage-counts button[aria-pressed='true'] {
+  color: var(--ink);
+}
+.tw-stage-counts button[aria-pressed='true'] {
+  border-color: var(--primary);
+}
+.tw-stage-counts span {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+@container thread-tool (width < 36rem) {
+  .tw-stage-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+  }
+  .tw-stage-counts button {
+    justify-content: center;
+    font-size: var(--text-caption);
+    gap: 4px;
+    padding: 0;
+    min-height: 40px;
+  }
+}
+.tw-job-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 12px 14px;
+}
+.tw-job-nav fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 0;
+  margin: 16px 0;
+  border: none;
+  overflow: visible;
+}
+.tw-job-nav legend {
+  color: var(--muted);
+  margin: 14px 8px 4px;
+  font: 500 var(--text-caption)/1.4 var(--font-sans);
+}
+.tw-job-nav .tw-return,
+.tw-job-nav fieldset button {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 8px;
+  text-align: start;
+  padding: 5px 9px;
+  min-height: 34px;
+  color: var(--ink-soft);
+  font: 500 var(--text-label)/1.4 var(--font-sans);
+  border: 0;
+  border-radius: 8px;
+}
+.tw-job-nav fieldset button[aria-pressed='true'] {
+  background: var(--clay-fill);
+  box-shadow: var(--clay);
+  color: var(--ink);
+  font-weight: 600;
+}
+.tw-job-nav fieldset button:hover {
+  background: var(--paper-deep);
+}
+.tw-job-nav [data-slot='select-trigger'] {
+  width: 100%;
+}
+.tw-job-nav fieldset button span {
+  margin-left: auto;
+}

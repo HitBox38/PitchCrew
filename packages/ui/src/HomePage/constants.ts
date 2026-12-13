@@ -19,7 +19,7 @@ export const foldShown = 3;
  * Where the decide shortcut works: inside the open row, around its glazed verb. A kept-mounted
  * closed row never matches, so it never fires.
  */
-export const deskScope = '.needs-row[data-open]';
+export const deskScope = ':is(.needs-row[data-open], .tw-request[data-needs-key])';
 
 /**
  * Where this device keeps when Home was last in front of the user: a plain ISO time, the baseline

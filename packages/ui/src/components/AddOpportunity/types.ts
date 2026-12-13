@@ -9,5 +9,6 @@ export interface AddOpportunityProps {
   card?: Card;
   saveBlocker?: string;
   onClose: () => void;
+  onRouteDiscard?: () => void;
 }
 export type AddOpportunityModel = NonNullable<ReturnType<typeof useAddOpportunity>>;

@@ -1,85 +1,39 @@
-import { boardActionLabels } from '@pitchcrew/core/states';
-import { useState } from 'react';
-import { type BoardAction, type Snapshot } from '@pitchcrew/core';
-import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
-import { Button } from '@pitchcrew/design-system/button';
-import { FormSelect } from '@/FormSelect/index.tsx';
-import { Modal } from '@/components/Modal/index.tsx';
+import { use } from 'react';
 import { Plus } from 'lucide-react';
+import type { Snapshot } from '@pitchcrew/core';
+import { Button } from '@pitchcrew/design-system/button';
+import { QueueActionContext, QueueActionScope } from './QueueActionScope.tsx';
 
-export const AddQueueAction = ({ data, cardId }: { data: Snapshot; cardId?: string }) => {
-  const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState(cardId ?? data.cards[0]?.id ?? '');
-  const [kind, setKind] = useState<BoardAction>('draft');
-  const [error, setError] = useState('');
-  const action = useWorkspaceStore((s) => s.action);
-  const working = useWorkspaceStore((s) => s.working);
-  const openModal = () => {
-    setSelected(cardId ?? data.cards[0]?.id ?? '');
-    setError('');
-    setOpen(true);
-  };
-  const add = async () => {
-    setError('');
-    try {
-      await action(
-        '/queue/actions',
-        'POST',
-        { cardId: selected, action: kind, repeat: true },
-        'Action queued',
-      );
-      setOpen(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not add action.');
-    }
-  };
+type Props = { data: Snapshot; cardId?: string; label?: string };
+
+export const AddQueueAction = (props: Props) => {
+  const scope = use(QueueActionContext);
+  return scope ? (
+    <ActionTrigger {...props} scoped />
+  ) : (
+    <QueueActionScope data={props.data}>
+      <ActionTrigger {...props} />
+    </QueueActionScope>
+  );
+};
+const ActionTrigger = ({
+  data,
+  cardId,
+  scoped,
+  label = 'Add action',
+}: Props & { scoped?: boolean }) => {
+  const open = use(QueueActionContext);
+  const card = scoped && cardId ? data.cards.find((row) => row.id === cardId) : undefined;
   return (
-    <>
-      <Button
-        className={cardId ? 'queue-add-inline' : undefined}
-        variant={cardId ? 'ghost' : 'default'}
-        size={cardId ? 'sm' : 'default'}
-        onClick={openModal}
-        disabled={!data.cards.length}
-      >
-        <Plus size={14} aria-hidden="true" />
-        Add action
-      </Button>
-      {open ? (
-        <Modal title="Add queued action" onClose={() => setOpen(false)}>
-          <div className="ui-field-group">
-            <FormSelect
-              label="Job"
-              value={selected}
-              onValueChange={setSelected}
-              options={data.cards.map((c) => ({ value: c.id, label: `${c.company}: ${c.title}` }))}
-            />
-            <FormSelect
-              label="Action"
-              value={kind}
-              onValueChange={(v) => setKind(v as BoardAction)}
-              options={Object.entries(boardActionLabels).map(([value, label]) => ({
-                value,
-                label,
-              }))}
-            />
-            {error ? (
-              <p role="alert" className="form-error">
-                {error}
-              </p>
-            ) : null}
-            <div className="queue-add-footer">
-              <p>Joins this job’s queue and starts when its prerequisites are ready.</p>
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button disabled={working || !selected} onClick={() => void add()}>
-                Add to queue
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
-    </>
+    <Button
+      className={cardId ? 'queue-add-inline' : undefined}
+      variant={cardId ? 'ghost' : 'default'}
+      size={cardId ? 'sm' : 'default'}
+      onClick={() => open?.(cardId)}
+      aria-label={card ? label + ' for ' + card.company + ' · ' + card.title : undefined}
+      disabled={!data.cards.some((c) => !c.deletedAt && (!cardId || c.id === cardId))}
+    >
+      <Plus size={14} aria-hidden="true" /> {label}
+    </Button>
   );
 };

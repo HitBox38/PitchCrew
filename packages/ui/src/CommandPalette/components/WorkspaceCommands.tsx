@@ -1,6 +1,7 @@
 import type { WorkspaceCommandsProps } from '@/CommandPalette/types.ts';
 import { CommandGroup } from '@pitchcrew/design-system/command';
-import { FilePlus2, MessageSquarePlus, Plus } from 'lucide-react';
+import { FilePlus2, MessageSquarePlus, Plus, SquarePen } from 'lucide-react';
+import { modKey } from '@/shortcuts.ts';
 import { PaletteItem } from './PaletteItem.tsx';
 
 /**
@@ -12,19 +13,21 @@ export const WorkspaceCommands = ({
   onAddJob,
   onNewConversation,
   onNewNote,
+  threadWorkspace,
 }: WorkspaceCommandsProps) => (
   <CommandGroup heading="Actions">
     <PaletteItem
-      value="add job new"
-      icon={Plus}
-      label="Add job"
-      shortcut="N"
+      value={threadWorkspace ? 'new job thread add job' : 'add job new'}
+      icon={threadWorkspace ? SquarePen : Plus}
+      label={threadWorkspace ? 'New job thread' : 'Add job'}
+      shortcut={threadWorkspace ? modKey + 'Shift N' : 'N'}
       onSelect={run(onAddJob)}
     />
     <PaletteItem
-      value="new conversation chat"
+      value={threadWorkspace ? 'new standalone chat conversation' : 'new conversation chat'}
       icon={MessageSquarePlus}
-      label="New conversation"
+      label={threadWorkspace ? 'New standalone chat' : 'New conversation'}
+      shortcut={threadWorkspace ? modKey + 'N' : undefined}
       onSelect={run(onNewConversation)}
     />
     <PaletteItem

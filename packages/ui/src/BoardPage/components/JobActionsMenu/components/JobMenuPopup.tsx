@@ -21,7 +21,7 @@ export const JobMenuPopup = ({
         model.finalFocus() &&
         (document
           .getElementById(`board-job-${props.card.id}`)
-          ?.querySelector<HTMLButtonElement>('.clay-job-card') ??
+          ?.querySelector<HTMLButtonElement>('.clay-job-card, .tw-job-open') ??
           true)
       }
     >

@@ -7,11 +7,12 @@ import {
 } from '@pitchcrew/core/workspace-delta';
 import Fastify from 'fastify';
 import Database from 'better-sqlite3';
-import { mkdtemp, mkdir, rm, writeFile, unlink, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, unlink, rename, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCrewContext } from '../src/crew/context.ts';
+import { noteRevisions } from '../src/crew/note-revision.ts';
 import { snapshotRevision } from '../src/crew/snapshot-revision.ts';
 import { registerSnapshot } from '../src/http/snapshot.ts';
 import { workspaceDelta } from '../src/http/workspace-delta.ts';
@@ -956,3 +957,22 @@ it('never coalesces different revisions or retains a failed workspace build', as
   expect((await app.inject({ url: '/api/snapshot?view=workspace' })).statusCode).toBe(200);
   expect(snapshot).toHaveBeenCalledTimes(4);
 });
+
+it.each([0, 60000])(
+  'detects equal-size writes with identical metadata then caches stable notes with %i ms of clock skew',
+  async (skew) => {
+    const path = join(directory, 'profile', 'fictional.md');
+    await writeFile(path, 'first');
+    const same = await stat(path);
+    const now = Math.max(same.ctimeMs, same.mtimeMs) - skew;
+    const revision = () => noteRevisions(context, [path]);
+    const original = await revision()(path, same, now);
+    await writeFile(path, 'other');
+    const changed = await revision()(path, same, now);
+    expect(changed).not.toEqual(original);
+    expect(await revision()(path, same, now + 1500)).toEqual(changed);
+    // A steady-state revision with unchanged metadata does not reopen the file.
+    await unlink(path);
+    expect(await revision()(path, same, now + 2000)).toEqual(changed);
+  },
+);

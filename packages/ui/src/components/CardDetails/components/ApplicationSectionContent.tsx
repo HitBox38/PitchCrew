@@ -23,7 +23,7 @@ export const ApplicationSectionContent = ({
   section: ApplicationSection;
   reviewOpened: boolean;
 }) => {
-  const { card, brief, busy } = model;
+  const { card, brief, busy, packetLocation = 'on Home' } = model;
   if (section === 'brief')
     return (
       <ApplicationBriefReview
@@ -50,14 +50,16 @@ export const ApplicationSectionContent = ({
     <>
       <p className="quiet">
         {model.exported
-          ? 'Exported. Apply from Home, then record your submission after you apply.'
+          ? packetLocation === 'on Home'
+            ? 'Exported. Apply from Home, then record your submission after you apply.'
+            : 'Files saved. Continue in Needs you, then record your submission after you apply.'
           : card.state === 'awaiting_approval'
-            ? 'Your exact documents are waiting for your approval on Home.'
+            ? `Your exact documents are waiting for your approval ${packetLocation}.`
             : 'Available once the packet is reviewed.'}
       </p>
       {card.state === 'awaiting_approval' && !model.exported ? (
         <Button variant="outline" onClick={model.openPacket}>
-          Open on Home
+          Open {packetLocation}
         </Button>
       ) : null}
     </>

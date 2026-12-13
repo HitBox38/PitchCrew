@@ -1,0 +1,53 @@
+.tw-tool .tw-log-filters {
+  width: min(100%, 50rem);
+  margin-inline: auto;
+  padding: 8px clamp(8px, 2.5cqi, 16px) 0;
+}
+.tw-log-filters .activity-search {
+  flex: 1 1 12rem;
+}
+.tw-log-filters .activity-kind-filter {
+  max-width: 100%;
+}
+.tw-log {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tw-log > li {
+  display: grid;
+  grid-template-columns: 6em 10px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+.tw-log > li > time {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  text-align: end;
+}
+.tw-log .clay-bead {
+  margin-top: 6px;
+}
+.tw-log .activity-message {
+  font-weight: 500;
+}
+@container thread-tool (width < 28rem) {
+  .tw-log > li {
+    grid-template-columns: 10px minmax(0, 1fr);
+    gap: 2px 10px;
+  }
+  .tw-log > li > time {
+    grid-column: 2;
+    text-align: start;
+  }
+  .tw-log-filters .activity-kind-filter[data-slot='select-trigger'] {
+    width: 100%;
+  }
+}

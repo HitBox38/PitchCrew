@@ -1,0 +1,452 @@
+import { chromium, type Browser, type Page } from 'playwright';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { cleanup, setup } from './helpers/daemon.ts';
+import type { Role } from '@pitchcrew/core';
+
+let host: Awaited<ReturnType<typeof setup>>;
+let browser: Browser;
+let page: Page;
+let job: string;
+let jobWithHistory: string;
+let chat: string;
+let sibling: string;
+const errors: string[] = [];
+const posts: string[] = [];
+const button = (name: string) => page.getByRole('button', { name, exact: true });
+const toggle = () => page.getByRole('switch', { name: 'Thread workspace' });
+const visit = async (path: string) => page.goto(host.daemon.url + path);
+
+beforeAll(async () => {
+  host = await setup();
+  const { service } = host.daemon;
+  service.onboarding.save({ version: 1, status: 'dismissed', step: 0 });
+  for (const role of service.board
+    .list<Role>('role')
+    .filter((r) => ['scout', 'writer'].includes(r.id))) {
+    await service.configureRole(role.id, {
+      ...role,
+      runtime: 'demo',
+      model: '',
+      reasoning: null,
+      enabled: true,
+    });
+  }
+  const makeJob = (company: string, title: string) =>
+    service.createCard({
+      title,
+      company,
+      description: 'Design accessible scheduling tools with engineers and researchers.',
+      url: 'https://example.com/' + company,
+    });
+  job = makeJob('Juniper', 'Product Designer').id;
+  const card = makeJob('Northwind', 'Design Engineer');
+  jobWithHistory = card.id;
+  chat = service.createConversation({
+    cardId: card.id,
+    title: 'Portfolio notes',
+    participants: ['scout'],
+  }).id;
+  sibling = service.createConversation({
+    cardId: card.id,
+    title: 'Writing samples',
+    participants: ['writer'],
+  }).id;
+  service.addMessage(sibling, 'user', 'writer', 'Which examples should I include?', card.id, null);
+  service.addMessage(
+    sibling,
+    'writer',
+    'user',
+    'Lead with your accessibility work.',
+    card.id,
+    null,
+  );
+  service.addMessage(
+    chat,
+    'user',
+    'scout',
+    'How should I prepare for the design review?',
+    card.id,
+    null,
+  );
+  service.addMessage(
+    chat,
+    'scout',
+    'user',
+    'Start with the scheduling project. Walk through one design decision, the alternatives you explored and how you measured the result.',
+    card.id,
+    null,
+  );
+  browser = await chromium.launch({ headless: true });
+  page = await browser.newPage({ viewport: { width: 1380, height: 850 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(9000);
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      /\/api\/(conversations|cards|runs)(\/|$)/.test(request.url())
+    )
+      posts.push(new URL(request.url()).pathname);
+  });
+}, 90000);
+
+afterAll(async () => {
+  await browser?.close();
+  await cleanup();
+  expect(errors).toEqual([]);
+});
+
+test('default off, opt in, reload and return to classic on the same settings route', async () => {
+  await visit('/settings');
+  await toggle().waitFor();
+  expect(await toggle().isChecked()).toBe(false);
+  expect(await page.locator('.tw-main').count()).toBe(0);
+  await toggle().click();
+  await page.waitForFunction(() => document.activeElement?.id === 'thread-workspace');
+  await page.locator('.tw-main').waitFor();
+  await page.reload();
+  await page.locator('.thread-pref-nav').waitFor();
+  for (const area of ['Profile', 'Skills', 'Routines', 'Insights', 'General']) {
+    await button(area).click();
+    const panel = page.locator('[data-area="' + area.toLowerCase() + '"]');
+    if (area === 'Profile') await panel.locator('.thread-note-area').waitFor();
+    else await panel.getByRole('heading').first().waitFor();
+    if (area === 'Skills') {
+      const starters = panel.getByRole('region', { name: 'Starter skills' });
+      await starters.getByRole('button', { name: /Show all \d+ starter skills/ }).click();
+      await button('Import cover-letter').waitFor();
+      await button('Show fewer').click();
+      const search = page.getByRole('searchbox', { name: 'Search skills' });
+      await search.fill('No such starter');
+      await starters.getByText('No starter skills match your search.').waitFor();
+      await search.fill('cover-letter');
+      await button('Import cover-letter').waitFor();
+    }
+  }
+  await toggle().click();
+  await page.waitForFunction(() => document.activeElement?.id === 'thread-workspace');
+  await page.locator('.tw-main').waitFor({ state: 'detached' });
+  await page.reload();
+  await toggle().waitFor();
+  expect(await toggle().isChecked()).toBe(false);
+  expect(await page.locator('.tw-main').count()).toBe(0);
+}, 35000);
+
+const enable = async (path: string) => {
+  if (page.url() === 'about:blank') await visit('/');
+  await page.evaluate(() => localStorage.setItem('pitchcrew-thread-workspace-v1', 'true'));
+  await visit(path);
+  await page.locator('.tw-main').waitFor();
+};
+
+test('one row per job, search all conversations, preview earlier work without changing the active thread', async () => {
+  await enable('/chat/' + chat);
+  await page
+    .getByText('How should I prepare for the design review?', { exact: true })
+    .first()
+    .waitFor();
+  expect(await page.locator('.tw-link').filter({ hasText: 'Northwind' }).count()).toBe(1);
+
+  expect(await page.locator('.tw-link').count()).toBe(2);
+  await button('Thread details').click();
+  const details = page.getByRole('complementary', { name: 'Thread details' });
+  await details.getByText('Stage').waitFor();
+  await details.getByRole('button', { name: 'View posting' }).waitFor();
+  await details.getByRole('button', { name: 'View brief options' }).click();
+  await page.getByRole('tab', { name: 'Application', selected: true }).waitFor();
+  await page
+    .locator('.tw-inspector-heading')
+    .getByRole('button', { name: 'Shortlist', exact: true })
+    .waitFor();
+  expect(
+    await page.locator('.tw-inspector footer').getByRole('button', { name: 'Shortlist' }).count(),
+  ).toBe(0);
+  await button('Close job tools').press('Escape');
+  await expect
+    .poll(() => button('Job tools').evaluate((el) => el === document.activeElement))
+    .toBe(true);
+  await details.getByText('Stage').waitFor();
+  expect(posts).toEqual([]);
+  await button('Earlier conversations').click();
+  await button('Earlier conversations').getByText('Writing samples').waitFor();
+  await page
+    .getByRole('list', { name: 'Conversation preview' })
+    .getByText('Lead with your accessibility work.')
+    .waitFor();
+  expect(await page.locator('[contenteditable="true"]:visible').count()).toBe(1);
+  expect(await page.getByRole('link', { name: 'Open original' }).getAttribute('href')).toBe(
+    '/chat/' + sibling,
+  );
+  expect(page.url()).toContain(chat);
+  await button('Earlier conversations').click();
+  const search = page.getByRole('textbox', { name: 'Search threads' });
+  await search.fill('Writing samples');
+  await search.press('Enter');
+  await expect.poll(() => page.url()).toContain(sibling);
+  expect(await page.locator('.tw-row[data-current]').count()).toBe(1);
+  expect(posts).toEqual([]);
+});
+
+test('Find in messages takes focus from the composer and from its menu, and Escape returns it', async () => {
+  await enable('/chat/' + chat);
+  const editor = page.locator('.tc-session .chat-rich-input');
+  const field = page.locator('.tc-find input');
+  const options = button('Conversation options');
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await editor.fill('An unfinished draft');
+  await editor.press('Control+f');
+  await expect.poll(focused).toBe('Find in messages');
+  await page.keyboard.type('design');
+  expect(await field.inputValue()).toBe('design');
+  expect(await editor.textContent()).toBe('An unfinished draft');
+  await page.keyboard.press('Escape');
+  await expect.poll(focused).toBe('Conversation options');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  try {
+    await options.click();
+    await page.getByRole('menuitem', { name: /Find in messages/ }).click();
+    await expect.poll(focused).toBe('Find in messages');
+    await page.keyboard.type('scheduling');
+    expect(await field.inputValue()).toBe('scheduling');
+    await page.keyboard.press('Escape');
+    await field.waitFor({ state: 'detached' });
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
+  expect(await editor.textContent()).toBe('An unfinished draft');
+  await editor.fill('');
+  expect(posts).toEqual([]);
+});
+
+test('an empty job and a new conversation stay local until the first explicit send', async () => {
+  await enable('/?job=' + job);
+  const editor = page.getByRole('textbox', { name: 'First message' });
+  await editor.waitFor();
+  const composer = page.getByRole('region', { name: 'Message composer' });
+  const frame = () =>
+    composer.locator('.tc-prompt').evaluate((form) => {
+      const { x, width } = form.getBoundingClientRect();
+      const positions = [
+        '.chat-add-context',
+        '.chat-composer-recipient-name',
+        '.chat-composer-mode span',
+        '.chat-composer-runtime span',
+      ].map((selector) => {
+        const control = form.querySelector(selector)!;
+        const { x, width } = control.getBoundingClientRect();
+        return { x, width };
+      });
+      return { x, width, positions };
+    });
+  const before = await frame();
+  expect(before.width).toBeGreaterThan(400);
+  const picker = composer.getByRole('combobox', { name: 'Lead agent' });
+  expect(await picker.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(130);
+  await button('View posting').waitFor();
+  await button('View brief options').waitFor();
+  await button('Ask about fit').click();
+  await expect.poll(() => editor.textContent()).toContain('How does this role fit');
+  expect(posts).toEqual([]);
+  for (const shortcut of ['Alt+ArrowUp', 'Alt+Shift+ArrowDown', 'Control+Shift+j']) {
+    await editor.press(shortcut);
+    expect(page.url()).toContain(job);
+    expect(await editor.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  }
+  expect(await page.locator('.tw-queue').count()).toBe(0);
+  await editor.fill('Summarize the role.');
+  await button('Thread options').click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Role summary');
+  await button('Done').click();
+  await button('Job tools').click();
+  await page.getByRole('tab', { name: 'Posting', selected: true }).waitFor();
+  await page.locator('.tw-shortlist').getByRole('button', { name: 'Shortlist' }).waitFor();
+  const splitter = page.getByRole('separator', { name: 'Resize job tools' });
+  await splitter.press('End');
+  const visibleWidth = () =>
+    page.locator('.tw-inspector').evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  await expect.poll(visibleWidth).toBe(Number(await splitter.getAttribute('aria-valuemax')));
+  await splitter.press('ArrowRight');
+  await expect.poll(visibleWidth).toBe(Number(await splitter.getAttribute('aria-valuemax')) - 12);
+  await page.getByRole('tab', { name: 'Application' }).click();
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  await button('Close job tools').click();
+  await button('Settings').click();
+  await button('Back to threads').click();
+  await expect.poll(() => page.url()).toContain(job);
+  await editor.waitFor();
+  expect(await editor.textContent()).toContain('Summarize the role.');
+  expect(posts).toEqual([]);
+  const length = await page.evaluate(() => history.length);
+  await button('Send first message').click();
+  await page.locator('.tc-session').waitFor();
+  await expect.poll(() => posts.length).toBe(2);
+  await expect.poll(frame).toEqual(before);
+  expect(await page.evaluate(() => history.length)).toEqual(length);
+  const thread = new URL(page.url()).pathname.split('/').at(-1);
+  expect(posts).toEqual(['/api/conversations', '/api/conversations/' + thread + '/messages']);
+  expect(await page.locator('.tw-link').filter({ hasText: 'Juniper' }).count()).toBe(1);
+  await page
+    .getByRole('heading', { name: /Product Designer/ })
+    .first()
+    .waitFor();
+  await page.locator('.tc-session .tw-added').getByText('Added Juniper').waitFor();
+  await page
+    .locator('.tc-session .chat-message.is-assistant .chat-message-content[aria-busy="false"]')
+    .first()
+    .waitFor();
+  await page
+    .locator('.tw-shelf[data-shelf="Active"] .tw-row[data-current] .tw-meta time')
+    .waitFor();
+  await button('Queue drawer').click();
+  const drawer = page.getByRole('region', { name: 'Job queue drawer' });
+  await drawer.waitFor();
+  await drawer.getByRole('button', { name: /Add action for Juniper/ }).click();
+  const action = page.getByRole('dialog', { name: 'Add queued action' });
+  await action
+    .getByText(/Juniper/)
+    .first()
+    .waitFor();
+  await action.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  await button('Close queue').press('Escape');
+  await expect
+    .poll(() => button('Queue drawer').evaluate((el) => el === document.activeElement))
+    .toBe(true);
+  await button('Queue drawer').press('Enter');
+  await button('Close queue').click();
+  await expect
+    .poll(() => button('Queue drawer').evaluate((el) => el === document.activeElement))
+    .toBe(true);
+}, 30000);
+
+test('job tools and the mobile drawer fit the viewport and preserve the job location', async () => {
+  const initial = posts.length;
+  await page.setViewportSize({ width: 360, height: 740 });
+  await enable('/?job=' + jobWithHistory);
+  await page.waitForURL('**/chat/*');
+  await page.locator('.tw-title .tw-scope').filter({ hasText: 'Northwind' }).waitFor();
+  await button('Show sidebar').click();
+  await page.locator('.tw-link').filter({ hasText: 'Northwind' }).first().waitFor();
+  await button('Hide sidebar').click();
+  await button('Conversation options').click();
+  const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+  await item('Queue drawer').waitFor();
+  await item('Thread details').click();
+  await page.locator('.tw-details').getByText('Stage').waitFor();
+  await page.locator('.tw-details').getByText('New lead').waitFor();
+  expect(await page.locator('.tc-timeline').getByText('New lead').count()).toBe(0);
+  await button('Conversation options').click();
+  await item('Hide thread details').click();
+  await button('Job tools').click();
+  await button('Close job tools').waitFor();
+  expect(await button('Conversation options').isVisible()).toBe(false);
+  expect(
+    await page.locator('.tw-inspector').evaluate((el) => el.getBoundingClientRect().width),
+  ).toBeLessThanOrEqual(360);
+  await button('Close job tools').click();
+  await expect
+    .poll(() => button('Job tools').evaluate((el) => el === document.activeElement))
+    .toBe(true);
+  await page.locator('.tc-session').waitFor();
+  expect(new URL(page.url()).pathname).toMatch(/^\/chat\//);
+  expect(posts).toHaveLength(initial);
+}, 30000);
+
+test('a successful create survives failed refresh and exposes the failed first message for retry', async () => {
+  await page.setViewportSize({ width: 1250, height: 820 });
+  await enable('/?draft=true&agent=writer');
+  const editor = page.getByRole('textbox', { name: 'First message' });
+  await editor.fill('Keep this unsent message');
+  const baseline = posts.length;
+  await page.route('**/api/snapshot**', (route) => route.abort('failed'));
+  await page.route('**/api/conversations/*/messages', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 400, json: { error: 'Agent unavailable' } })
+      : route.continue(),
+  );
+  try {
+    await button('Send first message').click();
+    await page.locator('.tc-session').waitFor();
+    await page
+      .locator('.tc-session .chat-rich-input')
+      .getByText('Keep this unsent message', { exact: true })
+      .first()
+      .waitFor();
+    expect(posts.slice(baseline)).toEqual([
+      '/api/conversations',
+      expect.stringMatching(/^\/api\/conversations\/.+\/messages$/),
+    ]);
+  } finally {
+    await page.unroute('**/api/snapshot**');
+    await page.unroute('**/api/conversations/*/messages');
+  }
+}, 30000);
+test('settings shortcuts ignore the hidden search list, and a sidebar drag saves only on release', async () => {
+  await enable('/settings');
+  const group = page.getByRole('switch', { name: 'Group working threads' });
+  await group.waitFor();
+  expect(await group.isChecked()).toBe(true);
+  await group.click();
+  await page.reload();
+  await group.waitFor();
+  expect(await group.isChecked()).toBe(false);
+  await page.keyboard.press('Control+j');
+  await page.waitForURL('**/queue');
+  await button('Settings').click();
+  await group.waitFor();
+  await page.keyboard.press('Control+k');
+  const commands = page.getByRole('dialog', { name: 'Thread commands' });
+  await commands.getByRole('combobox').fill('Group working threads');
+  await commands.getByRole('option', { name: /Group working threads/ }).click();
+  await page.waitForURL('**/settings*#working-shelf');
+  await page.keyboard.press('Control+n');
+  await page.getByRole('textbox', { name: 'First message' }).waitFor();
+  const grip = page.getByRole('separator', { name: 'Resize sidebar' });
+  const rect = await grip.boundingBox();
+  expect(rect).not.toBeNull();
+  const key = 'pitchcrew-thread-sidebar-width-v1';
+  const read = () => page.evaluate((id) => localStorage.getItem(id), key);
+  const before = await read();
+  await page.mouse.move(rect!.x + rect!.width / 2, rect!.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(rect!.x + rect!.width / 2 + 30, rect!.y + 30, { steps: 4 });
+  expect(await read()).toBe(before);
+  await page.mouse.up();
+  await expect.poll(read).toBe('286');
+  await grip.press('ArrowLeft');
+  await expect.poll(read).toBe('274');
+  await page.reload();
+  await grip.waitFor();
+  expect(await grip.getAttribute('aria-valuenow')).toBe('274');
+}, 30000);
+
+test('View status keeps the outcome choices with Activity on desktop and mobile', async () => {
+  const { service } = host.daemon;
+  const job = service.createCard({
+    title: 'Content designer',
+    company: 'Evergreen',
+    url: 'https://example.com/evergreen',
+    description: 'Design clear explanations for educators.',
+  });
+  service.board.record('card', { ...job, state: 'submitted' }, 'user', 'Fictional submission');
+  const initial = posts.length;
+  await enable('/?job=' + job.id);
+  await button('View status').click();
+  await page.getByRole('tab', { name: 'Activity', selected: true }).waitFor();
+  const choices = page.getByRole('group', { name: 'Record outcome' });
+  await choices.getByRole('button', { name: 'Screening' }).waitFor();
+  const size = page.viewportSize()!;
+  try {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await button('Record outcome').click();
+    const interview = page.getByRole('menuitem', { name: 'Interviewing', exact: true });
+    await interview.waitFor();
+    expect(posts).toHaveLength(initial);
+    await interview.click();
+    await expect.poll(() => posts.slice(initial)).toEqual(['/api/cards/' + job.id + '/move']);
+    await expect
+      .poll(() => service.board.get<typeof job>('card', job.id).state)
+      .toBe('interviewing');
+  } finally {
+    await page.setViewportSize(size);
+  }
+}, 30000);

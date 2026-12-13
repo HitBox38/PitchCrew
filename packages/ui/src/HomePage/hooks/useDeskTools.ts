@@ -4,6 +4,10 @@ import type { DeskView } from '../types.ts';
 
 /** What every open row's body decides and navigates with. Stable for the life of the desk. */
 export type DeskTools = {
+  /** Keep the request in the trigger and let it wrap when the row opens. */
+  keepRequestLabel?: boolean;
+  /** In the composer, keep the action above the fold and its evidence under Details. */
+  compactBrowser?: boolean;
   /** The store's action for one item (`deskAction`): what is sent never changes. */
   act: (view: DeskView) => Action;
   /** Opens job details; focus comes back to the desk when it closes. */

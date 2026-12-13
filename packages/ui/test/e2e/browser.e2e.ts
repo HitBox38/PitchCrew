@@ -222,6 +222,57 @@ describe('Production UI → daemon → Electron browser E2E', { concurrency: fal
       true,
     );
   });
+  it('keeps a live native browser and its unsaved form through both layout switches', async () => {
+    const { page } = app;
+    const original = await activeGuest(app);
+    const layout = page.getByRole('switch', { name: 'Thread workspace', exact: true });
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await layout.click();
+    await page.getByRole('button', { name: 'Back to threads' }).click();
+    await page.getByRole('textbox', { name: 'Search threads' }).fill('Writer chat');
+    await page.locator('.tw-list a[href="/chat/writer"]').click();
+    await page.locator('.tc-session').waitFor();
+    await readyViewport(app);
+    assert.equal((await activeGuest(app)).id, original.id);
+    assert.equal(await original.read('document.querySelector("#name").value'), 'Human E2E');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('Expand browser').click();
+    const back = button('Back to chat');
+    await back.waitFor();
+    assert.ok(
+      await back.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const inset =
+          parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue(
+              '--desktop-titlebar-height',
+            ),
+          ) || 0;
+        return (
+          box.top >= inset &&
+          el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+        );
+      }),
+    );
+    await back.click();
+    await readyViewport(app);
+    await button('Conversation options').click();
+    await page.getByRole('menuitem', { name: /^Crew work/ }).click();
+    await button('Close chat panel').waitFor();
+    await page
+      .locator('webview[data-browser-view="' + original.token + '"]')
+      .waitFor({ state: 'hidden' });
+    await button('Close chat panel').click();
+    await readyViewport(app);
+    assert.equal((await activeGuest(app)).id, original.id);
+    assert.equal(await original.read('document.querySelector("#name").value'), 'Human E2E');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await layout.click();
+    await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+    await page.locator('a[href="/chat/writer"]').first().click();
+    await readyViewport(app);
+    assert.equal((await activeGuest(app)).id, original.id);
+  });
   it('opens and navigates a second tab, uses actual history and restores the original human draft', async () => {
     const original = await activeGuest(app);
     await app.page.getByRole('button', { name: 'New browser tab', exact: true }).click();
@@ -505,6 +556,71 @@ describe('Production UI → daemon → Electron browser E2E', { concurrency: fal
     );
     assert.deepEqual(app.errors, [], 'The production renderer reported runtime exceptions');
   });
+  it(
+    'parks a live job browser under Job tools and restores its unsaved form',
+    { timeout: 60000 },
+    async () => {
+      const { page } = app;
+      const post = (path: string, body: object) =>
+        page.evaluate(
+          async ({ path, body }) => {
+            const response = await fetch('/api/' + path, {
+              method: 'POST',
+              headers: { 'x-pitchcrew-client': 'ui', 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            if (!response.ok) throw new Error(await response.text());
+            return (await response.json()).id as string;
+          },
+          { path, body },
+        );
+      const cardId = await post('cards', {
+        company: 'Juniper',
+        title: 'Product designer',
+        description: 'Design accessible scheduling tools.',
+      });
+      const thread = await post('conversations', {
+        cardId,
+        title: 'Product design',
+        participants: ['writer'],
+      });
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      await page.getByRole('link', { name: 'Settings', exact: true }).click();
+      await page.getByRole('switch', { name: 'Thread workspace', exact: true }).click();
+      await button('Back to threads').click();
+      await page.locator('.tw-list a[href="/chat/' + thread + '"]').click();
+      await button('Conversation options').click();
+      await page.getByRole('menuitem', { name: 'Browser', exact: true }).click();
+      await button('Open browser').last().click();
+      await page
+        .locator('.browser-state-chip:is([data-tone="browsing"], [data-tone="control"])')
+        .waitFor();
+      const guest = await navigate(app, siteOrigin + '/form', 'Fictional E2E application');
+      await readyViewport(app);
+      await assertLiveGuest(app);
+      const point = await guestPoint(app, '#name');
+      await page.mouse.click(point.x, point.y);
+      await until(
+        async () => (await guest.read('document.activeElement?.id')) === 'name',
+        'The job form did not receive focus',
+      );
+      await page.keyboard.type('Juniper draft');
+      await until(
+        async () => (await guest.read('document.querySelector("#name").value')) === 'Juniper draft',
+        'Job browser did not receive input',
+      );
+      await button('Job tools').click();
+      await button('Close job tools').waitFor();
+      await page
+        .locator('webview[data-browser-view="' + guest.token + '"]')
+        .waitFor({ state: 'hidden' });
+      await button('Close job tools').click();
+      await readyViewport(app);
+      assert.equal((await activeGuest(app)).id, guest.id);
+      assert.equal(await guest.read('document.querySelector("#name").value'), 'Juniper draft');
+      assert.deepEqual(app.errors, []);
+    },
+  );
 });
 
 describe('Failed navigation in the production Electron browser', { concurrency: false }, () => {

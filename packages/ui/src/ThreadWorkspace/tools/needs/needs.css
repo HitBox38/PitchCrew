@@ -1,0 +1,126 @@
+.tw-tool .tw-needs {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+}
+.tw-needs-list {
+  container: desk / inline-size;
+}
+.tw-needs-list .needs-tier-caption {
+  top: 0;
+  padding: 8px 4px;
+  color: var(--muted);
+  background: var(--paper);
+}
+.tw-needs-list .needs-tier-caption > span::before {
+  display: none;
+}
+.tw-needs-list .needs-row[data-open] {
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.tw-needs-list .needs-trigger {
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: var(--text-label);
+}
+.tw-recent {
+  container: since / inline-size;
+}
+.tw-work-list {
+  container: rail / inline-size;
+}
+.tw-work-list .home-block-head {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.tw-setup {
+  padding-block-end: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.tw-setup .tw-setup-step {
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  gap: 12px;
+  text-align: start;
+  white-space: normal;
+}
+.tw-setup-step > span {
+  flex: 1;
+  min-width: 0;
+}
+.tw-setup-step > svg:last-child {
+  color: var(--muted);
+}
+.tw-setup-step small {
+  display: block;
+  color: var(--muted);
+  font: 400 var(--text-caption)/1.45 var(--font-sans);
+}
+.tw-setup .text-moss {
+  color: var(--moss);
+}
+@container thread-tool (width < 24rem) {
+  .tw-tool .tw-tool-tabs {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .tw-tool-tabs > [role='tab'] {
+    padding-inline: 2px;
+    font-size: var(--text-caption);
+  }
+}
+.tw-notice-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  flex: none;
+}
+.tw-notices .notification-groups {
+  overflow: visible;
+  padding: 0;
+}
+.tw-notices .notification-link:hover {
+  background: var(--sunken-fill);
+  box-shadow: none;
+}
+.tw-notices .notification-group h3 {
+  padding-top: 4px;
+}
+.tw-needs-list .needs-row[data-tone='rose']:not([data-open]) {
+  background: transparent;
+  border-radius: 0;
+  border-top-color: var(--border);
+}
+.tw-needs-list .needs-trigger:focus-visible {
+  outline: 2px solid var(--muted);
+  box-shadow: none;
+  outline-offset: -1px;
+}
+.tw-needs-list .needs-headline {
+  font-size: var(--text-body);
+}
+.tw-needs-list .needs-row[data-open] .needs-ask {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-weight: 600;
+  line-clamp: unset;
+}
+/* The same text in the trigger labels this form via its original aria-labelledby target. */
+.tw-needs-list [data-full-question] .user-question-title {
+  display: none;
+}
+.tw-needs-list [data-full-question] .needs-panel {
+  padding-top: 8px;
+}
+.tw-needs .tw-tool-line > a + a {
+  margin-inline-start: 12px;
+}

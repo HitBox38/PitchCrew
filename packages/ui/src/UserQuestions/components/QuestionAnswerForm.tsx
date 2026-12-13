@@ -42,7 +42,8 @@ export const QuestionAnswerForm = (props: QuestionFormProps) => {
         promptOutsideForm={props.promptOutsideForm}
       />
       <div className="user-question-actions">
-        {props.answerFirst ? answer : cancel}
+        {props.answerFirst && answer}
+        {cancel}
         {props.onWriteMessage ? (
           <Button
             variant="ghost"
@@ -50,10 +51,10 @@ export const QuestionAnswerForm = (props: QuestionFormProps) => {
             className="chat-question-compose-switch"
             onClick={props.onWriteMessage}
           >
-            Write a message for later
+            {props.answerFirst ? 'Message without answering' : 'Write a message for later'}
           </Button>
         ) : null}
-        {props.answerFirst ? cancel : answer}
+        {!props.answerFirst && answer}
       </div>
     </form>
   );

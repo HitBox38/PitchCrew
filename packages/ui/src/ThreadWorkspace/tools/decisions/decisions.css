@@ -1,0 +1,48 @@
+.tw-decisions {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  container: decide / inline-size;
+}
+.tw-decisions .decide-sheet,
+.tw-decisions .decide-footer {
+  min-width: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.tw-decisions .decide-footer {
+  padding: 12px clamp(12px, 3cqi, 24px);
+  border-top: 1px solid var(--border);
+}
+.tw-decisions .decide-sheet-scroll {
+  flex: 1;
+  gap: 16px;
+  padding: clamp(10px, 2.5cqi, 16px);
+}
+.tw-decisions .decision-history {
+  gap: 0;
+  padding: 0;
+}
+.tw-decisions .decision-history:not([data-reading]) {
+  justify-content: center;
+}
+.tw-decisions .decision-history-list {
+  padding: 12px;
+}
+.tw-decisions .decision-history[data-reading] .decision-history-list {
+  border-right: 1px solid var(--border);
+}
+.tw-decisions .decision-history > .decide-sheet {
+  align-self: stretch;
+}
+.tw-decisions .decision-history-scroll ul {
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+}
+.tw-decisions .decision-history-row[aria-current='true'] {
+  background: var(--paper-deep);
+  box-shadow: none;
+}

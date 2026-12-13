@@ -1,0 +1,111 @@
+.thread-note-tools {
+  justify-content: flex-end;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.thread-note-tools .profile-explorer-toggle[aria-expanded='true'] {
+  color: var(--ink);
+  background: rgb(var(--tint) / 0.07);
+}
+.thread-prefs[data-area='profile'] .profile-notices {
+  margin: 0;
+  padding: 6px 12px;
+  max-height: 26%;
+  overflow-y: auto;
+}
+.thread-note-area {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+}
+.thread-note-area > .profile-aside {
+  flex: 0 0 min(var(--notes-width), 46%);
+  padding: 4px 12px 12px 8px;
+}
+.thread-note-area > .profile-citations {
+  flex: 0 0 min(264px, 32%);
+}
+.thread-note-area[data-list] > .profile-aside {
+  flex: 1;
+  padding: 8px;
+}
+.thread-note-area[data-list] .thread-note {
+  display: none;
+}
+.thread-note-area[data-drawer] > .profile-aside {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 0 auto;
+  width: min(var(--notes-width), calc(100% - 48px));
+  background: var(--paper);
+  box-shadow: var(--pop);
+}
+.thread-note-area .thread-notes-dismiss {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  height: 100%;
+  background: rgb(var(--tint) / 0.15);
+  border-radius: 0;
+}
+.thread-note-area .profile-resizer {
+  flex: 0 0 8px;
+  background: linear-gradient(to right, var(--border) 1px, transparent 1px);
+}
+.thread-note {
+  container-type: inline-size;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.thread-note[data-editing] {
+  background: var(--surface-bright);
+}
+.thread-note-tabs {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  padding-inline-end: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--paper);
+}
+.thread-note-start .thread-note-tools {
+  padding: 0;
+  border: none;
+  justify-content: start;
+  flex: 1 1 auto;
+}
+.thread-note-start p {
+  color: var(--muted);
+  font: 400 14px/20px var(--font-sans);
+  margin: 8px 0 16px;
+}
+@container settings (width < 34rem) {
+  .thread-note-tools {
+    justify-content: flex-end;
+    padding: 6px;
+    gap: 4px;
+  }
+  .thread-note-tools .thread-pref-summary {
+    display: none;
+  }
+}
+@container (width < 22rem) {
+  .thread-note-tabs {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .thread-note-tabs > .profile-tabs-host {
+    flex-basis: 100%;
+  }
+  .thread-note-tabs .profile-tab-tools {
+    margin: 4px 0;
+  }
+}

@@ -108,6 +108,10 @@ _Avoid_: Deleted job, employer notification
 A job removed from the board with its stored history and exported files retained, its queued follow-ups cancelled and its attached routines paused. It has no user-facing restore action.
 _Avoid_: Withdrawn job, erased history
 
+**Job thread**:
+The single place for a job in the optional thread workspace. It brings together the job's history, decisions, **Job queue** and any linked **Conversations**. Each conversation keeps its own participants and message history.
+_Avoid_: Project, shared conversation
+
 **Conversation**:
 A named exchange with its own message history, participants and optional job context. Separate conversations can cover different topics or jobs with the same agent or agents.
 _Avoid_: Agent chat history (when referring to an individual conversation)

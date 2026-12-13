@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useLocation } from '@tanstack/react-router';
 import { settingEntries } from '../search.ts';
 import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
-export const useSettingFocus = () => {
+export const useSettingFocus = (entries = settingEntries) => {
   const hash = useLocation({ select: (location) => location.hash });
   const navigation = useLocation({
     select: (location) => location.state.settingsFocus ?? location.state.__TSR_key,
@@ -11,7 +11,7 @@ export const useSettingFocus = () => {
     (state) => state.data?.runtimes.some((runtime) => `runtime-${runtime.id}` === hash) ?? false,
   );
   useEffect(() => {
-    if (!knownRuntime && !settingEntries.some((entry) => entry.target === hash)) return;
+    if (!knownRuntime && !entries.some((entry) => entry.target === hash)) return;
     let highlighted: HTMLElement | undefined;
     let highlightTimer: ReturnType<typeof setTimeout> | undefined;
     const reveal = () => {
@@ -62,5 +62,5 @@ export const useSettingFocus = () => {
       clearTimeout(highlightTimer);
       highlighted?.removeAttribute('data-setting-target');
     };
-  }, [hash, navigation, knownRuntime]);
+  }, [hash, navigation, knownRuntime, entries]);
 };
