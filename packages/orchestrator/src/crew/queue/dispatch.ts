@@ -38,7 +38,7 @@ const followUpReady = (context: CrewContext, task: AgentTask, roles: Map<string,
   if (task.mode !== 'workflow' || !task.cardId) return true;
   const card = context.board.get<Card>('card', task.cardId);
   const prepare = workflowSeat(role) === 'writer' && needsFirstDraftBrief(card);
-  return !workflowContextProblem(role, card, prepare);
+  return !workflowContextProblem(role, card, context.runtimes, prepare);
 };
 
 /** Keep an admitted action together; otherwise serve the oldest ready queue. */

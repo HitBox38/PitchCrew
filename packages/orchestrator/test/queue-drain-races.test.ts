@@ -73,7 +73,7 @@ const fixture = async () => {
     drainAgain: false,
     configuring: new Set(),
     taskPermissionsAllow: () => true,
-    runtimes: [{ id: 'codex', available: true }],
+    runtimes: [{ id: 'codex', available: true, applicationIsolation: true }],
     runtimeMaintenance: { refreshOnRetry: vi.fn(async () => {}), held: () => false },
     skills: () => [],
     publishChat: () => {},
@@ -373,7 +373,8 @@ const admitAcrossAwait = async (context: CrewContext, target: string, change: ()
   resume.release();
   return result;
 };
-const available = (on: boolean) => [{ id: 'codex', available: on }] as CrewContext['runtimes'];
+const available = (on: boolean) =>
+  [{ id: 'codex', available: on, applicationIsolation: true }] as CrewContext['runtimes'];
 
 it('judges follow-ups with the state current after an earlier lane’s admission await', async () => {
   const off = await lanesAroundFollowUp();
@@ -629,7 +630,7 @@ const originalQueueMayStart = async (context: CrewContext, id: string, root: str
       if (task.mode !== 'workflow' || !task.cardId) return true;
       const card = context.board.get<Card>('card', task.cardId);
       const prepare = workflowSeat(role) === 'writer' && needsFirstDraftBrief(card);
-      return !workflowContextProblem(role, card, prepare);
+      return !workflowContextProblem(role, card, context.runtimes, prepare);
     });
     if (readyRequest || readyFollowUp) return queue.id === id;
   }

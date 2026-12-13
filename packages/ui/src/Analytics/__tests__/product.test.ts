@@ -15,7 +15,7 @@ const data = {
         enabled: true,
       }) as Role,
   ),
-  runtimes: [{ id: 'codex', available: true }],
+  runtimes: [{ id: 'codex', available: true, applicationIsolation: true }],
 } as unknown as Snapshot;
 
 describe('product setup observations', () => {

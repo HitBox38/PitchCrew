@@ -41,7 +41,7 @@ const executeReviewStagePrepared = async (
   budgetRequest?: { minutes: number; reason: string },
   quotationRepair?: string,
 ) => {
-  assertApplicationRuntime(role);
+  assertApplicationRuntime(role, context.runtimes);
   if (!context.runtimes.some((r) => r.id === role.runtime && r.available))
     throw new Error('The selected review runtime is unavailable.');
   const rootRun = context.board.get<Run>('run', live.runId);

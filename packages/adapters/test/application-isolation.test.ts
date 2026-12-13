@@ -10,5 +10,5 @@ it('limits application isolation to audited runtimes', () => {
       .filter((adapter) => adapter.applicationIsolation)
       .map((adapter) => adapter.id)
       .sort(),
-  ).toEqual(['claude-code', 'codex', 'demo', 'opencode']);
+  ).toEqual(['antigravity-cli', 'claude-code', 'codex', 'demo', 'opencode']);
 });

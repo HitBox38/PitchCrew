@@ -81,12 +81,22 @@ export const startBlock = (
     );
   if (!runtimeUsable(data.runtimes, runtime))
     return block('unavailable', `once you install ${name} in Settings`, 'settings');
-  if (application && !isolatesApplications(data.runtimes, runtime))
-    return block(
-      'isolation',
-      `once you move ${role.name} from ${name} to an isolated application runtime in Crew`,
-      'crew',
-    );
+  if (application && !isolatesApplications(data.runtimes, runtime)) {
+    const installation = data.runtimes.find((entry) => entry.id === runtime);
+    if (installation?.applicationSettingsProblem)
+      return block(
+        'isolation',
+        `once you fix the ${name} settings file and recheck the installation`,
+        'settings',
+      );
+    return installation?.applicationIsolationProblem
+      ? block('isolation', `once you update ${name} in Settings`, 'settings')
+      : block(
+          'isolation',
+          `once you move ${role.name} from ${name} to an isolated application runtime in Crew`,
+          'crew',
+        );
+  }
   if (signInMissing(data, runtime, configuration.model ?? role.model))
     return block('signin', `once you sign in to ${name} in Settings`, 'settings');
   return undefined;

@@ -17,8 +17,8 @@ export const BriefActions = ({
   if (!model.available.length)
     return (
       <p className="quiet">
-        {first ? 'Automatic extraction needs an agent. ' : ''}Enable Codex, Claude Code or OpenCode
-        in Crew to extract or draft. You can prepare a brief manually.
+        {first ? 'Automatic extraction needs an agent. ' : ''}Enable an agent in Crew with a runtime
+        that isolates application work. You can prepare a brief manually.
       </p>
     );
   if (first)

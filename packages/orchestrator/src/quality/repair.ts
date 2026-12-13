@@ -42,7 +42,9 @@ const stagePrepared = async (
 ) => {
   signal.throwIfAborted();
   if (!role.enabled) throw new Error(`${role.name} is unavailable for document correction.`);
-  if (!adapters[role.runtime]?.applicationIsolation)
+  if (
+    !context.runtimes.some((runtime) => runtime.id === role.runtime && runtime.applicationIsolation)
+  )
     throw new Error('This runtime cannot isolate document correction.');
   const card = context.board.get<Card>('card', parent.cardId!);
   const revision = assertConfirmedContext(card).revision;
@@ -221,7 +223,11 @@ export const documentReviewCycle = async (
   );
   if (check.repairable.length && !alreadyCorrected) {
     const roles = context.board.list<Role>('role');
-    const available = (r: Role) => r.enabled && adapters[r.runtime]?.applicationIsolation;
+    const available = (r: Role) =>
+      r.enabled &&
+      context.runtimes.some(
+        (runtime) => runtime.id === r.runtime && runtime.available && runtime.applicationIsolation,
+      );
     const candidates = [
       ...roles.filter((r) => r.id === parent.roleId),
       ...roles.filter((r) => r.id !== parent.roleId),

@@ -30,14 +30,14 @@ export const executeRuntimeUpdate = async (
     }
     if (!runtimeUpdateCompatible(id, latest))
       throw new Error('The advertised release is incompatible with Pitchcrew.');
+    const precheckContext = manager.context();
+    const precheck = startRuntimeCheck(precheckContext, id);
     const installed = await adapters[id].detect();
     const newer = compareRuntimeVersions(latest, installed.version);
     if (newer === null) throw new Error('Could not verify the installed version before updating.');
     if (newer <= 0) {
-      manager.context().runtimes = manager
-        .context()
-        .runtimes.map((runtime) => (runtime.id === id ? { ...runtime, ...installed } : runtime));
-      manager.context().modelCatalogs.delete(id);
+      precheck.health(installed);
+      precheckContext.modelCatalogs.delete(id);
       manager.clearAuthentication(id);
       update.installedVersion = installed.version;
       update.status = 'current';

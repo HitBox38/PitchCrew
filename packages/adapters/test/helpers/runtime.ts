@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { vi } from 'vitest';
+import { consumeCapturedCliRequest } from './runtime-mocks.ts';
 export const contextFor = async (
   runtime:
     | 'antigravity-cli'
@@ -57,7 +58,12 @@ export const contextFor = async (
   };
 };
 export const requestFor = async (context: RunContext) => {
-  return JSON.parse(await readFile(join(context.directory, 'cli-request.json'), 'utf8')) as {
+  const raw = await readFile(join(context.directory, 'cli-request.json'), 'utf8').catch((error) => {
+    const captured = consumeCapturedCliRequest();
+    if (captured !== null) return captured;
+    throw error;
+  });
+  return JSON.parse(raw) as {
     runtime: string;
     args: string[];
     prompt: string;

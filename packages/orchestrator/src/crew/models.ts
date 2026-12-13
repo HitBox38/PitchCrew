@@ -16,10 +16,22 @@ const runtimeAdapters = (context: CrewContext) =>
   (Object.values(adapters) as RuntimeAdapter[]).filter(
     (adapter) => context.dev || adapter.id !== 'demo',
   );
-const traits = (adapter: RuntimeAdapter) => ({
-  applicationIsolation: adapter.applicationIsolation === true,
-  customReasoning: adapter.customReasoning === true,
-});
+const traits = (
+  adapter: RuntimeAdapter,
+  health?: Pick<RuntimeHealth, 'available' | 'version' | 'applicationSettingsProblem'>,
+) => {
+  // A missing installation can still be recommended for setup. A present one must pass
+  // the adapter's version check, including when its version output is empty.
+  const problem = health?.available
+    ? (adapter.applicationIsolationProblem?.(health.version) ?? health.applicationSettingsProblem)
+    : undefined;
+  return {
+    applicationIsolation: adapter.applicationIsolation === true && !problem,
+    applicationIsolationProblem: problem,
+    applicationSettingsProblem: health?.applicationSettingsProblem,
+    customReasoning: adapter.customReasoning === true,
+  };
+};
 const writeRuntime = (context: CrewContext, entry: RuntimeInfo) => {
   context.runtimes = context.runtimes.some((runtime) => runtime.id === entry.id)
     ? context.runtimes.map((runtime) => (runtime.id === entry.id ? entry : runtime))
@@ -81,7 +93,7 @@ export const startRuntimeCheck = (context: CrewContext, id: RuntimeId) => {
       const known = context.runtimes.find((runtime) => runtime.id === id);
       if (!known) return false;
       const { timedOut: _, ...rest } = known;
-      return commit({ ...rest, ...health });
+      return commit({ ...rest, ...health, ...traits(adapters[id], health) });
     },
   };
 };
@@ -116,7 +128,7 @@ export const restoreRuntimes = (context: CrewContext) => {
       version: health?.version ?? '',
       detail: 'Checking…',
       checking: true,
-      ...traits(adapter),
+      ...traits(adapter, health),
       ...suggestedModels(adapter, undefined, health?.version),
     };
   });
@@ -241,7 +253,7 @@ const checkRuntime = async (
   const cached = context.modelCatalogs.get(adapter.id);
   return {
     ...health,
-    ...traits(adapter),
+    ...traits(adapter, health),
     ...(health.available && cached && cached.expiresAt > Date.now()
       ? cached.catalog
       : suggestedModels(adapter, undefined, health.version)),
