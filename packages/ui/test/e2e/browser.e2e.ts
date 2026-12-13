@@ -13,6 +13,24 @@ import {
 import type { Request } from 'playwright';
 import { checkExpandedEscape } from './escape.ts';
 
+// macOS keeps parked guests paintable. Check the guest is still mounted but
+// offscreen and unable to intercept input on every platform.
+const waitForParkedGuest = async ({ page }: DesktopE2E, token: string) => {
+  await page.waitForFunction((id) => {
+    const guest = document.querySelector(`webview[data-browser-view="${id}"]`);
+    if (!guest) return false;
+    const style = getComputedStyle(guest);
+    const bounds = guest.getBoundingClientRect();
+    return (
+      bounds.right <= 0 &&
+      bounds.bottom <= 0 &&
+      style.opacity === '0' &&
+      style.pointerEvents === 'none' &&
+      guest.getAttribute('tabindex') === '-1'
+    );
+  }, token);
+};
+
 describe('Production UI → daemon → Electron browser E2E', { concurrency: false }, () => {
   let app: DesktopE2E;
   before(
@@ -227,7 +245,8 @@ describe('Production UI → daemon → Electron browser E2E', { concurrency: fal
     const original = await activeGuest(app);
     const layout = page.getByRole('switch', { name: 'Thread workspace', exact: true });
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
-    await layout.click();
+    // Use keyboard activation while the native guest is leaving the Settings area.
+    await layout.press('Space');
     await page.getByRole('button', { name: 'Back to threads' }).click();
     await page.getByRole('textbox', { name: 'Search threads' }).fill('Writer chat');
     await page.locator('.tw-list a[href="/chat/writer"]').click();
@@ -259,15 +278,13 @@ describe('Production UI → daemon → Electron browser E2E', { concurrency: fal
     await button('Conversation options').click();
     await page.getByRole('menuitem', { name: /^Crew work/ }).click();
     await button('Close chat panel').waitFor();
-    await page
-      .locator('webview[data-browser-view="' + original.token + '"]')
-      .waitFor({ state: 'hidden' });
+    await waitForParkedGuest(app, original.token);
     await button('Close chat panel').click();
     await readyViewport(app);
     assert.equal((await activeGuest(app)).id, original.id);
     assert.equal(await original.read('document.querySelector("#name").value'), 'Human E2E');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await layout.click();
+    await layout.press('Space');
     await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
     await page.locator('a[href="/chat/writer"]').first().click();
     await readyViewport(app);
@@ -586,7 +603,7 @@ describe('Production UI → daemon → Electron browser E2E', { concurrency: fal
       });
       const button = (name: string) => page.getByRole('button', { name, exact: true });
       await page.getByRole('link', { name: 'Settings', exact: true }).click();
-      await page.getByRole('switch', { name: 'Thread workspace', exact: true }).click();
+      await page.getByRole('switch', { name: 'Thread workspace', exact: true }).press('Space');
       await button('Back to threads').click();
       await page.locator('.tw-list a[href="/chat/' + thread + '"]').click();
       await button('Conversation options').click();
@@ -611,9 +628,7 @@ describe('Production UI → daemon → Electron browser E2E', { concurrency: fal
       );
       await button('Job tools').click();
       await button('Close job tools').waitFor();
-      await page
-        .locator('webview[data-browser-view="' + guest.token + '"]')
-        .waitFor({ state: 'hidden' });
+      await waitForParkedGuest(app, guest.token);
       await button('Close job tools').click();
       await readyViewport(app);
       assert.equal((await activeGuest(app)).id, guest.id);
