@@ -18,16 +18,16 @@ import './draft.css';
 export const ThreadDraft = ({ agent }: { agent?: string }) => {
   const model = useDraft(agent);
   const width = useChatPreferenceStore((state) => state.width);
-  const { current, showDetails } = useThreadFrame();
-  if (model.card && current?.messageTarget && !model.pending) {
+  const { current, showDetails, draft } = useThreadFrame();
+  if (!draft && model.card && current?.messageTarget && !model.pending) {
     return <ResumeJob draftKey={model.draftKey} />;
   }
   return (
     <section aria-label="New thread" className="tc-chat chat-workspace" data-chat-width={width}>
       <div className="tc-lane chat-panel tw-draft" data-job={!!model.card || undefined}>
         {model.card && <DraftActions options={() => model.setOptions(true)} />}
-        {model.card && <EarlierWork />}
-        {model.card ? (
+        {!draft && model.card && <EarlierWork />}
+        {model.card && !draft ? (
           <JobTimeline card={model.card}>
             <div className="tw-job-links">
               {!showDetails && <JobLinks card={model.card} />}
@@ -47,7 +47,9 @@ export const ThreadDraft = ({ agent }: { agent?: string }) => {
             </div>
           </JobTimeline>
         ) : (
-          <h2>What are you working on?</h2>
+          <h2>
+            {model.card ? 'New thread for ' + model.card.company : 'What are you working on?'}
+          </h2>
         )}
         {model.card && <AttentionBar key={model.card.id} />}
         <DraftComposer model={model} />

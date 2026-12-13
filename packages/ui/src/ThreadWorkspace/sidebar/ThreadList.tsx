@@ -12,7 +12,7 @@ import type { Filter } from './RowFilter.tsx';
 import { ThreadLink } from './ThreadLink.tsx';
 
 export const ThreadList = () => {
-  const { source, rows, current } = useThreadFrame();
+  const { source, rows, current, chat } = useThreadFrame();
   const line = useWaitingLine();
   const [choice, setFilter] = useState<Filter>();
   const [query, setQuery] = useState('');
@@ -81,10 +81,11 @@ export const ThreadList = () => {
           ? filtered.map((row) => (
               <ThreadLink
                 selected={current?.key === row.key}
+                active={current?.key === row.key ? chat?.id : undefined}
                 row={row}
                 now={now}
                 key={row.key}
-                onOpen={afterOpen}
+                onOpen={query.trim() ? afterOpen : undefined}
               />
             ))
           : shelfNames.map((name) => (

@@ -1,20 +1,16 @@
 import type { ChatViewModel } from '@/ChatView/types.ts';
+import { ThreadWidth } from './ThreadWidth.tsx';
 import { useThreadFrame } from '../context.ts';
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
 } from '@pitchcrew/design-system/dropdown-menu';
 import {
   Archive,
+  Plus,
   Bell,
   BookOpen,
-  Columns3,
   Play,
   Settings,
   SlidersHorizontal,
@@ -22,12 +18,17 @@ import {
 } from 'lucide-react';
 
 export const ThreadOptions = ({ chat }: { chat: ChatViewModel }) => {
-  const { section } = useThreadFrame();
+  const { section, card, create } = useThreadFrame();
   const { conversation, setDialog, patchConversation, working, readOnly } = chat;
   const history = chat.data.messageHistory?.threads[chat.thread];
   return (
     <>
       <DropdownMenuGroup>
+        {card && (
+          <DropdownMenuItem onClick={() => create(card.id)}>
+            <Plus /> New thread for this job
+          </DropdownMenuItem>
+        )}
         {!readOnly ? (
           <>
             <DropdownMenuItem disabled={!!section} onClick={() => setDialog('manage')}>
@@ -56,18 +57,7 @@ export const ThreadOptions = ({ chat }: { chat: ChatViewModel }) => {
         ) : null}
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger>
-          <Columns3 /> Reading width
-        </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent>
-          <DropdownMenuRadioGroup value={chat.width} onValueChange={chat.setWidth}>
-            <DropdownMenuRadioItem value="comfortable">Comfortable</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="wide">Wide</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="full">Full width</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
+      <ThreadWidth chat={chat} />
       {conversation ? (
         <DropdownMenuGroup>
           <DropdownMenuItem
@@ -83,7 +73,14 @@ export const ThreadOptions = ({ chat }: { chat: ChatViewModel }) => {
             disabled={working}
             onClick={() => void patchConversation({ archived: !conversation.archived })}
           >
-            <Archive /> {conversation.archived ? 'Restore' : 'Archive'} conversation
+            <Archive />{' '}
+            {card
+              ? conversation.archived
+                ? 'Restore thread'
+                : 'Settle thread'
+              : conversation.archived
+                ? 'Restore conversation'
+                : 'Archive conversation'}
           </DropdownMenuItem>
         </DropdownMenuGroup>
       ) : null}

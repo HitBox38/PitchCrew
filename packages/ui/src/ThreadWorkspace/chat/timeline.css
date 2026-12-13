@@ -263,3 +263,31 @@ blockquote.tc-run-reason {
 .tc-recent li {
   padding-block: 2px;
 }
+.tc-next {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper-deep);
+  overflow-wrap: anywhere;
+}
+.tc-next small {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.tc-next p {
+  white-space: pre-wrap;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.tc-next > div {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.tc-next > div small {
+  flex: 1 1 13rem;
+}

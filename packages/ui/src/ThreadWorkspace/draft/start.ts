@@ -12,10 +12,17 @@ export const useStarting = (key: string) => starting((state) => state.has(key));
 
 // The POST receipt is authoritative even when the next snapshot is unavailable.
 // Keep the baseline immutable. The next good workspace read replaces this projection.
-const showReceipt = (chat: Conversation) =>
+export const showReceipt = (chat: Conversation) =>
   useWorkspaceStore.setState(({ data }) => {
     if (!data || data.conversations?.some((c) => c.id === chat.id)) return {};
-    return { data: { ...data, conversations: [...(data.conversations ?? []), chat] } };
+    const prior = (data.conversations ?? []).map((c) =>
+      chat.handoff &&
+      c.id === chat.handoff.threadId &&
+      c.nextStep?.messageId === chat.handoff.messageId
+        ? { ...c, archived: true, pinned: false, nextStep: undefined }
+        : c,
+    );
+    return { data: { ...data, conversations: [...prior, chat] } };
   });
 
 /** A transient draft never impersonates a persisted conversation. Move the captured

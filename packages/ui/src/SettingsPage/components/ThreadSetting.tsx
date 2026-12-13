@@ -48,7 +48,7 @@ export const ThreadSetting = () => {
     <SettingRow
       id="thread-workspace"
       title="Thread workspace"
-      description="Experimental. Open each job as a thread. Turn off to return to the classic layout."
+      description="Experimental. Organize threads by job. Turn off to return to the classic layout."
     >
       <Switch
         nativeButton

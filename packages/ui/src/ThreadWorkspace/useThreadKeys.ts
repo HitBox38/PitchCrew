@@ -52,7 +52,13 @@ export const useThreadKeys = (frame: ReturnType<typeof useThreads>) => {
         (key === 'arrowup' || key === 'arrowdown')
       ) {
         const links = Array.from(
-          document.querySelectorAll<HTMLAnchorElement>('.tw-side:not([inert]) .tw-link'),
+          document.querySelectorAll<HTMLAnchorElement>(
+            '.tw-side:not([inert]) :is(.tw-link, a.tw-child)',
+          ),
+        ).filter(
+          (link) =>
+            link.offsetWidth &&
+            !link.closest('.tw-project-heading:has([aria-expanded="true"]):has(+ .tw-children a)'),
         );
         if (!links.length) return;
         const index = links.findIndex((link) => link.hasAttribute('aria-current'));

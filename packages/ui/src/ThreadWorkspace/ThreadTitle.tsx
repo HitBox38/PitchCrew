@@ -19,8 +19,8 @@ export const ThreadTitle = () => {
         ? 'Manage jobs'
         : view === 'settings'
           ? (settingsSections.find((s) => s.id === section)?.label ?? 'General')
-          : (card?.title ??
-            chat?.title ??
+          : (chat?.title ??
+            (card && draft ? 'New thread' : card?.title) ??
             (draft || view === 'chat'
               ? 'New standalone chat'
               : view === 'home'
@@ -32,12 +32,14 @@ export const ThreadTitle = () => {
     ? 'Settings'
     : view === 'inbox'
       ? 'Needs you'
-      : (card?.company ??
-        (chat
-          ? current?.scope
-          : !draft && view && ['home', 'crew', 'pipeline', 'queue', 'activity'].includes(view)
-            ? 'Workspace'
-            : undefined));
+      : card && (chat || draft)
+        ? card.company + ' · ' + card.title
+        : (card?.company ??
+          (chat
+            ? current?.scope
+            : !draft && view && ['home', 'crew', 'pipeline', 'queue', 'activity'].includes(view)
+              ? 'Workspace'
+              : undefined));
   return (
     <>
       {isMobile || !open ? (

@@ -57,6 +57,9 @@ export const registerCrewRoutes = (app: FastifyInstance, service: CrewService) =
   app.post('/api/conversations', async (req, res) =>
     res.status(201).send(service.createConversation(req.body)),
   );
+  app.post<IdRoute>('/api/conversations/:id/next-step', (req, res) =>
+    res.send(service.createNextStep(req.params.id, req.body)),
+  );
   app.put<IdRoute>('/api/conversations/:id', async (req, res) =>
     res.send(await service.updateConversation(req.params.id, req.body)),
   );

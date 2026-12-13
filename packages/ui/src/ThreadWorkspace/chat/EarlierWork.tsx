@@ -17,7 +17,11 @@ export const EarlierWork = () => {
   const [expanded, setExpanded] = useState<string | null>(null);
   if (!card || !current) return null;
   const others = current.conversations.filter(
-    (item) => !item.deletedAt && item.cardId === card.id && item.id !== chat?.id,
+    (item) =>
+      (item.archived || !writable(item)) &&
+      !item.deletedAt &&
+      item.cardId === card.id &&
+      item.id !== chat?.id,
   );
   if (!others.length) return null;
   const single = others.length === 1 ? others[0] : undefined;

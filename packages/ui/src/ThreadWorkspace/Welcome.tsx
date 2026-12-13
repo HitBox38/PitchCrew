@@ -14,8 +14,8 @@ export const Welcome = () => {
       onClose={() => void save('dismissed')}
     >
       <p>
-        Add a posting to give it a thread. Ask the crew about fit, check the brief, then choose when
-        to draft.
+        Each job is a project. Start a thread with one or more agents. When you create a suggested
+        next step, the current thread moves to Settled.
       </p>
       <p>Open Needs you to review questions, requests and packets across all your jobs.</p>
       <ApprovalIntroduction />

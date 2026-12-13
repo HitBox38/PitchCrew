@@ -102,6 +102,7 @@ export const createConversation = (
   actor = 'user',
   kind?: Conversation['kind'],
   extra: Partial<Conversation> = {},
+  publish = true,
 ): Conversation => {
   const input = conversationInput.parse(data);
   for (const id of input.participants) requireRole(context, id);
@@ -124,7 +125,7 @@ export const createConversation = (
     ...extra,
   };
   context.board.record('conversation', item, actor, `Created ${item.title}`);
-  context.publishChat(true);
+  if (publish) context.publishChat(true);
   return item;
 };
 export const updateConversation = async (

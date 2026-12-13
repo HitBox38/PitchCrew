@@ -378,4 +378,13 @@ export const versionedEvents = [
     sourceRevision: 'e'.repeat(64),
     documentStyle: { style: 'roomy', paper: 'a4' },
   }),
+  // Version 48 still carries source revisions before the handoff fields added in 49.
+  event(48, 'card', 'user', 'Added a lead', 40, {
+    ...card('versioned-card-48', 'Versioned Test', 'lead', null, null),
+    sourceRevision: 'e'.repeat(64),
+  }),
+  event(49, 'card', 'user', 'Added a lead', 40, {
+    ...card('versioned-card-49', 'Versioned Test', 'lead', null, null),
+    sourceRevision: 'e'.repeat(64),
+  }),
 ];

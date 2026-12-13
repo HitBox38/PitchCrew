@@ -292,6 +292,10 @@ describe('direct profile editing', () => {
     ['invocation without a request', { run: { requestId: undefined } }],
     ['peer message', { message: { from: 'tracker' } }],
     [
+      'accepted next step',
+      { message: { from: 'scout', to: 'user' }, request: { fromHandoff: true } },
+    ],
+    [
       'scheduled receipt',
       {
         request: {

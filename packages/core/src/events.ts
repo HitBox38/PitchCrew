@@ -71,7 +71,9 @@ export const decodeEvent = (raw: string): BoardEvent => {
     event.version !== 45 &&
     event.version !== 46 &&
     event.version !== 47 &&
-    event.version !== 48
+    event.version !== 48 &&
+    event.version !== 49 &&
+    event.version !== 50
   )
     throw new Error(`Unsupported event version: ${event.version}`);
   return event;
@@ -127,7 +129,9 @@ export interface BoardEvent {
     | 45
     | 46
     | 47
-    | 48;
+    | 48
+    | 49
+    | 50;
   kind:
     | 'writing_guide'
     | 'writing_correction'
@@ -198,6 +202,8 @@ export interface BoardEvent {
   createdAt: string;
 }
 /**
+ * Version 50 marks chat requests started from agent handoffs.
+ * Version 49 adds optional next-step proposals and handoff receipts to conversations.
  * Version 48 adds the optional per-job PDF font setting and font verification findings.
  * Version 47 adds optional per-job PDF style and paper settings and the first Writer style offer.
  * Version 46 records whether a routine run or queued routine request started from the Run button.
@@ -213,4 +219,4 @@ export interface BoardEvent {
  * Version 39 adds the Accept edits, Auto and Full access browser modes and the mode that approved an
  * automatic browser action. Earlier versions remain readable.
  */
-export const currentEventVersion = 48 as const;
+export const currentEventVersion = 50 as const;

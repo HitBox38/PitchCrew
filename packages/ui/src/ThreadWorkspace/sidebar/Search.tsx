@@ -49,7 +49,7 @@ export const ThreadSearch = ({
       <RowFilter value={filter} change={setFilter} />
       <ThreadIcon
         icon={SquarePen}
-        label="New job thread"
+        label="New job project"
         hint={modKey + 'Shift N'}
         onClick={() => app.setAdd(true)}
       />

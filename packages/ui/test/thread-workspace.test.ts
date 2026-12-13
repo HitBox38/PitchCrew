@@ -1,7 +1,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { cleanup, setup } from './helpers/daemon.ts';
-import type { Role } from '@pitchcrew/core';
+import type { Conversation, Role } from '@pitchcrew/core';
 
 let host: Awaited<ReturnType<typeof setup>>;
 let browser: Browser;
@@ -138,7 +138,7 @@ const enable = async (path: string) => {
   await page.locator('.tw-main').waitFor();
 };
 
-test('one row per job, search all conversations, preview earlier work without changing the active thread', async () => {
+test('a job groups independent threads, supports a fresh draft and searches exact history', async () => {
   await enable('/chat/' + chat);
   await page
     .getByText('How should I prepare for the design review?', { exact: true })
@@ -166,18 +166,16 @@ test('one row per job, search all conversations, preview earlier work without ch
     .toBe(true);
   await details.getByText('Stage').waitFor();
   expect(posts).toEqual([]);
-  await button('Earlier conversations').click();
-  await button('Earlier conversations').getByText('Writing samples').waitFor();
-  await page
-    .getByRole('list', { name: 'Conversation preview' })
-    .getByText('Lead with your accessibility work.')
-    .waitFor();
+  const project = page.getByRole('region', { name: 'Northwind · Design Engineer' });
+  await project.getByRole('link', { name: /Writing samples/ }).click();
+  await page.getByText('Lead with your accessibility work.', { exact: true }).first().waitFor();
+  expect(page.url()).toContain(sibling);
+  await button('New thread for Northwind').click();
+  await page.getByRole('region', { name: 'New thread' }).waitFor();
+  expect(new URL(page.url()).searchParams.get('job')).toBe(jobWithHistory);
   expect(await page.locator('[contenteditable="true"]:visible').count()).toBe(1);
-  expect(await page.getByRole('link', { name: 'Open original' }).getAttribute('href')).toBe(
-    '/chat/' + sibling,
-  );
-  expect(page.url()).toContain(chat);
-  await button('Earlier conversations').click();
+  await project.getByRole('link', { name: /Portfolio notes/ }).click();
+  await expect.poll(() => page.url()).toContain(chat);
   const search = page.getByRole('textbox', { name: 'Search threads' });
   await search.fill('Writing samples');
   await search.press('Enter');
@@ -449,4 +447,55 @@ test('View status keeps the outcome choices with Activity on desktop and mobile'
   } finally {
     await page.setViewportSize(size);
   }
+}, 30000);
+
+test('a suggested next step starts work without a message and hides just the source after reload', async () => {
+  const { service } = host.daemon;
+  const project = page.getByRole('region', { name: 'Northwind · Design Engineer' });
+  await enable('/chat/' + chat);
+  await button('New thread for Northwind').click();
+  const input = page.locator('.tw-draft [contenteditable="true"]:visible');
+  await input.fill('Review the role for me');
+  await input.press('Enter');
+  await page.waitForURL('**/chat/*');
+  const previous = new URL(page.url()).pathname.split('/').at(-1)!;
+  const offer = page.getByRole('region', { name: 'Suggested next step' });
+  await offer.getByText('Choose examples for the application').waitFor();
+  await offer.getByText(/Starts work in a new thread/).waitFor();
+  expect(service.board.get<Conversation>('conversation', previous).archived).toBe(false);
+  const calls: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/conversations'))
+      calls.push(new URL(r.url()).pathname);
+  });
+  await offer.getByRole('button', { name: 'Create next step' }).click();
+  const next = page.getByRole('heading', { name: /Choose examples for the application/ });
+  await next.waitFor();
+  await page.reload();
+  await next.waitFor();
+  await page
+    .locator('.tc-timeline')
+    .getByText(/We discussed the Design Engineer role/)
+    .first()
+    .waitFor();
+  await page
+    .locator('.tc-timeline')
+    .getByText('Next step: “Choose examples for the application”')
+    .first()
+    .waitFor();
+  expect(calls).toEqual(['/api/conversations/' + previous + '/next-step']);
+  expect(await project.getByRole('link', { name: /Review the role for me/ }).isVisible()).toBe(
+    false,
+  );
+  for (const title of ['Portfolio notes', 'Writing samples', 'Choose examples for the application'])
+    await project.getByRole('link', { name: new RegExp(title) }).waitFor();
+  await project.getByText('Settled (1)').click();
+  await project.getByRole('link', { name: /Review the role for me/ }).click();
+  await expect.poll(() => page.url()).toContain(previous);
+  await page
+    .locator('.tc-timeline')
+    .getByText('Review the role for me', { exact: true })
+    .first()
+    .waitFor();
+  expect(await button('Create next step').count()).toBe(0);
 }, 30000);

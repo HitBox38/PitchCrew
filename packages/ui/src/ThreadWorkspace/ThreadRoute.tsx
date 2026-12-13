@@ -36,6 +36,6 @@ export const ThreadRoute = () => {
         <Button onClick={() => app.go('home')}>Back to threads</Button>
       </div>
     );
-  if (job || draft) return <Draft key={JSON.stringify([job, agent])} agent={agent} />;
+  if (job || draft) return <Draft key={JSON.stringify([job, agent, draft])} agent={agent} />;
   return <Tools />;
 };

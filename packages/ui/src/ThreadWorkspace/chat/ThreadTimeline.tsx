@@ -15,7 +15,7 @@ import { usePendingSends } from '@/ChatView/send-flight.ts';
 import type { ChatViewModel } from '@/ChatView/types.ts';
 import { JobOrigin } from '../jobs/JobOrigin.tsx';
 import { ThreadWelcome } from './ThreadWelcome.tsx';
-import { EarlierWork } from './EarlierWork.tsx';
+import { NextStep } from './NextStep.tsx';
 import { useThreadFrame } from '../context.ts';
 import { ThreadTools } from './ThreadTools.tsx';
 import { FindMessages } from './FindMessages.tsx';
@@ -48,7 +48,6 @@ export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
   return (
     <>
       <ThreadTools chat={chat} find={finder.show} />
-      <EarlierWork />
       <ChatDocumentStyles controller={chat} />
       <SubmissionVerification
         {...chat}
@@ -86,6 +85,7 @@ export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
             {chat.attached && !page.older ? <JobOrigin card={chat.attached} /> : null}
             {empty ? <ThreadWelcome chat={chat} /> : null}
             <ThreadLog chat={chat} page={{ ...page, items }} />
+            {page.latest && !pending && <NextStep key={chat.thread} />}
           </ConversationContent>
           {page.latest && !empty ? <ConversationScrollButton className="tc-jump" /> : null}
         </Conversation>

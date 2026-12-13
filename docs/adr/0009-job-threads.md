@@ -1,12 +1,18 @@
-# Give each job one thread in the optional workspace
+# Group independent threads by job in the optional workspace
 
 ## Thread identity
 
-A job may have no conversations or several, including read-only crew exchanges and isolated submission work. The thread workspace gives it one entry and opens one real conversation at a time, keeping browser sessions, drafts and requests scoped to their original conversations. Opening an entry never creates a conversation or queues work.
+Each job is a project. The job record already owns the posting, application and queue. Each conversation is a thread with its own participants, draft, history, browser session and requests. A job can have zero or more threads. No records are combined or copied to group them.
 
-Existing links still target individual conversations, decisions, settings and runs. The workspace-wide Needs you list and queue remain available because some requests and work have no job. Pinning, snoozing or settling a job in the sidebar changes only its placement on this device and has no effect on board status or approvals.
+Opening the job uses its highest-ranked request owner, then active work, then an open application conversation, then a pinned or recently active writable thread. A thread link always opens that exact conversation. Read-only crew history and isolated application work retain their existing boundaries. Settled threads appear under a closed disclosure and remain searchable.
 
-A job opens on the owner of its highest-ranked pending request, then working crew, then its application conversation, then its oldest active writable conversation. Updating a message in an earlier conversation cannot make it the default. If only read-only or archived records remain, Start messaging opens a local job draft. A first draft can be recovered only by a writable conversation. Archived records and crew history keep their own links. An exact link keeps its target. Opening an earlier record never merges messages or changes the recipient of an unsent draft. The same composer frame handles the first message and later turns.
+The plus beside a job starts an independent draft even if other threads exist. The user can choose the name, participants and lead before sending. A draft started on a previously empty job remains recoverable if crew work arrives first. Opening a draft never queues work. Pin, snooze and settle on a job affect only the job's placement on this device.
+
+## Agent handoff
+
+An agent finishing an ordinary direct or group job conversation can suggest a task title, participants with a lead, and a short note. Replies to the same group request share one suggestion. The lead takes priority, followed by participant order. A new user message supersedes the proposal. The workspace shows the proposal after work in that thread finishes. Only the user can accept it, using **Create next step**.
+
+The daemon checks the current proposal and roles, creates a separate conversation for the same job, records the agent's note, queues one request for the suggested agents and archives only the source in one transaction. The originating thread and message IDs identify a retry. The job queue starts the task automatically after commit, respecting pauses and available slots. No transcript, browser session, runtime override or permission carries over. The task and note remain agent-authored. Accepting a step grants no approval for a profile edit or outward action and leaves the job stage unchanged.
 
 ## Sidebar and navigation
 
@@ -16,7 +22,7 @@ Settings groups Profile, Skills, Routines and Insights under Workspace. The thre
 
 ## Requests and approvals
 
-An open thread shows a pending question once in its composer. The composer and Needs you share an answer form. The workspace has one ranked list for all pending decisions. Older decision links open that exact request in Needs you, a running job or its history. Selecting an option leaves it editable until Answer and continue. Job tools links back to the chat that owns the question. A browser approval opens in the same dock when it leads the job's ranked requests and the browser is closed. The dock shows the exact action, requester, estimated deadline and decision controls. Details scrolls the captured page and evidence separately so the action stays next to its decision controls. Upload details start open. A final submission has no decision shortcut here.
+An open thread shows a pending question once in its composer. The composer and Needs you share an answer form. The workspace has one ranked list for all pending decisions. Older decision links open that exact request in Needs you, a running job or its history. Selecting an option leaves it editable until Answer and continue. Job tools links back to the chat that owns the question. A browser approval opens in the same dock when it leads the thread's ranked requests and the browser is closed. The dock shows the exact action, requester, estimated deadline and decision controls. Details scrolls the captured page and evidence separately so the action stays next to its decision controls. Upload details start open. A final submission has no decision shortcut here.
 
 ## Shortcuts
 

@@ -55,9 +55,9 @@ it('shows one creation command per action and places the four workspace areas un
   expect(labels).toContain('Manage jobs');
   expect(
     labels.filter((label) =>
-      /^(New job thread|Add job|New conversation|New standalone chat)$/.test(label),
+      /^(New job project|Add job|New conversation|New standalone chat)$/.test(label),
     ),
-  ).toEqual(['New job thread', 'New standalone chat']);
+  ).toEqual(['New job project', 'New standalone chat']);
   for (const area of ['Profile', 'Skills', 'Routines', 'Insights']) {
     expect(labels).toContain('Settings › ' + area);
     expect(labels).not.toContain('Open ' + area);
@@ -67,7 +67,7 @@ it('shows one creation command per action and places the four workspace areas un
     expect.arrayContaining(['Add job', 'Open Home', 'Open Pipeline', 'Open Chat', 'Open Profile']),
   );
   expect(classic).toContain('New conversation');
-  expect(classic).not.toContain('New job thread');
+  expect(classic).not.toContain('New job project');
 });
 
 it('keeps Needs you available from a job URL and nests the settings destinations in Go to', () => {

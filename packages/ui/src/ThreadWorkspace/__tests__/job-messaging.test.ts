@@ -99,3 +99,13 @@ it('preserves the exact request owner and selects only a writable message destin
   expect(frame(chats, ['history']).messageTarget?.id).toBe('packet');
   expect(frame(chats, ['personal']).messageTarget?.id).toBe('personal');
 });
+
+it('opens a fresh composer for another thread even when the job already has a writable chat', () => {
+  const current = frame([conversation('personal', 'direct')]);
+  expect(current.messageTarget?.id).toBe('personal');
+  vi.mocked(useThreadFrame).mockReturnValue({ ...useThreadFrame(), draft: true });
+  const page = renderToStaticMarkup(createElement(ThreadDraft));
+  expect(page).toContain('aria-label="New thread"');
+  expect(page).not.toContain('Open job thread');
+  expect(page).not.toContain('Earlier conversations');
+});

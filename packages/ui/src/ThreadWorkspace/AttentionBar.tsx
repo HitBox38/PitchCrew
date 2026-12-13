@@ -11,16 +11,16 @@ import { useThreadFrame } from './context.ts';
 const Request = retryableLazy(() => import('./ThreadRequest.tsx'), 'ThreadRequest');
 
 export const AttentionBar = () => {
-  const { app, current, chat, browser } = useThreadFrame();
+  const { app, current, chat, browser, draft } = useThreadFrame();
   const visible = useSyncExternalStore(
     subscribeBrowserApprovalVisibility,
     getVisibleBrowserApprovals,
     getVisibleBrowserApprovals,
   );
-  // The question dock already owns this thread's answer. Keep other conversations'
-  // requests reachable, but never mount a second form for the same question.
+  // Keep job-wide requests available. Each thread owns its own questions and approvals.
   const asks = current?.asks.filter(
     (item) =>
+      (!item.threadId || (chat ? item.threadId === chat.id : !draft)) &&
       !(item.kind === 'question' && chat && item.threadId === chat.id) &&
       !(item.kind === 'browser' && visible.has(item.entityId)),
   );

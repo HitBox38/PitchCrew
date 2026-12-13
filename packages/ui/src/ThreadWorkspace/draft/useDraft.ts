@@ -8,12 +8,13 @@ import { useDraftTarget } from './target.ts';
 import { startThread, useStarting } from './start.ts';
 
 export const useDraft = (agent?: string) => {
-  const { app, card } = useThreadFrame();
+  const { app, card, draft } = useThreadFrame();
   const { data } = app;
   const roles = data.roles.filter((role) => !role.retiredAt);
   const ready = roles.filter((role) => role.enabled && runtimeUsable(data.runtimes, role.runtime));
   const initial = roles.find((role) => role.id === agent) ?? ready[0] ?? roles[0];
-  const draftKey = 'draft:' + (card?.id ?? '') + ':' + (agent ?? '');
+  const draftKey =
+    (card && draft ? 'new-thread:' : 'draft:') + (card?.id ?? '') + ':' + (agent ?? '');
   const target = useDraftTarget(draftKey, initial?.id);
   const { participants, lead, name } = target;
   const job = card?.id;

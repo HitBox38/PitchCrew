@@ -12,8 +12,9 @@ export interface ThreadRow {
   key: string;
   card?: Card;
   conversations: Conversation[];
+  threads: (ConversationNavigationRow & { agents: string })[];
   preferred?: Conversation;
-  /** A job can open on read-only work. Only this conversation may receive a first draft. */
+  /** Fallback only for a draft started before the job had a writable thread. */
   messageTarget?: Conversation;
   title: string;
   scope: string;
@@ -38,14 +39,8 @@ const preferredChat = (chats: ConversationNavigationRow[], asks: readonly Attent
   return (
     chats.find((row) => row.working) ??
     chats.find(({ conversation: c }) => !c.archived && c.kind === 'application') ??
-    chats
-      .filter(({ conversation: c }) => !c.archived && writable(c))
-      .sort(
-        ({ conversation: a }, { conversation: b }) =>
-          (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id),
-      )[0] ??
-    chats.find((row) => !row.conversation.archived) ??
-    chats[0]
+    chats.find(({ conversation: c }) => !c.archived && writable(c)) ??
+    chats.find((row) => !row.conversation.archived)
   )?.conversation;
 };
 
@@ -101,7 +96,7 @@ export const buildThreads = (
     const first = chats[0]?.conversation;
     const key = card ? 'job:' + card.id : 'chat:' + first.id;
     const asks = pending.get(key) ?? [];
-    const preferred = preferredChat(chats, asks);
+    const preferred = preferredChat(chats, asks) ?? (card ? undefined : first);
     const messageTarget =
       preferred && (!writable(preferred) || preferred.archived)
         ? preferredChat(
@@ -116,6 +111,10 @@ export const buildThreads = (
       preferred,
       messageTarget,
       asks,
+      threads: chats.map((item) => ({
+        ...item,
+        agents: item.conversation.participants.map((id) => roles.get(id) ?? id).join(', '),
+      })),
       conversations: chats.map((row) => row.conversation),
       title: card?.title ?? first.title,
       scope:
@@ -184,7 +183,15 @@ export const searchRows = (
     if ((row.card && matchesJobQuery(row.card, query)) || row.detail.toLowerCase().includes(needle))
       return [row];
     const preferred = row.conversations.find((chat) => hits.has(chat.id));
-    return preferred ? [{ ...row, preferred }] : [];
+    return preferred
+      ? [
+          {
+            ...row,
+            preferred,
+            threads: row.threads.filter(({ conversation }) => hits.has(conversation.id)),
+          },
+        ]
+      : [];
   });
 };
 export const threadTime = (date: string, now: number) => {

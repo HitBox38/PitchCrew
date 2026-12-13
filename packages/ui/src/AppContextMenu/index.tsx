@@ -60,7 +60,7 @@ export const AppContextMenu = (props: AppContextMenuProps) => {
               </ContextMenuItem>
               <ContextMenuItem disabled={props.working} onClick={model.addJob}>
                 <Plus />
-                {threads ? 'New job thread' : 'Add job…'}
+                {threads ? 'New job project' : 'Add job…'}
               </ContextMenuItem>
               <ContextMenuItem disabled={props.working} onClick={model.newConversation}>
                 <MessageSquarePlus />

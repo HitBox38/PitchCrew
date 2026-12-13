@@ -1,3 +1,4 @@
+import { proposeStep, retainedStep, stepAgents } from './next-step.ts';
 import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { assertSubmitterExport, submitterJobPaused } from './queue/submitter.ts';
 import { sourceArguments } from '../process.ts';
@@ -118,7 +119,12 @@ export const addMessage = (
   if (currentConversation)
     context.board.record(
       'conversation',
-      { ...currentConversation, archived: false, updatedAt: message.createdAt },
+      {
+        ...currentConversation,
+        nextStep: retainedStep(context, currentConversation, message),
+        archived: false,
+        updatedAt: message.createdAt,
+      },
       from,
       'Conversation activity',
     );
@@ -364,6 +370,11 @@ const startChatRunPrepared = async (
           .slice(-1),
       ),
       request,
+      fromHandoff: chatRequest?.fromHandoff,
+      nextStepAgents:
+        !task && !routine && !summarizing && !chatRequest?.external && !chatRequest?.boardAction
+          ? stepAgents(context, conversation)
+          : undefined,
       delegation: delegationContext(context, task),
       conversation: conversation
         ? {
@@ -500,6 +511,14 @@ const startChatRunPrepared = async (
       roleId,
       `${role.name} replied`,
     );
+    if (
+      result.nextStep &&
+      result.reply &&
+      !result.silent &&
+      !result.checkpoint &&
+      chat.nextStepAgents
+    )
+      proposeStep(context, reply, result.nextStep, chat.nextStepAgents, chatRequest);
   })()
     .catch((error: unknown) => {
       acceptingReply = false;

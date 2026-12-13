@@ -108,9 +108,20 @@ _Avoid_: Deleted job, employer notification
 A job removed from the board with its stored history and exported files retained, its queued follow-ups cancelled and its attached routines paused. It has no user-facing restore action.
 _Avoid_: Withdrawn job, erased history
 
+**Job project**:
+A job and its related threads in the optional thread workspace. A project is the job itself. Its posting, application, status and **Job queue** are shared across threads.
+_Avoid_: Separate project record, one thread per job
+
 **Job thread**:
-The single place for a job in the optional thread workspace. It brings together the job's history, decisions, **Job queue** and any linked **Conversations**. Each conversation keeps its own participants and message history.
-_Avoid_: Project, shared conversation
+A named **Conversation** attached to a job. Each thread has its own participants, messages and requests. A job can have any number of threads.
+_Avoid_: Shared transcript
+
+**Next step**:
+An agent's suggestion for a new thread on the same job. Choosing **Create next step** starts the suggested agents on the task in a new thread with the handoff note and settles the source thread. No follow-up message is needed. The job's stage stays the same.
+
+**Settled thread**:
+A conversation hidden under Settled in its job project. Its transcript can be reopened and restored.
+_Avoid_: Deleted conversation, completed job
 
 **Conversation**:
 A named exchange with its own message history, participants and optional job context. Separate conversations can cover different topics or jobs with the same agent or agents.

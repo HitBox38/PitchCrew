@@ -124,6 +124,9 @@ export interface RuntimeAdapter {
 }
 export interface ChatContext extends Omit<RunContext, 'card'> {
   card: Card | null;
+  nextStepAgents?: Pick<Role, 'id' | 'name'>[];
+  /** The current task is the accepted title of an agent's handoff. */
+  fromHandoff?: true;
   conversation?: Pick<Conversation, 'id' | 'kind' | 'leadId' | 'participants'>;
   /** Delegation round membership: a delegate's subtask turn or the lead's collection turn. */
   delegation?: {

@@ -30,7 +30,7 @@ export const RowMenu = ({ row, context = false }: { row: ThreadRow; context?: bo
     <Menu.Group>
       <Menu.Item onClick={pin}>
         {pinned ? <PinOff /> : <Pin />}
-        {pinned ? 'Unpin' : 'Pin'} thread
+        {pinned ? 'Unpin' : 'Pin'} {card ? 'job' : 'thread'}
       </Menu.Item>
       {!active?.archived && (
         <Menu.Item
@@ -38,12 +38,12 @@ export const RowMenu = ({ row, context = false }: { row: ThreadRow; context?: bo
           onClick={() => place(key, snoozed ? 'unpinned' : Date.now() + 3600000)}
         >
           <AlarmClock />
-          {snoozed ? 'Wake thread' : 'Snooze for an hour'}
+          {snoozed ? (card ? 'Wake job' : 'Wake thread') : 'Snooze for an hour'}
         </Menu.Item>
       )}
       <Menu.Item disabled={busy} onClick={() => place(key, settled ? 'active' : 'settled')}>
         {settled ? <Undo2 /> : <CircleCheck />}
-        {settled ? 'Move to Active' : 'Settle thread'}
+        {settled ? 'Move to Active' : card ? 'Settle job' : 'Settle thread'}
       </Menu.Item>
       {card && (
         <>

@@ -17,9 +17,9 @@ export const WorkspaceCommands = ({
 }: WorkspaceCommandsProps) => (
   <CommandGroup heading="Actions">
     <PaletteItem
-      value={threadWorkspace ? 'new job thread add job' : 'add job new'}
+      value={threadWorkspace ? 'new job project add job' : 'add job new'}
       icon={threadWorkspace ? SquarePen : Plus}
-      label={threadWorkspace ? 'New job thread' : 'Add job'}
+      label={threadWorkspace ? 'New job project' : 'Add job'}
       shortcut={threadWorkspace ? modKey + 'Shift N' : 'N'}
       onSelect={run(onAddJob)}
     />

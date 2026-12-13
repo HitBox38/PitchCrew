@@ -88,7 +88,7 @@ it('gives ranked deep links priority and rejects unrelated or malformed draft pa
   });
 });
 
-it('keeps the application or oldest active conversation selected as other chats update', () => {
+it('the project link prefers ongoing application work then the most recently active thread', () => {
   const primary = { ...chat('application', 'a', 'application'), createdAt: '2025-03-04' };
   const earlier = { ...chat('first', 'a'), createdAt: '2025-03-01' };
   const latest = { ...chat('last', 'a'), createdAt: '2025-03-02', updatedAt: '2025-03-06' };
@@ -97,9 +97,14 @@ it('keeps the application or oldest active conversation selected as other chats 
       (row) => row.key === 'job:a',
     )?.preferred?.id;
   expect(preferred([latest, primary, earlier])).toBe('application');
-  expect(preferred([{ ...primary, archived: true }, latest, earlier])).toBe('first');
-  expect(preferred([earlier, latest])).toBe('first');
-  expect(preferred([latest, { ...earlier, createdAt: latest.createdAt }])).toBe('first');
+  expect(preferred([{ ...primary, archived: true }, latest, earlier])).toBe('last');
+  expect(preferred([earlier, latest])).toBe('last');
+  expect(
+    preferred([
+      { ...latest, archived: true },
+      { ...earlier, archived: true },
+    ]),
+  ).toBeUndefined();
 });
 
 it('never diverts a fresh job draft into archived or read-only history', () => {
