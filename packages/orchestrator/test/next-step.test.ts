@@ -8,6 +8,7 @@ import {
   type Role,
 } from '@pitchcrew/core';
 import { setup, cleanup } from './helpers/daemon.ts';
+import { heldTurns } from './helpers/held-turns.ts';
 
 afterEach(cleanup);
 
@@ -45,7 +46,7 @@ const prepare = async () => {
   const { result: sent, response } = await request<ChatRequest>(
     '/conversations/' + source.id + '/messages',
     'POST',
-    { content: 'Evaluate my fit.' },
+    { content: 'Evaluate my fit.', allowNextStep: true },
   );
   expect(response.status).toBe(202);
   const read = () => service.board.get<Conversation>('conversation', source.id);
@@ -59,6 +60,25 @@ const prepare = async () => {
     request<Conversation>('/conversations/' + source.id + '/next-step', 'POST', data);
   return { service, read, accept, source, sibling, card, request, chat };
 };
+
+it('omits the prompt and ignores unsolicited suggestions for classic chat on the same job', async () => {
+  const { service, source, read, chat, request } = await prepare();
+  expect(chat.mock.calls[0]![0].nextStepAgents?.length).toBeGreaterThan(0);
+  const { result } = await request<ChatRequest>(
+    '/conversations/' + source.id + '/messages',
+    'POST',
+    {
+      content: 'Tell me more about the role.',
+    },
+  );
+  await vi.waitFor(() =>
+    expect(service.board.get<ChatRequest>('chat_request', result.id).deliveries[0].status).toBe(
+      'completed',
+    ),
+  );
+  expect(chat.mock.calls[1]![0].nextStepAgents).toBeUndefined();
+  expect(read().nextStep).toBeUndefined();
+});
 
 it('starts the team once on concurrent clicks and settles only its source', async () => {
   const { service, read, accept, sibling, card, chat } = await prepare();
@@ -149,6 +169,32 @@ it.each([false, true])(
     });
   },
 );
+
+it('rejects a handoff note as evidence of a user writing correction', async () => {
+  const { service, accept, chat } = await prepare();
+  chat.mockRestore();
+  const turns = heldTurns();
+  await accept();
+  await vi.waitFor(() => expect(turns).toHaveLength(2));
+  const writer = turns.find((turn) => turn.context.role.id === 'writer')!;
+  try {
+    await expect(
+      service.agentCall(writer.token, 'quality', {
+        input: {
+          action: 'writing_correct',
+          messageId: writer.context.messages[0]!.id,
+          quote: nextStep.brief,
+          preference: 'Lead with the accessibility case study.',
+          scope: 'resume',
+          writerId: 'writer',
+        },
+      }),
+    ).rejects.toThrow('Use a user message in the current conversation.');
+    expect(service.board.list('writing_correction')).toHaveLength(0);
+  } finally {
+    for (const turn of turns) turn.complete();
+  }
+});
 
 it('honours a paused job and starts the original handoff automatically on resume', async () => {
   const { request, service, card, accept, chat } = await prepare();

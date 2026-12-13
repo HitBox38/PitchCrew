@@ -10,6 +10,8 @@ The plus beside a job starts an independent draft even if other threads exist. T
 
 ## Agent handoff
 
+The thread workspace opts in to suggestions on each job message. Classic chats omit this capability, so their turns receive no suggestion prompt and cannot save unsolicited proposals. The daemon keeps this choice with the queued request. An accepted handoff can suggest a further step. The initial agent-authored task and its follow-ups always use Supervised browsing. A separate user message uses the conversation's configured mode.
+
 An agent finishing an ordinary direct or group job conversation can suggest a task title, participants with a lead, and a short note. Replies to the same group request share one suggestion. The lead takes priority, followed by participant order. A new user message supersedes the proposal. The workspace shows the proposal after work in that thread finishes. Only the user can accept it, using **Create next step**.
 
 The daemon checks the current proposal and roles, creates a separate conversation for the same job, records the agent's note, queues one request for the suggested agents and archives only the source in one transaction. The originating thread and message IDs identify a retry. The job queue starts the task automatically after commit, respecting pauses and available slots. No transcript, browser session, runtime override or permission carries over. The task and note remain agent-authored. Accepting a step grants no approval for a profile edit or outward action and leaves the job stage unchanged.

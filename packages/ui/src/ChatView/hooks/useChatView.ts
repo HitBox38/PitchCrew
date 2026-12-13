@@ -270,7 +270,10 @@ export const useChatView = (props: ChatViewProps) => {
       !reduced && !busy && !queueQuestions.length && !conversationQueueHold(data, thread);
     const origin = flies ? sendFlightOrigin(inputRef.current) : undefined;
     const before = composerState(thread).operation;
-    const sending = sendComposerDraft(thread, action, { intent });
+    const sending = sendComposerDraft(thread, action, {
+      intent,
+      allowNextStep: props.allowNextStep,
+    });
     // A repeated Enter reaches here while the first send is in progress and is refused; only
     // the call that began the send launches or cancels its flight.
     const operation = composerState(thread).operation;

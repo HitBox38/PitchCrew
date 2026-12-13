@@ -233,6 +233,7 @@ const sendConversationPrepared = async (
     const request: ChatRequest = {
       ...(submission ? { submission } : {}),
       ...(external ? { external: true } : {}),
+      ...(!external && input.allowNextStep && item.cardId ? { allowNextStep: true } : {}),
       id: randomUUID(),
       threadId: id,
       messageId: randomUUID(),

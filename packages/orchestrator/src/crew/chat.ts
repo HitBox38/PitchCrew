@@ -372,7 +372,12 @@ const startChatRunPrepared = async (
       request,
       fromHandoff: chatRequest?.fromHandoff,
       nextStepAgents:
-        !task && !routine && !summarizing && !chatRequest?.external && !chatRequest?.boardAction
+        (chatRequest?.allowNextStep || chatRequest?.fromHandoff) &&
+        !task &&
+        !routine &&
+        !summarizing &&
+        !chatRequest.external &&
+        !chatRequest.boardAction
           ? stepAgents(context, conversation)
           : undefined,
       delegation: delegationContext(context, task),

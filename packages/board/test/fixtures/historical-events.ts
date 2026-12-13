@@ -387,4 +387,8 @@ export const versionedEvents = [
     ...card('versioned-card-49', 'Versioned Test', 'lead', null, null),
     sourceRevision: 'e'.repeat(64),
   }),
+  event(50, 'card', 'user', 'Added a lead', 40, {
+    ...card('versioned-card-50', 'Versioned Test', 'lead', null, null),
+    sourceRevision: 'e'.repeat(64),
+  }),
 ];

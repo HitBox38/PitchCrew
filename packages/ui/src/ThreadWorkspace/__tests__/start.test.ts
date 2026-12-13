@@ -29,6 +29,7 @@ it('dispatches once on the real ID even after two concurrent submits and stale r
     title: 'Review the brief',
   });
   expect(action.mock.calls[1][2]).toMatchObject({
+    allowNextStep: true,
     content: 'Review the brief',
     clientRequestId: expect.any(String),
   });

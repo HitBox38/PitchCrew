@@ -39,7 +39,11 @@ export const ThreadChat = (props: { thread: string; focusRunId?: string }) => {
 
 const ThreadSession = (props: ChatViewProps) => {
   const { section, card } = useThreadFrame();
-  const view = useChatView(section ? { ...props, action: protectJobLink(props) } : props);
+  const view = useChatView({
+    ...props,
+    allowNextStep: !!card,
+    action: section ? protectJobLink(props) : props.action,
+  });
   const browserPanel = {
     ...threadBrowser(view, !!section),
     hide: () => {

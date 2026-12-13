@@ -13,7 +13,7 @@ import type { CrewContext } from './types.ts';
 /**
  * The browser mode a run's browser binds with; the browser keeps it for the rest of the run.
  *
- * Scheduled routines and messages from external MCP apps browse in Supervised, and so does
+ * Scheduled routines, agent-authored next steps and external MCP messages browse in Supervised, as does
  * everything that follows from them: crew follow-ups and answer continuations share their chain
  * (`rootRunId ?? id`), rooted at the run that started it or at the chat request it was queued
  * with (every queued message, including a routine attached to a job). A routine started with
@@ -45,6 +45,7 @@ export const effectiveBrowserMode = (context: CrewContext, run: Run): BrowserMod
     (root?.routineId && root.manualRoutine !== true) ||
     (routine && routine.manual !== true) ||
     request?.external ||
+    request?.fromHandoff ||
     (conversation?.kind === 'routine' && !manualRoutine)
   )
     return 'supervised';

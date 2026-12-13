@@ -55,6 +55,7 @@ export const chatReferenceInput = z
 export const chatInput = z
   .object({
     clientRequestId: z.uuid().optional(),
+    allowNextStep: z.literal(true).optional(),
     content: z.string().trim().max(chatMessageLimit).default(''),
     references: z.array(chatReferenceInput).max(32).optional(),
     attachments: z

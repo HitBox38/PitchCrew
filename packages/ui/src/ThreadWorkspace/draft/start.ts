@@ -68,7 +68,7 @@ export const startThread = async (
     updateComposer(chat.id, (state) => ({ ...state, draft }));
     if (composerState(draftKey).draft === draft) clearDraftTarget(draftKey);
     updateComposer(draftKey, (state) => (state.draft === draft ? emptyComposer : state));
-    await sendComposerDraft(chat.id, action);
+    await sendComposerDraft(chat.id, action, { allowNextStep: !!cardId });
     return chat.id;
   } finally {
     starting.setState((state) => {

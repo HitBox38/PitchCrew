@@ -34,6 +34,8 @@ export interface Conversation {
   summary?: { content: string; through: string; sources: string[] };
 }
 export interface ChatRequest {
+  /** The sending client can display and accept a next-step suggestion for this turn. */
+  allowNextStep?: true;
   /** The user accepted a next step. Its message is the proposing agent's handoff, not user text. */
   fromHandoff?: true;
   /** Durable receipt for one user send; retries must carry the same normalized payload. */

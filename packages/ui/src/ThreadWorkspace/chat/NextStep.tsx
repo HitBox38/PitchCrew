@@ -54,7 +54,9 @@ export const NextStep = () => {
         <Button size="sm" disabled={app.working || pending} onClick={() => void create()}>
           {pending ? 'Starting…' : 'Create next step'} <ArrowRight size={14} />
         </Button>
-        <small>Starts work in a new thread and moves this one to Settled.</small>
+        <small>
+          Starts work in a new thread with Supervised browsing and moves this one to Settled.
+        </small>
       </div>
     </section>
   );
