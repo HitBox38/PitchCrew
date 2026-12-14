@@ -183,7 +183,7 @@ export const externalCall = async (
         deepReview: report ? externalReviewDetail(context, report, subagentOffset) : null,
         nextReviewOffset: nextOffset,
         card: { ...card, currentExportApproval: exportApprovalRequest(context.board, saved) },
-        briefDecision: externalBrief(card).briefDecision,
+        briefDecision: externalBrief(saved).briefDecision,
         fitStatus: fitStatus(context, card),
       };
     }

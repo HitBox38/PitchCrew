@@ -4,10 +4,41 @@ import { join } from 'node:path';
 import { claudeCode } from '../src/claude-code/index.ts';
 import { codex } from '../src/codex/index.ts';
 import { withRuntimeExecutables } from '../src/process/executable.ts';
-import { runtimeUsageLimit } from '../src/process/usage-limit.ts';
+import { restoreUsageLimit, runtimeUsageLimit } from '../src/process/usage-limit.ts';
 import { cleanup, contextFor } from './helpers/runtime.ts';
 
 afterEach(cleanup);
+it('drops the legacy Codex hold when its diagnostic names a reset that already passed', () => {
+  const detail =
+    "You've hit your usage limit. Try again at Dec 10th, 2026 12:15 PM. Reset time unavailable.";
+  expect(
+    restoreUsageLimit(
+      { runtime: 'codex', detail, resetAt: null },
+      new Date(2026, 11, 14).getTime(),
+    ),
+  ).toBeUndefined();
+});
+it.each([
+  ['Dec 10th, 2026 12:15 PM', new Date(2026, 11, 10, 12, 15)],
+  ['December 1st, 2026 12:00 AM', new Date(2026, 11, 1)],
+  ['Dec 2nd, 2026 1:05 PM', new Date(2026, 11, 2, 13, 5)],
+  ['Dec 3rd, 2026 9:30 AM', new Date(2026, 11, 3, 9, 30)],
+] as const)('reads the Codex local reset date %s', (reset, expected) => {
+  expect(
+    runtimeUsageLimit(
+      'codex',
+      `You've hit your usage limit. Try again at ${reset}.`,
+      new Date(2026, 10, 30).getTime(),
+    )?.limit.resetAt,
+  ).toBe(expected.toISOString());
+});
+it.each(['Feb 30th, 2027 12:15 PM', 'Dec 10th, 2026 13:00 AM', 'Dec 10th, 2026 1:60 PM'])(
+  'retains an unknown hold for an invalid Codex reset %s',
+  (reset) =>
+    expect(
+      runtimeUsageLimit('codex', `usage_limit_reached; try again at ${reset}`, 0)?.limit.resetAt,
+    ).toBeNull(),
+);
 it.each([
   ['2026-12-31T12:00:00Z', 'Jan 2, 12am (Asia/Jerusalem)', '2027-01-01T22:00:00.000Z'],
   ['2026-06-01T12:00:00Z', 'Jun 2, 3:30pm (Asia/Jerusalem)', '2026-06-02T12:30:00.000Z'],

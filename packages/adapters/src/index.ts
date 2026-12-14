@@ -27,6 +27,7 @@ export {
   redactRuntimeConnectionSecrets,
 } from './process/runtime-connection.ts';
 export { skillInstructions } from './process/skill-instructions.ts';
+export { restoreUsageLimit } from './process/usage-limit.ts';
 export {
   withRuntimeExecutables,
   runtimeExecutable,

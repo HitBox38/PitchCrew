@@ -42,6 +42,25 @@ export const queueBoardAction = (
   return request;
 };
 
+const selectScout = (context: CrewContext, scouts: Role[]) => {
+  const maintenance = context.runtimeMaintenance;
+  const eligible = scouts.filter((scout) => {
+    const runtime = context.runtimes.find((entry) => entry.id === scout.runtime);
+    return (
+      runtime?.applicationIsolation &&
+      (runtime.available || runtime.checking || maintenance.isUpdating(scout.runtime))
+    );
+  });
+  const withinQuota = eligible.filter((scout) => !maintenance.limit(scout.runtime));
+  // Prefer a Scout that can start now. The queue can wait for a check, update or sign-in.
+  const scout = withinQuota.find((candidate) => !maintenance.held(candidate)) ?? withinQuota[0];
+  if (scout) return scout;
+  throw new Error(
+    maintenance.limit((eligible[0] ?? scouts[0]).runtime)?.detail ??
+      'Choose an enabled Scout with an available runtime that supports isolated application work.',
+  );
+};
+
 export const enqueueBoardAction = (
   context: CrewContext,
   data: unknown,
@@ -55,16 +74,27 @@ export const enqueueBoardAction = (
     : input.action === 'draft'
       ? 'writer'
       : 'reviewer';
-  const role = context.board
+  const candidates = context.board
     .list<Role>('role')
-    .find(
+    .filter(
       (r) =>
         !r.retiredAt &&
         r.enabled &&
         (workflowSeat(r) === seat || (input.action === 'draft' && r.id === input.roleId)) &&
         (!input.roleId || r.id === input.roleId),
     );
-  if (!role) throw new Error(`Enable an agent in the ${seat} seat in Crew.`);
+  const first = candidates[0];
+  if (!first) throw new Error(`Enable an agent in the ${seat} seat in Crew.`);
+  const skip = input.action === 'review' ? workflowStateSkip(first, card) : undefined;
+  if (skip) throw new Error(skip);
+  const existing = queueRequests(context, `job:${card.id}`).find(
+    (r) => r.boardAction === input.action,
+  );
+  if (existing && !input.repeat) {
+    onReused?.();
+    return existing;
+  }
+  const role = seat === 'scout' ? selectScout(context, candidates) : first;
   const thread = relatedConversation(
     context,
     'application',
@@ -73,14 +103,7 @@ export const enqueueBoardAction = (
     card.id,
     `${card.company}: Application work`,
   );
-  const queue = ensureQueue(context, thread.id);
-  const skip = input.action === 'review' ? workflowStateSkip(role, card) : undefined;
-  if (skip) throw new Error(skip);
-  const existing = queueRequests(context, queue.id).find((r) => r.boardAction === input.action);
-  if (existing && !input.repeat) {
-    onReused?.();
-    return existing;
-  }
+  ensureQueue(context, thread.id);
   const request: ChatRequest = {
     ...(external ? { external } : {}),
     id: randomUUID(),
@@ -135,7 +158,10 @@ export const requestProblem = async (
     if (isRetiredRuntime(config.runtime)) return retiredRuntimeMessage(config.runtime);
     const runtime = context.runtimes.find((r) => r.id === config.runtime);
     if (context.runtimesPending || runtime?.checking) return 'Checking runtimes…';
-    if (!runtime?.available) return 'Install the assigned runtime in Settings.';
+    if (!runtime?.available)
+      return context.runtimeMaintenance.isUpdating(config.runtime)
+        ? 'Waiting for the runtime update to finish.'
+        : 'Install the assigned runtime in Settings.';
     const prepare = card && preparesDraftBrief(request, role, card);
     preparingBrief ||= !!prepare;
     if (request.boardAction || prepare) {

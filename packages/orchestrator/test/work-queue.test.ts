@@ -87,6 +87,7 @@ const queueFixture = async () => {
     runtimeMaintenance: {
       refreshOnRetry: vi.fn(async () => {}),
       held: () => false,
+      isUpdating: () => false,
       pruneLimits: () => {},
       recover: async () => {},
     },

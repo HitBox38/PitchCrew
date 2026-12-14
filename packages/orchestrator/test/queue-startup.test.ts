@@ -50,6 +50,7 @@ it('defers expensive prerequisite reads until capacity is available, then valida
         prerequisiteReads += 1;
         return [];
       },
+      runtimeMaintenance: { isUpdating: () => false },
       board,
       queueReservations,
       queueChains: new Map(),
