@@ -56,7 +56,10 @@ export const registerRuntimeMaintenanceRoutes = (app: FastifyInstance, service: 
       // The ordinary launch guard stops before probing a held runtime. An explicit, successful
       // recheck allows one retry, provided no newer failure arrived during the probe.
       const auth = await manager.authenticate({ runtime: id, model }, true);
-      if (auth.status === 'authenticated' && manager.limit(id) === limit) manager.clearLimit(id);
+      if (auth.status === 'authenticated' && manager.limit(id) === limit) {
+        manager.clearLimit(id);
+        await service.tickRoutines();
+      }
     } else {
       await manager
         .guard({ runtime: id, model }, async () => {}, true)

@@ -42,18 +42,22 @@ export const queueBoardAction = (
   return request;
 };
 
-const availableFitScout = (context: CrewContext, scouts: Role[]) => {
-  const ready = scouts.find(
-    (scout) =>
-      context.runtimes.some(
-        (runtime) =>
-          runtime.id === scout.runtime && runtime.available && runtime.applicationIsolation,
-      ) && !context.runtimeMaintenance.held(scout),
-  );
-  if (ready) return ready;
+const selectScout = (context: CrewContext, scouts: Role[]) => {
+  const maintenance = context.runtimeMaintenance;
+  const eligible = scouts.filter((scout) => {
+    const runtime = context.runtimes.find((entry) => entry.id === scout.runtime);
+    return (
+      runtime?.applicationIsolation &&
+      (runtime.available || runtime.checking || maintenance.isUpdating(scout.runtime))
+    );
+  });
+  const withinQuota = eligible.filter((scout) => !maintenance.limit(scout.runtime));
+  // Prefer a Scout that can start now. The queue can wait for a check, update or sign-in.
+  const scout = withinQuota.find((candidate) => !maintenance.held(candidate)) ?? withinQuota[0];
+  if (scout) return scout;
   throw new Error(
-    context.runtimeMaintenance.limit(scouts[0].runtime)?.detail ??
-      'Fit needs an enabled Scout with an available runtime that supports isolated application work.',
+    maintenance.limit((eligible[0] ?? scouts[0]).runtime)?.detail ??
+      'Choose an enabled Scout with an available runtime that supports isolated application work.',
   );
 };
 
@@ -90,7 +94,7 @@ export const enqueueBoardAction = (
     onReused?.();
     return existing;
   }
-  const role = input.action === 'fit' ? availableFitScout(context, candidates) : first;
+  const role = seat === 'scout' ? selectScout(context, candidates) : first;
   const thread = relatedConversation(
     context,
     'application',
@@ -154,7 +158,10 @@ export const requestProblem = async (
     if (isRetiredRuntime(config.runtime)) return retiredRuntimeMessage(config.runtime);
     const runtime = context.runtimes.find((r) => r.id === config.runtime);
     if (context.runtimesPending || runtime?.checking) return 'Checking runtimes…';
-    if (!runtime?.available) return 'Install the assigned runtime in Settings.';
+    if (!runtime?.available)
+      return context.runtimeMaintenance.isUpdating(config.runtime)
+        ? 'Waiting for the runtime update to finish.'
+        : 'Install the assigned runtime in Settings.';
     const prepare = card && preparesDraftBrief(request, role, card);
     preparingBrief ||= !!prepare;
     if (request.boardAction || prepare) {

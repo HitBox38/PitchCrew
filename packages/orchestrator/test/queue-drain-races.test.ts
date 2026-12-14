@@ -74,7 +74,12 @@ const fixture = async () => {
     configuring: new Set(),
     taskPermissionsAllow: () => true,
     runtimes: [{ id: 'codex', available: true, applicationIsolation: true }],
-    runtimeMaintenance: { refreshOnRetry: vi.fn(async () => {}), held: () => false },
+    runtimeMaintenance: {
+      refreshOnRetry: vi.fn(async () => {}),
+      held: () => false,
+      isUpdating: () => false,
+      limit: () => undefined,
+    },
     skills: () => [],
     publishChat: () => {},
     queueReservations: new Map(),

@@ -156,10 +156,70 @@ it('uses an available Scout for fit and respects an explicitly selected Scout', 
   await expect(
     service.externalCall('evaluate_job_fit', { cardId: card.id, roleId: 'scout' }),
   ).rejects.toThrow('Fixture Scout quota');
+  expect(() =>
+    service.queueBoardAction({ cardId: card.id, action: 'reevaluate', roleId: 'scout' }),
+  ).toThrow('Fixture Scout quota');
+  expect(board.list('chat_request')).toHaveLength(0);
   expect(await service.externalCall('evaluate_job_fit', { cardId: card.id })).toMatchObject({
     request: { deliveries: [{ roleId: 'backup-scout', status: 'queued' }] },
   });
 });
+
+it.each(['updating', 'signed out'])(
+  'keeps automatic fit queued while the Scout is %s',
+  async (hold) => {
+    const { daemon, request } = await setup();
+    const { service } = daemon;
+    const card = service.createCard({ company: 'Fictional Studio', title: 'Engineer' });
+    saveApplicationContext(service.board, card.id, jobSourceRevision(card), null, brief(), false);
+    const { briefDecision } = (await service.externalCall('read_job', { cardId: card.id })) as {
+      briefDecision: { decisionId: string; authorizationMessage: string };
+    };
+    const thread = service.createConversation({
+      title: 'Review',
+      participants: ['writer'],
+      cardId: card.id,
+    });
+    const authorization = await request<ChatRequest>(
+      `/conversations/${thread.id}/messages`,
+      'POST',
+      { content: briefDecision.authorizationMessage },
+    );
+    const manager = service.runtimeMaintenance;
+    const scout = service.board.get<Role>('role', 'scout');
+    if (hold === 'updating') {
+      manager.active.set(scout.runtime, Promise.resolve());
+      service.runtimes.find((entry) => entry.id === scout.runtime)!.available = false;
+    } else {
+      vi.spyOn(manager.host, 'authenticate').mockResolvedValue({
+        status: 'missing',
+        checkedAt: new Date().toISOString(),
+        detail: 'Signed out',
+        instructions: 'Sign in',
+      });
+      await manager.authenticate(scout, true);
+    }
+    expect(manager.held(scout)).toBe(true);
+    expect(
+      await service.externalCall('confirm_application_brief', {
+        cardId: card.id,
+        decisionId: briefDecision.decisionId,
+        authorized_by: authorization.result.messageId,
+      }),
+    ).toMatchObject({
+      fitError: null,
+      request: { boardAction: 'fit', deliveries: [{ roleId: scout.id, status: 'queued' }] },
+    });
+    await service.tickRoutines();
+    const lane = service.queue().queues.find((entry) => entry.id === `job:${card.id}`);
+    expect(lane?.reason).toBe(
+      hold === 'updating'
+        ? 'Waiting for the runtime update to finish.'
+        : 'Waiting for runtime authentication or maintenance.',
+    );
+    expect(service.board.list<Run>('run').filter((run) => run.roleId === scout.id)).toHaveLength(0);
+  },
+);
 
 describe('application source boundary', () => {
   it('preserves personal answers and confirmation during an identical source refresh', async () => {

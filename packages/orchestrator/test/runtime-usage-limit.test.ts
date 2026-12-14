@@ -274,6 +274,7 @@ it('recovers legacy holds on daemon restart and drains the original request once
 it('a successful explicit recheck releases only the unknown hold it probed', async () => {
   const { daemon, request } = await setup();
   const manager = daemon.service.runtimeMaintenance;
+  const tick = vi.spyOn(daemon.service, 'tickRoutines');
   const unknown = { runtime: 'demo', resetAt: null, detail: 'Unknown fixture quota' } as const;
   const future = { ...unknown, resetAt: new Date(Date.now() + 86_400_000).toISOString() };
   const recheck = async () =>
@@ -292,10 +293,12 @@ it('a successful explicit recheck releases only the unknown hold it probed', asy
   expect(manager.limit('demo')).toEqual(future);
   await recheck();
   expect(manager.limit('demo')).toEqual(future);
+  expect(tick).not.toHaveBeenCalled();
   manager.holdLimit(unknown);
   authenticate.mockResolvedValue({ ...result, status: 'authenticated' });
   await recheck();
   expect(manager.limit('demo')).toBeUndefined();
+  expect(tick).toHaveBeenCalledOnce();
 });
 it('keeps a pinned chat held after a role-default switch and releases after its conversation override changes', async () => {
   const { daemon, request, context, launch } = await fixture();
