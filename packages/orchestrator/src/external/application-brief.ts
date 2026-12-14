@@ -1,11 +1,5 @@
 import { assertExtractedContext, runsWithStatus } from '@pitchcrew/board';
-import {
-  workflowSeat,
-  type Card,
-  type ChatMessage,
-  type ChatRequest,
-  type Role,
-} from '@pitchcrew/core';
+import type { Card, ChatMessage, ChatRequest } from '@pitchcrew/core';
 import { briefDecision } from '../crew/application-context/decision.ts';
 import { confirmApplicationContext } from '../crew/application-context/confirmation.ts';
 import { extractApplicationContext } from '../crew/application-context/extraction.ts';
@@ -100,29 +94,12 @@ export const confirmApplicationBrief = (
   let request: ChatRequest | null = null;
   let fitError: string | null = null;
   if (confirmed.state === 'lead' && confirmed.fit === null) {
-    const scout = context.board
-      .list<Role>('role')
-      .find(
-        (role) =>
-          role.enabled &&
-          !role.retiredAt &&
-          workflowSeat(role) === 'scout' &&
-          context.runtimes.some(
-            (runtime) =>
-              runtime.id === role.runtime && runtime.available && runtime.applicationIsolation,
-          ),
-      );
-    if (scout) {
-      try {
-        request = context.board.db.transaction(() =>
-          enqueueBoardAction(context, { cardId, roleId: scout.id, action: 'fit' }, true),
-        )();
-      } catch (error) {
-        fitError = error instanceof Error ? error.message : 'Could not queue fit evaluation.';
-      }
-    } else {
-      fitError =
-        'Fit needs an enabled Scout with an available runtime that supports isolated application work.';
+    try {
+      request = context.board.db.transaction(() =>
+        enqueueBoardAction(context, { cardId, action: 'fit' }, true),
+      )();
+    } catch (error) {
+      fitError = error instanceof Error ? error.message : 'Could not queue fit evaluation.';
     }
   }
   void context.drainConversationQueue();

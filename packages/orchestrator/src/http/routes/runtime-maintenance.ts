@@ -43,13 +43,31 @@ export const registerRuntimeMaintenanceRoutes = (app: FastifyInstance, service: 
       .parse(req.body ?? {});
     if (!service.runtimes.some((runtime) => runtime.id === id))
       throw new Error('This runtime is unavailable.');
+    const manager = service.runtimeMaintenance;
+    const limit = manager.limit(id);
     await service.detect();
-    await service.runtimeMaintenance
-      .guard({ runtime: id, model }, async () => {}, true)
-      .catch((error: unknown) => {
-        if (service.runtimeMaintenance.isUpdating(id)) throw error;
-      });
-    await service.runtimeMaintenance.initializeAuthentication(true);
-    return service.runtimeMaintenance.current();
+    if (
+      limit?.resetAt === null &&
+      !manager.isUpdating(id) &&
+      service.runtimes.some(
+        (runtime) => runtime.id === id && runtime.available && !runtime.checking,
+      )
+    ) {
+      // The ordinary launch guard stops before probing a held runtime. An explicit, successful
+      // recheck allows one retry, provided no newer failure arrived during the probe.
+      const auth = await manager.authenticate({ runtime: id, model }, true);
+      if (auth.status === 'authenticated' && manager.limit(id) === limit) {
+        manager.clearLimit(id);
+        await service.tickRoutines();
+      }
+    } else {
+      await manager
+        .guard({ runtime: id, model }, async () => {}, true)
+        .catch((error: unknown) => {
+          if (manager.isUpdating(id)) throw error;
+        });
+    }
+    await manager.initializeAuthentication(true);
+    return manager.current();
   });
 };

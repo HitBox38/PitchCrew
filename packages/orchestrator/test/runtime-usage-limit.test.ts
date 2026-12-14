@@ -7,7 +7,9 @@ import type { CrewContext } from '../src/crew/types.ts';
 import { withRuntimeExecutables } from '../../adapters/src/process/executable.ts';
 import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { RuntimeMaintenanceStore } from '../src/runtime-maintenance/store.ts';
-import { cleanup, setup, waitForSnapshot } from './helpers/daemon.ts';
+import { runtimeMaintenanceHost } from '../src/runtime-maintenance/index.ts';
+import { createDaemon } from '../src/server.ts';
+import { cleanup, resources, setup, waitForSnapshot } from './helpers/daemon.ts';
 
 afterEach(cleanup);
 const fixture = async () => {
@@ -221,6 +223,82 @@ it('prunes expired holds from persistence while preserving unknown holds and use
   expect(persisted.codex.resetAt).toBeNull();
   expect(daemon.service.queue().queues.find((q) => q.id === queue.id)?.pauseKind).toBe('user');
   expect(launch).toHaveBeenCalledTimes(1);
+});
+
+it('recovers legacy holds on daemon restart and drains the original request once', async () => {
+  const { daemon, request, port, directory } = await setup();
+  const reset = new Date(2026, 11, 10, 12, 15);
+  const detail =
+    "You've hit your usage limit. Try again at Dec 10th, 2026 12:15 PM. Reset time unavailable.";
+  const launch = vi
+    .spyOn(adapters.demo, 'chat')
+    .mockRejectedValueOnce(
+      new RuntimeLimitError({ runtime: 'demo', resetAt: null, detail: 'Unknown fixture quota' }),
+    )
+    .mockResolvedValue({ reply: 'Recovered' });
+  const sent = (
+    await request<ChatRequest>('/conversations/scout/messages', 'POST', {
+      content: 'Original task',
+    })
+  ).result;
+  await waitForSnapshot(
+    request,
+    (s) => s.queue?.queues.some((q) => q.pauseKind === 'limit') === true,
+  );
+  const manager = daemon.service.runtimeMaintenance;
+  manager.holdLimit({ runtime: 'codex', resetAt: null, detail });
+  const future = new Date(reset.getTime() + 86_400_000).toISOString();
+  manager.holdLimit({ runtime: 'claude-code', resetAt: future, detail: 'Known future deadline' });
+  await daemon.close();
+  const now = vi.spyOn(runtimeMaintenanceHost, 'now').mockReturnValue(reset.getTime() - 1);
+  const restored = await createDaemon({ directory, port, dev: true, ui: false, seedSkills: false });
+  resources.find((resource) => resource.daemon === daemon)!.daemon = restored;
+  const persisted = () => new RuntimeMaintenanceStore(directory).state.limits;
+  expect(persisted().demo).toBeUndefined();
+  expect(persisted().codex.resetAt).toBe(reset.toISOString());
+  expect(persisted().codex.detail).not.toContain('Reset time unavailable');
+  expect(restored.service.runtimeMaintenance.limit('claude-code')?.resetAt).toBe(future);
+  now.mockReturnValue(reset.getTime());
+  await restored.service.checkRuntimesAfterStartup();
+  await restored.service.tickRoutines();
+  expect(persisted().codex).toBeUndefined();
+  await vi.waitFor(() =>
+    expect(
+      restored.service.board.get<ChatRequest>('chat_request', sent.id).deliveries[0].status,
+    ).toBe('completed'),
+  );
+  await restored.service.tickRoutines();
+  expect(launch).toHaveBeenCalledTimes(2);
+});
+
+it('a successful explicit recheck releases only the unknown hold it probed', async () => {
+  const { daemon, request } = await setup();
+  const manager = daemon.service.runtimeMaintenance;
+  const tick = vi.spyOn(daemon.service, 'tickRoutines');
+  const unknown = { runtime: 'demo', resetAt: null, detail: 'Unknown fixture quota' } as const;
+  const future = { ...unknown, resetAt: new Date(Date.now() + 86_400_000).toISOString() };
+  const recheck = async () =>
+    expect((await request('/runtimes/demo/recheck', 'POST', {})).response.status).toBe(200);
+  manager.holdLimit(unknown);
+  const authenticate = vi.spyOn(manager.host, 'authenticate');
+  const result = { checkedAt: new Date().toISOString(), instructions: '', detail: 'fixture' };
+  authenticate.mockResolvedValue({ ...result, status: 'missing' });
+  await recheck();
+  expect(manager.limit('demo')).toEqual(unknown);
+  authenticate.mockImplementationOnce(async () => {
+    manager.holdLimit(future);
+    return { ...result, status: 'authenticated' };
+  });
+  await recheck();
+  expect(manager.limit('demo')).toEqual(future);
+  await recheck();
+  expect(manager.limit('demo')).toEqual(future);
+  expect(tick).not.toHaveBeenCalled();
+  manager.holdLimit(unknown);
+  authenticate.mockResolvedValue({ ...result, status: 'authenticated' });
+  await recheck();
+  expect(manager.limit('demo')).toBeUndefined();
+  expect(tick).toHaveBeenCalledOnce();
 });
 it('keeps a pinned chat held after a role-default switch and releases after its conversation override changes', async () => {
   const { daemon, request, context, launch } = await fixture();
