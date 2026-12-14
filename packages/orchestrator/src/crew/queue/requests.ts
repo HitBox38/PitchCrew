@@ -42,6 +42,21 @@ export const queueBoardAction = (
   return request;
 };
 
+const availableFitScout = (context: CrewContext, scouts: Role[]) => {
+  const ready = scouts.find(
+    (scout) =>
+      context.runtimes.some(
+        (runtime) =>
+          runtime.id === scout.runtime && runtime.available && runtime.applicationIsolation,
+      ) && !context.runtimeMaintenance.held(scout),
+  );
+  if (ready) return ready;
+  throw new Error(
+    context.runtimeMaintenance.limit(scouts[0].runtime)?.detail ??
+      'Fit needs an enabled Scout with an available runtime that supports isolated application work.',
+  );
+};
+
 export const enqueueBoardAction = (
   context: CrewContext,
   data: unknown,
@@ -55,16 +70,27 @@ export const enqueueBoardAction = (
     : input.action === 'draft'
       ? 'writer'
       : 'reviewer';
-  const role = context.board
+  const candidates = context.board
     .list<Role>('role')
-    .find(
+    .filter(
       (r) =>
         !r.retiredAt &&
         r.enabled &&
         (workflowSeat(r) === seat || (input.action === 'draft' && r.id === input.roleId)) &&
         (!input.roleId || r.id === input.roleId),
     );
-  if (!role) throw new Error(`Enable an agent in the ${seat} seat in Crew.`);
+  const first = candidates[0];
+  if (!first) throw new Error(`Enable an agent in the ${seat} seat in Crew.`);
+  const skip = input.action === 'review' ? workflowStateSkip(first, card) : undefined;
+  if (skip) throw new Error(skip);
+  const existing = queueRequests(context, `job:${card.id}`).find(
+    (r) => r.boardAction === input.action,
+  );
+  if (existing && !input.repeat) {
+    onReused?.();
+    return existing;
+  }
+  const role = input.action === 'fit' ? availableFitScout(context, candidates) : first;
   const thread = relatedConversation(
     context,
     'application',
@@ -73,14 +99,7 @@ export const enqueueBoardAction = (
     card.id,
     `${card.company}: Application work`,
   );
-  const queue = ensureQueue(context, thread.id);
-  const skip = input.action === 'review' ? workflowStateSkip(role, card) : undefined;
-  if (skip) throw new Error(skip);
-  const existing = queueRequests(context, queue.id).find((r) => r.boardAction === input.action);
-  if (existing && !input.repeat) {
-    onReused?.();
-    return existing;
-  }
+  ensureQueue(context, thread.id);
   const request: ChatRequest = {
     ...(external ? { external } : {}),
     id: randomUUID(),

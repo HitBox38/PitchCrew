@@ -89,7 +89,8 @@ const boardActionAnswersBeforeDrain = async (
     assert.equal(drains, count, 'Each accepted board action starts exactly one drain.');
   };
   try {
-    const answer = JSON.parse(await send('read', { cardId, action: 'fit' })) as {
+    // Reevaluate can wait for a draft on a host without a Scout CLI.
+    const answer = JSON.parse(await send('read', { cardId, action: 'reevaluate' })) as {
       status: number;
       receivedAt: number;
       id: string;
@@ -98,7 +99,7 @@ const boardActionAnswersBeforeDrain = async (
     await settled(1);
     assert.ok(answer.receivedAt < blockEnd, 'Bun must flush the 202 before the drain runs.');
     assert.equal(board.get<{ id: string }>('chat_request', answer.id).id, answer.id);
-    await send('disconnect', { cardId, action: 'fit', repeat: true });
+    await send('disconnect', { cardId, action: 'reevaluate', repeat: true });
     await settled(2);
   } finally {
     context.drainConversationQueue = original;

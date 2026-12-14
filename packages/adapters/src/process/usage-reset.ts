@@ -1,5 +1,5 @@
-/** Reset timestamps are read only from provider failure messages. */
-export const usageReset = (message: string, now: number): string | null => {
+/** Absolute deadlines can also be recovered from a diagnostic saved by an older daemon. */
+export const absoluteUsageReset = (message: string): string | null => {
   const timestamp = message.match(
     /(?:resets?(?:[_ ]at)?|try again at)["':=\s]+(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)|\d{13}|\d{10})(?!\d)/i,
   )?.[1];
@@ -7,8 +7,29 @@ export const usageReset = (message: string, now: number): string | null => {
     const instant = /^\d+$/.test(timestamp)
       ? Number(timestamp) * (timestamp.length === 10 ? 1000 : 1)
       : Date.parse(timestamp);
-    if (Number.isFinite(instant) && instant > now) return new Date(instant).toISOString();
+    if (Number.isFinite(instant)) return new Date(instant).toISOString();
   }
+  // Codex prints this calendar date in the CLI's local timezone.
+  const dated = message.match(
+    /\btry again at (Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}) (\d{1,2}):(\d{2}) (am|pm)\b/i,
+  );
+  if (!dated) return null;
+  const [, month, day, year, hour, minute, period] = dated;
+  if (+hour < 1 || +hour > 12 || +minute > 59) return null;
+  const monthIndex = 'jan feb mar apr may jun jul aug sep oct nov dec'
+    .split(' ')
+    .indexOf(month.slice(0, 3).toLowerCase());
+  const clock = (+hour % 12) + (period.toLowerCase() === 'pm' ? 12 : 0);
+  const date = new Date(+year, monthIndex, +day, clock, +minute);
+  if (date.getDate() !== +day || date.getHours() !== clock) return null;
+  return date.toISOString();
+};
+
+/** Reset timestamps are read only from provider failure messages. */
+export const usageReset = (message: string, now: number): string | null => {
+  const absolute = absoluteUsageReset(message);
+  // A fresh rejection with a stale deadline must not trigger an immediate retry loop.
+  if (absolute && Date.parse(absolute) > now) return absolute;
   const local = message.match(
     /resets?\s+(?:([A-Za-z]{3})\s+(\d{1,2}),?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([^)]+)\)/i,
   );

@@ -15,6 +15,7 @@ import {
   adapters,
   checkRuntimeAuthentication,
   resolveRuntimeInstallation,
+  restoreUsageLimit,
   latestRuntimeVersion,
   compareRuntimeVersions,
   runtimeUpdateCompatible,
@@ -65,6 +66,17 @@ export class RuntimeMaintenance {
   ) {
     this.store = new RuntimeMaintenanceStore(directory);
     this.host = { ...runtimeMaintenanceHost, ...host };
+    const now = this.host.now();
+    const { limits } = this.store.state;
+    let changed = false;
+    for (const [id, saved] of Object.entries(limits)) {
+      const restored = restoreUsageLimit(saved, now);
+      if (restored === saved) continue;
+      if (restored) limits[id] = restored;
+      else delete limits[id];
+      changed = true;
+    }
+    if (changed) this.store.save();
   }
   get checking() {
     return !!this.checkRequest;

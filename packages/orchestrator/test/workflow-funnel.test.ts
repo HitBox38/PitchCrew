@@ -15,10 +15,6 @@ it('counts the first Board dispatch when an accepted request waits, is reused, a
     (await request<TelemetryBatch>(`/telemetry/funnel?after=${baseline.cursor}`)).result
       .observations;
   expect(baseline.enabled).toBe(true);
-  await request('/profile', 'PUT', {
-    name: 'profile.md',
-    content: '# Example Candidate\n\n- Built React interfaces.\n',
-  });
   const { result: card } = await request<Card>('/cards', 'POST', {
     company: 'Fictional Funnel',
     title: 'React Engineer',
@@ -27,7 +23,6 @@ it('counts the first Board dispatch when an accepted request waits, is reused, a
   await confirmFixtureApplication(request, card.id);
 
   const limit = { runtime: 'demo', resetAt: null, detail: 'Fictional quota hold' } as const;
-  daemon.service.runtimeMaintenance.holdLimit(limit);
   const launch = vi.spyOn(adapters.demo, 'run').mockRejectedValueOnce(new RuntimeLimitError(limit));
   const input = { cardId: card.id, action: 'fit' };
   const accepted = await request<ChatRequest>('/queue/actions', 'POST', input);
@@ -39,7 +34,12 @@ it('counts the first Board dispatch when an accepted request waits, is reused, a
   expect(launch).not.toHaveBeenCalled();
   expect(await observations()).toEqual([]);
 
-  expect((await request('/runtimes/demo/limit/clear', 'POST', {})).response.status).toBe(200);
+  // The missing profile held both requests until the first dispatch could start.
+  await request('/profile', 'PUT', {
+    name: 'profile.md',
+    content: '# Example Candidate\n\n- Built React interfaces.\n',
+  });
+  await daemon.service.tickRoutines();
   await waitForSnapshot(
     request,
     (s) => s.queue?.queues.some((q) => q.pauseKind === 'limit') === true,
