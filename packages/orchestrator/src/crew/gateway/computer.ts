@@ -5,7 +5,7 @@ import {
   type Role,
   type Run,
 } from '@pitchcrew/core';
-import { jsonBytes, readField, readPageBytes } from './read-pages.ts';
+import { jsonBytes, readPageBytes, readValue } from './read-pages.ts';
 import { findRun } from '@pitchcrew/board';
 import { z } from 'zod';
 import { briefDecision } from '../application-context/decision.ts';
@@ -156,7 +156,7 @@ export const computerAction = async (
     authorize();
     if (controlsOnly || cursor)
       return {
-        ...readField({ controls: page.controls ?? [] }, 'controls', cursor),
+        ...readValue(page.controls ?? [], 'controls', cursor),
         uninspected: page.uninspected,
       };
     return { page };

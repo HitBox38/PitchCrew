@@ -28,7 +28,7 @@ export const readField = (
   return readValue(value, field, cursor);
 };
 
-const readValue = (value: unknown, field: string, cursor?: string) => {
+export const readValue = (value: unknown, field: string, cursor?: string) => {
   const json = JSON.stringify(value);
   if (!cursor && Buffer.byteLength(json) <= valueBytes) return { field, value };
   const encoding = typeof value === 'string' ? 'text' : 'json';

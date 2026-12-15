@@ -1,6 +1,6 @@
 import { type Card, packetSchema, readFieldQuery, resumeReviewPacketSchema } from '@pitchcrew/core';
 import { z } from 'zod';
-import { readField } from './read-pages.ts';
+import { readValue } from './read-pages.ts';
 import { checkLayout, readProfile } from '@pitchcrew/packet';
 import { inspectPacketDocuments } from '../../quality/documents.ts';
 import type { CrewContext } from '../types.ts';
@@ -44,8 +44,6 @@ export const lintRunPacket = async (
     findings: check.findings,
     documents: await inspectPacketDocuments(context.directory, packet, [...sources], card),
     layout,
-    ...(linePreview && lines
-      ? { linePreview: readField({ [linePreview]: lines }, linePreview, cursor) }
-      : {}),
+    ...(linePreview && lines ? { linePreview: readValue(lines, linePreview, cursor) } : {}),
   };
 };

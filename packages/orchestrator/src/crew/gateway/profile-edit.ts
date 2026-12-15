@@ -20,7 +20,7 @@ import { approveEdit, choseProfileEdit } from '../user-input/profile-edit.ts';
 import { questionForRun } from '../user-input/lifecycle.ts';
 import { askUser } from '../user-input/questions.ts';
 import { profileEditTarget, syncProfileEdit } from './profile-sync.ts';
-import { readField } from './read-pages.ts';
+import { readValue } from './read-pages.ts';
 import { canReadConversation } from '../conversations.ts';
 
 const externalAgentPrefix = '[External MCP agent]\n';
@@ -209,11 +209,7 @@ export const profileEditAction = async (
         !canReadConversation(context, run.roleId, question.sourceThreadId)
       )
         throw new Error('Pending profile edit not found in this conversation.');
-      return readField(
-        { proposedEdit: question.profileEditConfirmation.edit },
-        'proposedEdit',
-        cursor,
-      );
+      return readValue(question.profileEditConfirmation.edit, 'proposedEdit', cursor);
     }
     if (cursor) throw new Error('Supply the pending profile edit questionId with the cursor.');
     const [profile, sources] = await Promise.all([
