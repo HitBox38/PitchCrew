@@ -1,28 +1,6 @@
 import { skillAgents } from '@/lib/skill-usage.ts';
-import type { PacketUsageReport } from '../packet-usage.ts';
+import { deliveryText, quotedText, type PacketUsageReport } from '../packet-usage.ts';
 import { UsageList } from './UsageList.tsx';
-
-const quotedText = ({ coverage, cited }: PacketUsageReport['notes'][number]) => {
-  if (coverage === null) return 'No current text to compare';
-  if (!coverage && cited) return 'Quotes no longer match this note';
-  const value = coverage * 100;
-  const percent =
-    value > 0 && value < 1 ? '<1' : value > 99 && value < 100 ? '>99' : Math.round(value);
-  return `${percent}% of current text quoted`;
-};
-
-const deliveryText = (skill: PacketUsageReport['skills'][number]) => {
-  const { automatic, selected, on_demand, assigned } = skill;
-  return (
-    [
-      automatic && `${automatic} automatic`,
-      selected && `${selected} selected`,
-      on_demand && `${on_demand} on demand`,
-    ]
-      .filter(Boolean)
-      .join(' · ') || (assigned ? 'Available but never read' : 'No recorded assignments')
-  );
-};
 
 export const PacketUsage = ({
   report: { packets, tracked, notes, skills },
@@ -43,6 +21,8 @@ export const PacketUsage = ({
       <UsageList
         title="Profile notes"
         noun="notes"
+        unit="packet"
+        activeLabel="cited"
         hint="Each job’s latest packet counts once. Text coverage counts overlapping quotes once."
         empty={
           packets
@@ -66,6 +46,8 @@ export const PacketUsage = ({
       <UsageList
         title="Agent skills"
         noun="skills"
+        unit="run"
+        activeLabel="delivered"
         hint="Each bar shows how often an agent received the skill when assigned. Repeat reads count once per run."
         empty={
           filtered

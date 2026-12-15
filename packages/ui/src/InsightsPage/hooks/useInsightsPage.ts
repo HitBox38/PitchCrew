@@ -14,22 +14,15 @@ export const useInsightsPage = () => {
   const roles = useWorkspaceStore((state) => state.data?.roles);
   const search = useSearch({ from: '/insights' });
   const navigate = useNavigate({ from: '/insights' });
+  const filter = useMemo(() => insightsFilter(search), [search]);
   const insights = useMemo(
-    () => (cards ? applicationInsights(cards, insightsFilter(search)) : null),
-    [cards, search],
+    () => (cards ? applicationInsights(cards, filter) : null),
+    [cards, filter],
   );
   const lessons = useMemo(() => filteredLessons(cards ?? [], search), [cards, search]);
   const usage = useMemo(
-    () =>
-      packetUsage(
-        cards ?? [],
-        profile ?? [],
-        skills ?? [],
-        insightsFilter(search),
-        runs ?? [],
-        roles ?? [],
-      ),
-    [cards, profile, skills, search, runs, roles],
+    () => packetUsage(cards ?? [], profile ?? [], skills ?? [], filter, runs ?? [], roles ?? []),
+    [cards, profile, skills, filter, runs, roles],
   );
   const tags = useMemo(() => boardTags(cards ?? []), [cards]);
   const change: ChangeSearch = (patch) => {

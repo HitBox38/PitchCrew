@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { PacketUsage } from '../components/PacketUsage.tsx';
 import { packetUsage } from '../packet-usage.ts';
+import { skillUsageFor } from '@/lib/skill-usage.ts';
 
 const note = 'projects.md';
 const profile = [
@@ -149,4 +150,42 @@ it('uses run dates for skill counts and includes unlinked work outside tag filte
   );
   expect(packetUsage(cards, [], skills, { tag: 'React' }, runs, roles).tracked).toBe(1);
   expect(packetUsage(cards, [], skills, { to: '2026-02-02' }, runs, roles).tracked).toBe(0);
+});
+
+it('handles whitespace tags, invalid run dates, out-of-range packet runs, and single-skill lookups', () => {
+  const submitted = card('submitted', {
+    createdAt: '2026-01-15T00:00:00Z',
+    tracking: { submittedAt: '2026-03-10T00:00:00Z' } as Card['tracking'],
+    packetSkills: [{ id: 'a', delivery: 'automatic' }],
+  });
+  const unlinked = turn('scout', [{ id: 'a', delivery: 'on_demand' }], null);
+  const invalidDate = {
+    ...turn('submitter', [{ id: 'a', delivery: 'on_demand' }], null),
+    startedAt: 'not-a-date',
+  };
+  const whitespace = packetUsage([submitted], [], skills, { tag: '   ' }, [unlinked], roles);
+  expect(whitespace.tracked).toBe(1);
+  expect(whitespace.skills).toHaveLength(2);
+
+  const marchOnly = packetUsage(
+    [submitted],
+    [],
+    skills,
+    { from: '2026-03-01', to: '2026-03-31' },
+    [unlinked, invalidDate],
+    roles,
+  );
+  expect(marchOnly.tracked).toBe(0);
+  expect(marchOnly.skills[0]).toMatchObject({ id: 'a', assigned: 0, drafts: 1 });
+  const html = renderToStaticMarkup(
+    createElement(PacketUsage, { report: marchOnly, filtered: true }),
+  );
+  expect(html).toContain('No runs in this date range');
+  expect(html).not.toContain('No recorded assignments');
+
+  expect(skillUsageFor('a', [submitted], [unlinked], roles)).toEqual({
+    assigned: 1,
+    delivered: 1,
+    agents: [{ name: 'Scout', count: 1 }],
+  });
 });

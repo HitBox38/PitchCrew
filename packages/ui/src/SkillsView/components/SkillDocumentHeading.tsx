@@ -1,6 +1,6 @@
 import { Button } from '@pitchcrew/design-system/button';
 import { useMemo } from 'react';
-import { skillAgents, skillUsage } from '@/lib/skill-usage.ts';
+import { skillAgents, skillUsageFor } from '@/lib/skill-usage.ts';
 import { timeAgo } from '@/lib/time.ts';
 import { skillIncludedEveryRun } from '@pitchcrew/core/skill-delivery';
 import type { SkillsViewModel } from '@/SkillsView/types.ts';
@@ -11,9 +11,11 @@ import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
 
 export const SkillDocumentHeading = (c: SkillsViewModel) => {
   const skill = c.selected;
-  const { cards, skills, runs, roles } = c.data;
-  const usage = useMemo(() => skillUsage(cards, skills, runs, roles), [cards, skills, runs, roles]);
-  const count = usage.skills.find(({ id }) => id === skill?.id);
+  const { cards, runs, roles } = c.data;
+  const count = useMemo(
+    () => (skill ? skillUsageFor(skill.id, cards, runs, roles) : null),
+    [skill, cards, runs, roles],
+  );
   if (!skill) return null;
   const note = starterNote(skill);
   return (
