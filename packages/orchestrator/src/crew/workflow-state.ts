@@ -49,12 +49,18 @@ export const queuedWorkflowStateSkip = (
   return undefined;
 };
 
-// An answer resumes the original chain. Either its root or the correcting agent's
-// own request can identify a relay. Read just those two requests by primary key.
+// Delegated chats can quote a group message without having a request of their own.
+// Check both the chain root and the request that supplied the exact quoted message.
 const relayedCorrection = fixedRead(`
-  SELECT 1 FROM entities WHERE kind='chat_request'
-    AND id IN (?, (SELECT json_extract(json,'$.requestId') FROM entities WHERE kind='run' AND id=?))
-    AND (json_extract(json,'$.external')=1 OR json_extract(json,'$.fromHandoff')=1)
+  WITH relays AS NOT MATERIALIZED (
+    SELECT id, json_extract(json,'$.messageId') AS messageId FROM entities WHERE kind='chat_request'
+      AND (json_extract(json,'$.external')=1 OR json_extract(json,'$.fromHandoff')=1)
+  )
+  SELECT 1 FROM relays WHERE id=?
+  UNION ALL
+  SELECT 1 FROM relays WHERE messageId=(
+    SELECT json_extract(json,'$.messageId') FROM entities WHERE kind='writing_correction' AND id=?
+  )
   LIMIT 1
 `);
 
@@ -67,7 +73,7 @@ export const checkQueuedWorkflow = (
   const isWriter = workflowSeat(role) === 'writer';
   const userCorrection =
     task.writingCorrectionId &&
-    !relayedCorrection(context.board.db).get(task.rootRunId, task.parentRunId);
+    !relayedCorrection(context.board.db).get(task.rootRunId, task.writingCorrectionId);
   if (isWriter && userCorrection && correctableDraft(card))
     return currentWritingCorrection(context, card, task, true);
   const skip = queuedWorkflowStateSkip(role, card, task);

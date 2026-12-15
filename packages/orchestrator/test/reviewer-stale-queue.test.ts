@@ -117,6 +117,81 @@ it.each(['before dispatch', 'during setup'])(
   },
 );
 
+it.each(['external answer', 'original user message'])(
+  'handles a stale delegated correction quoting the %s in an externally answered conversation',
+  async (source) => {
+    const { daemon, request, card } = await draftedCard();
+    const service = daemon.service;
+    const { board } = service;
+    const turns = heldChat();
+    const group = service.createConversation({
+      title: 'Application corrections',
+      participants: ['scout', 'reviewer'],
+      cardId: card.id,
+    });
+    const quote = 'Emphasize the React work.';
+    const root = await service.sendConversation(group.id, { content: `@scout ${quote}` });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await service.agentCall(turns[0]!.context.mcp.env.PITCHCREW_RUN_TOKEN, 'ask_user', {
+      question: 'Which change should Reviewer pass to Writer?',
+    });
+    const waiting = await waitForSnapshot(request, (s) =>
+      s.runs.some((r) => r.status === 'waiting'),
+    );
+    const question = waiting.userInputs!.find((q) => q.status === 'pending')!;
+    const answer = await service.externalCall('answer_question', {
+      conversationId: group.id,
+      questionId: question.id,
+      text: quote,
+    });
+    const continuation = board.get<ChatRequest>('chat_request', String(answer.requestId));
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    await service.agentCall(turns[1]!.context.mcp.env.PITCHCREW_RUN_TOKEN, 'invoke', {
+      conversationId: group.id,
+      roleId: 'reviewer',
+      mode: 'chat',
+      content: 'Queue the correction.',
+    });
+    turns[1]!.complete();
+    await vi.waitFor(() => expect(turns).toHaveLength(3));
+    const reviewer = turns[2]!;
+    const delegated = board.list<Run>('run').find((r) => r.roleId === 'reviewer')!;
+    expect(delegated.rootRunId).toBe(root.id);
+    expect(delegated.requestId).toBeUndefined();
+    const external = source === 'external answer';
+    const correction = await service.agentCall(
+      reviewer.context.mcp.env.PITCHCREW_RUN_TOKEN,
+      'quality',
+      {
+        input: {
+          action: 'writing_correct',
+          writerId: 'writer',
+          scope: 'resume',
+          messageId: external ? continuation.messageId : root.messageId,
+          quote,
+          preference: quote,
+        },
+      },
+    );
+    board.updateCard(
+      card.id,
+      { packet: { ...packet, note: 'Updated handoff.' } },
+      'writer',
+      'Saved a newer packet',
+    );
+    reviewer.complete();
+    const settled = await waitForSnapshot(request, (s) =>
+      s.tasks.some((t) => t.id === correction.taskId && t.status !== 'queued'),
+    );
+    expect(settled.tasks.find((t) => t.id === correction.taskId)).toMatchObject({
+      status: external ? 'cancelled' : 'failed',
+      error: expect.stringContaining(external ? 'newer packet' : 'Retry follow-up'),
+      runId: null,
+    });
+    expect(settled.queue!.queues.some((q) => q.cardId === card.id && q.paused)).toBe(!external);
+  },
+);
+
 it('drops stale external rewrite parts and lets Reviewer chat run without those parts in context', async () => {
   const { daemon, request, card } = await draftedCard();
   const { board } = daemon.service;
