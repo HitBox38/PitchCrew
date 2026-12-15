@@ -68,6 +68,52 @@ it('counts Scout and Submitter chat skill reads once per run without needing a j
   expect(result.observations.some(({ event }) => event.startsWith('packet_'))).toBe(false);
 });
 
+it('excludes internal conversation summarization turns from skill usage and telemetry', async () => {
+  const {
+    daemon: { service },
+    request,
+  } = await setup(false, {
+    analytics: { token: 'phc_fixture', host: 'https://analytics.example.invalid' },
+  });
+  service.saveSkill({
+    name: 'Standing guidance',
+    content: 'Always included.',
+    scope: 'roles',
+    roleIds: ['scout'],
+    bundledId: 'career-fit-assessment',
+    includeInEveryRun: true,
+  });
+  service.saveSkill({
+    name: 'On-demand guidance',
+    content: 'Available only on normal turns.',
+    scope: 'roles',
+    roleIds: ['scout'],
+    includeInEveryRun: false,
+  });
+  vi.spyOn(adapters.demo, 'chat').mockResolvedValue({ reply: 'Summary reply.' });
+  const initial = await request('/conversations/scout/messages', 'POST', { content: 'Start.' });
+  expect(initial.response.status).toBe(202);
+  await waitForSnapshot(request, (s) => s.runs.some((r) => r.status === 'completed'));
+
+  const { result: baseline } = await request<TelemetryBatch>('/telemetry/funnel');
+  const continued = await request('/conversations/scout/continue', 'POST', {});
+  expect(continued.response.status).toBe(202);
+  const snapshot = await waitForSnapshot(
+    request,
+    (s) => s.runs.filter((r) => r.status === 'completed').length === 3,
+  );
+  const summarizeRun = snapshot.runs.find(
+    (run) =>
+      run.requestId &&
+      service.board.get<{ summarize?: boolean }>('chat_request', run.requestId).summarize,
+  );
+  expect(summarizeRun).toBeDefined();
+  expect(summarizeRun?.skillUsage).toBeUndefined();
+  const { result } = await request<TelemetryBatch>(`/telemetry/funnel?after=${baseline.cursor}`);
+  // Only the normal continuation turn (not the summarization turn) reports skill usage.
+  expect(result.observations.filter(({ event }) => event === 'agent_skill_usage')).toHaveLength(1);
+});
+
 it('records Writer delivery once per saved packet and only relays counts and catalog identities', async () => {
   const { daemon, request } = await setup(false, {
     analytics: { token: 'phc_fixture', host: 'https://analytics.example.invalid' },

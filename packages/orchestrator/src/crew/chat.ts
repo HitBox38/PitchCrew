@@ -573,7 +573,7 @@ const startChatRunPrepared = async (
       finishChatActivity(
         context,
         run.id,
-        card?.sample
+        card?.sample || summarizing
           ? undefined
           : {
               skills: instructionSkills,
