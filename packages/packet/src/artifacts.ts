@@ -99,9 +99,13 @@ export const checkLayout = async (
 ): Promise<LayoutReport> => {
   const { formattedPdf } = await import('./documents/pdf.ts');
   const warnings: string[] = [];
+  const usedFonts: LayoutReport['fonts'] = {};
   const count = (source: 'resume' | 'coverLetter') =>
     formattedPdf(packet[source], source, fonts, pdf).then(
-      (rendered) => rendered.pages,
+      (rendered) => {
+        usedFonts[source] = rendered.fonts;
+        return rendered.pages;
+      },
       (error: unknown) => {
         warnings.push(error instanceof Error ? error.message : String(error));
         return null;
@@ -111,7 +115,7 @@ export const checkLayout = async (
   const coverLetterPages = sources.includes('coverLetter') ? await count('coverLetter') : null;
   if (resumePages !== null && resumePages > resumePageTarget && (onePageResume || !pdf?.style))
     warnings.push(resumePageWarning(resumePages));
-  return { resumePages, coverLetterPages, warnings };
+  return { resumePages, coverLetterPages, warnings, fonts: usedFonts };
 };
 
 export const digestBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -146,6 +150,7 @@ const mimeTypes = {
 const pageCounts = new Map<string, Promise<number | null>>();
 
 export interface LayoutReport {
+  fonts: Partial<Record<PacketArtifact['source'], string[]>>;
   resumePages: number | null;
   coverLetterPages: number | null;
   warnings: string[];

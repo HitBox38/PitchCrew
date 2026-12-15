@@ -100,12 +100,17 @@ export const formattedPdf = async (
   document.setProducer('Pitchcrew');
   document.setCreationDate(new Date(0));
   document.setModificationDate(new Date(0));
-  return { bytes: Buffer.from(await document.save()), pages: document.getPageCount() };
+  return {
+    bytes: Buffer.from(await document.save()),
+    pages: document.getPageCount(),
+    fonts: [...writer.usedFonts].sort(),
+  };
 };
 
 export interface RenderedDocument {
   bytes: Buffer;
   pages: number;
+  fonts: string[];
 }
 
 const labels: Record<DocumentKind, string> = { resume: 'resume', coverLetter: 'cover letter' };
@@ -126,6 +131,7 @@ const blockRuns = (block: Block): Run[][] =>
 const marker = (item: ListItem) => (item.ordered ? `${item.number}.` : markers[item.depth]);
 
 class PageWriter {
+  readonly usedFonts = new Set<string>();
   page!: PDFPage;
   y = 0;
   constructor(
@@ -197,6 +203,7 @@ class PageWriter {
   // widths, as measured for wrapping. Vertical offsets are left out: a text rise would split the
   // word for PDF readers that extract text.
   text = (text: string, font: PDFFont, x: number, y: number, size: number, color: RGB) => {
+    if (text.trim()) this.usedFonts.add(font.name.replace(/^[A-Z]{6}\+/, ''));
     const shaped = this.fonts.shaped.get(font);
     const run = shaped?.layout(text, { liga: false } as never);
     if (!shaped || !run || run.positions.every((position) => !position.xOffset)) {
