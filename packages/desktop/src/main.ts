@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installBootPage } from './boot-page.ts';
 import { installExternalNavigation } from './external-navigation.ts';
+import { installEditing } from './editing.ts';
 import { removeOldResources } from './old-resources.ts';
 import { installDesktopPermissions } from './permissions.ts';
 import { installSmokeCheck } from './smoke.ts';
@@ -153,6 +154,7 @@ const openApp = (target: BrowserWindow) => {
   openedWindows.add(target);
   nativeBrowsers?.dom.install(target);
   installExternalNavigation(target, origin);
+  installEditing(target.webContents, origin);
   target.webContents.on('did-finish-load', () => void nativeBrowsers?.register().catch(() => {}));
   if (!startupTimingInstalled) {
     startupTimingInstalled = true;
