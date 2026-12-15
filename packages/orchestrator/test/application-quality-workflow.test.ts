@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { adapters } from '@pitchcrew/adapters';
 import type {
   Card,
+  ChatMessage,
   ChatRequest,
   Role,
   Run,
@@ -185,7 +186,7 @@ it('queues the full rewrite brief once from a group delivery into an isolated dr
   expect(snapshot.quality?.writingCorrections[0]).not.toHaveProperty('before');
 });
 
-it.each(['retry', 'skip', 'external relay'])(
+it.each(['retry', 'skip', 'external relay', 'external answer'])(
   'handles a second queued correction after the first saves (%s)',
   async (choice) => {
     const { daemon, request, card } = await prepared();
@@ -214,10 +215,18 @@ it.each(['retry', 'skip', 'external relay'])(
       cardId: card.id,
     });
     const corrections: { taskId: string; correctionId: string }[] = [];
+    const askForCorrection = 'Ask which part of the packet to revise.';
     vi.spyOn(adapters.demo, 'chat').mockImplementation(async (context) => {
+      if (context.request === askForCorrection) {
+        await daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN, 'ask_user', {
+          question: 'Which part should I revise?',
+        });
+        return { reply: '' };
+      }
       const delivery = board
         .list<ChatRequest>('chat_request')
         .find((r) => r.content === context.request)!;
+      const message = board.get<ChatMessage>('message', delivery.messageId);
       const result = await daemon.service.agentCall(
         context.mcp.env.PITCHCREW_RUN_TOKEN,
         'quality',
@@ -225,8 +234,8 @@ it.each(['retry', 'skip', 'external relay'])(
           input: {
             action: 'writing_correct',
             messageId: delivery.messageId,
-            quote: delivery.content,
-            preference: delivery.content,
+            quote: message.content,
+            preference: message.content,
             scope: 'all',
             writerId: 'writer',
           },
@@ -247,7 +256,18 @@ it.each(['retry', 'skip', 'external relay'])(
         conversationId: thread.id,
         content: requests[1],
       });
-    else await send(requests[1]);
+    else if (choice === 'external answer') {
+      await send(askForCorrection);
+      const waiting = await waitForSnapshot(request, (s) =>
+        s.runs.some((r) => r.status === 'waiting'),
+      );
+      const question = waiting.userInputs!.find((q) => q.status === 'pending')!;
+      await daemon.service.externalCall('answer_question', {
+        conversationId: thread.id,
+        questionId: question.id,
+        text: requests[1],
+      });
+    } else await send(requests[1]);
     const queued = await waitForSnapshot(
       request,
       (s) => s.tasks.filter((t) => t.status === 'queued').length === 2,
@@ -270,7 +290,7 @@ it.each(['retry', 'skip', 'external relay'])(
     const savedFirstPacket = board.get<Card>('card', card.id).packet!;
     expect(launch).toHaveBeenCalledTimes(1);
 
-    if (choice === 'external relay') {
+    if (choice === 'external relay' || choice === 'external answer') {
       expect(settled.tasks.find((t) => t.id === second.taskId)).toMatchObject({
         status: 'cancelled',
         runId: null,

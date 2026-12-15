@@ -173,7 +173,7 @@ export const externalTools = {
   },
   answer_question: {
     description:
-      'Requires write access. Relay the user’s answer to a pending question from pitchcrew_read_conversation. Pass its conversationId and questionId with selected option IDs, text, or both. Resumes the interrupted work and may spend runtime credits. An identical retry returns the original continuation. Profile edit approvals and answers to confirmed application form fields or personal requirements require the user in Pitchcrew.',
+      'Requires write access. Relay the user’s answer to a pending question from pitchcrew_read_conversation. Pass its conversationId and questionId with selected option IDs, text, or both. Resumes the interrupted work and may spend runtime credits. An identical retry of an external answer returns the original continuation while the conversation exists. A question already answered in Pitchcrew is closed to external replies. Profile edit approvals and answers to confirmed application form fields or personal requirements require the user in Pitchcrew.',
     schema: userAnswerInput.safeExtend({ conversationId, questionId: z.uuid() }).strict(),
     write: true,
   },

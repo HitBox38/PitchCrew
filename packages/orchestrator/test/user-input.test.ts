@@ -70,11 +70,19 @@ it('saves an inline question, ends execution and routes its answer only to the a
   await vi.waitFor(() => expect(turns).toHaveLength(2));
   expect(turns[1].context.role.id).toBe('scout');
   turns[1].complete();
-  const answered = await request<ChatRequest>(`/user-input/${question.id}/answer`, 'POST', {
+  const answer = {
     selected: ['accessibility'],
     text: 'Mention the audit.',
-  });
+  };
+  const answered = await request<ChatRequest>(`/user-input/${question.id}/answer`, 'POST', answer);
   expect(answered.response.status).toBe(202);
+  await expect(
+    daemon.service.externalCall('answer_question', {
+      conversationId: group.id,
+      questionId: question.id,
+      ...answer,
+    }),
+  ).rejects.toThrow('This question is no longer awaiting an answer.');
   expect(answered.result.deliveries.map((d) => d.roleId)).toEqual(['writer']);
   await vi.waitFor(() => expect(turns).toHaveLength(3));
   expect(turns[2].context.request).toContain('Answer: Accessibility\nMention the audit.');
@@ -165,6 +173,38 @@ it('delivers an external answer to the agent waiting on a question', async () =>
       .list<ChatRequest>('chat_request')
       .filter((r) => r.userInputId === question.id),
   ).toHaveLength(1);
+  expect((await request(`/conversations/${group.id}`, 'DELETE')).response.status).toBe(200);
+  await expect(answer()).rejects.toThrow('This question is no longer awaiting an answer.');
+});
+it('omits protected application questions from MCP discovery and rejects their answers', async () => {
+  const { daemon, group, token } = await begin();
+  const { question } = (await daemon.service.agentCall(token, 'ask_user', questionBody)) as {
+    question: UserInputRequest;
+  };
+  for (const binding of [
+    { applicationRequirementId: 'availability' },
+    { applicationContextRevision: 'revision-fixture' },
+    { personalApplicationAnswer: true as const },
+  ]) {
+    const protectedQuestion = { ...question, ...binding, id: crypto.randomUUID() };
+    daemon.service.board.record(
+      'user_input',
+      protectedQuestion,
+      'writer',
+      'Asked a bound question',
+    );
+    await expect(
+      daemon.service.externalCall('answer_question', {
+        conversationId: group.id,
+        questionId: protectedQuestion.id,
+        text: 'Available in June.',
+      }),
+    ).rejects.toThrow('Answer this question in Pitchcrew.');
+  }
+  const conversation = await daemon.service.externalCall('read_conversation', {
+    conversationId: group.id,
+  });
+  expect(conversation.pendingQuestions).toEqual([expect.objectContaining({ id: question.id })]);
 });
 it('holds dependent follow-ups through successive questions and releases them after the last answer', async () => {
   const { daemon, request, turns, token } = await begin();

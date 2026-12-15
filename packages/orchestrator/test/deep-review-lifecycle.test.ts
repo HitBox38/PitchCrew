@@ -137,67 +137,78 @@ it('cancels the parent and all running subagents together', async () => {
   expect(daemon.service.capabilities.size).toBe(0);
   expect(daemon.service.board.get<Card>('card', card.id).owner).toBeNull();
 });
-it('waits for missing information and resumes the same report using only review-scoped user clarifications', async () => {
-  const { daemon, request, card } = await deepReviewFixture();
-  const original = adapters.demo.run.bind(adapters.demo);
-  let asked = false;
-  let sawAnswer = false;
-  let packetAnswers: RunContext['userAnswers'];
-  vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
-    if (context.role.workflow === 'writer' && !asked) {
-      asked = true;
-      const token = context.mcp.env.PITCHCREW_RUN_TOKEN!;
-      await expect(
-        daemon.service.agentCall(token, 'ask_user', {
+it.each(['Pitchcrew', 'external MCP'])(
+  'resumes the same report with a review-scoped clarification from %s',
+  async (source) => {
+    const { daemon, request, card } = await deepReviewFixture();
+    const original = adapters.demo.run.bind(adapters.demo);
+    let asked = false;
+    const text = 'React interfaces';
+    const expectedAnswer = source === 'external MCP' ? `[External MCP agent]\n${text}` : text;
+    const rolesWithAnswer = new Set<string>();
+    let packetAnswers: RunContext['userAnswers'];
+    vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+      if (context.role.workflow === 'writer' && !asked) {
+        asked = true;
+        const token = context.mcp.env.PITCHCREW_RUN_TOKEN!;
+        await expect(
+          daemon.service.agentCall(token, 'ask_user', {
+            input: {
+              question: 'Which supported experience should the draft emphasize?',
+              personalApplicationAnswer: true,
+            },
+          }),
+        ).rejects.toThrow('ordinary isolated drafting or review');
+        await daemon.service.agentCall(token, 'ask_user', {
           input: {
             question: 'Which supported experience should the draft emphasize?',
-            personalApplicationAnswer: true,
+            continuationNotes: 'Wait for the requested emphasis.',
           },
-        }),
-      ).rejects.toThrow('ordinary isolated drafting or review');
-      await daemon.service.agentCall(token, 'ask_user', {
-        input: {
-          question: 'Which supported experience should the draft emphasize?',
-          continuationNotes: 'Wait for the requested emphasis.',
-        },
+        });
+        throw new Error('Question ends the fixture turn.');
+      }
+      if (context.deepReview?.clarifications?.some((entry) => entry.answer === expectedAnswer))
+        rolesWithAnswer.add(context.role.id);
+      if (context.role.workflow === 'writer') {
+        packetAnswers = context.userAnswers;
+        return original(context);
+      }
+      return passing();
+    });
+    await request(`/cards/${card.id}/deep-reviews`, 'POST', {});
+    const waiting = await waitForSnapshot(
+      request,
+      (snapshot) =>
+        snapshot.userInputs?.some((q) => q.status === 'pending') === true &&
+        snapshot.runs.some((r) => r.purpose === 'deep-review' && r.status === 'waiting'),
+    );
+    const question = waiting.userInputs!.find((q) => q.status === 'pending')!;
+    const reviewId = daemon.service.board.list<DeepReview>('deep_review')[0]!.id;
+    if (source === 'external MCP')
+      await daemon.service.externalCall('answer_question', {
+        conversationId: question.threadId,
+        questionId: question.id,
+        text,
       });
-      throw new Error('Question ends the fixture turn.');
-    }
-    if (context.role.workflow === 'writer') {
-      packetAnswers = context.userAnswers;
-      sawAnswer =
-        context.deepReview?.clarifications?.some(
-          (answer) => answer.answer === 'React interfaces',
-        ) ?? false;
-      return original(context);
-    }
-    return passing();
-  });
-  await request(`/cards/${card.id}/deep-reviews`, 'POST', {});
-  const waiting = await waitForSnapshot(
-    request,
-    (snapshot) =>
-      snapshot.userInputs?.some((q) => q.status === 'pending') === true &&
-      snapshot.runs.some((r) => r.purpose === 'deep-review' && r.status === 'waiting'),
-  );
-  const question = waiting.userInputs!.find((q) => q.status === 'pending')!;
-  const reviewId = daemon.service.board.list<DeepReview>('deep_review')[0]!.id;
-  const answer = await request(`/user-input/${question.id}/answer`, 'POST', {
-    text: 'React interfaces',
-  });
-  expect(answer.response.status).toBe(202);
-  await waitForSnapshot(
-    request,
-    () => daemon.service.board.list<DeepReview>('deep_review')[0]?.status === 'completed',
-  );
-  expect(sawAnswer).toBe(true);
-  expect(packetAnswers).toEqual([]);
-  expect(question.applicationContextRevision).toBeUndefined();
-  expect(daemon.service.board.list<DeepReview>('deep_review').map((r) => r.id)).toEqual([reviewId]);
-  expect(daemon.service.board.get<UserInputRequest>('user_input', question.id).status).toBe(
-    'answered',
-  );
-});
+    else
+      expect(
+        (await request(`/user-input/${question.id}/answer`, 'POST', { text })).response.status,
+      ).toBe(202);
+    await waitForSnapshot(
+      request,
+      () => daemon.service.board.list<DeepReview>('deep_review')[0]?.status === 'completed',
+    );
+    expect(rolesWithAnswer).toEqual(new Set(['writer', 'reviewer']));
+    expect(packetAnswers).toEqual([]);
+    expect(question.applicationContextRevision).toBeUndefined();
+    expect(daemon.service.board.list<DeepReview>('deep_review').map((r) => r.id)).toEqual([
+      reviewId,
+    ]);
+    expect(daemon.service.board.get<UserInputRequest>('user_input', question.id).status).toBe(
+      'answered',
+    );
+  },
+);
 it('rejects changed Profile evidence instead of applying a stale review', async () => {
   const { daemon, directory, request, card } = await deepReviewFixture();
   const original = adapters.demo.run.bind(adapters.demo);

@@ -1,6 +1,7 @@
 import { fixedRead } from '@pitchcrew/board';
 import type { ChatRequest, UserInputRequest } from '@pitchcrew/core';
 import { isDeepStrictEqual } from 'node:util';
+import { findEntity } from '../crew/queue/queries.ts';
 import type { CrewContext } from '../crew/types.ts';
 import { answerUserQuestion } from '../crew/user-input/answers.ts';
 
@@ -52,7 +53,7 @@ export const answerExternalQuestion = (
     question.status === 'answered' &&
     question.continuationRequestId &&
     isDeepStrictEqual(question.answer, answer)
-      ? context.board.get<ChatRequest>('chat_request', question.continuationRequestId)
+      ? findEntity<ChatRequest>(context, 'chat_request', question.continuationRequestId)
       : undefined;
   const request = replay?.external
     ? replay
