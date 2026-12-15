@@ -73,8 +73,10 @@ export const readFormControls = ({
       .filter(Boolean)
       .join(' ');
   };
-  const shown = (node: Element) =>
-    node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+  const shown = (node: Element) => {
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility === 'visible';
+  };
   const questionText = /[?？]\s*\*?$/;
   const localPrompt = (node: Element | null) => {
     if (
@@ -331,8 +333,7 @@ export const readFormControls = ({
         (shown(element) && /\*\s*$/.test(entryLabel)))
         ? { requiredMarker: true as const }
         : {}),
-      visible:
-        element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden',
+      visible: shown(element),
       disabled: element.matches(':disabled') || !!element.closest('[aria-disabled="true"]'),
       accept: text(element.getAttribute('accept') ?? ''),
       ...(field.maxLength >= 0 ? { maxLength: field.maxLength } : {}),

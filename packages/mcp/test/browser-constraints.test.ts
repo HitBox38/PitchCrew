@@ -335,6 +335,30 @@ it('inspects bounded declared constraints and semantic groups, persists them wit
   }
 });
 
+it('rejects non-fillable fields before approval and allows their editable replacements', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  try {
+    const page = browser.contexts()[0].pages()[0];
+    await page.setContent(`<input style="width:0;padding:0;border:0"><input readonly>
+      <textarea disabled></textarea><select></select><input type="checkbox">
+      <div role="textbox" aria-label="Placeholder">Placeholder</div>`);
+    const { controls } = await driver.snapshot({ includeImage: false });
+    expect(controls![0]!.visible).toBe(false);
+    for (const { selector } of controls!)
+      await expect(driver.validate!({ kind: 'fill', selector, value: 'Draft' })).rejects.toThrow(
+        /visible, editable/,
+      );
+    await page.setContent('<input><div role="textbox" contenteditable="true"></div>');
+    for (const { selector } of (await driver.snapshot({ includeImage: false })).controls!)
+      await expect(
+        driver.validate!({ kind: 'fill', selector, value: 'Draft' }),
+      ).resolves.toBeUndefined();
+  } finally {
+    await driver.close();
+  }
+});
+
 it('inspects editable chat boxes without copying their contents into form evidence', async () => {
   const browser = await chromium.launch({ headless: true });
   const chat = await createBrowserDriver(browser);
