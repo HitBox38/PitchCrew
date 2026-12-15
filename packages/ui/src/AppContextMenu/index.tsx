@@ -11,6 +11,7 @@ import { copyText } from '@/lib/clipboard.ts';
 import { useDevicePreferences } from '@/lib/device-preferences.ts';
 import { useAppContextMenu } from './hooks/useAppContextMenu.ts';
 import { NavigationMenu } from './components/NavigationMenu.tsx';
+import { EditingMenu } from './components/EditingMenu.tsx';
 import type { AppContextMenuProps } from './types.ts';
 
 export const AppContextMenu = (props: AppContextMenuProps) => {
@@ -28,31 +29,31 @@ export const AppContextMenu = (props: AppContextMenuProps) => {
       </ContextMenuTrigger>
       <ContextMenuContent
         className="min-w-56"
-        aria-label={model.selectionOnly ? 'Text actions' : 'Workspace actions'}
+        aria-label={model.editor || model.selection ? 'Text actions' : 'Workspace actions'}
         anchor={model.anchor}
         finalFocus={model.finalFocus}
       >
-        <ContextMenuGroup>
-          <ContextMenuItem
-            disabled={!model.selection}
-            onClick={() => copyText(model.selection, 'Text copied')}
-          >
-            <Copy />
-            Copy selected text
-          </ContextMenuItem>
-          {!model.selectionOnly ? (
-            <ContextMenuItem
-              disabled={!model.link}
-              onClick={() => copyText(model.link, 'Link copied')}
-            >
-              <Link />
-              Copy link
-            </ContextMenuItem>
-          ) : null}
-        </ContextMenuGroup>
-        {!model.selectionOnly ? (
+        {model.editor ? (
+          <EditingMenu editor={model.editor} />
+        ) : model.selection || model.link ? (
+          <ContextMenuGroup>
+            {model.selection ? (
+              <ContextMenuItem onClick={() => copyText(model.selection, 'Text copied')}>
+                <Copy />
+                Copy selected text
+              </ContextMenuItem>
+            ) : null}
+            {model.link ? (
+              <ContextMenuItem onClick={() => copyText(model.link, 'Link copied')}>
+                <Link />
+                Copy link
+              </ContextMenuItem>
+            ) : null}
+          </ContextMenuGroup>
+        ) : null}
+        {!model.editor && !model.selection ? (
           <>
-            <ContextMenuSeparator />
+            {model.link && <ContextMenuSeparator />}
             <ContextMenuGroup>
               <ContextMenuItem onClick={model.search}>
                 <Search />

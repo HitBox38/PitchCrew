@@ -66,6 +66,19 @@ describe('Production UI → daemon → Electron browser E2E', { concurrency: fal
     )
       await app.page.keyboard.press('Escape');
   });
+  it('pastes through the workspace text menu into the chat draft', async () => {
+    const { page, electron } = app;
+    const editor = page.locator('.chat-rich-input');
+    await electron.evaluate(({ clipboard }) => clipboard.writeText('Fictional text menu draft'));
+    await editor.click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Text actions' });
+    await menu.getByRole('menuitem', { name: 'Paste', exact: true }).click();
+    await until(
+      async () => (await editor.innerText()) === 'Fictional text menu draft',
+      'Native paste did not edit the chat draft',
+    );
+    await editor.fill('');
+  });
   it(
     'opens a real isolated guest from Chat and navigates through the actual address control',
     { timeout: 45000 },
