@@ -81,6 +81,80 @@ it('keeps large profiles out of chat and workflow prompts and points to scoped r
   ).toContain('Inline evidence');
 });
 
+it('bounds confirmed form evidence in isolated review while keeping the card scoped', () => {
+  const card: RunContext['card'] = {
+    ...context.card,
+    description: 'Untrusted raw posting',
+    applicationContext: {
+      brief: { companyContext: '', qualifications: [], responsibilities: [], constraints: [] },
+      requirements: [],
+      sourceRevision: '1',
+      revision: '2',
+      confirmedRevision: '2',
+      visibility: 'unknown',
+      createdAt: '',
+      provenance: 'user',
+      flagged: [{ text: 'Excluded instruction', reason: 'Untrusted' }],
+      form: {
+        status: 'inspected',
+        url: '',
+        blockers: [],
+        uninspected: [],
+        fields: Array.from({ length: 600 }, (_, i) => ({
+          label: 'Field ' + i,
+          type: 'text',
+          required: true,
+          visible: true,
+          disabled: false,
+          accept: '',
+          options: [],
+          assessed: true,
+          condition: '',
+          missingAnswer: '',
+        })),
+      },
+    },
+  };
+  const prompt = promptFor({
+    ...context,
+    card,
+    purpose: 'application-review',
+    request: 'Review the requirements',
+  });
+  expect(Buffer.byteLength(prompt)).toBeLessThan(48000);
+  expect(prompt).toContain('pitchcrew_get_card');
+  expect(prompt).toContain('applicationContext');
+  expect(prompt).toContain('Review the requirements');
+  expect(prompt).not.toContain('Untrusted raw posting');
+  expect(prompt).not.toContain('Excluded instruction');
+});
+
+it('keeps the current turn and job identity readable with large saved inspections', () => {
+  const card = {
+    ...context.card,
+    formAssessments: [
+      {
+        id: 'assessment',
+        cardId: context.card.id,
+        roleId: 'scout',
+        runId: 'run',
+        createdAt: '',
+        fields: [],
+        blockers: [],
+        uninspected: [],
+        page: { url: '', title: '', digest: 'fixture', text: 'Inspection'.repeat(20000) },
+      },
+    ],
+  };
+  const prompt = chatPromptFor({ ...context, card, messages: [], request: 'New question' });
+  expect(Buffer.byteLength(prompt)).toBeLessThan(48000);
+  expect(prompt).toContain('Current request: "New question"');
+  expect(prompt).toContain('"id":"fixture"');
+  expect(prompt).toContain('formAssessments');
+  expect(prompt).toContain('pitchcrew_get_card');
+  expect(card.formAssessments[0]!.page.text).toHaveLength(200000);
+});
+
 it('only offers next-step suggestions when the chat has an eligible team', () => {
   const chat = { ...context, messages: [] };
   expect(chatPromptFor(chat)).not.toContain('"nextStep"');

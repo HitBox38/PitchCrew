@@ -1,4 +1,14 @@
-import type { ProfileFile } from '@pitchcrew/core';
+import type { Card, ProfileFile } from '@pitchcrew/core';
+
+export const cardForPrompt = (card: Card | null) => {
+  if (!card) return 'null';
+  const inline = JSON.stringify(card);
+  if (Buffer.byteLength(inline) <= 16 * 1024) return inline;
+  const { id, company, title, state } = card;
+  const summary = { id, company, title, state };
+  const omittedFields = Object.keys(card).filter((key) => !Object.hasOwn(summary, key));
+  return `${JSON.stringify({ ...summary, omittedFields })}\nLarge card. Read relevant omitted fields with pitchcrew_get_card using field and follow nextCursor with cursor for long values.`;
+};
 
 // Large notes remain available through the same scoped, paged reader as the full profile.
 export const profileForPrompt = (profile: ProfileFile[]) => {
