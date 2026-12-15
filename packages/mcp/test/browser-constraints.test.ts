@@ -1,10 +1,20 @@
 import { chromium } from 'playwright';
 import { expect, it, vi } from 'vitest';
 import { Board } from '@pitchcrew/board';
-import { cardInput, inspectedApplicationForm, type FormAssessment } from '@pitchcrew/core';
+import {
+  cardInput,
+  formHasQuestion,
+  inspectedApplicationForm,
+  type FormAssessment,
+} from '@pitchcrew/core';
 import { createBrowserDriver } from '../src/computer/driver.ts';
 import { saveAssessment } from '../src/computer/submissions.ts';
 import { assertFormConstraints, formConstraintsHtml } from './fixtures/form-constraints.ts';
+
+const radios = (name: string) =>
+  ['Yes', 'No']
+    .map((option) => `<label><input type="radio" name="${name}" required>${option}</label>`)
+    .join('');
 
 it('saves question labels for grouped choices and keeps standalone labels in mixed sections', async () => {
   const browser = await chromium.launch({ headless: true });
@@ -50,6 +60,7 @@ it('saves question labels for grouped choices and keeps standalone labels in mix
       { fields: snapshot.controls!.map(({ selector }) => ({ selector })) },
     );
     const form = inspectedApplicationForm({ formAssessments: [assessment] });
+    expect(formHasQuestion(form, 'Can you work weekends?')).toBe(true);
     expect(form).toMatchObject({
       fields: [
         { label: 'Can you work weekends?', options: [], visible: false },
@@ -63,6 +74,199 @@ it('saves question labels for grouped choices and keeps standalone labels in mix
         { label: 'How often?', options: ['Weekly'], visible: true },
       ],
     });
+  } finally {
+    board.close();
+    await driver.close();
+  }
+});
+
+it('binds external prompts to their option sets and leaves ambiguous page text out of the form', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  const board = new Board(':memory:');
+  try {
+    await page.setContent(`<form>
+      <div><p>Can you work weekends?</p><div>${radios('weekends')}</div></div>
+      <h3 id="days">Which days suit you?</h3>
+      <div aria-labelledby="days"><button type="button" aria-pressed="false">Monday</button><button type="button" aria-pressed="false">Friday</button></div>
+      <div><p>Can you travel?</p>${radios('first-trip')}</div>
+      <div><p>Can you travel?</p>${radios('second-trip')}</div>
+      <div><p>How can we help?</p>${radios('one')}${radios('two')}</div>
+      <div><p>First question?</p><p>Second question?</p>${radios('unclear')}</div>
+      <div><p hidden>Hidden prompt?</p>${radios('hidden-prompt')}</div>
+      <p>Can you relocate?</p><div>${radios('relocate')}</div>
+      <div><p>Can you start today?</p>${radios('mixed')}<label>Start date<input type="date"></label></div>
+      <div><p>Need a hand?</p>${'<input type="radio" name="shifts" aria-label="Can you work shifts?">'.repeat(2)}</div>
+      <h3 id="preferences">Preferences</h3>
+      <div aria-labelledby="preferences"><button aria-pressed="false">Send email alerts</button><button aria-pressed="false">Show my profile</button></div>
+      <p id="trips">Which trips can you take?</p>
+      <div aria-labelledby="trips">${['Yes', 'No', 'Yes', 'No'].map((option) => `<button aria-pressed="false">${option}</button>`).join('')}</div>
+    </form>`);
+    const snapshot = await driver.snapshot({ includeImage: false });
+    const card = board.createCard(cardInput.parse({ company: 'Fictional', title: 'Engineer' }));
+    const assessment = saveAssessment(
+      board,
+      { cardId: card.id, roleId: 'submitter', runId: 'fixture' },
+      snapshot,
+      {
+        fields: snapshot.controls!.map(({ selector }) => ({ selector })),
+      },
+    );
+    const form = inspectedApplicationForm({ formAssessments: [assessment] });
+    expect(formHasQuestion(form, 'Can you work weekends?')).toBe(true);
+    expect(formHasQuestion(form, 'Which days suit you?')).toBe(true);
+    expect(formHasQuestion(form, 'Can you relocate?')).toBe(true);
+    expect(
+      assessment.fields.filter((field) => field.label === 'Which days suit you?'),
+    ).toMatchObject([{ options: ['Monday'] }, { options: ['Friday'] }]);
+    expect(formHasQuestion(form, 'Send email alerts')).toBe(true);
+    expect(formHasQuestion(form, 'Can you work shifts?')).toBe(true);
+    expect(assessment.fields.slice(0, 2)).toMatchObject([
+      { label: 'Can you work weekends?', options: ['Yes'] },
+      { label: 'Can you work weekends?', options: ['No'] },
+    ]);
+    expect(assessment.fields.filter((field) => field.label === 'Can you travel?')).toHaveLength(4);
+    for (const prompt of [
+      'Can you travel?',
+      'How can we help?',
+      'First question?',
+      'Second question?',
+      'Hidden prompt?',
+      'Can you start today?',
+      'Need a hand?',
+      'Preferences',
+      'Which trips can you take?',
+    ])
+      expect(formHasQuestion(form, prompt), prompt).toBe(false);
+  } finally {
+    board.close();
+    await driver.close();
+  }
+});
+
+it('resolves the question for named radios inside labelled containers', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  try {
+    await page.setContent(`<form>
+      <section aria-labelledby="section-heading"><h2 id="section-heading">Work authorization</h2>
+        <p>Will you require sponsorship?</p>${radios('sponsorship')}</section>
+      <p id="location">Can you relocate?</p><div aria-labelledby="location">
+        ${'<input type="radio" name="location" aria-label="Where can you work?">'.repeat(2)}</div>
+      <div aria-labelledby="missing"><p>Can you travel?</p>${radios('travel')}</div>
+      <p>Can you work remotely?</p><section aria-labelledby="missing">${radios('remote')}</section>
+      <h3 id="shift">Select your shift</h3><div aria-labelledby="shift">${radios('shift')}</div>
+      <section aria-labelledby="other-heading"><h2 id="other-heading">Employment history</h2>
+        ${radios('history')}</section>
+      <div role="region" aria-labelledby="region-heading"><h2 id="region-heading">Where have you worked?</h2>
+        <p>Can we contact your employer?</p>${radios('reference')}</div>
+      <div aria-labelledby="shift"><p>First question?</p><p>Second question?</p>${radios('unclear')}</div>
+    </form>`);
+    const { controls } = await driver.snapshot({ includeImage: false });
+    for (const [index, question] of [
+      'Will you require sponsorship?',
+      'Where can you work?',
+      'Can you travel?',
+      'Can you work remotely?',
+      'Select your shift',
+      '',
+      'Can we contact your employer?',
+      '',
+    ].entries()) {
+      const expected = question ? [question, question] : ['Yes', 'No'];
+      expect
+        .soft(controls!.slice(index * 2, index * 2 + 2).map((control) => control.label))
+        .toEqual(expected);
+    }
+  } finally {
+    await driver.close();
+  }
+});
+
+it('only infers a single visible prompt that belongs to the wrapped radio set', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  try {
+    await page.setContent(`<form>
+      <div><p aria-hidden="true">Hidden prompt?</p>${radios('hidden')}</div>
+      <div><p contenteditable="true">Editable prompt?</p>${radios('editable')}</div>
+      <div><label for="other">Other field?</label>${radios('other-field')}</div>
+      <div><label>Can you work nights?</label>${radios('nights')}</div>
+      <p>First prompt?</p><p>Second prompt?</p><div>${radios('competing')}</div>
+    </form>`);
+    const { controls } = await driver.snapshot({ includeImage: false });
+    expect(controls!.map((control) => control.label)).toEqual([
+      'Yes',
+      'No',
+      'Yes',
+      'No',
+      'Yes',
+      'No',
+      'Can you work nights?',
+      'Can you work nights?',
+      'Yes',
+      'No',
+    ]);
+  } finally {
+    await driver.close();
+  }
+});
+
+it('keeps same-label choices in distinct questions, forms and frames separate', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  const board = new Board(':memory:');
+  try {
+    const radio = (name: string, label: string) =>
+      `<input type="radio" name="${name}" aria-label="${label}" required>`;
+    const preferences = (option: string) =>
+      `<fieldset><legend>Preferences?</legend><label>${option}<input type="checkbox"></label></fieldset>`;
+    await page.setContent(`
+      <form>
+        ${radio('location', 'Which location?')}
+        ${radio('shift', 'Which shift?').repeat(2)}
+        ${radio('start', 'Available?')}${radio('end', 'Available?')}
+        ${radio('travel', 'Can you travel?')}
+      </form>
+      <form>${radio('travel', 'Can you travel?')}</form>
+      <fieldset><legend>Which days?</legend>
+        <label>Monday<input type="checkbox"></label><label>Friday<input type="checkbox"></label>
+      </fieldset>
+      ${preferences('Email')}${preferences('Phone')}
+      <div role="radiogroup">
+        ${['first', 'second']
+          .map(
+            (id) => `<p id="${id}">Which days suit you?</p>
+          <div aria-labelledby="${id}"><button aria-pressed="false">Monday</button><button aria-pressed="false">Friday</button></div>`,
+          )
+          .join('')}
+      </div>
+      <iframe></iframe>
+    `);
+    await page.frames()[1]!.setContent(radio('location', 'Which location?'));
+    const snapshot = await driver.snapshot({ includeImage: false });
+    const card = board.createCard(cardInput.parse({ company: 'Fictional', title: 'Engineer' }));
+    const assessment = saveAssessment(
+      board,
+      { cardId: card.id, roleId: 'submitter', runId: 'fixture' },
+      snapshot,
+      { fields: snapshot.controls!.map(({ selector, frame }) => ({ selector, frame })) },
+    );
+    const form = inspectedApplicationForm({ formAssessments: [assessment] });
+    expect(formHasQuestion(form, 'Which shift?')).toBe(true);
+    expect(formHasQuestion(form, 'Which days?')).toBe(true);
+    const rows = assessment.fields.filter((field) => field.label === 'Which days suit you?');
+    expect(rows).toHaveLength(4);
+    const ids = rows.map((field) => field.choiceGroup);
+    expect(ids).toEqual([expect.any(Number), ids[0], expect.any(Number), ids[2]]);
+    expect(ids[0]).not.toBe(ids[2]);
+    expect(formHasQuestion(form, 'Which days suit you?')).toBe(false);
+    for (const label of ['Available?', 'Can you travel?', 'Which location?', 'Preferences?'])
+      expect(formHasQuestion(form, label), label).toBe(false);
   } finally {
     board.close();
     await driver.close();

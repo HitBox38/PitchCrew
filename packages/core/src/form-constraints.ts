@@ -25,6 +25,8 @@ export const formControlEvidence = {
   optionsTruncated: z.boolean().optional(),
   // The visible label is marked required while this control's own required state is not.
   requiredMarker: z.literal(true).optional(),
+  // Snapshot-local identity of the logical choice question, including its frame.
+  choiceGroup: z.number().int().nonnegative().optional(),
   group: z
     .object({
       role: z.enum(['fieldset', 'group', 'radiogroup']),

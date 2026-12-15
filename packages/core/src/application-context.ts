@@ -5,7 +5,7 @@ import type { PacketReviewSummary } from './packets.ts';
 export const missingPersonalAnswers = (context: ApplicationContext) => {
   return context.requirements.filter((r) => r.required && r.personal && !r.answer.trim());
 };
-/** True when the confirmed brief has a personal requirement or unique assessed form field to attach an answer to. */
+/** True when the confirmed brief has a personal requirement or uniquely labeled assessed form question to attach an answer to. */
 export const hasAttachableFormQuestions = (context: ApplicationContext) =>
   context.requirements.some((r) => r.personal) ||
   (context.form?.status === 'inspected' &&

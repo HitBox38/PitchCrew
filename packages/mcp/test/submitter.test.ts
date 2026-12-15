@@ -5,9 +5,11 @@ import {
   jobSourceRevision,
   saveApplicationContext,
   assertConfirmedContext,
+  assertReviewedContext,
 } from '@pitchcrew/board';
 import {
   cardInput,
+  formHasQuestion,
   inspectedApplicationForm,
   type BrowserSnapshot,
   type Card,
@@ -90,10 +92,23 @@ afterEach(async () => {
   for (const dispose of cleanup.splice(0)) await dispose();
 });
 
-it('preserves approval for unchanged requirements and expires it when inspected upload formats change', async () => {
+it('preserves a legacy packet approval when reinspection adds choice groups and expires it when upload formats change', async () => {
   const { board, card, exported, manager, scope, page } = await fixture();
+  const label = 'Can you work weekends?';
+  const radios = ['Yes', 'No'].map((option) => ({
+    selector: `#weekends-${option}`,
+    label,
+    type: 'radio',
+    required: true,
+    visible: true,
+    disabled: false,
+    accept: '',
+    options: [option],
+  }));
+  page.controls!.push(...radios);
+  const options = radios.map(({ selector }) => ({ selector }));
   await manager.assess(scope, {
-    fields: [{ selector: '#resume', missingAnswer: 'Reviewed resume file' }],
+    fields: [{ selector: '#resume', missingAnswer: 'Reviewed resume file' }, ...options],
   });
   const current = board.get<Card>('card', card.id);
   const context = current.applicationContext!;
@@ -116,19 +131,38 @@ it('preserves approval for unchanged requirements and expires it when inspected 
     'user',
     'Fixture review',
   );
-  reviewFixturePacket(board, card.id);
+  const reviewed = reviewFixturePacket(board, card.id);
+  const packetFit = {
+    score: 80,
+    reasons: ['Relevant experience'],
+    fitReasons: [],
+    packetDigest: reviewed.packetReview!.packetDigest,
+    contextRevision: reviewed.packetContextRevision!,
+    runId: 'fixture-evaluation',
+    evaluatedAt: reviewed.updatedAt,
+  };
+  board.updateCard(card.id, { packetFit }, 'scout', 'Evaluated fixture packet');
   const approval = board.requestApproval(card.id);
   board.decideApproval(approval.id, true);
+  page.controls = [page.controls![0]!, ...radios.map((radio) => ({ ...radio, choiceGroup: 0 }))];
   await manager.assess(scope, {
-    fields: [{ selector: '#resume', condition: 'Shown after choosing an application method' }],
+    fields: [
+      { selector: '#resume', condition: 'Shown after choosing an application method' },
+      ...options,
+    ],
     uninspected: ['Questions on the next page'],
   });
   expect(board.get<{ status: string }>('approval', approval.id).status).toBe('approved');
-  expect(board.get<Card>('card', card.id).packetReview).toBeDefined();
+  const refreshed = board.get<Card>('card', card.id);
+  expect(refreshed.packetFit).toEqual(packetFit);
+  expect(assertReviewedContext(refreshed)).toEqual(reviewed.applicationContext);
+  expect(formHasQuestion(refreshed.applicationContext!.form, label)).toBe(false);
+  expect(formHasQuestion(inspectedApplicationForm(refreshed), label)).toBe(true);
   page.controls![0]!.accept = '.docx';
   await manager.assess(scope, { fields: [{ selector: '#resume' }] });
   expect(board.get<{ status: string }>('approval', approval.id).status).toBe('rejected');
   expect(board.get<Card>('card', card.id).packetReview).toBeUndefined();
+  expect(board.get<Card>('card', card.id).packetFit).toBeUndefined();
   expect(() => assertConfirmedContext(board.get<Card>('card', card.id))).toThrow(
     'Review the latest form inspection',
   );

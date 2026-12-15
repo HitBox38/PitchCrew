@@ -28,7 +28,10 @@ export const inspectControls = async (page: Page) => {
           await handle.dispose();
         }
       }
-      evidence = await frame.evaluate(readFormControls, credentialSelector);
+      evidence = await frame.evaluate(readFormControls, {
+        credentials: credentialSelector,
+        controlOffset: controls.length,
+      });
       controls.push(
         ...evidence.controls.map((control) => ({
           ...control,
