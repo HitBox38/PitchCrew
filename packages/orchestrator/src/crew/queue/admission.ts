@@ -14,6 +14,7 @@ import { pendingProfileEdit } from '../user-input/profile-edit.ts';
 import type { CrewContext } from '../types.ts';
 import { activeQueues, concurrency, runLane, queueWaiting, queuedProfileEdits } from './state.ts';
 import { activeRuns, findEntity } from './queries.ts';
+import { requestPreflight } from './requests.ts';
 
 // The reservation covers async startup, then the live controller covers the turn.
 // No persistent lock survives a failed launch, cancellation or daemon restart.
@@ -37,21 +38,17 @@ export const deliveryReady = (context: CrewContext, role: Role, configuration: R
 
 // Recheck transient holds at admission so pausing or disabling an edit cannot stall the board.
 const readyProfileEdit = (context: CrewContext) =>
-  queuedProfileEdits(context).some(({ lane, threadId, roleId, runId }) => {
-    if (
-      findEntity<WorkQueue>(context, 'work_queue', lane)?.paused ||
-      waitingOnUser(context, threadId, roleId)
-    )
-      return false;
-    const thread = findEntity<Conversation>(context, 'conversation', threadId);
-    const role = findEntity<Role>(context, 'role', roleId);
+  queuedProfileEdits(context).some(({ lane, request, roleId, runId }) => {
+    const queue = findEntity<WorkQueue>(context, 'work_queue', lane);
+    const thread = findEntity<Conversation>(context, 'conversation', request.threadId);
     const origin = findEntity<Run>(context, 'run', runId);
     return (
+      queue &&
       thread &&
-      !thread.deletedAt &&
+      thread.deletedAt == null &&
       thread.participants.includes(roleId) &&
-      role &&
-      deliveryReady(context, role, { ...role, ...thread.configurations[role.id] }) &&
+      !waitingOnUser(context, thread.id, roleId) &&
+      requestPreflight(context, request, thread, queue) === '' &&
       origin &&
       questionContinuationAllowed(context, origin)
     );

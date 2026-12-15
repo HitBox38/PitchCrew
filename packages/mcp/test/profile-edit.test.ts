@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { digest } from '../../orchestrator/src/profile-sources/helpers.ts';
 import { launchProblem } from '../../orchestrator/src/crew/queue/admission.ts';
+import { requestProblem } from '../../orchestrator/src/crew/queue/requests.ts';
 import { patchQueue } from '../../orchestrator/src/crew/queue/state.ts';
 import { cleanup, setup, waitForSnapshot } from '../../orchestrator/test/helpers/daemon.ts';
 import { heldTurns } from '../../orchestrator/test/helpers/held-turns.ts';
@@ -665,6 +666,22 @@ describe('direct profile editing', () => {
     context.configuring.add('documenter');
     expect(routineProblem()).toBe('');
     context.configuring.delete('documenter');
+    expect(routineProblem()).toContain('approved profile edit');
+    // The answer path creates a single chat delivery. Even a malformed saved continuation
+    // must not claim priority when the drain rejects another prerequisite.
+    const saved = service.board.get<ChatRequest>('chat_request', result.id);
+    const blocked = { ...saved, submissionApprovalId: randomUUID() };
+    service.board.record(
+      'chat_request',
+      blocked,
+      'system',
+      'Fixture with missing submission approval',
+    );
+    const reason = await requestProblem(context, blocked);
+    expect(reason).toBeTruthy();
+    expect(routineProblem()).toBe('');
+    patchQueue(context, 'conversation:documenter', { reason });
+    service.board.record('chat_request', saved, 'system', 'Restore the original continuation');
     expect(routineProblem()).toContain('approved profile edit');
     await send('scout');
     // Even an older ordinary queue must not take the slot the editor is waiting for.

@@ -121,7 +121,7 @@ const requestOrder = (a: ChatRequest, b: ChatRequest) =>
 interface QueueState {
   lanes: Map<string, ChatRequest[]>;
   waiting: Set<string>;
-  profileEdits: { lane: string; threadId: string; roleId: string; runId: string }[];
+  profileEdits: { lane: string; request: Readonly<ChatRequest>; roleId: string; runId: string }[];
 }
 const queueStates = new WeakMap<Board, QueueState & { version: number; head: number }>();
 
@@ -161,7 +161,7 @@ const buildQueueState = (context: CrewContext): QueueState => {
     )
       profileEdits.push({
         lane,
-        threadId: head.threadId,
+        request: head,
         roleId: question.roleId,
         runId: question.runId,
       });
