@@ -1,20 +1,33 @@
-import type { FormControl } from '@pitchcrew/core';
+import { formControlTextLimit, type FormControl } from '@pitchcrew/core';
+
+export const formControlConfig = {
+  textLimit: formControlTextLimit,
+  native: 'input,textarea,select',
+  custom: '[role="radio"],[role="checkbox"],button[aria-pressed]',
+};
+
+/** Evaluated on the frame element in its parent document. Only top-level children are inspected. */
+export const inspectedFrameSelector = (element: Element) => {
+  if (window !== window.top) return null;
+  const index = [...document.querySelectorAll('iframe,frame')].indexOf(element);
+  return index < 0 ? null : `:nth-match(:is(iframe,frame), ${index + 1})`;
+};
 
 /** Serialized into each inspected frame; no page handlers or validation methods are invoked. */
 export const readFormControls = ({
   credentials,
   controlOffset,
   controlLimit,
+  config: { native, custom, textLimit },
 }: {
   credentials: string;
   controlOffset: number;
   controlLimit: number;
+  config: typeof formControlConfig;
 }) => {
-  const native = 'input,textarea,select';
   const dropdowns = '[role="combobox"],button[aria-haspopup="listbox"]';
   const editors =
     '[role="textbox"],[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]';
-  const custom = '[role="radio"],[role="checkbox"],button[aria-pressed]';
   const groupSelector = 'fieldset,[role="group"],[role="radiogroup"]';
   const choices = `input[type="radio"],input[type="checkbox"],${custom}`;
   const entrySelector = '[data-field-path][data-field-entry-id]';
@@ -33,7 +46,7 @@ export const readFormControls = ({
     .filter(Boolean);
   const redact = (text: string) =>
     secrets.reduce((value, secret) => value.split(secret).join('[hidden]'), text);
-  const text = (value: string) => redact(value).trim().slice(0, 500);
+  const text = (value: string) => redact(value).trim().slice(0, textLimit);
   const content = (element: Element | null) => {
     if (!element) return '';
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -361,7 +374,7 @@ export const readFormControls = ({
             optionsTotal: options.length,
             optionsTruncated:
               options.length > 100 ||
-              options.slice(0, 100).some((option) => redact(option).trim().length > 500),
+              options.slice(0, 100).some((option) => redact(option).trim().length > textLimit),
           }
         : dropdown
           ? { optionsTruncated: true }

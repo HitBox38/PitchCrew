@@ -40,7 +40,7 @@ export const FormPreparation = ({
       {/* Without a link nothing can be inspected, so only the add-a-link line applies. */}
       {view.showRequirements ? (
         <FormRequirements
-          form={model.draft.form}
+          form={model.summary.form}
           checkedAt={view.latest?.createdAt}
           selectors={view.selectors}
           reviewing={model.editing}

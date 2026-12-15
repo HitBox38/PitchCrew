@@ -24,7 +24,7 @@ export const FormFindings = ({ form }: { form: InspectedForm }) => {
         </Finding>
       ) : null}
       {found.missing.length ? (
-        <Finding label="Needs your answer" tone="ochre" note="Noted by the inspecting agent">
+        <Finding label="Needs your answer" tone="ochre">
           {found.missing.map(({ field, name, index }) => (
             <li key={index}>
               {name}{' '}

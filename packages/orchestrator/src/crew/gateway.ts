@@ -1,5 +1,6 @@
 import { currentExportApproval, exportApprovalRequest, findRun } from '@pitchcrew/board';
 import { briefDecision } from './application-context/decision.ts';
+import { submitterCard } from './application-context/answer-view.ts';
 import { subagentCard } from './deep-reviews/inputs.ts';
 import { qualityAgentAction } from '../quality/agent.ts';
 import { lintRunPacket } from './gateway/packet.ts';
@@ -430,7 +431,10 @@ const dispatchAgentCall = async (
       );
     }
     const pending = briefDecision(card);
-    const visible = { ...card, currentExportApproval: currentExportApproval(context.board, card) };
+    const visible = {
+      ...(capability.roleId === 'submitter' ? submitterCard(card) : card),
+      currentExportApproval: currentExportApproval(context.board, card),
+    };
     return readCardPage(
       pending ? { ...visible, briefDecision: { context: pending.input.context } } : visible,
       toolInput(data),

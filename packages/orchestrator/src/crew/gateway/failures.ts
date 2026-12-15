@@ -1,6 +1,10 @@
 import {
   activityLimits,
   activityLine,
+  browserErrorText,
+  browserRefusals,
+  briefHoldReasons,
+  packetReviewHoldReasons,
   isUserControlError,
   isUserDeclinedError,
   LifecycleError,
@@ -22,10 +26,26 @@ export interface ToolFailure {
 const browserTool = (action: string) =>
   action.startsWith('computer_') || action === 'assess_form' || action === 'capture_submission';
 
-/**
- * A browser failure never shows its own text, only one of these. Internal errors and the user's
- * own outcomes keep the shared descriptions.
- */
+// Only exact, static Pitchcrew messages can replace a browser fallback. Even the first
+// line of a driver error may contain a typed answer, URL, selector or credential.
+const safeBrowserMessages = new Set<string>([
+  ...Object.values(browserRefusals),
+  ...Object.values(briefHoldReasons),
+  ...Object.values(packetReviewHoldReasons),
+]);
+const browserDetail = (error: unknown, secrets: readonly string[]) => {
+  if (!(error instanceof Error)) return;
+  const line = firstLine(browserErrorText(error.message))?.trim();
+  if (!line) return;
+  if (safeBrowserMessages.has(line)) return errorLine(line, secrets);
+  // Recognize the driver's diagnosis without copying its arguments or element preview.
+  if (/^locator\.\w+: (?:Error: )?strict mode violation:/.test(line))
+    return browserRefusals.element;
+  if (/^locator\.\w+: (?:Error: )?Element is not attached to the DOM/.test(line))
+    return 'The element was removed from the page. Inspect the page again.';
+  if (/^(?:page|locator)\.\w+: Target page, context or browser has been closed/.test(line))
+    return 'The browser or tab closed before the step could finish.';
+};
 const browserMessages: Readonly<Record<ToolFailureReason, string>> = {
   ...toolFailureDescriptions,
   invalid_input: 'The browser request had invalid details.',
@@ -224,8 +244,10 @@ export const classifyToolFailure = (
 ): ToolFailure => {
   const reason = failureReason(error, aborted);
   if (userToolOutcomes.includes(reason)) return { reason };
+  if (browserTool(action))
+    return { reason, message: browserDetail(error, secrets) ?? browserMessages[reason] };
   return {
     reason,
-    message: browserTool(action) ? browserMessages[reason] : failureMessage(error, reason, secrets),
+    message: failureMessage(error, reason, secrets),
   };
 };

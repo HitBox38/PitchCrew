@@ -9,6 +9,7 @@ import { jsonBytes, readField, readPageBytes } from './read-pages.ts';
 import { findRun } from '@pitchcrew/board';
 import { z } from 'zod';
 import { briefDecision } from '../application-context/decision.ts';
+import { submitterCard } from '../application-context/answer-view.ts';
 import { effectiveBrowserMode } from '../browser-mode.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
 
@@ -79,11 +80,17 @@ export const computerAction = async (
         authorize('assessForms'),
       );
       authorize();
-      const pending = briefDecision(context.board.get<Card>('card', assessment.cardId));
+      const card = context.board.get<Card>('card', assessment.cardId);
+      const pending = briefDecision(card);
+      const latest =
+        capability.roleId === 'submitter' && !pending
+          ? submitterCard(card).formAssessments?.at(-1)
+          : undefined;
+      const result = latest?.id === assessment.id ? latest : assessment;
       return {
         assessment:
-          jsonBytes(assessment) <= readPageBytes
-            ? assessment
+          jsonBytes(result) <= readPageBytes
+            ? result
             : {
                 id: assessment.id,
                 cardId: assessment.cardId,
