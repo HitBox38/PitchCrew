@@ -80,7 +80,6 @@ export const formattedPdf = async (
   kind: DocumentKind,
   fonts: FontSearch = systemFonts(),
   style?: PdfLayout,
-  lines?: RenderedLine[],
 ): Promise<RenderedDocument> => {
   const blocks = parseMarkdown(markdown);
   const document = await PDFDocument.create({ updateMetadata: false });
@@ -93,7 +92,6 @@ export const formattedPdf = async (
     pdfTemplate(kind, style),
     { choice, embedded, shaped },
     style?.style,
-    lines,
   );
   for (const [index, block] of blocks.entries()) writer.block(block, blocks[index + 1]);
   const heading = blocks.find((block) => block.kind === 'heading');
@@ -106,6 +104,7 @@ export const formattedPdf = async (
     bytes: Buffer.from(await document.save()),
     pages: document.getPageCount(),
     fonts: [...writer.usedFonts].sort(),
+    lines: writer.lines,
   };
 };
 
@@ -118,6 +117,7 @@ export interface RenderedDocument {
   bytes: Buffer;
   pages: number;
   fonts: string[];
+  lines: RenderedLine[];
 }
 
 const labels: Record<DocumentKind, string> = { resume: 'resume', coverLetter: 'cover letter' };
@@ -139,6 +139,7 @@ const marker = (item: ListItem) => (item.ordered ? `${item.number}.` : markers[i
 
 class PageWriter {
   readonly usedFonts = new Set<string>();
+  readonly lines: RenderedLine[] = [];
   page!: PDFPage;
   y = 0;
   constructor(
@@ -146,7 +147,6 @@ class PageWriter {
     private template: Template,
     private fonts: Fonts,
     private style?: PdfLayout['style'],
-    private lines?: RenderedLine[],
   ) {
     this.newPage();
   }
@@ -250,14 +250,12 @@ class PageWriter {
   ) => {
     const baseline = this.baseline(size, leading);
     // Record actual wrapped rows after the page break, in logical reading order.
-    if (this.lines) {
-      const text = line
-        .map((atom) =>
-          atom.kind === 'fill' ? '\t' : atom.pieces.map((piece) => piece.text).join(''),
-        )
-        .join('');
-      this.lines.push({ page: this.document.getPageCount(), text: prefix + text });
-    }
+    const text = line
+      .map((atom) =>
+        atom.kind === 'fill' ? '\t' : atom.pieces.map((piece) => piece.text).join(''),
+      )
+      .join('');
+    this.lines.push({ page: this.document.getPageCount(), text: prefix + text });
     const extra = Math.max(0, width - line.reduce((sum, atom) => sum + atom.width, 0));
     let offset = 0;
     for (const chunk of visualChunks(line, direction)) {

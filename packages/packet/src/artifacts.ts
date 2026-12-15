@@ -102,17 +102,12 @@ export const checkLayout = async (
   const { formattedPdf } = await import('./documents/pdf.ts');
   const warnings: string[] = [];
   const usedFonts: LayoutReport['fonts'] = {};
-  const lines: RenderedLine[] = [];
+  let lines: RenderedLine[] | undefined;
   const count = (source: 'resume' | 'coverLetter') =>
-    formattedPdf(
-      packet[source],
-      source,
-      fonts,
-      pdf,
-      linePreview === source ? lines : undefined,
-    ).then(
+    formattedPdf(packet[source], source, fonts, pdf).then(
       (rendered) => {
         usedFonts[source] = rendered.fonts;
+        if (linePreview === source) lines = rendered.lines;
         return rendered.pages;
       },
       (error: unknown) => {
@@ -124,13 +119,12 @@ export const checkLayout = async (
   const coverLetterPages = sources.includes('coverLetter') ? await count('coverLetter') : null;
   if (resumePages !== null && resumePages > resumePageTarget && (onePageResume || !pdf?.style))
     warnings.push(resumePageWarning(resumePages));
-  const previewed = linePreview === 'resume' ? resumePages : coverLetterPages;
   return {
     resumePages,
     coverLetterPages,
     warnings,
     fonts: usedFonts,
-    ...(linePreview && previewed !== null ? { lines } : {}),
+    ...(lines ? { lines } : {}),
   };
 };
 
