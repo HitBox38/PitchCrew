@@ -29,18 +29,12 @@ interface Earlier {
   error: string;
 }
 
-const fetchEarlier = async (
-  { data, thread, messages }: Source,
-  anchor: string,
-  signal: AbortSignal,
-): Promise<EarlierPage> => {
-  if (data.messageHistory !== undefined)
-    return api<ConversationHistoryPage>(
-      `/conversations/${thread}/history?anchor=${encodeURIComponent(anchor)}`,
-      'GET',
-      undefined,
-      signal,
-    );
+export const localHistoryPage = (
+  data: Snapshot,
+  thread: string,
+  anchor: string | null,
+  messages?: ChatMessage[],
+) => {
   const saved = messages ?? data.messages.filter((message) => message.threadId === thread);
   const all = transcriptItems(saved, data.runs, thread, {
     requests: data.chatRequests,
@@ -48,8 +42,27 @@ const fetchEarlier = async (
   });
   const page = historyWindow(all, anchor);
   const rounds = (data.delegationRounds ?? []).filter((round) => round.threadId === thread);
-  return { ...page, roundIds: transcriptRoundIds(all, data.chatRequests ?? [], rounds, page) };
+  return {
+    ...page,
+    anchor,
+    total: all.length,
+    roundIds: transcriptRoundIds(all, data.chatRequests ?? [], rounds, page),
+  };
 };
+
+const fetchEarlier = async (
+  { data, thread, messages }: Source,
+  anchor: string,
+  signal: AbortSignal,
+): Promise<EarlierPage> =>
+  data.messageHistory !== undefined
+    ? api<ConversationHistoryPage>(
+        `/conversations/${thread}/history?anchor=${encodeURIComponent(anchor)}`,
+        'GET',
+        undefined,
+        signal,
+      )
+    : localHistoryPage(data, thread, anchor, messages);
 
 /** Loads earlier turns in front of the shown page, as many pages as the reader asks for. */
 export const useEarlierTurns = (source: Source, page: ShownPage) => {
