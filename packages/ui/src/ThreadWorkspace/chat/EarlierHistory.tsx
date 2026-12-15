@@ -1,55 +1,55 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Snapshot } from '@pitchcrew/core';
 import { Button } from '@pitchcrew/design-system/button';
-import { transcriptItems } from '@/ChatTurn/helpers.ts';
-import { HistoryNavigation } from '@/ChatView/components/HistoryNavigation.tsx';
-import { useHistoryWindow } from '@/ChatView/hooks/useHistoryWindow.ts';
 import { useRemoteHistoryPage } from '@/ChatView/hooks/useRemoteHistoryPage.ts';
 import { savedHistoryPage } from '@/ChatView/remote-history.ts';
-import { HISTORY_PAGE_SIZE } from '@/ChatView/history.ts';
 import { RunLabel } from './RunLabel.tsx';
+import { HistoryDivider } from './HistoryDivider.tsx';
 import { joinedToRun, withCompletedTurns } from './entries.ts';
+import { localHistoryPage, useEarlierTurns } from './useEarlierTurns.ts';
+
+const nothing = { anchor: null, older: null, items: [] };
 
 // Read-only. Opening a preview must not change read state, fetch a browser, or take a queue slot.
 export const EarlierHistory = ({ data, thread }: { data: Snapshot; thread: string }) => {
   const remote = data.messageHistory !== undefined;
-  const { messages, runs, tasks, chatRequests: requests } = data;
-  const localItems = useMemo(
-    () =>
-      remote
-        ? []
-        : transcriptItems(
-            messages.filter((message) => message.threadId === thread),
-            runs,
-            thread,
-            { requests, tasks },
-          ),
-    [remote, messages, runs, thread, requests, tasks],
+  const local = useMemo(
+    () => (remote ? null : localHistoryPage(data, thread, null)),
+    [remote, data, thread],
   );
-  const local = useHistoryWindow(localItems);
-  const { loaded, anchor, navigate, error, reload } = useRemoteHistoryPage(
+  const { loaded, error, reload } = useRemoteHistoryPage(
     remote,
     thread,
     null,
     data.messageHistory?.revision,
   );
   const saved = savedHistoryPage(loaded, thread);
-  const page = !remote
-    ? local
-    : saved
-      ? {
-          ...saved,
-          navigate,
-          anchor: loaded?.anchor ?? null,
-          latest: !loaded?.anchor,
-          pending: !error && loaded?.anchor !== anchor,
-        }
-      : null;
-  const total = saved?.total ?? localItems.length;
+  const page = remote ? (saved ? { ...saved, anchor: null } : null) : local;
+  const total = saved?.total ?? local?.total ?? 0;
+  const earlier = useEarlierTurns({ data, thread }, page ?? nothing);
   const list = useRef<HTMLOListElement>(null);
+  const pinned = useRef<{ scroller: HTMLElement; item: Element; top: number } | null>(null);
+  const opened = !!page;
+  const scrollBox = () => list.current?.closest<HTMLElement>('.tc-earlier-list');
+  // Open at the latest message, and keep the reader's row steady when earlier turns prepend.
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [page?.anchor, thread]);
+    const scroller = scrollBox();
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }, [opened, thread]);
+  useLayoutEffect(() => {
+    const mark = pinned.current;
+    pinned.current = null;
+    if (mark?.item.isConnected)
+      mark.scroller.scrollTop += mark.item.getBoundingClientRect().top - mark.top;
+  }, [earlier.items]);
+  const loadEarlier = () => {
+    if (earlier.loading) return;
+    const scroller = scrollBox();
+    const item = list.current?.firstElementChild;
+    pinned.current =
+      scroller && item ? { scroller, item, top: item.getBoundingClientRect().top } : null;
+    earlier.load();
+  };
   if (error)
     return (
       <p role="alert">
@@ -61,7 +61,7 @@ export const EarlierHistory = ({ data, thread }: { data: Snapshot; thread: strin
     );
   if (!page) return <output>Opening history…</output>;
   if (!total) return <p>No messages yet.</p>;
-  const items = withCompletedTurns(page.items, data);
+  const items = withCompletedTurns([...earlier.items, ...page.items], data);
   const name = (id: string) =>
     id === 'user'
       ? 'You'
@@ -70,7 +70,11 @@ export const EarlierHistory = ({ data, thread }: { data: Snapshot; thread: strin
         : (data.roles.find((role) => role.id === id)?.name ?? id);
   return (
     <>
-      {total > HISTORY_PAGE_SIZE ? <HistoryNavigation page={page} total={total} /> : null}
+      {earlier.older ? (
+        <HistoryDivider busy={earlier.loading} error={earlier.error} onClick={loadEarlier}>
+          {earlier.loading ? 'Loading earlier turns…' : 'Load earlier turns'}
+        </HistoryDivider>
+      ) : null}
       <ol ref={list} aria-label="Conversation preview">
         {items.map((item, index) =>
           item.kind === 'turn' ? (

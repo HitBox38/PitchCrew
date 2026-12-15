@@ -1,9 +1,14 @@
 import type { Run, Snapshot, TranscriptItem } from '@pitchcrew/core';
-import type { useConversationHistory } from '@/ChatView/hooks/useConversationHistory.ts';
 import type { ChatViewModel } from '@/ChatView/types.ts';
 import { runOf } from '@/ChatView/transcript-entry.ts';
 
-export type ThreadPage = ReturnType<typeof useConversationHistory>['page'];
+/** What the log draws: its entries, and whether more of the thread lies before or after them. */
+export interface ThreadPage {
+  items: TranscriptItem[];
+  older: string | null;
+  newer: string | null;
+  roundIds?: string[];
+}
 
 export const timedRun = (run: Run) => {
   const start = Date.parse(run.startedAt);
@@ -44,6 +49,20 @@ export const messageContext = (chat: ChatViewModel) => {
   const { data, thread, name, participants, readOnly, reduced, conversation, streamingIds } = chat;
   return { data, thread, name, participants, readOnly, reduced, conversation, streamingIds };
 };
+
+/** Nothing has been said, asked or started here yet, so the thread shows its welcome. */
+export const emptyThread = (
+  chat: ChatViewModel,
+  history: { loading: boolean; error: string; total: number; pending: boolean },
+) =>
+  !history.loading &&
+  !history.error &&
+  !history.total &&
+  !history.pending &&
+  !chat.messages.length &&
+  !chat.questions.length &&
+  !chat.running.length &&
+  !chat.data.delegationRounds?.some((round) => round.threadId === chat.thread);
 
 // An open question lives in the dock. Search and the timeline must agree on what is visible.
 export const visibleEntries = (items: TranscriptItem[], questionId?: string) =>
