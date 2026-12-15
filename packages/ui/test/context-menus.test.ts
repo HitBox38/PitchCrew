@@ -158,6 +158,7 @@ test('passwords cannot be copied or cut and read-only fields cannot be modified'
     if (!password) expect(await item('Delete')).toBe(0);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
+    expect(await field.inputValue()).toBe('Fictional Studio');
   }
 });
 
