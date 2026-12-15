@@ -2,6 +2,7 @@ import { ensureQueue, patchQueue, nextOrder } from '../queue/state.ts';
 import { deepReviewQuestionRequest } from '../deep-reviews/chat.ts';
 import { cancelWaitingDeepReview } from '../deep-reviews/index.ts';
 import { originalQuestionTask, questionContinuationAllowed } from './context.ts';
+import { answerContent } from './answer-content.ts';
 import { isCurrentApplicationQuestion } from '../application-context/answers.ts';
 import { randomUUID } from 'node:crypto';
 import {
@@ -23,6 +24,7 @@ export const answerUserQuestion = (
   context: CrewContext,
   id: string,
   data: unknown,
+  actor: 'user' | 'external-mcp' = 'user',
 ): ChatRequest => {
   const answer = userAnswerInput.parse(data);
   const question = context.board.get<UserInputRequest>('user_input', id);
@@ -39,16 +41,14 @@ export const answerUserQuestion = (
     throw new Error(
       'The originating agent’s capabilities changed. Cancel this question and start a new request.',
     );
-  const options = new Map(question.options.map((option) => [option.id, option.label]));
+  const options = new Set(question.options.map((option) => option.id));
   if (
     new Set(answer.selected).size !== answer.selected.length ||
     answer.selected.some((id) => !options.has(id)) ||
     (!question.multiSelect && answer.selected.length > 1)
   )
     throw new Error('Choose valid options for this question.');
-  const content = [...answer.selected.map((id) => options.get(id)!), answer.text]
-    .filter(Boolean)
-    .join('\n');
+  const content = answerContent(question, answer, actor === 'external-mcp');
   if (question.applicationContextRevision && !question.applicationRequirementId) {
     const current = assertConfirmedContext(context.board.get<Card>('card', question.cardId!));
     if (!isCurrentApplicationQuestion(current, question, original))
@@ -74,6 +74,7 @@ export const answerUserQuestion = (
     answer.text,
   );
   const request: ChatRequest = {
+    ...(actor === 'external-mcp' ? { external: true } : {}),
     ...(deepRequest
       ? {
           deepReviewRequest: {
@@ -148,7 +149,7 @@ export const answerUserQuestion = (
     context.board.record(
       'message',
       { ...message, userInput: { id, kind: 'answer' } },
-      'user',
+      actor,
       'Answered user question',
     );
     if (question.sourceThreadId !== question.threadId)
@@ -170,10 +171,10 @@ export const answerUserQuestion = (
         answerMessageId: message.id,
         continuationRequestId: request.id,
       },
-      'user',
+      actor,
       'Saved answer and targeted continuation',
     );
-    context.board.record('chat_request', request, 'user', 'Queued the asking agent’s continuation');
+    context.board.record('chat_request', request, actor, 'Queued the asking agent’s continuation');
   })();
   context.publishChat(true);
   const queue = ensureQueue(context, question.sourceThreadId, original.rootRunId ?? original.id);

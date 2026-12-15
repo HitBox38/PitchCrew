@@ -485,6 +485,32 @@ it('honors Stop even if a routine has just returned a checkpoint', async () => {
   );
 });
 
+it('supervises the continuation and dependent work when an external answer enters a user-started chain', async () => {
+  const { service, turns, bound } = await fixture('full');
+  await service.sendConversation('writer', { content: 'Check the fictional posting.' });
+  await expect.poll(() => turns.length).toBe(1);
+  expect(await bound(turns[0])).toBe('full');
+  await service.agentCall(turns[0].token, 'invoke', {
+    roleId: 'scout',
+    content: 'Check the company afterwards.',
+  });
+  const { question } = (await service.agentCall(turns[0].token, 'ask_user', {
+    question: 'Which role?',
+  })) as { question: UserInputRequest };
+  await service.externalCall('answer_question', {
+    conversationId: 'writer',
+    questionId: question.id,
+    text: 'Engineer',
+  });
+  await expect.poll(() => turns.length).toBe(2);
+  expect(await bound(turns[1])).toBe('supervised');
+  turns[1].complete();
+  await expect.poll(() => turns.length).toBe(3);
+  expect(turns[2].context.role.id).toBe('scout');
+  expect(await bound(turns[2])).toBe('supervised');
+  turns[2].complete();
+});
+
 it('keeps messages from external MCP apps and their follow-ups supervised, unlike user messages', async () => {
   const { service, turns, bound, request } = await fixture('full');
   const { request: sent } = (await service.externalCall('send_message', {

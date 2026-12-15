@@ -6,6 +6,7 @@ import {
   jobDetailsChanges,
   roleIdSchema,
   states,
+  userAnswerInput,
 } from '@pitchcrew/core';
 import { z } from 'zod';
 
@@ -98,7 +99,7 @@ export const externalTools = {
   },
   read_conversation: {
     description:
-      'Read 50 saved message/activity entries. Omit anchor for latest; pass older/newer anchor to page. deepReviews contains at most one full review referenced on that page, with summaryMessage, secondOpinionVerdicts, both assessments, and original/final resume Markdown. Keep the same anchor and pass nextReviewOffset as reviewOffset for older reviews, or deepReviews[0].nextOffset as subagentOffset for more detailed opinions.',
+      'Read 50 saved message/activity entries. pendingQuestions lists the questions this conversation can answer through pitchcrew_answer_question, including option IDs. Omit anchor for latest; pass older/newer anchor to page. deepReviews contains at most one full review referenced on that page, with summaryMessage, secondOpinionVerdicts, both assessments, and original/final resume Markdown. Keep the same anchor and pass nextReviewOffset as reviewOffset for older reviews, or deepReviews[0].nextOffset as subagentOffset for more detailed opinions.',
     schema: z
       .object({
         conversationId,
@@ -160,7 +161,7 @@ export const externalTools = {
   },
   send_message: {
     description:
-      'Requires write access. Queue a visibly attributed external-agent message to a crew conversation. Can start paid CLI work using existing agent capabilities. Put immediate @agent recipients at the start. With leading addresses, later mentions are references only and do not queue future work; send a separate message after the prerequisite completes. Without leading addresses, inline mentions target group members. Generate a clientRequestId UUID before sending and retain it with the exact content and conversation. Identical retries with that ID replay acceptance without creating more work; changed content with the same ID is rejected. After an uncertain result use read_message_receipt first; null may mean the original send is still pending. Never retry without the original ID and unchanged payload. Without an ID, inspect the conversation before considering another send. Returns a request with delivery/run IDs; read_queue or read_conversation tracks progress. User questions and approvals remain in Pitchcrew, and runs started this way browse in Supervised mode. External messages use the ordinary conversation queue. Use pitchcrew_start_deep_review to start a managed deep resume review.',
+      'Requires write access. Queue a visibly attributed external-agent message to a crew conversation. To answer a pending question, use pitchcrew_answer_question. Can start paid CLI work using existing agent capabilities. Put immediate @agent recipients at the start. With leading addresses, later mentions are references only and do not queue future work; send a separate message after the prerequisite completes. Without leading addresses, inline mentions target group members. Generate a clientRequestId UUID before sending and retain it with the exact content and conversation. Identical retries with that ID replay acceptance without creating more work; changed content with the same ID is rejected. After an uncertain result use read_message_receipt first; null may mean the original send is still pending. Never retry without the original ID and unchanged payload. Without an ID, inspect the conversation before considering another send. Returns a request with delivery/run IDs; read_queue or read_conversation tracks progress. Runs started this way browse in Supervised mode. Use pitchcrew_start_deep_review to start a managed deep resume review.',
     schema: z
       .object({
         conversationId,
@@ -168,6 +169,12 @@ export const externalTools = {
         clientRequestId: z.uuid().optional(),
       })
       .strict(),
+    write: true,
+  },
+  answer_question: {
+    description:
+      'Requires write access. Relay the user’s answer to a pending question from pitchcrew_read_conversation. Pass its conversationId and questionId with selected option IDs, text, or both. Resumes the interrupted work and may spend runtime credits. An identical retry of an external answer returns the original continuation while the conversation exists. A question already answered in Pitchcrew is closed to external replies. Profile edit approvals and answers to confirmed application form fields or personal requirements require the user in Pitchcrew.',
+    schema: userAnswerInput.safeExtend({ conversationId, questionId: z.uuid() }).strict(),
     write: true,
   },
 } as const;

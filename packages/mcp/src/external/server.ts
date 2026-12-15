@@ -57,6 +57,7 @@ export const createExternalMcpServer = (call: ExternalCall, write: boolean) => {
           destructiveHint: 'destructive' in tool && tool.destructive,
           openWorldHint:
             action === 'send_message' ||
+            action === 'answer_question' ||
             action === 'create_job' ||
             action === 'prepare_application_brief' ||
             action === 'confirm_application_brief' ||

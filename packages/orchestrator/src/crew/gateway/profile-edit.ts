@@ -115,6 +115,7 @@ export const authorizeProfileEdit = (
   const answer = findEntity<ChatMessage>(context, 'message', question?.answerMessageId);
   const approval =
     question?.profileEditConfirmation &&
+    !request?.external &&
     question.status === 'answered' &&
     question.roleId === role.id &&
     question.sourceThreadId === run.threadId &&
