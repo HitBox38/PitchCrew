@@ -9,7 +9,7 @@ Irreducible data-ethics rules for optional anonymous app telemetry (sanitizers a
 
 ## Agent skill usage
 
-Insights shows how many runs received each skill, grouped by agent. Opening a skill in the library shows its totals across all recorded runs. A skill counts once per run, including when an agent reads it repeatedly or continues a compacted routine. The recorded delivery is automatic, explicitly selected or read on demand. An assigned skill that stayed available contributes to the denominator only. Delivery measures access to the instructions. It cannot tell us how closely the agent followed them.
+Insights shows how many runs received each skill, grouped by agent. Opening a skill in the library shows its totals across recorded runs, excluding deleted and sample jobs. A skill counts once per run, including when an agent reads it repeatedly or continues a compacted routine. The recorded delivery is automatic, explicitly selected or read on demand. An assigned skill that stayed available contributes to the denominator only. Delivery measures access to the instructions. It cannot tell us how closely the agent followed them.
 
 Tracking covers chats, routines, delegated work, workflow steps and review stages. It includes turns that completed or paused for input. An interrupted turn counts only when a successful skill read confirms the agent ran. Scheduling, conversation summarization, source extraction, review budget decisions and sample work are excluded. Existing runs without a record stay unmeasured. Date filters use the run start time. Selecting a job tag excludes unlinked runs.
 
@@ -23,7 +23,7 @@ Generate the offline drill-downs with `bun run scripts/posthog/sql.ts plan agent
 
 Insights uses the latest saved packet per job, filtered by the application date and tags. Profile analysis stays on the device. Each note counts once per citing packet. Coverage measures the share of the current note’s text matched by exact quotes across those packets. A quote has no stored offset, so the first match counts and overlapping passages count once. Renaming or editing a note can remove matches.
 
-The Writer’s launch snapshot and successful skill reads determine delivery. An explicit selection takes precedence over automatic inclusion. Reading a skill again adds no extra delivery. A skill that was only available counts toward its own denominator. Older drafts without a delivery record are excluded from skill rates. Delivery alone cannot establish whether a skill influenced the writing.
+The Writer’s launch snapshot and successful skill reads determine delivery. An explicit selection takes precedence over automatic inclusion. Reading a skill again adds no extra delivery. An automatic layout correction merges with the current packet’s local skill record so skills read during drafting stay attributed to the latest packet. A skill that was only available counts toward its own denominator. Older drafts without a delivery record are excluded from skill rates. Delivery alone cannot establish whether a skill influenced the writing.
 
 With usage sharing enabled, the regular PostHog usage stream reports two events for non-sample work. Neither contains Profile data, packet content, local identifiers, skill instructions or custom names.
 
