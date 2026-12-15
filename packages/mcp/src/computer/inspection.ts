@@ -1,7 +1,7 @@
 import type { FormControl } from '@pitchcrew/core';
 import type { Page } from 'playwright';
 import { credentialSelector, redactCredentials } from './credentials.ts';
-import { formSelectors, readFormControls } from './form-controls.ts';
+import { formControlConfig, inspectedFrameSelector, readFormControls } from './form-controls.ts';
 
 export const inspectControls = async (page: Page) => {
   const controls: FormControl[] = [];
@@ -19,17 +19,15 @@ export const inspectControls = async (page: Page) => {
       if (frame !== page.mainFrame()) {
         const handle = await frame.frameElement();
         try {
-          const index = await handle.evaluate((el) =>
-            Array.from(document.querySelectorAll('iframe,frame')).indexOf(el as HTMLIFrameElement),
-          );
-          if (index < 0) throw new Error('Frame is no longer addressable.');
-          frameSelector = `:nth-match(:is(iframe,frame), ${index + 1})`;
+          const selector = await handle.evaluate(inspectedFrameSelector);
+          if (!selector) throw new Error('Frame is no longer addressable.');
+          frameSelector = selector;
         } finally {
           await handle.dispose();
         }
       }
       evidence = await frame.evaluate(readFormControls, {
-        selectors: formSelectors,
+        config: formControlConfig,
         credentials: credentialSelector,
         controlOffset: controls.length,
       });

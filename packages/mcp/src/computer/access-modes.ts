@@ -32,6 +32,8 @@ export interface ActionTarget {
   value: string;
   /** Absent for non-radios, null for radios outside the inspected document tree. */
   radioSelector?: string | null;
+  /** Frame identity from the same document order as the inspection, independent of the requested CSS. */
+  radioFrame?: string;
   /**
    * The absolute address a navigating link opens, or that an explicit GET form's submit control or
    * field sends its entries to; empty for anything else.

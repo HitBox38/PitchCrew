@@ -2,7 +2,7 @@ import type { BrowserAction } from '@pitchcrew/core';
 import type { Page } from 'playwright';
 import type { ActionTarget } from './access-modes.ts';
 import { credentialSelector } from './credentials.ts';
-import { formSelectors } from './form-controls.ts';
+import { formControlConfig, inspectedFrameSelector } from './form-controls.ts';
 
 /** Elements an action on a nested node activates: the button around an icon, a field's label. */
 const activatable =
@@ -34,13 +34,24 @@ export const readActionTarget = async (
     const frame = action.frame ? page.frameLocator(action.frame) : page;
     const locator = frame.locator(action.selector);
     if ((await locator.count()) !== 1) return undefined;
+    // Preserve the requested selector in the approval and resolve its identity again at execution.
+    const radioFrame = action.frame
+      ? await page
+          .locator(action.frame)
+          .evaluate(inspectedFrameSelector, undefined, { timeout: 1000 })
+          .catch(() => null)
+      : undefined;
     return await locator.evaluate(
       (
         node,
-        { credentials, selector, nativeSelector, embeddedSelector, limit, selectors },
+        { credentials, selector, nativeSelector, embeddedSelector, limit, config, radioFrame },
       ): ActionTarget => {
         const text = (value: string | null | undefined) =>
           (value ?? '').replace(/\s+/g, ' ').trim();
+        const inspectedDocument =
+          radioFrame === undefined
+            ? window === window.top
+            : radioFrame !== null && window !== window.top && window.parent === window.top;
         /** Elements under a root, including those in every open shadow root inside it. */
         const composed = (root: Element, match: string, max: number) => {
           const found: Element[] = [];
@@ -95,10 +106,11 @@ export const readActionTarget = async (
           const control = kind();
           // Mirror readFormControls' frame-local selector, even when the agent clicked a label.
           const radio = (tag === 'input' && type === 'radio') || role === 'radio';
-          const fields = element.matches(selectors.native) ? selectors.native : selectors.custom;
+          const fields = element.matches(config.native) ? config.native : config.custom;
           const index = radio ? [...document.querySelectorAll(fields)].indexOf(element) : -1;
-          // A shadow-root radio has no corresponding inspected group. Keep it a radio.
-          const radioSelector = index < 0 ? null : `:nth-match(:is(${fields}), ${index + 1})`;
+          // A radio outside the inspected document tree cannot borrow another group's evidence.
+          const radioSelector =
+            index < 0 || !inspectedDocument ? null : `:nth-match(:is(${fields}), ${index + 1})`;
           const labelled = (element.getAttribute('aria-labelledby') ?? '')
             .split(/\s+/)
             .map((id) => (id ? (element.ownerDocument.getElementById(id)?.textContent ?? '') : ''))
@@ -127,7 +139,7 @@ export const readActionTarget = async (
             element.getAttribute('alt'),
             field ? element.getAttribute('placeholder') : '',
           ]
-            .map((candidate) => text(candidate).slice(0, 300))
+            .map((candidate) => text(candidate).slice(0, radio ? config.textLimit : 300))
             .filter(Boolean);
           const owner =
             'form' in element && (element as HTMLButtonElement).form
@@ -200,6 +212,7 @@ export const readActionTarget = async (
           return {
             control,
             ...(radio ? { radioSelector } : {}),
+            ...(radio && radioFrame ? { radioFrame } : {}),
             name: names[0] ?? '',
             names,
             value:
@@ -249,7 +262,8 @@ export const readActionTarget = async (
       },
       {
         credentials: credentialSelector,
-        selectors: formSelectors,
+        radioFrame,
+        config: formControlConfig,
         selector: activatable,
         nativeSelector: native,
         embeddedSelector: embedded,

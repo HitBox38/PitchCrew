@@ -2,16 +2,22 @@ import type { ExtractedJob } from './application-context.ts';
 import type { FormControl } from './submissions.ts';
 
 export type FormAnswer = { question: string; answer: string };
+/** Inspection clips at this length, so a label reaching the limit may be incomplete. */
+export const formControlTextLimit = 500;
 type Choice = Pick<
   FormControl,
   'label' | 'type' | 'options' | 'choiceGroup' | 'visible' | 'disabled'
 >;
 
+// Unwrap distinct spans independently. Keep literal in-word marks and unbalanced runs.
 const unEmphasize = (text: string) =>
   text
     .trim()
-    .replace(/^(\*{1,3}|_{1,3})(.+?)\1$/, '$2')
-    .trim();
+    .replace(/(?<![\p{L}\p{N}*\\])(\*{1,3})(?!\s)([^*]+?)(?<![\s\\])\1(?![\p{L}\p{N}*])/gu, '$2')
+    .replace(
+      /(?<![\p{L}\p{N}_\\])(_{1,3})(?!\s)((?:[^_]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}]))+?)(?<![\s\\])\1(?![\p{L}\p{N}_])/gu,
+      '$2',
+    );
 
 /** Keep the question attached. A reviewed "Yes" is not evidence for every Yes on the page. */
 export const parseFormAnswers = (markdown: string): FormAnswer[] => {
@@ -84,7 +90,7 @@ const matchingRadio = (
 ) => {
   const key = questionKey(question);
   const answer = resolved.get(key);
-  if (!answer || !labelKey(answer) || question.length >= 500) return;
+  if (!answer || !labelKey(answer) || question.length >= formControlTextLimit) return;
   const group = fields.filter((field) => questionKey(field.label) === key);
   const id = group[0]?.choiceGroup;
   if (
@@ -96,7 +102,7 @@ const matchingRadio = (
         field.choiceGroup !== id ||
         field.options.length !== 1 ||
         !field.options[0]?.trim() ||
-        field.options[0].length >= 500 ||
+        field.options[0].length >= formControlTextLimit ||
         field.options[0].includes('[hidden]'),
     ) ||
     fields.some((field) => field.choiceGroup === id && questionKey(field.label) !== key)

@@ -676,14 +676,7 @@ export class ComputerManager {
       try {
         if (
           !(action.kind === 'press' && action.key !== 'Space' && action.key !== 'Enter') &&
-          (await reviewedChoices(
-            this.board,
-            this.directory,
-            cardId,
-            choices,
-            page,
-            'frame' in action ? action.frame : undefined,
-          ))
+          (await reviewedChoices(this.board, this.directory, cardId, choices, page))
         )
           return { mode };
       } catch (error) {

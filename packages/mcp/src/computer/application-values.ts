@@ -61,7 +61,6 @@ export const reviewedChoices = async (
   cardId: string,
   choices: readonly ActionTarget[],
   page: Pick<BrowserSnapshot, 'controls' | 'uninspected'>,
-  frame?: string,
 ) => {
   const { values, answers } = await applicationSources(board, directory, cardId);
   const fields = page.controls ?? [];
@@ -73,7 +72,7 @@ export const reviewedChoices = async (
     if (choice.radioSelector === null) return false;
     // An opaque value (often "on") or a different question's answer cannot authorize a radio.
     const field = fields.find(
-      (item) => item.frame === frame && item.selector === choice.radioSelector,
+      (item) => item.frame === choice.radioFrame && item.selector === choice.radioSelector,
     );
     if (!field || page.uninspected?.some((note) => note.startsWith('More than 100 controls')))
       return false;

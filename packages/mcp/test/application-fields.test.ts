@@ -123,7 +123,7 @@ it('uses reviewed Markdown answers for fills and native select labels only while
     await driver.perform({ kind: 'navigate', url: 'https://8.8.8.8/application' });
     const card = board.createCard(cardInput.parse({ company: 'Fixture', title: 'Engineer' }));
     const formAnswers =
-      '**When can you start?** _Next Monday_\n**Office:** North\n**Shift?** Day\n**Shift?** Night';
+      '**When can you start?** _Next_ **Monday**\n**Office:** North\n**Shift?** Day\n**Shift?** Night';
     board.record(
       'card',
       { ...card, state: 'agreed', packet: { ...packet, formAnswers } },
@@ -162,6 +162,114 @@ it('uses reviewed Markdown answers for fills and native select labels only while
     await rm(directory, { recursive: true, force: true });
   }
 }, 30000);
+
+it.each(['edits', 'auto'] as const)(
+  'checks custom radios, long labels and CSS or reference iframe targets in %s mode',
+  async (mode) => {
+    const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-framed-radio-'));
+    const board = new Board(join(directory, 'board.db'));
+    const browser = await chromium.launch({ headless: true });
+    const driver = await createBrowserDriver(browser);
+    const manager = new ComputerManager(board, directory, async () => driver);
+    const context = browser.contexts()[0]!;
+    const prefix = 'Flexible schedule '.repeat(28).slice(0, mode === 'edits' ? 300 : 498);
+    const long = prefix + 'A';
+    const frame = '#grnhse_iframe';
+    const framed = (question: string) => `<fieldset><legend>${question}</legend>
+      <label><input type="radio" id="north" name="office" aria-label="North">North</label>
+      <label><input type="radio" id="south" name="office">South</label></fieldset>`;
+    await context.route('https://8.8.8.8/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const body =
+        path === '/apply'
+          ? `
+        <div role="radiogroup" aria-label="Preferred schedule?">
+          <div role="radio" id="chosen" aria-checked="false" tabindex="0" onclick="this.setAttribute('aria-checked', 'true')">${long}</div>
+          <div role="radio" id="other" aria-checked="false" tabindex="0">${prefix}B</div>
+        </div>
+        <iframe id="other_frame" src="/other"></iframe>
+        <iframe id="grnhse_iframe" src="/office"></iframe>`
+          : framed(path === '/office' ? 'Preferred office?' : 'Previous office?');
+      return route.fulfill({ contentType: 'text/html', body });
+    });
+    try {
+      await driver.perform({ kind: 'navigate', url: 'https://8.8.8.8/apply' });
+      const page = context.pages()[0]!;
+      const office = page.frameLocator(frame).locator('#north');
+      await office.waitFor();
+      await page.frameLocator('#other_frame').locator('#north').waitFor();
+      const card = board.createCard(cardInput.parse({ company: 'Fixture', title: 'Engineer' }));
+      const formAnswers = `**Preferred schedule?** ${long}\n**Preferred office?** North`;
+      board.record(
+        'card',
+        { ...card, state: 'agreed', packet: { ...packet, formAnswers } },
+        'user',
+        'Fixture packet',
+      );
+      reviewFixturePacket(board, card.id);
+      const scope = { runId: 'framed-' + mode, roleId: 'submitter', cardId: card.id };
+      manager.browsers.bind({ ...scope, taskId: 'framed-task', mode });
+      const request = (action: BrowserAction) =>
+        manager.request(scope, action, 'Choose an office or schedule');
+      const pending = async (action: BrowserAction) => {
+        const approval = await request(action);
+        expect(approval.status).toBe('pending');
+        manager.decide(approval.id, false);
+      };
+      const automatic = async (action: BrowserAction) => {
+        const approval = await request(action);
+        expect(approval).toMatchObject({ status: 'approved', automatic: true, mode });
+        await manager.execute(scope.runId, approval.id, new AbortController().signal, () => {}, 0);
+      };
+      const north = { kind: 'click', selector: '#north', frame } as const;
+      await expect(request({ ...north, frame: 'iframe' })).rejects.toThrow('exactly one frame');
+      await pending({ ...north, frame: '#other_frame' });
+      await pending({ ...north, selector: '#south' });
+      await pending({ kind: 'press', selector: '#north', frame, key: 'ArrowDown' });
+      await pending({ kind: 'click', selector: '#other' });
+      await pending({ kind: 'press', selector: '#chosen', key: 'ArrowDown' });
+      await automatic(north);
+      expect(await office.isChecked()).toBe(true);
+      expect(await page.frameLocator('#other_frame').locator('#north').isChecked()).toBe(false);
+      await automatic({ kind: 'click', selector: '#chosen' });
+      expect(await page.locator('#chosen').getAttribute('aria-checked')).toBe('true');
+      await office.evaluate((input: HTMLInputElement) => {
+        input.checked = false;
+      });
+      const snapshot = await manager.inspect(scope.runId, {
+        references: true,
+        includeImage: false,
+      });
+      const officeFrame = snapshot.controls?.find(
+        (field) => field.label === 'Preferred office?',
+      )?.frame;
+      const ref = snapshot.elements?.find(
+        (el) => el.frame === officeFrame && el.name === 'North',
+      )?.ref;
+      expect(ref).toMatch(/^ref:/);
+      await automatic({ kind: 'click', selector: ref! });
+      expect(await office.isChecked()).toBe(true);
+      // The packet does not say which of two frames with the same question it answers.
+      await page
+        .frameLocator('#other_frame')
+        .locator('legend')
+        .evaluate((legend) => {
+          legend.textContent = 'Preferred office?';
+        });
+      await pending(north);
+      await page.locator('#other').evaluate((option) => {
+        option.textContent = 'B'.repeat(500);
+      });
+      await pending({ kind: 'click', selector: '#chosen' });
+    } finally {
+      await manager.close();
+      await browser.close();
+      board.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+  30000,
+);
 
 it('allows only the reviewed option for a Markdown answer to an Ashby radio question', async () => {
   const question = 'Are you legally authorized to work in the country of employment?';

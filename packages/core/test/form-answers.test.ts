@@ -26,6 +26,15 @@ it.each([
   ['_Start date_: May 1', 'Start date', 'May 1'],
   ['***Office:*** New York', 'Office', 'New York'],
   ['**Region** North_East', 'Region', 'North_East'],
+  ['**Roles?** **Frontend** or **Full-stack**', 'Roles?', 'Frontend or Full-stack'],
+  ['**Roles?** *Frontend* / *Backend*', 'Roles?', 'Frontend / Backend'],
+  ['**Roles?** __Frontend__ and _Backend_', 'Roles?', 'Frontend and Backend'],
+  ['**Roles?** **Frontend** only', 'Roles?', 'Frontend only'],
+  ['**Region** **North_East** or South_West', 'Region', 'North_East or South_West'],
+  ['**Region** __North_East__ or _South_West_', 'Region', 'North_East or South_West'],
+  ['**Region** North_East_West', 'Region', 'North_East_West'],
+  ['**Formula** 2 * 3 * 4', 'Formula', '2 * 3 * 4'],
+  ['**Roles?** **Frontend*', 'Roles?', '**Frontend*'],
   ['Eligible? No', 'Eligible?', 'No'],
   ['Start time: 09:30', 'Start time', '09:30'],
 ])('separates the whole question and answer in %s', (line, question, answer) => {
@@ -62,6 +71,21 @@ it.each([
   '',
 ])('does not infer an option from "%s"', (answer) => {
   expect(reviewedRadio(fields, question, [{ question, answer }])).toBeUndefined();
+});
+
+it('keeps the entire multi-span answer and never picks one of its parts', () => {
+  const parsed = parseFormAnswers('**' + question + '** **Frontend** or **Full-stack**');
+  const roles = ['Frontend', 'Full-stack'].map((option) => ({ ...fields[0]!, options: [option] }));
+  expect(reviewedRadio(roles, question, parsed)).toBeUndefined();
+  const both = { ...fields[0]!, options: ['Frontend or Full-stack'] };
+  expect(reviewedRadio([...roles, both], question, parsed)).toBe(both);
+});
+
+it('rejects a group if any label reaches the browser truncation limit', () => {
+  const long = 'A'.repeat(500);
+  const group = [fields[0]!, { ...fields[1]!, options: [long] }];
+  expect(reviewedRadio(group, question, answers)).toBeUndefined();
+  expect(reviewedRadio(group, question, [{ question, answer: long }])).toBeUndefined();
 });
 
 it('stops on conflicting answers, other questions, duplicate options and ambiguous groups', () => {
