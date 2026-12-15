@@ -75,6 +75,75 @@ it('saves question labels for grouped choices and keeps standalone labels in mix
   }
 });
 
+it('binds external prompts to their option sets and leaves ambiguous page text out of the form', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  const board = new Board(':memory:');
+  try {
+    const radios = (name: string) =>
+      ['Yes', 'No']
+        .map((option) => `<label><input type="radio" name="${name}" required>${option}</label>`)
+        .join('');
+    await page.setContent(`<form>
+      <div><p>Can you work weekends?</p><div>${radios('weekends')}</div></div>
+      <h3 id="days">Which days suit you?</h3>
+      <div aria-labelledby="days"><button type="button" aria-pressed="false">Monday</button><button type="button" aria-pressed="false">Friday</button></div>
+      <div><p>Can you travel?</p>${radios('first-trip')}</div>
+      <div><p>Can you travel?</p>${radios('second-trip')}</div>
+      <div><p>How can we help?</p>${radios('one')}${radios('two')}</div>
+      <div><p>First question?</p><p>Second question?</p>${radios('unclear')}</div>
+      <div><p hidden>Hidden prompt?</p>${radios('hidden-prompt')}</div>
+      <p>Can you relocate?</p><div>${radios('relocate')}</div>
+      <div><p>Can you start today?</p>${radios('mixed')}<label>Start date<input type="date"></label></div>
+      <div><p>Need a hand?</p>${'<input type="radio" name="shifts" aria-label="Can you work shifts?">'.repeat(2)}</div>
+      <h3 id="preferences">Preferences</h3>
+      <div aria-labelledby="preferences"><button aria-pressed="false">Send email alerts</button><button aria-pressed="false">Show my profile</button></div>
+      <p id="trips">Which trips can you take?</p>
+      <div aria-labelledby="trips">${['Yes', 'No', 'Yes', 'No'].map((option) => `<button aria-pressed="false">${option}</button>`).join('')}</div>
+    </form>`);
+    const snapshot = await driver.snapshot({ includeImage: false });
+    const card = board.createCard(cardInput.parse({ company: 'Fictional', title: 'Engineer' }));
+    const assessment = saveAssessment(
+      board,
+      { cardId: card.id, roleId: 'submitter', runId: 'fixture' },
+      snapshot,
+      {
+        fields: snapshot.controls!.map(({ selector }) => ({ selector })),
+      },
+    );
+    const form = inspectedApplicationForm({ formAssessments: [assessment] });
+    expect(formHasQuestion(form, 'Can you work weekends?')).toBe(true);
+    expect(formHasQuestion(form, 'Which days suit you?')).toBe(true);
+    expect(formHasQuestion(form, 'Can you relocate?')).toBe(true);
+    expect(
+      assessment.fields.filter((field) => field.label === 'Which days suit you?'),
+    ).toMatchObject([{ options: ['Monday'] }, { options: ['Friday'] }]);
+    expect(formHasQuestion(form, 'Send email alerts')).toBe(true);
+    expect(formHasQuestion(form, 'Can you work shifts?')).toBe(true);
+    expect(assessment.fields.slice(0, 2)).toMatchObject([
+      { label: 'Can you work weekends?', options: ['Yes'] },
+      { label: 'Can you work weekends?', options: ['No'] },
+    ]);
+    expect(assessment.fields.filter((field) => field.label === 'Can you travel?')).toHaveLength(4);
+    for (const prompt of [
+      'Can you travel?',
+      'How can we help?',
+      'First question?',
+      'Second question?',
+      'Hidden prompt?',
+      'Can you start today?',
+      'Need a hand?',
+      'Preferences',
+      'Which trips can you take?',
+    ])
+      expect(formHasQuestion(form, prompt), prompt).toBe(false);
+  } finally {
+    board.close();
+    await driver.close();
+  }
+});
+
 it('keeps same-label choices in distinct questions, forms and frames separate', async () => {
   const browser = await chromium.launch({ headless: true });
   const driver = await createBrowserDriver(browser);

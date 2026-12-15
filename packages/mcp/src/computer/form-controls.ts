@@ -39,17 +39,25 @@ export const readFormControls = ({
     }
     return parts.join('');
   };
-  const name = (element: Element) => {
-    const labelledBy = element
+  const labelledBy = (element: Element) =>
+    element
       .getAttribute('aria-labelledby')
       ?.trim()
       .split(/\s+/)
       .slice(0, 10)
       .map((id) => content(document.getElementById(id)))
       .join(' ')
-      .trim();
-    return labelledBy || element.getAttribute('aria-label')?.trim() || '';
-  };
+      .trim() || '';
+  const name = (element: Element) =>
+    labelledBy(element) || element.getAttribute('aria-label')?.trim() || '';
+  const controlLabel = (element: Element) =>
+    name(element) ||
+    Array.from((element as HTMLInputElement).labels ?? [], (label) => content(label).trim())
+      .filter(Boolean)
+      .join(' ') ||
+    (element.matches(custom) ? content(element).trim() : '') ||
+    element.getAttribute('title')?.trim() ||
+    '';
   // A label's for= can point at a combobox wrapper, which is not a labelable input.
   const associatedLabel = (element: Element) => {
     const id = element.id;
@@ -62,6 +70,88 @@ export const readFormControls = ({
   };
   const shown = (node: Element) =>
     node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+  const questionText = /[?？]\s*\*?$/;
+  const localPrompt = (node: Element | null) => {
+    if (
+      !(node instanceof HTMLElement) ||
+      !node.matches('p,span,div,h1,h2,h3,h4,h5,h6,label:not([for])') ||
+      !shown(node) ||
+      node.isContentEditable ||
+      node.closest('[aria-hidden="true"]') ||
+      node.querySelector(`${native},${custom},a,p,div,label,[contenteditable]`)
+    )
+      return '';
+    const prompt = node.innerText.trim();
+    return questionText.test(prompt) ? text(prompt) : '';
+  };
+  const externalPrompts = new WeakMap<Element, { scope: Element; label: string } | null>();
+  const nearbyRadioPrompt = (scope: Element, options: Element[]) => {
+    const first = options[0]!;
+    const existing = controlLabel(first);
+    if (existing && options.every((option) => controlLabel(option) === existing)) return '';
+    const prompts = Array.from(scope.children)
+      .filter((child) => child.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .map(localPrompt)
+      .filter(Boolean);
+    if (prompts.length) return prompts.length === 1 ? prompts[0]! : '';
+    const previous = scope.previousElementSibling;
+    if (scope.matches('form') || localPrompt(previous?.previousElementSibling ?? null)) return '';
+    return localPrompt(previous);
+  };
+  const externalChoicePrompt = (element: Element) => {
+    const cached = externalPrompts.get(element);
+    if (cached !== undefined) return cached;
+    let scope = element.parentElement;
+    if (!scope) return null;
+    const namedRadio =
+      element instanceof HTMLInputElement && element.type === 'radio' && element.name;
+    let options: Element[];
+    if (namedRadio) {
+      options = Array.from(document.getElementsByName(element.name)).filter(
+        (node) =>
+          node instanceof HTMLInputElement && node.type === 'radio' && node.form === element.form,
+      );
+      // The smallest container holding the entire native set is its only candidate owner.
+      while (scope && !options.every((option) => scope!.contains(option)))
+        scope = scope.parentElement;
+    } else {
+      // Without a native group, require the row itself to reference its question.
+      if (!scope.hasAttribute('aria-labelledby')) return null;
+      options = Array.from(scope.children);
+      if (
+        !options.every(
+          (option) =>
+            option.matches(choices) &&
+            !(option instanceof HTMLInputElement && option.type === 'radio' && option.name) &&
+            option.tagName === element.tagName &&
+            option.getAttribute('type') === element.getAttribute('type') &&
+            option.getAttribute('role') === element.getAttribute('role'),
+        )
+      )
+        return null;
+      const labels = options.map((option) => text(controlLabel(option)));
+      if (labels.includes('') || new Set(labels).size !== labels.length) return null;
+    }
+    let label = '';
+    if (
+      scope &&
+      options.length > 1 &&
+      scope.matches('div,section,ol,ul,form') &&
+      isChoiceGroup(scope) &&
+      !scope.querySelector(`form,${entrySelector}`) &&
+      scope.querySelectorAll(choices).length === options.length
+    ) {
+      if (!scope.matches('form') && scope.hasAttribute('aria-labelledby')) {
+        const explicit = text(labelledBy(scope));
+        if (namedRadio || questionText.test(explicit)) label = explicit;
+      } else if (namedRadio) {
+        label = nearbyRadioPrompt(scope, options);
+      }
+    }
+    const prompt = scope && label ? { scope, label } : null;
+    for (const option of options) externalPrompts.set(option, prompt);
+    return prompt;
+  };
   // The first shown control carries the entry question. Later split inputs keep their own names.
   const firstShownNative = (entry: Element) =>
     Array.from(entry.querySelectorAll('input,textarea,select')).find(
@@ -158,18 +248,13 @@ export const readFormControls = ({
       choice && parent && (group?.role === 'radiogroup' || (group?.label && isChoiceGroup(parent)))
         ? parent
         : null;
-    const question = choice ? entryLabel || (choiceParent && group?.label) : '';
+    const semanticQuestion = choice ? entryLabel || (choiceParent && group?.label) : '';
+    const external = choice && !semanticQuestion ? externalChoicePrompt(element) : null;
+    const question = semanticQuestion || external?.label;
     const choiceGroup = choice
-      ? choiceGroupId(entryLabel ? entry : null, choiceParent, element)
+      ? choiceGroupId(entryLabel ? entry : null, choiceParent ?? external?.scope ?? null, element)
       : undefined;
-    const controlName =
-      name(element) ||
-      Array.from(field.labels ?? [], (label) => content(label).trim())
-        .filter(Boolean)
-        .join(' ') ||
-      (element.matches(custom) ? content(element).trim() : '') ||
-      element.getAttribute('title')?.trim() ||
-      '';
+    const controlName = controlLabel(element);
     const ancestor = element.parentElement?.closest(`[role="combobox"],${entrySelector}`);
     const combo = ancestor?.getAttribute('role') === 'combobox' ? ancestor : null;
     const questionLabel = entry && firstShownNative(entry) === element ? entryLabel : '';
