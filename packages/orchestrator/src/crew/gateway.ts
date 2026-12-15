@@ -481,7 +481,14 @@ const dispatchAgentCall = async (
       await requestExportApproval(context, card, formats, layout, authorize);
       approval = exportApprovalRequest(context.board, context.board.get<Card>('card', card.id));
     }
-    return { approval: approval && { id: approval.id, status: approval.status } };
+    if (approval) return { approval: { id: approval.id, status: approval.status } };
+    if (formats)
+      throw new Error('No current export request was found. Check the job before retrying.');
+    return {
+      approval: null,
+      message:
+        'Status check only. No current export approval was found or requested. To request approval from the user, pass formats such as ["pdf"], ["docx"], ["pdf", "docx"], or [] for Markdown only.',
+    };
   }
   if (action === 'export') {
     const approval = context.board.get<Approval>('approval', String(data.approvalId));

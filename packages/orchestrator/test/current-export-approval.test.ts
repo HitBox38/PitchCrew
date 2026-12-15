@@ -92,7 +92,11 @@ it.each(['agreed', 'awaiting_approval'] as const)(
     const action = 'request_export_approval';
     const input = { input: { formats: [] } };
     expect(await readJob()).toHaveProperty('currentExportApproval', null);
-    expect(await call(action)).toEqual({ approval: null });
+    const emptyCheck = {
+      approval: null,
+      message: expect.stringMatching(/check only.*formats.*pdf.*docx.*\[\]/i),
+    };
+    expect(await call(action)).toEqual(emptyCheck);
     expect(await outsider('execution_access')).toHaveProperty('requestExportApproval', false);
     await expect(outsider(action, input)).rejects.toThrow('active Reviewer chat');
     expect(board.list('approval')).toEqual([]);
@@ -115,7 +119,7 @@ it.each(['agreed', 'awaiting_approval'] as const)(
     );
     expect(board.list('computer_approval')).toEqual([]);
     board.decideApproval(approval.id, false);
-    expect(await call(action)).toEqual({ approval: null });
+    expect(await call(action)).toEqual(emptyCheck);
     expect(await readJob()).toHaveProperty('currentExportApproval', null);
     board.updateCard(
       card.id,
