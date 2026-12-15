@@ -2,13 +2,15 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Snapshot } from '@pitchcrew/core';
 import { Button } from '@pitchcrew/design-system/button';
 import { transcriptItems } from '@/ChatTurn/helpers.ts';
-import { HistoryNavigation } from '@/ChatView/components/HistoryNavigation.tsx';
 import { useHistoryWindow } from '@/ChatView/hooks/useHistoryWindow.ts';
 import { useRemoteHistoryPage } from '@/ChatView/hooks/useRemoteHistoryPage.ts';
 import { savedHistoryPage } from '@/ChatView/remote-history.ts';
-import { HISTORY_PAGE_SIZE } from '@/ChatView/history.ts';
 import { RunLabel } from './RunLabel.tsx';
+import { HistoryDivider } from './HistoryDivider.tsx';
 import { joinedToRun, withCompletedTurns } from './entries.ts';
+import { useEarlierTurns } from './useEarlierTurns.ts';
+
+const nothing = { anchor: null, older: null, items: [] };
 
 // Read-only. Opening a preview must not change read state, fetch a browser, or take a queue slot.
 export const EarlierHistory = ({ data, thread }: { data: Snapshot; thread: string }) => {
@@ -27,29 +29,22 @@ export const EarlierHistory = ({ data, thread }: { data: Snapshot; thread: strin
     [remote, messages, runs, thread, requests, tasks],
   );
   const local = useHistoryWindow(localItems);
-  const { loaded, anchor, navigate, error, reload } = useRemoteHistoryPage(
+  const { loaded, error, reload } = useRemoteHistoryPage(
     remote,
     thread,
     null,
     data.messageHistory?.revision,
   );
   const saved = savedHistoryPage(loaded, thread);
-  const page = !remote
-    ? local
-    : saved
-      ? {
-          ...saved,
-          navigate,
-          anchor: loaded?.anchor ?? null,
-          latest: !loaded?.anchor,
-          pending: !error && loaded?.anchor !== anchor,
-        }
-      : null;
+  const page = !remote ? local : saved ? { ...saved, anchor: null } : null;
   const total = saved?.total ?? localItems.length;
+  const earlier = useEarlierTurns({ data, thread }, page ?? nothing);
   const list = useRef<HTMLOListElement>(null);
+  const opened = !!page;
+  // Open at the latest message. Loading earlier turns keeps the reader where they are.
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [page?.anchor, thread]);
+    list.current?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  }, [opened, thread]);
   if (error)
     return (
       <p role="alert">
@@ -61,7 +56,7 @@ export const EarlierHistory = ({ data, thread }: { data: Snapshot; thread: strin
     );
   if (!page) return <output>Opening history…</output>;
   if (!total) return <p>No messages yet.</p>;
-  const items = withCompletedTurns(page.items, data);
+  const items = withCompletedTurns([...earlier.items, ...page.items], data);
   const name = (id: string) =>
     id === 'user'
       ? 'You'
@@ -70,7 +65,11 @@ export const EarlierHistory = ({ data, thread }: { data: Snapshot; thread: strin
         : (data.roles.find((role) => role.id === id)?.name ?? id);
   return (
     <>
-      {total > HISTORY_PAGE_SIZE ? <HistoryNavigation page={page} total={total} /> : null}
+      {earlier.older || earlier.error ? (
+        <HistoryDivider busy={earlier.loading} error={earlier.error} onClick={earlier.load}>
+          {earlier.loading ? 'Loading earlier turns…' : 'Load earlier turns'}
+        </HistoryDivider>
+      ) : null}
       <ol ref={list} aria-label="Conversation preview">
         {items.map((item, index) =>
           item.kind === 'turn' ? (

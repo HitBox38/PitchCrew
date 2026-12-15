@@ -45,7 +45,7 @@ export const PendingQuestions = (props: PendingQuestionsProps) => {
                         {props.data.roles.find((role) => role.id === question.roleId)?.name ??
                           question.roleId}
                       </strong>{' '}
-                      asks{' '}
+                      asks
                       {preview ? (
                         <span className="pending-question-preview" title={preview}>
                           {preview}

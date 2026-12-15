@@ -76,6 +76,53 @@
 .tc-history-status[role='alert'] {
   color: var(--rose);
 }
+/* Earlier turns load in front of the current ones from a quiet rule at the edge of the scroll. */
+.tc-divider {
+  width: calc(100% - 2 * var(--tc-gutter, 16px));
+  max-width: var(--chat-content-width, 46rem);
+  margin: 16px auto 0;
+  font-size: var(--chat-meta-size, 0.8125rem);
+  color: var(--muted);
+  text-align: center;
+}
+.tc-timeline > .tc-divider,
+.tc-earlier .tc-divider {
+  width: 100%;
+  margin: 0;
+}
+.tc-divider > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 32px;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  transition: color 120ms ease-out;
+}
+.tc-divider > button::before,
+.tc-divider > button::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.tc-divider > button:is(:hover, :focus-visible) {
+  color: var(--ink);
+}
+.tc-divider > button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.tc-divider > button[aria-disabled] {
+  cursor: progress;
+  color: var(--muted);
+}
+.tc-divider > output {
+  display: block;
+  padding-bottom: 4px;
+  color: var(--rose);
+}
 .tc-find {
   justify-content: flex-end;
   border-bottom: 1px solid var(--border);

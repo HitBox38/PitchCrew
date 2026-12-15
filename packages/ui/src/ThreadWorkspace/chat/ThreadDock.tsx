@@ -79,7 +79,10 @@ export const ThreadDock = ({ chat }: { chat: ChatViewModel }) => {
           <ThreadComposer
             {...chat}
             questions={chat.queueQuestions}
-            answer={pendingId ? () => chat.answerQuestion(pendingId) : undefined}
+            // A question in this thread already sits on the composer. Point only to one elsewhere.
+            answer={
+              pendingId && !chat.questions.length ? () => chat.answerQuestion(pendingId) : undefined
+            }
           />
           <ComposerHint role={chat.role} />
         </ComposerRegion>
