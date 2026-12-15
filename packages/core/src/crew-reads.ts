@@ -31,6 +31,9 @@ export const messagePageQuery = z.object({
   beforeId: z.string().min(1).max(128).optional(),
   limit: z.number().int().min(1).max(100).optional(),
 });
+export const conversationListQuery = messagePageQuery.extend({
+  cardId: z.uuid().optional().describe('Only conversations attached to this job.'),
+});
 export const conversationReadQuery = readFieldQuery.extend({
   ...messagePageQuery.shape,
   conversationId: z.string().min(1).max(128),

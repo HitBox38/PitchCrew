@@ -1,6 +1,7 @@
 import { conversationMessages } from '../conversation-context.ts';
 import { z } from 'zod';
 import {
+  conversationListQuery,
   conversationReadQuery,
   defaultCapabilities,
   memoryInput,
@@ -8,7 +9,7 @@ import {
   type Run,
 } from '@pitchcrew/core';
 import { messagePage } from './message-page.ts';
-import { readField } from './read-pages.ts';
+import { jsonBytes, readField, readPageBytes } from './read-pages.ts';
 import { randomUUID } from 'node:crypto';
 import {
   conversation,
@@ -28,10 +29,36 @@ export const conversationAction = async (
 ): Promise<Record<string, unknown>> => {
   const role = requireRole(context, capability.roleId);
   const permissions = role.capabilities ?? defaultCapabilities;
-  if (action === 'conversations')
+  if (action === 'conversations') {
+    const { cardId, beforeId, limit = 40 } = conversationListQuery.parse(data);
+    const visible = conversations(context)
+      .filter(
+        (item) =>
+          item.deletedAt == null &&
+          item.participants.includes(role.id) &&
+          (!cardId || item.cardId === cardId),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+    const start = beforeId ? visible.findIndex((item) => item.id === beforeId) + 1 : 0;
+    if (beforeId && !start) throw new Error('Conversation cursor not found.');
+    const page = [];
+    let bytes = 200;
+    for (const item of visible.slice(start, start + limit)) {
+      const { id, title, kind, leadId, cardId, archived, updatedAt, participants } = item;
+      const summary = { id, title, kind, leadId, cardId, archived, updatedAt };
+      const entry =
+        jsonBytes(participants) > readPageBytes / 2
+          ? { ...summary, participantCount: participants.length }
+          : { ...summary, participants };
+      bytes += jsonBytes(entry) + 1;
+      if (bytes > readPageBytes) break;
+      page.push(entry);
+    }
     return {
-      conversations: conversations(context).filter((item) => item.participants.includes(role.id)),
+      conversations: page,
+      beforeId: start + page.length < visible.length ? page.at(-1)!.id : null,
     };
+  }
   if (action === 'conversation_messages') {
     const input = conversationReadQuery.parse(data);
     if (!canReadConversation(context, role.id, input.conversationId))

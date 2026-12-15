@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { conversationReadQuery, roleIdSchema } from '@pitchcrew/core';
+import { conversationListQuery, conversationReadQuery, roleIdSchema } from '@pitchcrew/core';
 import type { AgentCall } from './client.ts';
 import { readOnly } from './constants.ts';
 
@@ -13,11 +13,12 @@ export const registerConversationTools = (
   server.registerTool(
     'pitchcrew_list_conversations',
     {
-      description: 'List conversations you participate in. Agent DMs are visible to the user.',
-      inputSchema: {},
+      description:
+        'List your conversations, newest first. Filter by cardId for one job. Pass the returned beforeId with the same filter for older threads. Agent DMs are visible to the user.',
+      inputSchema: conversationListQuery.shape,
       annotations: readOnly,
     },
-    () => call('conversations'),
+    (input) => call('conversations', { input }),
   );
   server.registerTool(
     'pitchcrew_read_conversation',
