@@ -97,6 +97,8 @@ export const readActionTarget = async (
           const radio = (tag === 'input' && type === 'radio') || role === 'radio';
           const fields = element.matches(selectors.native) ? selectors.native : selectors.custom;
           const index = radio ? [...document.querySelectorAll(fields)].indexOf(element) : -1;
+          // A shadow-root radio has no corresponding inspected group. Keep it a radio.
+          const radioSelector = index < 0 ? null : `:nth-match(:is(${fields}), ${index + 1})`;
           const labelled = (element.getAttribute('aria-labelledby') ?? '')
             .split(/\s+/)
             .map((id) => (id ? (element.ownerDocument.getElementById(id)?.textContent ?? '') : ''))
@@ -197,7 +199,7 @@ export const readActionTarget = async (
               : undefined;
           return {
             control,
-            ...(radio ? { radioSelector: `:nth-match(:is(${fields}), ${index + 1})` } : {}),
+            ...(radio ? { radioSelector } : {}),
             name: names[0] ?? '',
             names,
             value:

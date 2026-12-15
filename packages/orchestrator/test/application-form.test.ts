@@ -74,6 +74,72 @@ it('reconciles the Submitter brief only for the exact current review and preserv
   );
 });
 
+it('shows reviewed field answers alongside a saved radio answer that still needs clarification', async () => {
+  const { daemon } = await setup();
+  const { board } = daemon.service;
+  const card = daemon.service.createCard({ company: 'Fictional', title: 'Engineer' });
+  const assessment = formAssessment(card.id);
+  const field = assessment.fields[1]!;
+  const question = 'Can you travel?';
+  assessment.fields = [
+    { ...field, label: 'When can you start?', selector: '#start' },
+    {
+      ...field,
+      label: 'Office',
+      selector: '#office',
+      type: 'select-one',
+      options: ['South', 'North'],
+    },
+    ...['Yes, every week', 'No'].map((option, index) => ({
+      ...field,
+      label: question,
+      type: 'radio',
+      choiceGroup: 0,
+      options: [option],
+      selector: '#travel-' + index,
+      missingAnswer: '',
+    })),
+  ];
+  const inspected = board.updateCard(
+    card.id,
+    { formAssessments: [assessment] },
+    'submitter',
+    'Inspected',
+  );
+  const saved = { id: 'travel', question, personal: true, required: true, answer: 'Yes' };
+  saveApplicationContext(
+    board,
+    card.id,
+    jobSourceRevision(card),
+    null,
+    {
+      brief: { companyContext: '', responsibilities: [], qualifications: [], constraints: [] },
+      requirements: [saved],
+      flagged: [],
+      form: inspectedApplicationForm(inspected),
+    },
+    true,
+  );
+  const formAnswers = '**When can you start?** _Next Monday_\n**Office:** North';
+  board.updateCard(card.id, { packet: { ...packet, formAnswers } }, 'writer', 'Draft');
+  const reviewed = reviewFixturePacket(board, card.id);
+  const visible = submitterCard(reviewed);
+  expect(visible.applicationContext?.requirements).toMatchObject([
+    saved,
+    { question: 'When can you start?', answer: 'Next Monday' },
+    { question: 'Office', answer: 'North' },
+  ]);
+  const fields = [
+    { missingAnswer: '' },
+    { missingAnswer: '' },
+    { missingAnswer: expect.stringContaining('saved answer') },
+    { missingAnswer: '' },
+  ];
+  expect(visible.applicationContext?.form).toMatchObject({ fields });
+  expect(visible.formAssessments?.at(-1)).toMatchObject({ fields });
+  expect(assertConfirmedContext(reviewed).requirements).toEqual([saved]);
+});
+
 it('lets the Writer ask a required radio question with a separate control per option', async () => {
   const { daemon, request } = await setup();
   const { service } = daemon;

@@ -718,7 +718,7 @@ export class ComputerManager {
     driver: BrowserDriver | undefined,
   ) => {
     if (!cardId || (!isSubmission(action) && !['fill', 'select'].includes(action.kind))) return;
-    const { values } = await applicationValues(this.board, this.directory, cardId);
+    const values = await applicationValues(this.board, this.directory, cardId);
     if (
       action.kind === 'fill' &&
       normalizedValue(action.value) &&

@@ -138,6 +138,18 @@ describe('inspected form summary', () => {
       briefSummary(draft, { ...card, packetContextRevision: 'old' }, true).requirements[0]?.answer,
     ).toBe('');
     expect(briefSummary(draft, card, false).requirements[0]?.answer).toBe('');
+    const saved = {
+      id: 'travel',
+      question,
+      personal: true,
+      required: true,
+      answer: 'Occasionally',
+    };
+    const mismatch = briefSummary({ ...draft, requirements: [saved] }, card, true);
+    expect(mismatch.requirements).toEqual([saved]);
+    expect(mismatch.form).toMatchObject({
+      fields: [{ missingAnswer: expect.stringContaining('saved answer') }, { missingAnswer: '' }],
+    });
     expect(draft.requirements).toEqual([]);
     expect(form.fields[0]?.missingAnswer).toBe('Confirm travel');
   });

@@ -47,19 +47,25 @@ const questionKey = (value: string) =>
     .replace(/[?:]$/, '')
     .trim();
 
-const answerForQuestion = (answers: readonly FormAnswer[], question: string) => {
-  const key = questionKey(question);
-  if (!key || key.includes('[hidden]')) return;
-  const matching = answers.filter(
-    (entry) => questionKey(entry.question) === key && entry.answer.trim(),
-  );
-  const answer = matching[0] && unEmphasize(matching[0].answer);
-  if (
-    answer &&
-    !/^(?:tbd|unknown|confirm with (?:the )?(?:user|candidate)|\[add\])\.?$/i.test(answer) &&
-    matching.every((entry) => labelKey(unEmphasize(entry.answer)) === labelKey(answer))
-  )
-    return answer;
+/** Use the same unambiguous answers for the brief and browser field checks. */
+export const resolvedFormAnswers = (answers: readonly FormAnswer[]) => {
+  const resolved = new Map<string, string>();
+  const uncertain = new Set<string>();
+  for (const entry of answers) {
+    const key = questionKey(entry.question);
+    if (!key || key.includes('[hidden]') || uncertain.has(key) || !entry.answer.trim()) continue;
+    const answer = unEmphasize(entry.answer);
+    const previous = resolved.get(key);
+    if (
+      !answer ||
+      /^(?:tbd|unknown|confirm with (?:the )?(?:user|candidate)|\[add\])\.?$/i.test(answer) ||
+      (previous && labelKey(previous) !== labelKey(answer))
+    ) {
+      uncertain.add(key);
+      resolved.delete(key);
+    } else if (!previous) resolved.set(key, answer);
+  }
+  return resolved;
 };
 
 /** A single complete question and exactly one option must agree, including after normalization. */
@@ -68,10 +74,17 @@ export const reviewedRadio = (
   question: string,
   answers: readonly FormAnswer[],
   value?: string,
+) => matchingRadio(fields, question, resolvedFormAnswers(answers), value);
+
+const matchingRadio = (
+  fields: readonly Choice[],
+  question: string,
+  resolved: ReadonlyMap<string, string>,
+  value?: string,
 ) => {
-  const answer = answerForQuestion(answers, question);
-  if (!answer || !labelKey(answer) || question.length >= 500) return;
   const key = questionKey(question);
+  const answer = resolved.get(key);
+  if (!answer || !labelKey(answer) || question.length >= 500) return;
   const group = fields.filter((field) => questionKey(field.label) === key);
   const id = group[0]?.choiceGroup;
   if (
@@ -109,7 +122,7 @@ export const formAnswerView = <T extends ExtractedJob>(
   const form = brief.form;
   if (form?.status !== 'inspected') return brief;
   const requirements = [...brief.requirements];
-  const answers = [...brief.requirements, ...packetAnswers];
+  const resolved = resolvedFormAnswers([...brief.requirements, ...packetAnswers]);
   const fields = form.fields.map((field) => ({ ...field }));
   const questions = new Map<string, typeof fields>();
   for (const field of fields) {
@@ -142,8 +155,8 @@ export const formAnswerView = <T extends ExtractedJob>(
     if (entries.length > 1 || (entry && !entry.personal)) continue;
     const answer =
       first.type === 'radio'
-        ? reviewedRadio(fields, question, answers)?.options[0]
-        : answerForQuestion(answers, question);
+        ? matchingRadio(fields, question, resolved)?.options[0]
+        : resolved.get(key);
     const missing = group.find((field) => field.missingAnswer)?.missingAnswer;
     const required = group.some((field) => field.required || field.requiredMarker);
     if (!entry && !missing && !answer && !(required && first.type === 'radio')) continue;
@@ -157,11 +170,15 @@ export const formAnswerView = <T extends ExtractedJob>(
         required,
         answer: answer ?? '',
       });
-    } else {
-      requirements[requirements.indexOf(entry)] = { ...entry, answer: answer ?? '' };
+    } else if (answer && !entry.answer.trim()) {
+      requirements[requirements.indexOf(entry)] = { ...entry, answer };
     }
     for (const field of group) field.missingAnswer = '';
-    if (!answer) first.missingAnswer = missing || 'Confirm your answer.';
+    if (!answer)
+      first.missingAnswer =
+        first.type === 'radio' && entry?.answer.trim()
+          ? 'We couldn’t match your saved answer to a single option. Confirm which option to select.'
+          : missing || 'Confirm your answer.';
   }
   return { ...brief, requirements, form: { ...form, fields } };
 };

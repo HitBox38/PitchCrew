@@ -109,14 +109,23 @@ it('shows a single personal answer and clears every stale note without editing e
   expect(confirmed.form.fields.every((field) => !field.missingAnswer)).toBe(true);
 });
 
-it('restores one missing question when an answer is empty or conflicts with the packet', () => {
+it('keeps a saved answer visible when it cannot identify a single radio option', () => {
+  const entry = { ...requirement, answer: 'Yes' };
+  const view = formAnswerView({ ...brief, requirements: [entry] }, []);
+  expect(view.requirements).toEqual([entry]);
+  expect(view.form.fields.filter((field) => field.missingAnswer)).toHaveLength(1);
+  expect(view.form.fields[0]?.missingAnswer).toContain('saved answer');
+  expect(reviewedRadio(fields, question, view.requirements)).toBeUndefined();
+});
+
+it('flags an empty or conflicting answer once without clearing the saved answer', () => {
   const form = { ...brief.form, fields: fields.map((field) => ({ ...field, missingAnswer: '' })) };
   for (const entry of [requirement, { ...requirement, answer: '' }]) {
     const view = formAnswerView(
       { ...brief, form, requirements: [entry] },
       entry.answer ? [{ question, answer: other }] : [],
     );
-    expect(view.requirements).toEqual([{ ...entry, answer: '' }]);
+    expect(view.requirements).toEqual([entry]);
     expect(view.form.fields.filter((field) => field.missingAnswer)).toHaveLength(1);
   }
 });
