@@ -9,11 +9,13 @@ export const readFormControls = ({
   controlOffset: number;
 }) => {
   const native = 'input,textarea,select';
+  const editors =
+    '[role="textbox"],[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]';
   const custom = '[role="radio"],[role="checkbox"],button[aria-pressed]';
   const groupSelector = 'fieldset,[role="group"],[role="radiogroup"]';
   const choices = `input[type="radio"],input[type="checkbox"],${custom}`;
   const entrySelector = '[data-field-path][data-field-entry-id]';
-  const otherFields = `:is(${native},button):not(:is(${choices},input[type="hidden"]))`;
+  const otherFields = `:is(${native},${editors},button):not(:is(${choices},input[type="hidden"]))`;
   const choiceGroups = new WeakMap<Element, boolean>();
   const isChoiceGroup = (group: Element) => {
     const cached = choiceGroups.get(group);
@@ -35,7 +37,7 @@ export const readFormControls = ({
     const parts: string[] = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (!node.parentElement?.closest(native)) parts.push(node.textContent ?? '');
+      if (!node.parentElement?.closest(`${native},${editors}`)) parts.push(node.textContent ?? '');
     }
     return parts.join('');
   };
@@ -212,13 +214,17 @@ export const readFormControls = ({
     groups.push({ entry, parent, radioName, form });
     return id;
   };
-  const entries = [native, custom].flatMap((selector) =>
+  const entries = [native, custom, editors].flatMap((selector) =>
     Array.from(document.querySelectorAll(selector))
       .map((element, index) => ({
         element,
         selector: `:nth-match(:is(${selector}), ${index + 1})`,
       }))
-      .filter(({ element }) => selector === native || !element.matches(native)),
+      .filter(
+        ({ element }) =>
+          selector === native ||
+          (!element.matches(native) && (selector !== editors || !element.matches(custom))),
+      ),
   );
   const controls: FormControl[] = entries.slice(0, 100).map(({ element, selector }) => {
     const field = element as HTMLInputElement;
@@ -228,7 +234,9 @@ export const readFormControls = ({
         ? role
         : element.matches('button[aria-pressed]')
           ? 'toggle'
-          : field.type || element.tagName.toLowerCase();
+          : !element.matches(native) && element.matches(editors)
+            ? 'textbox'
+            : field.type || element.tagName.toLowerCase();
     const parent = element.parentElement?.closest(groupSelector);
     const groupRole =
       parent?.getAttribute('role') ?? (parent?.tagName === 'FIELDSET' ? 'fieldset' : undefined);

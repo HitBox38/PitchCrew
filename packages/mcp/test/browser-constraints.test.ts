@@ -198,7 +198,9 @@ it('only infers a single visible prompt that belongs to the wrapped radio set', 
       <p>First prompt?</p><p>Second prompt?</p><div>${radios('competing')}</div>
     </form>`);
     const { controls } = await driver.snapshot({ includeImage: false });
-    expect(controls!.map((control) => control.label)).toEqual([
+    expect(
+      controls!.filter((control) => control.type === 'radio').map((control) => control.label),
+    ).toEqual([
       'Yes',
       'No',
       'Yes',
@@ -330,6 +332,26 @@ it('inspects bounded declared constraints and semantic groups, persists them wit
   } finally {
     board.close();
     await driver.close();
+  }
+});
+
+it('inspects editable chat boxes without copying their contents into form evidence', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const chat = await createBrowserDriver(browser);
+  try {
+    const page = browser.contexts()[0].pages()[0];
+    await page.setContent(`
+      <div role="textbox" aria-label="Message" contenteditable="true" aria-required="true">Private draft</div>
+      <div contenteditable="plaintext-only" aria-label="Note">Private note</div>
+      <textarea role="textbox" aria-label="Native"></textarea>`);
+    const { controls } = await chat.snapshot({ includeImage: false });
+    expect(controls?.map((field) => field.label)).toEqual(['Native', 'Message', 'Note']);
+    expect(controls![1]).toMatchObject({ type: 'textbox', required: true, visible: true });
+    expect(JSON.stringify(controls)).not.toContain('Private');
+    await page.locator(controls![1]!.selector).fill('Updated');
+    expect(await page.getByRole('textbox', { name: 'Message' }).textContent()).toBe('Updated');
+  } finally {
+    await chat.close();
   }
 });
 
