@@ -50,7 +50,11 @@ import { BrowserSessions } from './sessions.ts';
 import { hash } from './helpers.ts';
 import type { BrowserDriver, BrowserTarget } from './types.ts';
 
+type InspectionOptions = { includeImage?: boolean; references?: boolean; tabId?: string };
+const formFingerprint = (page: BrowserSnapshot) => hash({ url: page.url, controls: page.controls });
+
 export class ComputerManager {
+  private readonly inspectedForms = new Map<string, string>();
   private readonly sessions = new Map<string, Promise<BrowserDriver>>();
   readonly browsers: BrowserSessions;
   readonly desktopHosts = new DesktopBrowserHosts();
@@ -98,7 +102,7 @@ export class ComputerManager {
 
   inspect = async (
     runId: string,
-    options: { includeImage?: boolean; references?: boolean; tabId?: string } = {
+    options: InspectionOptions = {
       includeImage: true,
       references: true,
     },
@@ -117,6 +121,7 @@ export class ComputerManager {
     if (this.browsers.forRole(runId).observationGeneration !== generation)
       throw new Error('Manual control changed. Inspect the browser again.');
     if (this.stopped.has(runId)) throw new Error('Browser session has ended.');
+    if (options.references !== false) this.inspectedForms.set(runId, formFingerprint(page));
     return page;
   };
   wait = async (runId: string, raw: unknown, signal: AbortSignal, authorize: () => void) => {
@@ -805,9 +810,14 @@ export class ComputerManager {
   ) => {
     // Saved evidence never keeps an image (pageEvidence drops it), so reading the form does not
     // wait on, or fail with, a screenshot.
-    const page = await this.inspect(scope.runId, { includeImage: false, references: true });
+    // A positional selector can still resolve after insertion, but now name another field.
+    // Internal snapshots must never replace the last inspection delivered to this run.
+    const page = await this.inspect(scope.runId, { includeImage: false, references: false });
     if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
     authorize();
+    const last = this.inspectedForms.get(scope.runId);
+    if (last && last !== formFingerprint(page))
+      throw new Error('Form controls changed. Inspect the page again before annotating fields.');
     return saveAssessment(this.board, scope, page, input);
   };
   capture = async (
@@ -852,6 +862,7 @@ export class ComputerManager {
   };
   stop = async (runId: string, failure?: unknown) => {
     this.stopped.add(runId);
+    this.inspectedForms.delete(runId);
     this.expire(
       runId,
       failure instanceof RuntimeTimeoutError

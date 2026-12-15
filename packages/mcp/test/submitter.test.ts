@@ -92,6 +92,27 @@ afterEach(async () => {
   for (const dispose of cleanup.splice(0)) await dispose();
 });
 
+it('rejects annotations when an inserted field takes an inspected positional selector', async () => {
+  const { board, manager, scope, page } = await fixture();
+  const selector = ':nth-match(:is(input,textarea,select), 1)';
+  const resume = { ...page.controls![0]!, selector };
+  page.controls = [resume];
+  await manager.inspect(scope.runId);
+  page.controls = [
+    { ...resume, label: 'Portfolio' },
+    { ...resume, selector: ':nth-match(:is(input,textarea,select), 2)' },
+  ];
+  const stale = { fields: [{ selector, condition: 'Resume only' }] };
+  await expect(manager.assess(scope, stale)).rejects.toThrow(/controls changed/i);
+  await expect(manager.assess(scope, stale)).rejects.toThrow(/controls changed/i);
+  expect(board.list('form_assessment')).toEqual([]);
+  const fresh = await manager.inspect(scope.runId);
+  const saved = await manager.assess(scope, {
+    fields: [{ selector: fresh.controls![1]!.selector, condition: 'Resume only' }],
+  });
+  expect(saved.fields.map((field) => field.condition)).toEqual(['', 'Resume only']);
+});
+
 it('preserves a legacy packet approval when reinspection adds choice groups and expires it when upload formats change', async () => {
   const { board, card, exported, manager, scope, page } = await fixture();
   const label = 'Can you work weekends?';
