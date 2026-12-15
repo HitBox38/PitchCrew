@@ -22,3 +22,10 @@
 @import './chat/clay-panels.css' layer(components);
 @import './chat/short-window.css' layer(components);
 @import './chat/draft-recovery.css' layer(components);
+
+/* Unlayered, so it beats the message scroller's content-visibility utility. A layered
+   rule loses, a prepended row is measured at its 10rem placeholder, and the reader
+   jumps by the difference once. See useYoung. */
+.chat-transcript > [data-young] {
+  content-visibility: visible;
+}
