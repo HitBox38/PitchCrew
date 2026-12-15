@@ -78,10 +78,8 @@ export const readFormControls = ({
     '';
   // A label's for= can point at a combobox wrapper, which is not a labelable input.
   const associatedLabel = (element: Element) => {
-    const id = element.id;
-    if (!id) return '';
-    return Array.from(document.querySelectorAll('label'))
-      .filter((label) => label.htmlFor === id)
+    if (!element.id) return '';
+    return Array.from(document.querySelectorAll(`label[for="${CSS.escape(element.id)}"]`))
       .map((label) => content(label).trim())
       .filter(Boolean)
       .join(' ');
@@ -260,26 +258,27 @@ export const readFormControls = ({
       }))
       .filter(({ element }) => {
         if (selector === native) return true;
-        if (element.matches(native)) return false;
-        if (selector === dropdowns)
-          return (
-            !element.matches(custom) &&
-            !Array.from(element.querySelectorAll(`${native},${editors}`)).some(shown)
-          );
-        return selector === custom || !element.matches(`${custom},${dropdowns}`);
+        if (selector === custom) return !element.matches(native);
+        if (selector === editors) return !element.matches(`${native},${custom},${dropdowns}`);
+        return (
+          !element.matches(`${native},${custom}`) &&
+          !Array.from(element.querySelectorAll(`${native},${editors}`)).some(shown)
+        );
       }),
   );
   const controls: FormControl[] = entries.slice(0, controlLimit).map(({ element, selector }) => {
     const field = element as HTMLInputElement;
     const role = element.getAttribute('role');
+    const isNative = element.matches(native);
+    const isDropdown = element.matches(dropdowns);
     const type =
       role === 'radio' || role === 'checkbox'
         ? role
         : element.matches('button[aria-pressed]')
           ? 'toggle'
-          : !element.matches(native) && element.matches(dropdowns)
+          : !isNative && isDropdown
             ? 'combobox'
-            : !element.matches(native) && element.matches(editors)
+            : !isNative && element.matches(editors)
               ? 'textbox'
               : field.type || element.tagName.toLowerCase();
     const parent = element.parentElement?.closest(groupSelector);
@@ -313,13 +312,12 @@ export const readFormControls = ({
     const choiceGroup = choice
       ? choiceGroupId(entryLabel ? entry : null, external?.scope ?? choiceParent, element)
       : undefined;
-    const controlName =
-      controlLabel(element) || (element.matches(dropdowns) ? associatedLabel(element) : '');
+    const controlName = controlLabel(element) || (isDropdown ? associatedLabel(element) : '');
     const ancestor = element.parentElement?.closest(`[role="combobox"],${entrySelector}`);
     const combo = ancestor?.getAttribute('role') === 'combobox' && shown(element) ? ancestor : null;
     const questionLabel = entry && firstShownNative(entry) === element ? entryLabel : '';
     const inheritedLabel = !controlName.trim()
-      ? (combo && combo !== element ? name(combo) || associatedLabel(combo) : '') || questionLabel
+      ? (combo ? name(combo) || associatedLabel(combo) : '') || questionLabel
       : '';
     const label = question || text(controlName.trim() || inheritedLabel || field.name || '');
     const nativeRequired =
@@ -328,7 +326,7 @@ export const readFormControls = ({
       ((role === 'radio' || field.type === 'radio') && group?.required === true);
     const option = question ? text(controlName || '') : '';
     const visible = shownControl(element);
-    const dropdown = element.matches(dropdowns) ? element : combo;
+    const dropdown = isDropdown ? element : combo;
     const options =
       element instanceof HTMLSelectElement
         ? Array.from(element.options, (option) => option.text)
