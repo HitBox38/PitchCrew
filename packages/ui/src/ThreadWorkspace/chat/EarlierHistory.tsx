@@ -65,7 +65,7 @@ export const EarlierHistory = ({ data, thread }: { data: Snapshot; thread: strin
         : (data.roles.find((role) => role.id === id)?.name ?? id);
   return (
     <>
-      {earlier.older || earlier.error ? (
+      {earlier.older ? (
         <HistoryDivider busy={earlier.loading} error={earlier.error} onClick={earlier.load}>
           {earlier.loading ? 'Loading earlier turns…' : 'Load earlier turns'}
         </HistoryDivider>

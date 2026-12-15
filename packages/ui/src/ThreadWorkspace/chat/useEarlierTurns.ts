@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatMessage, ConversationHistoryPage, Snapshot } from '@pitchcrew/core';
 import { transcriptRoundIds } from '@pitchcrew/core/transcript-order';
 import { api } from '@/api.ts';
@@ -15,6 +15,7 @@ interface Source {
 interface ShownPage {
   anchor: string | null;
   older: string | null;
+  start?: number;
   items: TranscriptItem[];
 }
 interface Earlier {
@@ -28,10 +29,17 @@ interface Earlier {
   error: string;
 }
 
-const fetchEarlier = async ({ data, thread, messages }: Source, anchor: string) => {
+const fetchEarlier = async (
+  { data, thread, messages }: Source,
+  anchor: string,
+  signal: AbortSignal,
+): Promise<EarlierPage> => {
   if (data.messageHistory !== undefined)
     return api<ConversationHistoryPage>(
       `/conversations/${thread}/history?anchor=${encodeURIComponent(anchor)}`,
+      'GET',
+      undefined,
+      signal,
     );
   const saved = messages ?? data.messages.filter((message) => message.threadId === thread);
   const all = transcriptItems(saved, data.runs, thread, {
@@ -48,34 +56,61 @@ export const useEarlierTurns = (source: Source, page: ShownPage) => {
   const key = `${source.thread}:${page.anchor ?? ''}`;
   const blank: Earlier = { key, items: [], roundIds: [], loading: false, error: '' };
   const [stored, setStored] = useState<Earlier>(blank);
+  const active = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      active.current?.abort();
+      active.current = null;
+    },
+    [key],
+  );
   const state = stored.key === key ? stored : blank;
-  const cursor = state.cursor === undefined ? page.older : state.cursor;
-  const ids = useMemo(() => new Set(state.items.map((item) => item.id)), [state.items]);
+  const initialOlder = page.start !== undefined && page.start <= 0 ? null : page.older;
+  const cursor = state.cursor === undefined ? initialOlder : state.cursor;
+  // Re-filter against the current page so live refetches can never introduce duplicate keys.
+  const items = useMemo(() => {
+    if (!state.items.length) return state.items;
+    const shown = new Set(page.items.map((item) => item.id));
+    const unique = state.items.filter((item) => !shown.has(item.id));
+    return unique.length === state.items.length ? state.items : unique;
+  }, [state.items, page.items]);
+  const ids = useMemo(() => new Set(items.map((item) => item.id)), [items]);
   const load = () => {
     if (!cursor || state.loading) return;
-    const update = (next: (current: Earlier) => Partial<Earlier>) =>
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    const update = (next: (current: Earlier) => Partial<Earlier>) => {
+      if (controller.signal.aborted) return;
       setStored((current) => {
+        if (controller.signal.aborted) return current;
         const base = current.key === key ? current : blank;
         return { ...base, ...next(base) };
       });
+    };
     update(() => ({ loading: true, error: '' }));
-    fetchEarlier(source, cursor).then(
-      (earlier: EarlierPage) =>
+    fetchEarlier(source, cursor, controller.signal).then(
+      (earlier) => {
+        if (active.current === controller) active.current = null;
         update((current) => {
-          const shown = new Set([...current.items, ...page.items].map((item) => item.id));
+          const loaded = new Set(current.items.map((item) => item.id));
           return {
             loading: false,
-            items: [...earlier.items.filter((item) => !shown.has(item.id)), ...current.items],
+            items: [...earlier.items.filter((item) => !loaded.has(item.id)), ...current.items],
             roundIds: [...new Set([...(earlier.roundIds ?? []), ...current.roundIds])],
             // A page that does not move back cannot load anything further.
             cursor: earlier.older === cursor ? null : earlier.older,
           };
-        }),
-      () => update(() => ({ loading: false, error: 'Could not load earlier turns. Try again.' })),
+        });
+      },
+      () => {
+        if (active.current === controller) active.current = null;
+        update(() => ({ loading: false, error: 'Could not load earlier turns. Try again.' }));
+      },
     );
   };
   return {
-    items: state.items,
+    items,
     ids,
     roundIds: state.roundIds,
     /** Where the next earlier page starts, or null once the first turn is shown. */

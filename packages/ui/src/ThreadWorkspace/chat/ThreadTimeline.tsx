@@ -68,7 +68,7 @@ export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
             className="chat-transcript tc-timeline"
             scrollClassName="min-h-0 flex-1"
             header={
-              page.older || earlier.error ? (
+              page.older ? (
                 <HistoryDivider busy={earlier.loading} error={earlier.error} onClick={earlier.load}>
                   {earlier.loading ? 'Loading earlier turns…' : 'Load earlier turns'}
                 </HistoryDivider>
