@@ -226,6 +226,18 @@ describe('formatted exports', () => {
     expect(layout).not.toHaveProperty('fonts.coverLetter');
   });
 
+  it('shows the lines drawn for separate bullets, wrapping and page breaks on request', async () => {
+    const input = resumePacket('- First\n- Second\n- ' + 'wrapping '.repeat(900));
+    const layout = await checkLayout(input, { linePreview: 'resume', fonts: noFonts });
+    expect(layout.lines?.slice(0, 2)).toEqual([
+      { page: 1, text: '• First' },
+      { page: 1, text: '• Second' },
+    ]);
+    expect(layout.lines?.at(-1)?.page).toBeGreaterThan(1);
+    expect(layout.lines?.[3]?.text.startsWith('wrapping')).toBe(true);
+    expect(await checkLayout(packet)).not.toHaveProperty('lines');
+  });
+
   it('counts pages and warns when the resume runs past one page', async () => {
     const long = Array.from(
       { length: 90 },

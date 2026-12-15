@@ -446,6 +446,7 @@ const dispatchAgentCall = async (
       data.packet,
       !!activeRun?.reviewSubagentId,
       capability.cardId ?? undefined,
+      data.input,
     );
   if (action === 'packet_rules') {
     const state = context.packetRules.current();

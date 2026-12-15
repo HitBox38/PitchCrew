@@ -80,6 +80,7 @@ export const formattedPdf = async (
   kind: DocumentKind,
   fonts: FontSearch = systemFonts(),
   style?: PdfLayout,
+  lines?: RenderedLine[],
 ): Promise<RenderedDocument> => {
   const blocks = parseMarkdown(markdown);
   const document = await PDFDocument.create({ updateMetadata: false });
@@ -92,6 +93,7 @@ export const formattedPdf = async (
     pdfTemplate(kind, style),
     { choice, embedded, shaped },
     style?.style,
+    lines,
   );
   for (const [index, block] of blocks.entries()) writer.block(block, blocks[index + 1]);
   const heading = blocks.find((block) => block.kind === 'heading');
@@ -106,6 +108,11 @@ export const formattedPdf = async (
     fonts: [...writer.usedFonts].sort(),
   };
 };
+
+export interface RenderedLine {
+  page: number;
+  text: string;
+}
 
 export interface RenderedDocument {
   bytes: Buffer;
@@ -139,6 +146,7 @@ class PageWriter {
     private template: Template,
     private fonts: Fonts,
     private style?: PdfLayout['style'],
+    private lines?: RenderedLine[],
   ) {
     this.newPage();
   }
@@ -238,8 +246,18 @@ class PageWriter {
     leading: number,
     width: number,
     direction: Direction,
+    prefix = '',
   ) => {
     const baseline = this.baseline(size, leading);
+    // Record actual wrapped rows after the page break, in logical reading order.
+    if (this.lines) {
+      const text = line
+        .map((atom) =>
+          atom.kind === 'fill' ? '\t' : atom.pieces.map((piece) => piece.text).join(''),
+        )
+        .join('');
+      this.lines.push({ page: this.document.getPageCount(), text: prefix + text });
+    }
     const extra = Math.max(0, width - line.reduce((sum, atom) => sum + atom.width, 0));
     let offset = 0;
     for (const chunk of visualChunks(line, direction)) {
@@ -351,7 +369,7 @@ class PageWriter {
     const baseline = this.baseline(size, template.leading);
     this.pieces(visualChunks(label, text.direction)[0].pieces, markerX, baseline, size);
     if (!lines.length) this.y -= template.leading;
-    for (const line of lines)
+    for (const [index, line] of lines.entries())
       this.draw(
         line,
         rtl ? left : left + textIndent,
@@ -359,6 +377,7 @@ class PageWriter {
         template.leading,
         textWidth,
         text.direction,
+        index === 0 ? marker(item) + ' ' : '',
       );
     this.y -= template.itemAfter;
   };

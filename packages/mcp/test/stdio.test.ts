@@ -439,6 +439,22 @@ it('connects the real stdio server to a scoped daemon and preserves approval bou
         },
       },
     });
+    const preview = await client.callTool({
+      name: 'pitchcrew_lint_packet',
+      arguments: {
+        packet: { ...packet, resume: '# Example candidate\n\nBuilt React interfaces.' },
+        linePreview: 'resume',
+      },
+    });
+    expect(preview.structuredContent).toMatchObject({
+      linePreview: {
+        field: 'resume',
+        value: [
+          { page: 1, text: 'Example candidate' },
+          { page: 1, text: 'Built React interfaces.' },
+        ],
+      },
+    });
     const rules = await client.callTool({ name: 'pitchcrew_get_packet_rules', arguments: {} });
     expect(rules.structuredContent).toMatchObject({
       custom: false,

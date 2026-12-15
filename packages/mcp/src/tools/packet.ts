@@ -77,10 +77,18 @@ export const registerPacketTools = (
         (resumeOnly
           ? ' This specialist run checks only the supplied resume and its claims. Keep hidden coverLetter, formAnswers and note empty; claims may be empty. A resume-scoped result does not validate the full packet.'
           : ''),
-      inputSchema: { packet: resumeOnly ? resumeReviewPacketSchema : packetSchema },
+      inputSchema: {
+        packet: resumeOnly ? resumeReviewPacketSchema : packetSchema,
+        linePreview: (resumeOnly ? z.literal('resume') : z.enum(['resume', 'coverLetter']))
+          .optional()
+          .describe(
+            'Return rendered lines and page numbers for this PDF. For long previews, concatenate JSON text pages using nextCursor as cursor with the same packet and linePreview.',
+          ),
+        cursor: readFieldQuery.shape.cursor,
+      },
       annotations: readOnly,
     },
-    ({ packet }) => call('lint', { packet }),
+    ({ packet, ...input }) => call('lint', { packet, input }),
   );
   server.registerTool(
     'pitchcrew_get_packet_rules',
