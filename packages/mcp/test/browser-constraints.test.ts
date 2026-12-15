@@ -1,7 +1,12 @@
 import { chromium } from 'playwright';
 import { expect, it, vi } from 'vitest';
 import { Board } from '@pitchcrew/board';
-import { cardInput, inspectedApplicationForm, type FormAssessment } from '@pitchcrew/core';
+import {
+  cardInput,
+  formHasQuestion,
+  inspectedApplicationForm,
+  type FormAssessment,
+} from '@pitchcrew/core';
 import { createBrowserDriver } from '../src/computer/driver.ts';
 import { saveAssessment } from '../src/computer/submissions.ts';
 import { assertFormConstraints, formConstraintsHtml } from './fixtures/form-constraints.ts';
@@ -50,6 +55,7 @@ it('saves question labels for grouped choices and keeps standalone labels in mix
       { fields: snapshot.controls!.map(({ selector }) => ({ selector })) },
     );
     const form = inspectedApplicationForm({ formAssessments: [assessment] });
+    expect(formHasQuestion(form, 'Can you work weekends?')).toBe(true);
     expect(form).toMatchObject({
       fields: [
         { label: 'Can you work weekends?', options: [], visible: false },
@@ -63,6 +69,50 @@ it('saves question labels for grouped choices and keeps standalone labels in mix
         { label: 'How often?', options: ['Weekly'], visible: true },
       ],
     });
+  } finally {
+    board.close();
+    await driver.close();
+  }
+});
+
+it('keeps same-label choices in distinct questions, forms and frames separate', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  const board = new Board(':memory:');
+  try {
+    const radio = (name: string, label: string) =>
+      `<input type="radio" name="${name}" aria-label="${label}" required>`;
+    const preferences = (option: string) =>
+      `<fieldset><legend>Preferences?</legend><label>${option}<input type="checkbox"></label></fieldset>`;
+    await page.setContent(`
+      <form>
+        ${radio('location', 'Which location?')}
+        ${radio('shift', 'Which shift?').repeat(2)}
+        ${radio('start', 'Available?')}${radio('end', 'Available?')}
+        ${radio('travel', 'Can you travel?')}
+      </form>
+      <form>${radio('travel', 'Can you travel?')}</form>
+      <fieldset><legend>Which days?</legend>
+        <label>Monday<input type="checkbox"></label><label>Friday<input type="checkbox"></label>
+      </fieldset>
+      ${preferences('Email')}${preferences('Phone')}
+      <iframe></iframe>
+    `);
+    await page.frames()[1]!.setContent(radio('location', 'Which location?'));
+    const snapshot = await driver.snapshot({ includeImage: false });
+    const card = board.createCard(cardInput.parse({ company: 'Fictional', title: 'Engineer' }));
+    const assessment = saveAssessment(
+      board,
+      { cardId: card.id, roleId: 'submitter', runId: 'fixture' },
+      snapshot,
+      { fields: snapshot.controls!.map(({ selector, frame }) => ({ selector, frame })) },
+    );
+    const form = inspectedApplicationForm({ formAssessments: [assessment] });
+    expect(formHasQuestion(form, 'Which shift?')).toBe(true);
+    expect(formHasQuestion(form, 'Which days?')).toBe(true);
+    for (const label of ['Available?', 'Can you travel?', 'Which location?', 'Preferences?'])
+      expect(formHasQuestion(form, label), label).toBe(false);
   } finally {
     board.close();
     await driver.close();

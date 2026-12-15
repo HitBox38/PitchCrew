@@ -15,11 +15,82 @@ import {
   type Snapshot,
 } from '@pitchcrew/core';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, finish, setup, waitForSnapshot } from './helpers/daemon.ts';
+import {
+  cleanup,
+  confirmFixtureApplication,
+  finish,
+  setup,
+  waitForSnapshot,
+} from './helpers/daemon.ts';
 import { formAssessment } from '../../board/test/fixtures/form.ts';
 import { reviewSummary } from './helpers/review-summary.ts';
 
 afterEach(cleanup);
+it('lets the Writer ask a required radio question with a separate control per option', async () => {
+  const { daemon, request } = await setup();
+  const { service } = daemon;
+  await service.saveProfile('profile.md', '- Built a React interface.');
+  const card = service.createCard({ company: 'Fictional', title: 'Engineer' });
+  service.moveCard(card.id, 'shortlisted');
+  const question = 'Can you work weekends?';
+  const assessment = formAssessment(card.id);
+  assessment.fields.push(
+    ...['Yes', 'No'].map((option) => ({
+      selector: '#' + option,
+      label: question,
+      type: 'radio',
+      choiceGroup: 0,
+      group: { role: 'radiogroup' as const, label: question, required: true },
+      required: true,
+      visible: true,
+      disabled: false,
+      assessed: true,
+      accept: '',
+      options: [option],
+      condition: '',
+      missingAnswer: '',
+    })),
+  );
+  service.board.updateCard(
+    card.id,
+    { formAssessments: [assessment] },
+    'submitter',
+    'Inspected form',
+  );
+  await confirmFixtureApplication(request, card.id);
+  const writer = vi.spyOn(adapters.demo, 'run').mockImplementationOnce(async (context) => {
+    await service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', { question });
+    throw new Error('End question turn');
+  });
+  const started = await request<Run>(`/cards/${card.id}/draft`, 'POST', { roleId: 'writer' });
+  expect(started.response.status).toBe(200);
+  const snapshot = await waitForSnapshot(request, (s) =>
+    s.runs.some((run) => run.id === started.result.id && run.status !== 'running'),
+  );
+  const run = snapshot.runs.find((entry) => entry.id === started.result.id)!;
+  expect(run.status, run.message).toBe('waiting');
+  const saved = snapshot.userInputs!.find((input) => input.runId === run.id)!;
+  expect(saved).toMatchObject({
+    question,
+    roleId: 'writer',
+    status: 'pending',
+    applicationContextRevision: run.contextRevision,
+  });
+  const answer = await request(`/user-input/${saved.id}/answer`, 'POST', { text: 'Yes' });
+  expect(answer.response.status).toBe(202);
+  await waitForSnapshot(request, (s) =>
+    s.runs.some(
+      (entry) =>
+        entry.purpose === 'application-draft' &&
+        entry.id !== run.id &&
+        entry.status === 'completed',
+    ),
+  );
+  expect(writer.mock.calls[1]?.[0].userAnswers).toContainEqual(
+    expect.objectContaining({ question, answer: 'Yes' }),
+  );
+});
+
 it('offers a replacement form in the pending brief and adopts it with one confirmation', async () => {
   const fields = formAssessment('fixture').fields;
   const { daemon, request } = await setup(false, {
@@ -295,7 +366,7 @@ it('inspects before drafting and carries confirmed fields through isolated extra
         daemon.service.agentCall(token, 'ask_user', {
           input: { question: 'Why this team? (Required on the application form.)' },
         }),
-      ).rejects.toThrow('exact unique assessed form field label');
+      ).rejects.toThrow('exact label of one assessed form question');
       expect(daemon.service.board.list('user_input')).toEqual([]);
       await daemon.service.agentCall(token, 'ask_user', { input: { question: 'Why this team?' } });
       throw new Error('End question turn');

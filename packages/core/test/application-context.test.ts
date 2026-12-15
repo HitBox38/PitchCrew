@@ -90,6 +90,40 @@ it('binds personal questions only to unique visible assessed fields and excludes
   expect(formHasQuestion({ ...form, fields: [field, field] }, field.label)).toBe(false);
 });
 
+it('binds a repeated label only when every eligible match belongs to the same choice question', () => {
+  const form = inspectedApplicationForm({ formAssessments: [formAssessment(card.id)] })!;
+  if (form.status !== 'inspected') throw new Error('Expected inspected form');
+  const yes = { ...form.fields[1]!, type: 'toggle', options: ['Yes'], choiceGroup: 0 };
+  const no = { ...yes, options: ['No'] };
+  const grouped = { ...form, fields: [yes, no] };
+  expect(formHasQuestion(grouped, yes.label)).toBe(true);
+  expect(
+    formHasQuestion({ ...form, fields: [yes, no, { ...yes, type: 'checkbox' }] }, yes.label),
+  ).toBe(true);
+  expect(hasAttachableFormQuestions({ ...card.applicationContext!, form: grouped })).toBe(true);
+  for (const other of [
+    { ...no, choiceGroup: 1 },
+    { ...no, choiceGroup: undefined },
+    { ...no, type: 'textarea' },
+  ]) {
+    expect(formHasQuestion({ ...form, fields: [yes, other] }, yes.label)).toBe(false);
+  }
+  // Older inspections have option text but cannot distinguish two identically labeled groups.
+  const legacy = grouped.fields.map(({ choiceGroup: _group, ...field }) => field);
+  expect(formHasQuestion({ ...form, fields: legacy }, yes.label)).toBe(false);
+  for (const patch of [
+    { assessed: false },
+    { visible: false },
+    { disabled: true },
+    { type: 'file' },
+    { type: 'hidden' },
+  ]) {
+    const excluded = { ...yes, choiceGroup: 1, ...patch };
+    expect(formHasQuestion({ ...form, fields: [excluded] }, yes.label)).toBe(false);
+    expect(formHasQuestion({ ...form, fields: [yes, no, excluded] }, yes.label)).toBe(true);
+  }
+});
+
 it('reports when the confirmed brief has no form questions to attach personal answers to', () => {
   const empty = card.applicationContext!;
   expect(hasAttachableFormQuestions(empty)).toBe(false);

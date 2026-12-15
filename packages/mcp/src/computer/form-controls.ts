@@ -1,11 +1,18 @@
 import type { FormControl } from '@pitchcrew/core';
 
 /** Serialized into each inspected frame; no page handlers or validation methods are invoked. */
-export const readFormControls = (credentials: string) => {
+export const readFormControls = ({
+  credentials,
+  controlOffset,
+}: {
+  credentials: string;
+  controlOffset: number;
+}) => {
   const native = 'input,textarea,select';
   const custom = '[role="radio"],[role="checkbox"],button[aria-pressed]';
   const groupSelector = 'fieldset,[role="group"],[role="radiogroup"]';
   const choices = `input[type="radio"],input[type="checkbox"],${custom}`;
+  const entrySelector = '[data-field-path][data-field-entry-id]';
   const otherFields = `:is(${native},button):not(:is(${choices},input[type="hidden"]))`;
   const choiceGroups = new WeakMap<Element, boolean>();
   const isChoiceGroup = (group: Element) => {
@@ -61,10 +68,8 @@ export const readFormControls = (credentials: string) => {
       (candidate) =>
         !(candidate instanceof HTMLInputElement && candidate.type === 'hidden') && shown(candidate),
     );
-  const ashbyQuestion = (element: Element) => {
+  const ashbyQuestion = (entry: Element | null) => {
     // Ashby labels the field path, which can differ from the option IDs or be absent as an ID.
-    const entrySelector = '[data-field-path][data-field-entry-id]';
-    const entry = element.closest(entrySelector);
     const path = entry?.getAttribute('data-field-path');
     if (!entry || !path) return '';
     const label = entry.querySelector(`label[for="${CSS.escape(path)}"]`);
@@ -88,6 +93,29 @@ export const readFormControls = (credentials: string) => {
         : mixed && value === 'mixed'
           ? 'mixed'
           : undefined;
+  const groups: {
+    entry: Element | null;
+    parent: Element | null;
+    radioName: string;
+    form: HTMLFormElement | null;
+  }[] = [];
+  const choiceGroupId = (entry: Element | null, parent: Element | null, element: Element) => {
+    const radioName =
+      element instanceof HTMLInputElement && element.type === 'radio' ? element.name : '';
+    if (!entry && !parent && !radioName) return undefined;
+    const form = 'form' in element ? (element as HTMLInputElement).form : element.closest('form');
+    const index = groups.findIndex(
+      (group) =>
+        group.entry === entry &&
+        group.parent === parent &&
+        group.radioName === radioName &&
+        group.form === form,
+    );
+    if (index >= 0) return controlOffset + index;
+    const id = controlOffset + groups.length;
+    groups.push({ entry, parent, radioName, form });
+    return id;
+  };
   const entries = [native, custom].flatMap((selector) =>
     Array.from(document.querySelectorAll(selector))
       .map((element, index) => ({
@@ -123,13 +151,17 @@ export const readFormControls = (credentials: string) => {
                 : null,
           }
         : undefined;
-    const question =
-      type === 'radio' || type === 'checkbox' || type === 'toggle'
-        ? ashbyQuestion(element) ||
-          (parent && group?.label && (group.role === 'radiogroup' || isChoiceGroup(parent))
-            ? group.label
-            : '')
-        : undefined;
+    const entry = element.closest(entrySelector);
+    const entryLabel = ashbyQuestion(entry);
+    const choice = type === 'radio' || type === 'checkbox' || type === 'toggle';
+    const choiceParent =
+      choice && parent && (group?.role === 'radiogroup' || (group?.label && isChoiceGroup(parent)))
+        ? parent
+        : null;
+    const question = choice ? entryLabel || (choiceParent && group?.label) : '';
+    const choiceGroup = choice
+      ? choiceGroupId(entryLabel ? entry : null, choiceParent, element)
+      : undefined;
     const controlName =
       name(element) ||
       Array.from(field.labels ?? [], (label) => content(label).trim())
@@ -138,13 +170,9 @@ export const readFormControls = (credentials: string) => {
       (element.matches(custom) ? content(element).trim() : '') ||
       element.getAttribute('title')?.trim() ||
       '';
-    const ancestor = element.parentElement?.closest(
-      '[role="combobox"],[data-field-path][data-field-entry-id]',
-    );
-    const entry = element.closest('[data-field-path][data-field-entry-id]');
+    const ancestor = element.parentElement?.closest(`[role="combobox"],${entrySelector}`);
     const combo = ancestor?.getAttribute('role') === 'combobox' ? ancestor : null;
-    const questionLabel =
-      entry && firstShownNative(entry) === element ? ashbyQuestion(element) : '';
+    const questionLabel = entry && firstShownNative(entry) === element ? entryLabel : '';
     const inheritedLabel = !controlName.trim()
       ? (combo && combo !== element ? name(combo) || associatedLabel(combo) : '') || questionLabel
       : '';
@@ -159,6 +187,7 @@ export const readFormControls = (credentials: string) => {
       selector,
       label,
       type,
+      ...(choiceGroup === undefined ? {} : { choiceGroup }),
       ...(element instanceof HTMLButtonElement ? { buttonType: element.type } : {}),
       ...(role === 'radio' || role === 'checkbox'
         ? { checked: choiceState(element.getAttribute('aria-checked'), role === 'checkbox') }
@@ -172,7 +201,7 @@ export const readFormControls = (credentials: string) => {
       !nativeRequired &&
       (ancestor?.getAttribute('aria-required') === 'true' ||
         /\*\s*$/.test(label) ||
-        (shown(element) && /\*\s*$/.test(entry ? ashbyQuestion(element) : '')))
+        (shown(element) && /\*\s*$/.test(entryLabel)))
         ? { requiredMarker: true as const }
         : {}),
       visible:

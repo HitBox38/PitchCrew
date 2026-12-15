@@ -36,6 +36,7 @@ export const formRequirementKey = (form: Omit<InspectedForm, 'status'>) =>
       ],
       field.group && [field.group.role, field.group.label, field.group.required],
       ...(field.requiredMarker ? [field.requiredMarker] : []),
+      ...(field.choiceGroup === undefined ? [] : [field.choiceGroup]),
     ]),
   ]);
 
@@ -58,6 +59,7 @@ export const inspectedFormRequirements = (assessment: FormAssessment): Inspected
     ...(field.optionsTotal === undefined ? {} : { optionsTotal: field.optionsTotal }),
     ...(field.optionsTruncated === undefined ? {} : { optionsTruncated: field.optionsTruncated }),
     ...(field.group === undefined ? {} : { group: field.group }),
+    ...(field.choiceGroup === undefined ? {} : { choiceGroup: field.choiceGroup }),
     assessed: field.assessed,
     condition: field.condition,
     missingAnswer: field.missingAnswer,

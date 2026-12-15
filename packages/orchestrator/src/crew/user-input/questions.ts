@@ -60,7 +60,7 @@ export const askUser = (
     } else if (!run.deepReviewId) {
       if (hasAttachableFormQuestions(job))
         throw new Error(
-          'Use applicationRequirementId for a confirmed personal requirement, or use the exact unique assessed form field label as question. If the prompt appears only on the page or in an annotation, ask the user to add it under Brief and requirements, select “Needs my personal answer” and confirm the brief. No question was saved.',
+          'Use applicationRequirementId for a confirmed personal requirement, or use the exact label of one assessed form question. For grouped options from an older inspection, inspect and confirm the form again. If the prompt appears only on the page or in an annotation, ask the user to add it under Brief and requirements, select “Needs my personal answer” and confirm the brief. No question was saved.',
         );
       if (!input.personalApplicationAnswer)
         throw new Error(
