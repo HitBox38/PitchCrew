@@ -179,6 +179,39 @@ afterEach(async () => {
 });
 
 describe('direct profile editing', () => {
+  it('lets the same editor inspect a pending proposal without granting approval', async () => {
+    const f = await setup();
+    const editor = active(f);
+    const edit = { action: 'save', name: 'proposed.md', baseline: null, content: revised };
+    const {
+      result: { question },
+    } = await agent<{ question: UserInputRequest }>(f, editor.token, 'update_profile', {
+      ...edit,
+      requestConfirmation: true,
+    });
+    const next = active(f);
+    const read = (questionId: string) =>
+      agent(f, next.token, 'profile_edit_sources', { questionId });
+    const view = await read(question.id);
+    expect(view.result).toEqual({ field: 'proposedEdit', value: edit });
+    expect((await read(randomUUID())).response.status).toBe(400);
+    for (const patch of [
+      { sourceThreadId: 'writer' },
+      { roleId: 'writer' },
+      { cardId: randomUUID() },
+      { status: 'answered' as const },
+    ]) {
+      f.daemon.service.board.record(
+        'user_input',
+        { ...question, ...patch },
+        'user',
+        'Different or resolved confirmation',
+      );
+      expect((await read(question.id)).response.status).toBe(400);
+    }
+    expect(await readProfile(f.directory)).toEqual([]);
+  });
+
   it('creates, edits and trashes a note through MCP stdio using current local baselines', async () => {
     const f = await setup();
     const run = active(f);

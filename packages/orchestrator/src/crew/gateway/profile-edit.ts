@@ -1,4 +1,5 @@
 import { findRun } from '@pitchcrew/board';
+import { readFieldQuery } from '@pitchcrew/core';
 import type {
   AgentTask,
   ChatMessage,
@@ -18,6 +19,8 @@ import { questionTaskOrigin } from '../user-input/context.ts';
 import { questionForRun } from '../user-input/lifecycle.ts';
 import { askUser } from '../user-input/questions.ts';
 import { profileEditTarget, syncProfileEdit } from './profile-sync.ts';
+import { readField } from './read-pages.ts';
+import { canReadConversation } from '../conversations.ts';
 
 const externalAgentPrefix = '[External MCP agent]\n';
 const approveEdit = 'approve-profile-edit';
@@ -190,6 +193,32 @@ export const profileEditAction = async (
   const authorize = () => authorizeProfileEdit(context, capability, token);
   const { direct, approval } = authorize();
   if (action === 'profile_edit_sources') {
+    const { questionId, cursor } = z
+      .object({
+        questionId: z.string().uuid().optional(),
+        cursor: readFieldQuery.shape.cursor,
+      })
+      .parse(data ?? {});
+    if (questionId) {
+      const question = findEntity<UserInputRequest>(context, 'user_input', questionId);
+      const run = context.board.get<Run>('run', capability.runId);
+      if (
+        !question?.profileEditConfirmation ||
+        question.status !== 'pending' ||
+        question.roleId !== run.roleId ||
+        question.sourceThreadId !== run.threadId ||
+        question.cardId !== run.cardId ||
+        !canReadConversation(context, run.roleId, question.threadId) ||
+        !canReadConversation(context, run.roleId, question.sourceThreadId)
+      )
+        throw new Error('Pending profile edit not found in this conversation.');
+      return readField(
+        { proposedEdit: question.profileEditConfirmation.edit },
+        'proposedEdit',
+        cursor,
+      );
+    }
+    if (cursor) throw new Error('Supply the pending profile edit questionId with the cursor.');
     const [profile, sources] = await Promise.all([
       readProfile(context.directory),
       context.profileSources.list(),
