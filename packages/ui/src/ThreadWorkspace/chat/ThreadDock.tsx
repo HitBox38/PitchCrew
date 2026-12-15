@@ -21,8 +21,10 @@ export const ThreadDock = ({ chat }: { chat: ChatViewModel }) => {
   const { current, card, app, create } = useThreadFrame();
   const ref = useRef<HTMLElement>(null);
   useComposerViewport(ref, chat.thread);
-  const { answering, questionId, draftCount, readOnlyMessage, pendingId } =
-    conversationInputState(chat);
+  const { answering, questionId, draftCount, readOnlyMessage } = conversationInputState(chat);
+  const otherQuestion = chat.queueQuestions.find(
+    (question) => question.threadId !== chat.thread,
+  )?.id;
   const hidden = useQuestionComposer(
     ref,
     answering,
@@ -79,10 +81,8 @@ export const ThreadDock = ({ chat }: { chat: ChatViewModel }) => {
           <ThreadComposer
             {...chat}
             questions={chat.queueQuestions}
-            // A question in this thread already sits on the composer. Point only to one elsewhere.
-            answer={
-              pendingId && !chat.questions.length ? () => chat.answerQuestion(pendingId) : undefined
-            }
+            // Questions in this thread already sit on the composer. Point only to one elsewhere.
+            answer={otherQuestion ? () => chat.answerQuestion(otherQuestion) : undefined}
           />
           <ComposerHint role={chat.role} />
         </ComposerRegion>
