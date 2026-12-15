@@ -1,4 +1,5 @@
 import { autocompletion } from '@codemirror/autocomplete';
+import { codeMirrorActions } from '../../lib/codemirror-actions.ts';
 import {
   defaultKeymap,
   history,
@@ -225,6 +226,7 @@ export const markdownExtensions = (latest: RefObject<MarkdownEditorProps>): Exte
   // Fenced code is highlighted in its language, loaded only when a note uses it.
   markdown({ base: markdownLanguage, codeLanguages: languages }),
   history(),
+  codeMirrorActions,
   // The caret stays still for people who asked for less motion.
   drawSelection({
     cursorBlinkRate: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200,

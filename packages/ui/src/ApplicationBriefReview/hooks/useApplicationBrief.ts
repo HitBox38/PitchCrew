@@ -4,7 +4,13 @@ import { useWorkspaceStore } from '@/WorkspaceStore/index.ts';
 import type { ExtractedJob } from '@pitchcrew/core';
 import { useEffect, useRef, useState } from 'react';
 import { briefContent, briefRoles, deriveBriefState } from '../brief-state.ts';
-import { briefFromContext, cardVersion, emptyBrief, normalizedBrief } from '../helpers.ts';
+import {
+  briefFromContext,
+  briefSummary,
+  cardVersion,
+  emptyBrief,
+  normalizedBrief,
+} from '../helpers.ts';
 import type { ApplicationBriefProps, ContextResponse } from '../types.ts';
 
 export const useApplicationBrief = ({
@@ -139,6 +145,7 @@ export const useApplicationBrief = ({
     );
   return {
     draft,
+    summary: briefSummary(draft, card, !editing && !!state.current && state.confirmed),
     setDraft,
     loaded,
     current: state.current,

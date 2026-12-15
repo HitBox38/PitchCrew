@@ -1,6 +1,7 @@
 import { proposeStep, retainedStep, stepAgents } from './next-step.ts';
 import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { assertSubmitterExport, submitterJobPaused } from './queue/submitter.ts';
+import { submitterCard } from './application-context/answer-view.ts';
 import { sourceArguments } from '../process.ts';
 import { failureDetails } from '@pitchcrew/core/operational-logs';
 import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
@@ -347,7 +348,7 @@ const startChatRunPrepared = async (
     );
     recordRunPhase(context, run.id, 'Starting runtime…');
     const chat: ChatContext = {
-      card,
+      card: card && roleId === 'submitter' ? submitterCard(card) : card,
       role,
       skills: instructionSkills,
       selectedSkills,

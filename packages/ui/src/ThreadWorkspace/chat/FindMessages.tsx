@@ -30,7 +30,7 @@ export const FindMessages = ({
     match.scrollIntoView({ block: 'center' });
     return () => match.removeAttribute('data-tc-match');
   }, [id, input]);
-  const label = paged ? 'Find on this page' : 'Find in messages';
+  const label = paged ? 'Find in loaded messages' : 'Find in messages';
   return (
     <search aria-label={label} className="tc-find">
       <Input

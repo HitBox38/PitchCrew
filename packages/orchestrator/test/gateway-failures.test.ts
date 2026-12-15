@@ -1,4 +1,9 @@
-import { LifecycleError, toolFailureDescriptions, userDeclinedError } from '@pitchcrew/core';
+import {
+  browserRefusals,
+  LifecycleError,
+  toolFailureDescriptions,
+  userDeclinedError,
+} from '@pitchcrew/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { classifyToolFailure } from '../src/crew/gateway/failures.ts';
@@ -174,6 +179,37 @@ describe('gateway tool failure classifier', () => {
       reason: 'internal',
       message: 'Pitchcrew hit an internal error.',
     });
+  });
+
+  it('shows the specific browser refusal without page content or call logs', () => {
+    expect(
+      classify(
+        new Error(
+          'locator.click: Error: strict mode violation: locator("SECRET") matched 2 elements',
+        ),
+        'computer_execute',
+      ).message,
+    ).toBe(browserRefusals.element);
+    expect(
+      classify(
+        new Error('locator.click: Element is not attached to the DOM\nCall log: SECRET'),
+        'computer_execute',
+      ).message,
+    ).toBe('The element was removed from the page. Inspect the page again.');
+    expect(
+      classify(
+        new Error('page.goto: Target page, context or browser has been closed\nCall log: SECRET'),
+        'computer_execute',
+      ).message,
+    ).toBe('The browser or tab closed before the step could finish.');
+    for (const message of Object.values(browserRefusals)) {
+      expect(
+        classify(new Error(message + '\nCall log: fixture-run-token'), 'computer_request').message,
+      ).toBe(message);
+    }
+    expect(
+      classify(new Error(browserRefusals.choice + ' SECRET_VALUE'), 'computer_request').message,
+    ).toBe('The browser could not carry out this step.');
   });
 
   it('gives browser tools a fixed sentence: no typed value, URL or call log', () => {

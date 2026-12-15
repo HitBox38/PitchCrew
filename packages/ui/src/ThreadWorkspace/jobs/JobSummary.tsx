@@ -30,21 +30,19 @@ export const JobSummary = ({ card }: { card: Card }) => {
   ] as const;
   return (
     <aside aria-label="Thread details" className="tw-details">
-      <div>
-        <h2>Thread details</h2>
-        <dl className="tw-facts">
-          {rows.map(([label, value]) =>
-            value != null && value !== '' ? (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ) : null,
-          )}
-        </dl>
-        <div className="tw-job-links">
-          <JobLinks card={card} />
-        </div>
+      <h2>Thread details</h2>
+      <dl className="tw-facts">
+        {rows.map(([label, value]) =>
+          value != null && value !== '' ? (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ) : null,
+        )}
+      </dl>
+      <div className="tw-job-links">
+        <JobLinks card={card} />
       </div>
     </aside>
   );

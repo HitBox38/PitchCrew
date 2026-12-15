@@ -499,3 +499,77 @@ test('a suggested next step starts work without a message and hides just the sou
     .waitFor();
   expect(await button('Create next step').count()).toBe(0);
 }, 30000);
+
+test('long threads load earlier turns inline, preserve scroll position, and recover from errors', async () => {
+  const { service } = host.daemon;
+  const longThread = service.createConversation({
+    title: 'Long history check',
+    participants: ['scout'],
+  }).id;
+  for (let index = 1; index <= 65; index += 1) {
+    service.addMessage(
+      longThread,
+      index % 2 ? 'user' : 'scout',
+      index % 2 ? 'scout' : 'user',
+      `Fictional long message #${index}`,
+      null,
+      null,
+    );
+  }
+  await enable('/chat/' + longThread);
+  await page
+    .locator('.tc-timeline')
+    .getByText('Fictional long message #65', { exact: true })
+    .waitFor();
+  expect(await page.getByRole('button', { name: 'Older', exact: true }).count()).toBe(0);
+  expect(await page.getByRole('button', { name: 'Latest', exact: true }).count()).toBe(0);
+  expect(
+    await page
+      .locator('.tc-timeline')
+      .getByText('Fictional long message #1', { exact: true })
+      .count(),
+  ).toBe(0);
+
+  await page.locator('.tc-session .chat-rich-input').press('Control+f');
+  await page.getByRole('textbox', { name: 'Find in loaded messages' }).waitFor();
+  await page.keyboard.press('Escape');
+
+  const viewport = page.locator('.tc-history [data-slot="message-scroller-viewport"]');
+  await viewport.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  const loadButton = button('Load earlier turns');
+  await loadButton.waitFor();
+  const anchor = page
+    .locator('.tc-timeline')
+    .getByText('Fictional long message #16', { exact: true });
+  await anchor.waitFor();
+  const topBefore = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+
+  // First attempt fails: shows an alert and allows retry without losing the divider.
+  await page.route('**/api/conversations/' + longThread + '/history?anchor=*', (route) =>
+    route.fulfill({ status: 500, json: { error: 'Temporary failure' } }),
+  );
+  try {
+    await loadButton.click();
+    await page
+      .locator('.tc-divider [role="alert"]')
+      .getByText('Could not load earlier turns. Try again.')
+      .waitFor();
+  } finally {
+    await page.unroute('**/api/conversations/' + longThread + '/history?anchor=*');
+  }
+
+  await loadButton.click();
+  await page
+    .locator('.tc-timeline')
+    .getByText('Fictional long message #1', { exact: true })
+    .waitFor();
+  await loadButton.waitFor({ state: 'detached' });
+  const topAfter = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  expect(Math.abs(topAfter - topBefore)).toBeLessThan(2);
+
+  await page.locator('.tc-session .chat-rich-input').press('Control+f');
+  await page.getByRole('textbox', { name: 'Find in messages' }).waitFor();
+  await page.keyboard.press('Escape');
+}, 30000);

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { registerEditorActions } from '../editor-actions.ts';
 import {
   $getSelection,
   $isRangeSelection,
@@ -31,6 +32,7 @@ export const useReferenceClipboard = (editor: LexicalEditor) => {
       return true;
     };
     return mergeRegister(
+      registerEditorActions(editor),
       editor.registerCommand(COPY_COMMAND, (event) => copy(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(CUT_COMMAND, (event) => copy(event, true), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(
