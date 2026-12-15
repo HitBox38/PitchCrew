@@ -141,9 +141,10 @@ export const computerAction = async (
     const page = await context.computer.inspect(capability.runId, {
       ...options,
       includeImage: !controlsOnly && !cursor && options.includeImage,
+      references: !cursor,
       // A continuation can fail its revision check. It must not replace the
       // inspected selector baseline with controls the agent never received.
-      references: !cursor,
+      controlDelivery: cursor ? 'none' : controlsOnly ? 'firstPage' : 'inline',
     });
     authorize();
     if (controlsOnly || cursor)

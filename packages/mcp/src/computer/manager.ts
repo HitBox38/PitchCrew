@@ -47,10 +47,15 @@ import {
   type ActionTarget,
 } from './access-modes.ts';
 import { BrowserSessions } from './sessions.ts';
-import { hash } from './helpers.ts';
+import { controlsFitInline, hash } from './helpers.ts';
 import type { BrowserDriver, BrowserTarget } from './types.ts';
 
-type InspectionOptions = { includeImage?: boolean; references?: boolean; tabId?: string };
+type InspectionOptions = {
+  includeImage?: boolean;
+  references?: boolean;
+  tabId?: string;
+  controlDelivery?: 'inline' | 'firstPage' | 'none';
+};
 const formFingerprint = (page: BrowserSnapshot) => hash({ url: page.url, controls: page.controls });
 
 export class ComputerManager {
@@ -117,12 +122,19 @@ export class ComputerManager {
       this.assertTabIdle(runId);
       await driver.targetTab(options.tabId);
     }
-    const page = await driver.snapshot(options);
+    const { controlDelivery = 'inline', ...snapshotOptions } = options;
+    const page = await driver.snapshot(snapshotOptions);
     this.browsers.assertAgent(runId);
     if (this.browsers.forRole(runId).observationGeneration !== generation)
       throw new Error('Manual control changed. Inspect the browser again.');
     if (this.stopped.has(runId)) throw new Error('Browser session has ended.');
-    if (options.references !== false) this.inspectedForms.set(runId, formFingerprint(page));
+    // Element references are independent of which controls the agent receives.
+    if (
+      page.controls &&
+      (controlDelivery === 'firstPage' ||
+        (controlDelivery === 'inline' && controlsFitInline(page.controls)))
+    )
+      this.inspectedForms.set(runId, formFingerprint(page));
     return page;
   };
   wait = async (runId: string, raw: unknown, signal: AbortSignal, authorize: () => void) => {
@@ -379,6 +391,7 @@ export class ComputerManager {
         const { diagnostics: _diagnostics, ...inspected } = await this.inspect(scope.runId, {
           includeImage,
           references: false,
+          controlDelivery: 'none',
         });
         return target?.name
           ? {
@@ -830,10 +843,16 @@ export class ComputerManager {
     // wait on, or fail with, a screenshot.
     // A positional selector can still resolve after insertion, but now name another field.
     // Internal snapshots must never replace the last inspection delivered to this run.
-    const page = await this.inspect(scope.runId, { includeImage: false, references: false });
+    const page = await this.inspect(scope.runId, {
+      includeImage: false,
+      references: false,
+      controlDelivery: 'none',
+    });
     if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
     authorize();
     const last = this.inspectedForms.get(scope.runId);
+    if (!last && page.controls && !controlsFitInline(page.controls))
+      throw new Error('Inspect this long form with controlsOnly: true before annotating fields.');
     if (last && last !== formFingerprint(page))
       throw new Error('Form controls changed. Inspect the page again before annotating fields.');
     return saveAssessment(this.board, scope, page, input);
@@ -851,7 +870,11 @@ export class ComputerManager {
       attempt.status !== 'uncertain'
     )
       throw new Error('This run cannot capture this submission.');
-    const page = await this.inspect(scope.runId, { includeImage: false, references: true });
+    const page = await this.inspect(scope.runId, {
+      includeImage: false,
+      references: true,
+      controlDelivery: 'none',
+    });
     if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
     if (!evidence.trim() || !page.text.includes(evidence) || page.digest === attempt.before.digest)
       throw new Error('Use an exact quotation from changed browser confirmation evidence.');

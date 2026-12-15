@@ -302,12 +302,17 @@ it('saves confirmation evidence and form requirements from page text, so a faili
   manager.decide(approval.id, true);
   await manager.execute(scope.runId, approval.id, signal, () => {}, 0);
   imagesFail = true;
+  page.controls = [{ ...page.controls![0]!, label: 'Replacement field' }];
   page.text = 'Your application was received.';
   page.digest = 'confirmation';
   const attempt = board.list<SubmissionAttempt>('submission_attempt')[0];
   await expect(
     manager.capture(scope, attempt.id, 'Your application was received.'),
   ).resolves.toMatchObject({ evidence: 'Your application was received.' });
+  await expect(manager.assess(scope, { fields: [{ selector: '#resume' }] })).rejects.toThrow(
+    /controls changed/i,
+  );
+  await manager.inspect(scope.runId, { includeImage: false });
   const assessment = await manager.assess(scope, { fields: [{ selector: '#resume' }] });
   expect(board.get<Card>('card', card.id).formAssessments).toEqual([assessment]);
 });

@@ -1,3 +1,5 @@
+import { controlsFitInline } from '../computer/helpers.ts';
+
 export const createAgentClient = (url: string, token: string) => {
   const call = async (action: string, data: Record<string, unknown> = {}) => {
     try {
@@ -16,7 +18,7 @@ export const createAgentClient = (url: string, token: string) => {
       // The stored approval keeps the exact evidence. Keep long control lists out of
       // both agent-facing copies, including snapshots attached to action results.
       const description =
-        controls && Buffer.byteLength(JSON.stringify(controls)) > 6 * 1024
+        controls && !controlsFitInline(controls)
           ? {
               ...metadata,
               controlCount: controls.length,
