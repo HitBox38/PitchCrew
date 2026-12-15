@@ -39,16 +39,20 @@ export const observeSkills = (
       if (!previous || priority[delivery] > priority[previous])
         starters.set(starter.name, delivery);
     }
-    const agent = 'agent' in scope;
-    context.funnelUsage.record(agent ? 'agent_skill_usage' : 'packet_skill_usage', {
+    const [summaryEvent, starterEvent] =
+      'agent' in scope
+        ? (['agent_skill_usage', 'agent_starter_skill'] as const)
+        : (['packet_skill_usage', 'packet_starter_skill'] as const);
+    context.funnelUsage.record(summaryEvent, {
       ...scope,
       assigned_count: deliveries.length,
+      delivered_count: counts.automatic + counts.selected + counts.on_demand,
       automatic_count: counts.automatic,
       selected_count: counts.selected,
       on_demand_count: counts.on_demand,
     });
     for (const [starter, delivery] of starters)
-      context.funnelUsage.record(agent ? 'agent_starter_skill' : 'packet_starter_skill', {
+      context.funnelUsage.record(starterEvent, {
         ...scope,
         starter,
         delivery,
@@ -58,6 +62,7 @@ export const observeSkills = (
   }
 };
 
+// Prefer explicit or active delivery over passive inclusion when multiple local copies exist.
 const priority = { available: 0, automatic: 1, on_demand: 2, selected: 3 };
 
 export const observeBoardDispatch = (context: CrewContext, requestId: string, runId: string) => {

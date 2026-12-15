@@ -57,7 +57,7 @@ export const readRunSkill = (
       skill.id === skillId && (skill.scope === 'all' || skill.roleIds.includes(capability.roleId)),
   );
   if (!skill) throw new Error('This skill is not assigned to this run.');
-  recordSkillRead(capability, skill.id);
+  recordSkillRead(context, run.id, skill.id);
   // Only the immutable run snapshot is authoritative. Saved edits and upstream changes apply
   // to future runs, and a read never exposes another role's skills or any broader board data.
   return {

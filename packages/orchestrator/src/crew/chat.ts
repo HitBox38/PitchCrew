@@ -26,7 +26,7 @@ import { saveAttachments, removeAttachments, prepareAttachments } from './attach
 import { validateReasoning } from './reasoning.ts';
 import { assertProfileReady } from '../profile-sources/mutation.ts';
 import { cardForAgent, runConfiguration, packetDigest } from './pipeline/snapshots.ts';
-import { registerSkillRun } from './skill-reads.ts';
+import { finishRunSkills } from './skill-reads.ts';
 import { adapters } from '@pitchcrew/adapters';
 import { beginAiRun } from '../telemetry/ai.ts';
 import {
@@ -263,7 +263,7 @@ const startChatRunPrepared = async (
   const controller = new AbortController();
   let token: string = randomUUID();
   context.controllers.set(run.id, controller);
-  const readSkillIds = registerSkillRun(context, token, { runId: run.id, cardId, roleId });
+  context.capabilities.set(token, { runId: run.id, cardId, roleId });
   context.board.record('run', run, roleId, `${role.name} started a chat turn`);
   startTaskRun(context, run);
   context.publishChat();
@@ -570,17 +570,12 @@ const startChatRunPrepared = async (
       );
     })
     .finally(async () => {
-      finishChatActivity(
+      finishRunSkills(
         context,
         run.id,
-        card?.sample || summarizing
-          ? undefined
-          : {
-              skills: instructionSkills,
-              selectedSkills,
-              readSkillIds,
-            },
+        card?.sample || summarizing ? undefined : { skills, selectedSkills },
       );
+      finishChatActivity(context, run.id);
       const outcome = context.board.get<Run>('run', run.id).status;
       ai.finish(outcome === 'running' ? 'failed' : outcome);
       await context.computer.stop(run.id, failure);

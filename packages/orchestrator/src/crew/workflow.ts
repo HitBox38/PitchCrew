@@ -57,7 +57,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { CrewContext, ResultEvidence } from './types.ts';
 import { runSkillDelivery } from '@pitchcrew/core/skill-delivery';
-import { registerSkillRun } from './skill-reads.ts';
+import { finishRunSkills, snapshotSkillReads } from './skill-reads.ts';
 import { assertConfirmedContext, assertExtractedContext, digestPacket } from '@pitchcrew/board';
 import { draftingCard, missingPersonalAnswers } from '@pitchcrew/core';
 import { assertApplicationRuntime } from './application-context/runtime.ts';
@@ -242,7 +242,7 @@ const startRunPrepared = async (
   const controller = new AbortController();
   crewContext.controllers.set(run.id, controller);
   const token = randomUUID();
-  const readSkillIds = registerSkillRun(crewContext, token, { runId: run.id, cardId, roleId });
+  crewContext.capabilities.set(token, { runId: run.id, cardId, roleId });
   if (seat === 'writer') crewContext.board.move(cardId, 'drafting', 'orchestrator');
   if (seat === 'reviewer' && card.state !== 'in_review')
     crewContext.board.crewMove(
@@ -313,7 +313,9 @@ const startRunPrepared = async (
         await crewContext.applyResult(cardId, role, result, profile, controller.signal, {
           contextRevision: applicationContext.revision,
           runId: run.id,
-          draft: { skills, readSkillIds },
+          ...(seat === 'writer'
+            ? { draft: { skills, readSkillIds: snapshotSkillReads(crewContext, run.id) } }
+            : {}),
         });
       if (correction && result.role === 'writer')
         finishWritingCorrection(
@@ -387,7 +389,8 @@ const startRunPrepared = async (
           roleId,
           'Writer is waiting for your answer',
         );
-      finishChatActivity(crewContext, run.id, card.sample ? undefined : { skills, readSkillIds });
+      finishRunSkills(crewContext, run.id, card.sample ? undefined : { skills });
+      finishChatActivity(crewContext, run.id);
       crewContext.controllers.delete(run.id);
       crewContext.capabilities.delete(token);
       finishUserContinuation(crewContext, run);

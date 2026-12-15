@@ -34,15 +34,15 @@ import type { DetectorManager } from '../detectors/index.ts';
 /** Shared run state. Internal to the orchestrator; never exposed to runtime adapters. */
 export type SnapshotOptions = { workspace?: boolean; deferWorkspaceDetails?: boolean };
 
-export interface SkillEvidence {
-  skills: Skill[];
-  selectedSkills?: Skill[];
-  readSkillIds: Set<string>;
+export interface DraftSkillEvidence {
+  skills: readonly Skill[];
+  selectedSkills?: readonly Skill[];
+  readSkillIds: ReadonlySet<string>;
 }
 export interface ResultEvidence {
   contextRevision: string;
   runId: string;
-  draft?: SkillEvidence;
+  draft?: DraftSkillEvidence;
 }
 
 export interface CrewContext {

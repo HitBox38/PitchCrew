@@ -10,7 +10,7 @@
     "date": "2026-10-12",
     "schema": "events table columns confirmed via information_schema; new schemas verified against reviewed source code, not live collected data",
     "catalog": "data_catalog:read missing; approval status unknown",
-    "compiler": "The original seven templates compiled with a zero-length window. Packet skill templates have only been tested offline."
+    "compiler": "The original seven templates compiled with a zero-length window. The four skill templates have only been tested offline."
   },
   "queries": [
     {

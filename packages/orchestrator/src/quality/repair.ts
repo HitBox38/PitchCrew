@@ -1,4 +1,4 @@
-import { registerSkillRun } from '../crew/skill-reads.ts';
+import { finishRunSkills, snapshotSkillReads } from '../crew/skill-reads.ts';
 import { sourceArguments } from '../process.ts';
 import { adapters } from '@pitchcrew/adapters';
 import { digestPacket, assertConfirmedContext, runsForCard } from '@pitchcrew/board';
@@ -85,11 +85,7 @@ const stagePrepared = async (
   context.board.record('run', run, role.id, run.message);
   context.publishChat();
   const token = randomUUID();
-  const readSkillIds = registerSkillRun(context, token, {
-    runId: run.id,
-    roleId: role.id,
-    cardId: card.id,
-  });
+  context.capabilities.set(token, { runId: run.id, roleId: role.id, cardId: card.id });
   context.controllers.set(run.id, context.controllers.get(parent.id)!);
   const directory = join(context.directory, 'roles', role.id, 'runs', run.id);
   const ai = beginAiRun(context.diagnostics, 'workflow');
@@ -154,7 +150,9 @@ const stagePrepared = async (
     await context.applyResult(card.id, role, result, profile, signal, {
       contextRevision: revision,
       runId: run.id,
-      draft: { skills, readSkillIds },
+      ...(purpose === 'application-draft'
+        ? { draft: { skills, readSkillIds: snapshotSkillReads(context, run.id) } }
+        : {}),
     });
     context.board.record(
       'run',
@@ -185,7 +183,8 @@ const stagePrepared = async (
   } finally {
     const outcome = context.board.get<Run>('run', run.id).status;
     ai.finish(outcome === 'running' ? 'failed' : outcome);
-    finishChatActivity(context, run.id, card.sample ? undefined : { skills, readSkillIds });
+    finishRunSkills(context, run.id, card.sample ? undefined : { skills });
+    finishChatActivity(context, run.id);
     context.capabilities.delete(token);
     context.controllers.delete(run.id);
   }
