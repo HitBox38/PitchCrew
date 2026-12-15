@@ -4,7 +4,7 @@ import { subagentCard } from './deep-reviews/inputs.ts';
 import { qualityAgentAction } from '../quality/agent.ts';
 import { lintRunPacket } from './gateway/packet.ts';
 import { requestExportApproval } from './export-approval.ts';
-import { readCardPage } from './gateway/read-pages.ts';
+import { readCardPage, readProfilePage } from './gateway/read-pages.ts';
 import { readCardHistory } from './gateway/card-history.ts';
 import { startDeepReview } from './deep-reviews/index.ts';
 import { reviewAgentAction } from './deep-reviews/subagents.ts';
@@ -436,7 +436,8 @@ const dispatchAgentCall = async (
       toolInput(data),
     );
   }
-  if (action === 'profile') return { profile: await readProfile(context.directory) };
+  if (action === 'profile')
+    return readProfilePage(await readProfile(context.directory), toolInput(data));
   if (action === 'history')
     return readCardHistory(context.board, capability.cardId!, toolInput(data));
   if (action === 'lint')
