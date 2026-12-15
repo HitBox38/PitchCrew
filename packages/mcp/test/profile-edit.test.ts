@@ -17,6 +17,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { digest } from '../../orchestrator/src/profile-sources/helpers.ts';
+import { launchProblem } from '../../orchestrator/src/crew/queue/admission.ts';
+import { patchQueue } from '../../orchestrator/src/crew/queue/state.ts';
 import { cleanup, setup, waitForSnapshot } from '../../orchestrator/test/helpers/daemon.ts';
 import { heldTurns } from '../../orchestrator/test/helpers/held-turns.ts';
 
@@ -608,7 +610,7 @@ describe('direct profile editing', () => {
     },
   );
 
-  it('queues an approved edit until profile readers finish and excludes new readers until the edit runs', async () => {
+  it('drains existing readers before a ready approved edit and defers new chats and routines', async () => {
     const f = await setup();
     const service = f.daemon.service;
     const turns = heldTurns();
@@ -639,6 +641,36 @@ describe('direct profile editing', () => {
     expect(service.board.get<ChatRequest>('chat_request', result.id).deliveries[0]?.status).toBe(
       'queued',
     );
+    const context = service.runtimeMaintenance.context();
+    const routineProblem = () =>
+      launchProblem(context, {
+        cardId: null,
+        threadId: 'routine:fixture',
+        routineId: 'fixture',
+        roleId: 'scout',
+      });
+    expect(routineProblem()).toContain('approved profile edit');
+    const writer = service.board.get<Run>('run', service.capabilities.get(turns[1]!.token)!.runId);
+    expect(
+      launchProblem(context, {
+        threadId: writer.threadId!,
+        cardId: null,
+        roleId: 'reviewer',
+        rootRunId: writer.rootRunId ?? writer.id,
+      }),
+    ).toBe('');
+    patchQueue(context, 'conversation:documenter', { paused: true });
+    expect(routineProblem()).toBe('');
+    patchQueue(context, 'conversation:documenter', { paused: false });
+    context.configuring.add('documenter');
+    expect(routineProblem()).toBe('');
+    context.configuring.delete('documenter');
+    expect(routineProblem()).toContain('approved profile edit');
+    await send('scout');
+    // Even an older ordinary queue must not take the slot the editor is waiting for.
+    patchQueue(context, 'conversation:scout', { order: 1 });
+    await context.drainConversationQueue();
+    expect(turns).toHaveLength(2);
     turns[1]!.complete();
     await expect.poll(() => turns.length).toBe(3);
     await send('writer');
@@ -646,8 +678,10 @@ describe('direct profile editing', () => {
     expect(turns).toHaveLength(3);
     expect((await update(f, turns[2]!.token, edit)).response.status).toBe(200);
     turns[2]!.complete();
-    await expect.poll(() => turns.length).toBe(4);
+    await expect.poll(() => turns.length).toBe(5);
     turns[3]!.complete();
+    turns[4]!.complete();
+    expect(routineProblem()).toBe('');
     expect(await readProfile(f.directory)).toEqual([{ name: edit.name, content: revised }]);
   });
 

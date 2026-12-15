@@ -12,9 +12,9 @@ import { reportDrainFailure } from './queue/drain-failure.ts';
 import { observeBoardDispatch } from '../telemetry/funnel.ts';
 import { findEntity, queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
-import { choseProfileEdit } from './user-input/profile-edit.ts';
+import { pendingProfileEdit } from './user-input/profile-edit.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
-import { QueueBusyError, launchProblem } from './queue/admission.ts';
+import { QueueBusyError, launchProblem, deliveryReady } from './queue/admission.ts';
 import {
   StaleWorkflowError,
   queuedWorkflowStateSkip,
@@ -334,7 +334,8 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             continue;
           }
           continuationPurpose = origin.purpose;
-          profileEdit = choseProfileEdit(question) && !question.profileEditConfirmation?.consumed;
+          profileEdit =
+            question.continuationRequestId === current.id && pendingProfileEdit(question);
         }
         const queue = ensureQueue(context, current.threadId, current.rootRunId);
         if (queue.paused) continue;
@@ -403,16 +404,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           current.boardAction || current.routine
             ? role
             : { ...role, ...item.configurations[role.id] };
-        if (
-          !role.enabled ||
-          role.retiredAt ||
-          !context.runtimes.some(
-            (runtime) => runtime.id === configuration.runtime && runtime.available,
-          ) ||
-          context.configuring.has(role.id) ||
-          context.runtimeMaintenance.held(configuration)
-        )
-          continue;
+        if (!deliveryReady(context, role, configuration)) continue;
         if (
           launchProblem(context, {
             cardId: item.cardId,
@@ -423,7 +415,12 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           })
         )
           continue;
-        if (!(await queueMayStart(context, queue.id, current.rootRunId ?? current.id))) continue;
+        // Older ordinary queues are themselves waiting for this exclusive edit.
+        if (
+          !profileEdit &&
+          !(await queueMayStart(context, queue.id, current.rootRunId ?? current.id))
+        )
+          continue;
         // Setup awaited: a Remove, Edit, Stop or deletion may have been saved meanwhile.
         // Launch only the request as it is saved now; a changed one gets a fresh pass.
         if (!openConversation(context, request.threadId)) continue;

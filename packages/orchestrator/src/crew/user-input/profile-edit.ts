@@ -9,3 +9,6 @@ export const choseProfileEdit = (question: UserInputRequest) =>
   question.answer?.selected.length === 1 &&
   question.answer.selected[0] === approveEdit &&
   question.answer.text === '';
+
+export const pendingProfileEdit = (question: UserInputRequest) =>
+  choseProfileEdit(question) && !question.profileEditConfirmation?.consumed;

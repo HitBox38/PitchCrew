@@ -1,8 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatRequest, UserInputRequest, WorkQueue } from '@pitchcrew/core';
-import { choseProfileEdit } from '../user-input/profile-edit.ts';
+import {
+  isRetiredRuntime,
+  type ChatRequest,
+  type Conversation,
+  type Role,
+  type Run,
+  type UserInputRequest,
+  type WorkQueue,
+} from '@pitchcrew/core';
+import { questionContinuationAllowed } from '../user-input/context.ts';
+import { waitingOnUser } from '../user-input/lifecycle.ts';
+import { pendingProfileEdit } from '../user-input/profile-edit.ts';
 import type { CrewContext } from '../types.ts';
-import { activeQueues, concurrency, runLane, queueWaiting } from './state.ts';
+import { activeQueues, concurrency, runLane, queueWaiting, queuedProfileEdits } from './state.ts';
 import { activeRuns, findEntity } from './queries.ts';
 
 // The reservation covers async startup, then the live controller covers the turn.
@@ -11,13 +21,41 @@ const profileEditor = new WeakMap<CrewContext, string>();
 export const reservesProfile = (context: CrewContext, requestId?: string) => {
   const request = findEntity<ChatRequest>(context, 'chat_request', requestId);
   const question = findEntity<UserInputRequest>(context, 'user_input', request?.userInputId);
-  return (
-    !!question &&
-    question.continuationRequestId === requestId &&
-    choseProfileEdit(question) &&
-    !question.profileEditConfirmation?.consumed
-  );
+  return !!question && question.continuationRequestId === requestId && pendingProfileEdit(question);
 };
+
+export const deliveryReady = (context: CrewContext, role: Role, configuration: Role) =>
+  role.enabled &&
+  !role.retiredAt &&
+  !context.runtimesPending &&
+  !isRetiredRuntime(configuration.runtime) &&
+  context.runtimes.some(
+    (runtime) => runtime.id === configuration.runtime && !runtime.checking && runtime.available,
+  ) &&
+  !context.configuring.has(role.id) &&
+  !context.runtimeMaintenance.held(configuration);
+
+// Recheck transient holds at admission so pausing or disabling an edit cannot stall the board.
+const readyProfileEdit = (context: CrewContext) =>
+  queuedProfileEdits(context).some(({ lane, threadId, roleId, runId }) => {
+    if (
+      findEntity<WorkQueue>(context, 'work_queue', lane)?.paused ||
+      waitingOnUser(context, threadId, roleId)
+    )
+      return false;
+    const thread = findEntity<Conversation>(context, 'conversation', threadId);
+    const role = findEntity<Role>(context, 'role', roleId);
+    const origin = findEntity<Run>(context, 'run', runId);
+    return (
+      thread &&
+      !thread.deletedAt &&
+      thread.participants.includes(roleId) &&
+      role &&
+      deliveryReady(context, role, { ...role, ...thread.configurations[role.id] }) &&
+      origin &&
+      questionContinuationAllowed(context, origin)
+    );
+  });
 
 export const launchProblem = (context: CrewContext, input: LaunchScope): string => {
   const editor = profileEditor.get(context);
@@ -40,6 +78,9 @@ export const launchProblem = (context: CrewContext, input: LaunchScope): string 
   if (roots && (!input.rootRunId || [...roots].some((root) => root !== input.rootRunId)))
     return 'This job or conversation already has active work.';
   if (!roots && active.size >= concurrency(context)) return 'Waiting for workspace capacity.';
+  // Let already admitted chains drain, but do not let a stream of fresh readers starve a writer.
+  if (!roots && !input.profileEdit && readyProfileEdit(context))
+    return 'Waiting for the approved profile edit to finish.';
   if (
     !input.isolated &&
     activeRuns(context).some(
