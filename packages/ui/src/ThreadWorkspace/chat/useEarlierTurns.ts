@@ -27,7 +27,26 @@ interface Earlier {
   cursor?: string | null;
   loading: boolean;
   error: string;
+  /** The shown page last seen while earlier turns are open, so slid-off head items stay bridged. */
+  pageItems?: TranscriptItem[];
 }
+
+const samePageBounds = (a: TranscriptItem[] | undefined, b: TranscriptItem[]) =>
+  !!a && a.length === b.length && a[0]?.id === b[0]?.id && a.at(-1)?.id === b.at(-1)?.id;
+
+/** Keeps entries that slid off the front of a moving window attached to loaded earlier turns. */
+export const bridgeSlidItems = (
+  earlier: TranscriptItem[],
+  previousPage: TranscriptItem[] | undefined,
+  currentPage: TranscriptItem[],
+): TranscriptItem[] => {
+  if (!earlier.length || !previousPage?.length || !currentPage.length) return earlier;
+  const cut = previousPage.findIndex((item) => item.id === currentPage[0]!.id);
+  if (cut <= 0) return earlier;
+  const known = new Set(earlier.map((item) => item.id));
+  const slid = previousPage.slice(0, cut).filter((item) => !known.has(item.id));
+  return slid.length ? [...earlier, ...slid] : earlier;
+};
 
 export const localHistoryPage = (
   data: Snapshot,
@@ -78,15 +97,22 @@ export const useEarlierTurns = (source: Source, page: ShownPage) => {
     [key],
   );
   const state = stored.key === key ? stored : blank;
+  // Bridge entries that slide off the front of a moving window once earlier turns are open.
+  const bridged = bridgeSlidItems(state.items, state.pageItems, page.items);
+  if (
+    state.items.length > 0 &&
+    (bridged !== state.items || !samePageBounds(state.pageItems, page.items))
+  )
+    setStored({ ...state, items: bridged, pageItems: page.items });
   const initialOlder = page.start !== undefined && page.start <= 0 ? null : page.older;
   const cursor = state.cursor === undefined ? initialOlder : state.cursor;
   // Re-filter against the current page so live refetches can never introduce duplicate keys.
   const items = useMemo(() => {
-    if (!state.items.length) return state.items;
+    if (!bridged.length) return bridged;
     const shown = new Set(page.items.map((item) => item.id));
-    const unique = state.items.filter((item) => !shown.has(item.id));
-    return unique.length === state.items.length ? state.items : unique;
-  }, [state.items, page.items]);
+    const unique = bridged.filter((item) => !shown.has(item.id));
+    return unique.length === bridged.length ? bridged : unique;
+  }, [bridged, page.items]);
   const load = () => {
     if (!cursor || state.loading) return;
     active.current?.abort();
@@ -100,7 +126,7 @@ export const useEarlierTurns = (source: Source, page: ShownPage) => {
         return { ...base, ...next(base) };
       });
     };
-    update(() => ({ loading: true, error: '' }));
+    update((current) => ({ loading: true, error: '', pageItems: current.pageItems ?? page.items }));
     fetchEarlier(source, cursor, controller.signal).then(
       (earlier) => {
         if (active.current === controller) active.current = null;

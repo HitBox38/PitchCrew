@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { EarlierWork } from '../EarlierWork.tsx';
 import { EarlierHistory } from '../EarlierHistory.tsx';
 import { HistoryDivider } from '../HistoryDivider.tsx';
-import { localHistoryPage } from '../useEarlierTurns.ts';
+import { bridgeSlidItems, localHistoryPage } from '../useEarlierTurns.ts';
 import { useThreadFrame } from '../../context.ts';
 
 vi.mock('../../context.ts', () => ({ useThreadFrame: vi.fn() }));
@@ -109,4 +109,32 @@ it('shows an inline Load earlier turns divider for long previews and uses alert 
   expect(divider).toContain('aria-disabled="true"');
   expect(divider).toContain('role="alert"');
   expect(divider).toContain('Could not load earlier turns. Try again.');
+});
+
+it('bridges entries that slide off a moving window after earlier turns have loaded', () => {
+  const item = (index: number) => ({
+    kind: 'message' as const,
+    id: `m-${index}`,
+    createdAt: new Date(Date.UTC(2026, 5, 3, 16, index)).toISOString(),
+    message: {
+      id: `m-${index}`,
+      threadId: 'Long',
+      from: 'scout',
+      to: 'user',
+      runId: null,
+      cardId: 'job',
+      createdAt: new Date(Date.UTC(2026, 5, 3, 16, index)).toISOString(),
+      content: `Turn ${index}`,
+    },
+  });
+  const earlier = [item(1), item(2)];
+  const prevPage = [item(3), item(4), item(5)];
+  const nextPage = [item(4), item(5), item(6)];
+  expect(bridgeSlidItems(earlier, prevPage, nextPage).map((entry) => entry.id)).toEqual([
+    'm-1',
+    'm-2',
+    'm-3',
+  ]);
+  expect(bridgeSlidItems(earlier, prevPage, prevPage)).toBe(earlier);
+  expect(bridgeSlidItems([], prevPage, nextPage)).toEqual([]);
 });
