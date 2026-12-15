@@ -55,6 +55,7 @@ const formFingerprint = (page: BrowserSnapshot) => hash({ url: page.url, control
 
 export class ComputerManager {
   private readonly inspectedForms = new Map<string, string>();
+  private readonly staleClicks = new Set<string>();
   private readonly sessions = new Map<string, Promise<BrowserDriver>>();
   readonly browsers: BrowserSessions;
   readonly desktopHosts = new DesktopBrowserHosts();
@@ -412,6 +413,16 @@ export class ComputerManager {
       const automatic = !!grant;
       // The user reviews what they decide: the page as it is now, with its image.
       if (!automatic && accessMode) page = await inspectPage(true);
+      if (!automatic && action.kind === 'click' && this.staleClicks.has(scope.runId)) {
+        // Avoid repeatedly asking the user to approve a moving target. This is only
+        // a preflight. Execution still verifies the complete approved fingerprint.
+        await delay(300);
+        if ((await inspectPage(false)).digest !== page.digest)
+          throw new Error(
+            'The page is still changing. Wait for it to settle and inspect again. If it keeps changing, ask the user to take manual control.',
+          );
+        this.staleClicks.delete(scope.runId);
+      }
       if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
       this.browsers.assertAgent(scope.runId);
       const approval: ComputerApproval = {
@@ -552,8 +563,15 @@ export class ComputerManager {
               ? { uploadDigest: approval.uploadDigest, uploadMimeType: approval.uploadMimeType }
               : {}),
           })
-      )
+      ) {
+        if (
+          approval.action.kind === 'click' &&
+          !approval.automatic &&
+          page.digest !== approval.page.digest
+        )
+          this.staleClicks.add(runId);
         throw new Error('The page changed. Inspect it and request a new approval.');
+      }
       this.browsers.assertAgent(runId);
       if (approval.automatic) {
         const grant = await this.automaticGrant(
@@ -863,6 +881,7 @@ export class ComputerManager {
   stop = async (runId: string, failure?: unknown) => {
     this.stopped.add(runId);
     this.inspectedForms.delete(runId);
+    this.staleClicks.delete(runId);
     this.expire(
       runId,
       failure instanceof RuntimeTimeoutError

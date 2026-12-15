@@ -95,6 +95,27 @@ it('keeps a performed action consumed when the page cannot be inspected right af
     page: { url: 'https://example.com/apply' },
   });
 });
+it('checks that a page has settled before asking for another stale click approval', async () => {
+  const { board, manager, driver, scope, page, signal, authorize } = await setup();
+  const request = () =>
+    manager.request(scope, { kind: 'click', selector: '#continue' }, 'Continue');
+  const first = await request();
+  manager.decide(first.id, true);
+  page.digest = 'loading';
+  await expect(manager.execute(scope.runId, first.id, signal, authorize, 0)).rejects.toThrow(
+    'page changed',
+  );
+  driver.snapshot.mockResolvedValueOnce({ ...page, digest: 'updating' });
+  await expect(request()).rejects.toThrow(/manual control/i);
+  expect(board.list('computer_approval')).toHaveLength(1);
+  expect(driver.perform).not.toHaveBeenCalled();
+  page.digest = 'settled';
+  const next = await request();
+  expect(next).toMatchObject({ status: 'pending', page: { digest: 'settled' } });
+  manager.decide(next.id, true);
+  await manager.execute(scope.runId, next.id, signal, authorize, 0);
+  expect(driver.perform).toHaveBeenCalledOnce();
+});
 it('rejects changed pages and revocation, and never reuses a failed action', async () => {
   const { board, manager, driver, scope, page, signal, authorize } = await setup();
   const approval = await manager.request(
