@@ -491,6 +491,13 @@ describe('direct profile editing', () => {
       await waitForSnapshot(f.request, (snapshot) =>
         snapshot.runs.some((run) => run.id === question.runId && run.status === 'waiting'),
       );
+      await expect(
+        service.externalCall('answer_question', {
+          conversationId: question.threadId,
+          questionId: question.id,
+          selected: ['approve-profile-edit'],
+        }),
+      ).rejects.toThrow('Answer this question in Pitchcrew');
       const response = await f.request(`/user-input/${question.id}/answer`, 'POST', answer);
       expect(response.response.status).toBe(202);
       await expect.poll(() => turns.length).toBe(origin === 'crew' ? 3 : 2);

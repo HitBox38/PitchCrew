@@ -207,7 +207,10 @@ it('requires local consent and PKCE, serves concurrent stateless JSON tools, and
 it('exposes and routes write tools after explicit write consent', async () => {
   const client = await connect(await grant(true));
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(21);
+  expect(tools).toHaveLength(22);
+  expect(tools.find((tool) => tool.name === 'pitchcrew_answer_question')).toMatchObject({
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  });
   expect(tools.find((tool) => tool.name === 'pitchcrew_sync_profile_from_repo')).toMatchObject({
     annotations: { readOnlyHint: false, openWorldHint: true },
   });
@@ -230,8 +233,13 @@ it('exposes and routes write tools after explicit write consent', async () => {
     (await client.callTool({ name: 'pitchcrew_start_deep_review', arguments: options })).isError,
   ).not.toBe(true);
   expect(call).toHaveBeenCalledWith('start_deep_review', options);
+  const answer = { conversationId: 'scout', questionId: crypto.randomUUID(), text: 'Remote' };
+  expect(
+    (await client.callTool({ name: 'pitchcrew_answer_question', arguments: answer })).isError,
+  ).not.toBe(true);
+  expect(call).toHaveBeenCalledWith('answer_question', { ...answer, selected: [] });
   expect((await client.callTool({ name: 'pitchcrew_approve', arguments: {} })).isError).toBe(true);
-  expect(call).toHaveBeenCalledTimes(3);
+  expect(call).toHaveBeenCalledTimes(4);
 });
 
 it('answers a slow write with an actionable error before the tunnel would report HTTP 502', async () => {

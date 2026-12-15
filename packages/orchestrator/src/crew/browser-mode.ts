@@ -6,9 +6,17 @@ import {
   type Role,
   type Run,
 } from '@pitchcrew/core';
-import { findRun } from '@pitchcrew/board';
+import { findRun, fixedRead } from '@pitchcrew/board';
 import { findEntity } from './queue/queries.ts';
 import type { CrewContext } from './types.ts';
+
+// An external answer can enter a chain that started in Pitchcrew. Its continuation and
+// dependent work retain the original root for scheduling and share this durable restriction.
+const externalAnswerInChain = fixedRead(`
+  SELECT 1 FROM entities WHERE kind='chat_request' AND json_extract(json,'$.external')=1
+    AND json_extract(json,'$.rootRunId')=? AND json_extract(json,'$.userInputId') IS NOT NULL
+  LIMIT 1
+`);
 
 /**
  * The browser mode a run's browser binds with; the browser keeps it for the rest of the run.
@@ -46,6 +54,7 @@ export const effectiveBrowserMode = (context: CrewContext, run: Run): BrowserMod
     (routine && routine.manual !== true) ||
     request?.external ||
     request?.fromHandoff ||
+    externalAnswerInChain(context.board.db).get(chainId) ||
     (conversation?.kind === 'routine' && !manualRoutine)
   )
     return 'supervised';
