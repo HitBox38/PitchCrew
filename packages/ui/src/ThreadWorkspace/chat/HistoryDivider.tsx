@@ -16,6 +16,6 @@ export const HistoryDivider = ({
     <button type="button" aria-disabled={busy || undefined} onClick={busy ? undefined : onClick}>
       <span>{children}</span>
     </button>
-    {error ? <output>{error}</output> : null}
+    {error ? <p role="alert">{error}</p> : null}
   </div>
 );

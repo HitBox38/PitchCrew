@@ -118,8 +118,7 @@
   cursor: progress;
   color: var(--muted);
 }
-.tc-divider > output {
-  display: block;
+.tc-divider > p[role='alert'] {
   padding-bottom: 4px;
   color: var(--rose);
 }
@@ -190,6 +189,7 @@
   }
 }
 @media (pointer: coarse) {
+  .tc-divider > button,
   .tc-starters > button,
   .tc-mentions > button,
   .tc-find > button {

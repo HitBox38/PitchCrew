@@ -83,7 +83,7 @@ export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
                 busy={'pending' in page && !!page.pending}
                 onClick={() => page.navigate(null)}
               >
-                Show latest turns
+                {'pending' in page && page.pending ? 'Loading latest turns…' : 'Show latest turns'}
               </HistoryDivider>
             )}
             {page.latest && !pending && <NextStep key={chat.thread} />}
