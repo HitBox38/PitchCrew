@@ -214,6 +214,30 @@ describe('formatted exports', () => {
     expect(docxFile(bytes, 'docProps/app.xml')).toContain('<Pages>1</Pages>');
     expect(docxFile(bytes, 'docProps/core.xml')).toContain('1970-01-01T00:00:00Z');
   });
+  it('identifies actual PDF fonts after fallback and excludes unrequested documents', async () => {
+    const layout = await checkLayout(packet, {
+      fonts: noFonts,
+      sources: ['resume'],
+      pdf: { paper: 'a4', font: 'Unavailable Fixture Font' },
+    });
+    expect(layout).toMatchObject({
+      fonts: { resume: expect.arrayContaining(['LiberationSans', 'LiberationSans-Bold']) },
+    });
+    expect(layout).not.toHaveProperty('fonts.coverLetter');
+  });
+
+  it('shows the lines drawn for separate bullets, wrapping and page breaks on request', async () => {
+    const input = resumePacket('- First\n- Second\n- ' + 'wrapping '.repeat(900));
+    const layout = await checkLayout(input, { linePreview: 'resume', fonts: noFonts });
+    expect(layout.lines?.slice(0, 2)).toEqual([
+      { page: 1, text: '• First' },
+      { page: 1, text: '• Second' },
+    ]);
+    expect(layout.lines?.at(-1)?.page).toBeGreaterThan(1);
+    expect(layout.lines?.[3]?.text.startsWith('wrapping')).toBe(true);
+    expect(await checkLayout(packet)).not.toHaveProperty('lines');
+  });
+
   it('counts pages and warns when the resume runs past one page', async () => {
     const long = Array.from(
       { length: 90 },
@@ -225,12 +249,12 @@ describe('formatted exports', () => {
     const [pdf, docx] = artifacts;
     expect(pages[pdf.digest]).toBe(2);
     expect(pages[docx.digest]).toBe(2);
-    expect(await checkLayout(longPacket)).toEqual({
+    expect(await checkLayout(longPacket)).toMatchObject({
       resumePages: 2,
       coverLetterPages: 1,
       warnings: [resumePageWarning(2)],
     });
-    expect(await checkLayout(packet)).toEqual({
+    expect(await checkLayout(packet)).toMatchObject({
       resumePages: 1,
       coverLetterPages: 1,
       warnings: [],

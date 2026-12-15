@@ -17,16 +17,21 @@ export const inspectedFrameSelector = (element: Element) => {
 export const readFormControls = ({
   credentials,
   controlOffset,
+  controlLimit,
   config: { native, custom, textLimit },
 }: {
   credentials: string;
   controlOffset: number;
+  controlLimit: number;
   config: typeof formControlConfig;
 }) => {
+  const dropdowns = '[role="combobox"],button[aria-haspopup="listbox"]';
+  const editors =
+    '[role="textbox"],[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]';
   const groupSelector = 'fieldset,[role="group"],[role="radiogroup"]';
   const choices = `input[type="radio"],input[type="checkbox"],${custom}`;
   const entrySelector = '[data-field-path][data-field-entry-id]';
-  const otherFields = `:is(${native},button):not(:is(${choices},input[type="hidden"]))`;
+  const otherFields = `:is(${native},${editors},${dropdowns},button):not(:is(${choices},input[type="hidden"]))`;
   const choiceGroups = new WeakMap<Element, boolean>();
   const isChoiceGroup = (group: Element) => {
     const cached = choiceGroups.get(group);
@@ -48,7 +53,7 @@ export const readFormControls = ({
     const parts: string[] = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (!node.parentElement?.closest(native)) parts.push(node.textContent ?? '');
+      if (!node.parentElement?.closest(`${native},${editors}`)) parts.push(node.textContent ?? '');
     }
     return parts.join('');
   };
@@ -73,16 +78,24 @@ export const readFormControls = ({
     '';
   // A label's for= can point at a combobox wrapper, which is not a labelable input.
   const associatedLabel = (element: Element) => {
-    const id = element.id;
-    if (!id) return '';
-    return Array.from(document.querySelectorAll('label'))
-      .filter((label) => label.htmlFor === id)
+    if (!element.id) return '';
+    return Array.from(document.querySelectorAll(`label[for="${CSS.escape(element.id)}"]`))
       .map((label) => content(label).trim())
       .filter(Boolean)
       .join(' ');
   };
-  const shown = (node: Element) =>
-    node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+  const shown = (node: Element) => {
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility === 'visible';
+  };
+  // A styled choice can collapse the native box and render its target in the label.
+  const shownControl = (node: Element) =>
+    shown(node) ||
+    (node instanceof HTMLInputElement &&
+      (node.type === 'radio' || node.type === 'checkbox') &&
+      node.getClientRects().length > 0 &&
+      getComputedStyle(node).visibility === 'visible' &&
+      Array.from(node.labels ?? []).some(shown));
   const questionText = /[?？]\s*\*?$/;
   const localPrompt = (node: Element | null) => {
     if (
@@ -175,7 +188,8 @@ export const readFormControls = ({
   const firstShownNative = (entry: Element) =>
     Array.from(entry.querySelectorAll('input,textarea,select')).find(
       (candidate) =>
-        !(candidate instanceof HTMLInputElement && candidate.type === 'hidden') && shown(candidate),
+        !(candidate instanceof HTMLInputElement && candidate.type === 'hidden') &&
+        shownControl(candidate),
     );
   const ashbyQuestion = (entry: Element | null) => {
     // Ashby labels the field path, which can differ from the option IDs or be absent as an ID.
@@ -225,23 +239,48 @@ export const readFormControls = ({
     groups.push({ entry, parent, radioName, form });
     return id;
   };
-  const entries = [native, custom].flatMap((selector) =>
+  const linkedOptions = (element: Element) => {
+    const id = element.getAttribute('aria-controls') || element.getAttribute('aria-owns');
+    const list = id
+      ? document.getElementById(id.trim())
+      : element.querySelector('[role="listbox"]');
+    if (!list?.matches('[role="listbox"]')) return;
+    return Array.from(
+      list.querySelectorAll('[role="option"]'),
+      (item) => name(item) || content(item),
+    );
+  };
+  const entries = [native, custom, editors, dropdowns].flatMap((selector) =>
     Array.from(document.querySelectorAll(selector))
       .map((element, index) => ({
         element,
         selector: `:nth-match(:is(${selector}), ${index + 1})`,
       }))
-      .filter(({ element }) => selector === native || !element.matches(native)),
+      .filter(({ element }) => {
+        if (selector === native) return true;
+        if (selector === custom) return !element.matches(native);
+        if (selector === editors) return !element.matches(`${native},${custom},${dropdowns}`);
+        return (
+          !element.matches(`${native},${custom}`) &&
+          !Array.from(element.querySelectorAll(`${native},${editors}`)).some(shown)
+        );
+      }),
   );
-  const controls: FormControl[] = entries.slice(0, 100).map(({ element, selector }) => {
+  const controls: FormControl[] = entries.slice(0, controlLimit).map(({ element, selector }) => {
     const field = element as HTMLInputElement;
     const role = element.getAttribute('role');
+    const isNative = element.matches(native);
+    const isDropdown = element.matches(dropdowns);
     const type =
       role === 'radio' || role === 'checkbox'
         ? role
         : element.matches('button[aria-pressed]')
           ? 'toggle'
-          : field.type || element.tagName.toLowerCase();
+          : !isNative && isDropdown
+            ? 'combobox'
+            : !isNative && element.matches(editors)
+              ? 'textbox'
+              : field.type || element.tagName.toLowerCase();
     const parent = element.parentElement?.closest(groupSelector);
     const groupRole =
       parent?.getAttribute('role') ?? (parent?.tagName === 'FIELDSET' ? 'fieldset' : undefined);
@@ -273,12 +312,12 @@ export const readFormControls = ({
     const choiceGroup = choice
       ? choiceGroupId(entryLabel ? entry : null, external?.scope ?? choiceParent, element)
       : undefined;
-    const controlName = controlLabel(element);
+    const controlName = controlLabel(element) || (isDropdown ? associatedLabel(element) : '');
     const ancestor = element.parentElement?.closest(`[role="combobox"],${entrySelector}`);
-    const combo = ancestor?.getAttribute('role') === 'combobox' ? ancestor : null;
+    const combo = ancestor?.getAttribute('role') === 'combobox' && shown(element) ? ancestor : null;
     const questionLabel = entry && firstShownNative(entry) === element ? entryLabel : '';
     const inheritedLabel = !controlName.trim()
-      ? (combo && combo !== element ? name(combo) || associatedLabel(combo) : '') || questionLabel
+      ? (combo ? name(combo) || associatedLabel(combo) : '') || questionLabel
       : '';
     const label = question || text(controlName.trim() || inheritedLabel || field.name || '');
     const nativeRequired =
@@ -286,7 +325,14 @@ export const readFormControls = ({
       element.getAttribute('aria-required') === 'true' ||
       ((role === 'radio' || field.type === 'radio') && group?.required === true);
     const option = question ? text(controlName || '') : '';
-    const options = element instanceof HTMLSelectElement ? Array.from(element.options) : undefined;
+    const visible = shownControl(element);
+    const dropdown = isDropdown ? element : combo;
+    const options =
+      element instanceof HTMLSelectElement
+        ? Array.from(element.options, (option) => option.text)
+        : dropdown
+          ? linkedOptions(dropdown)
+          : undefined;
     return {
       selector,
       label,
@@ -305,11 +351,10 @@ export const readFormControls = ({
       !nativeRequired &&
       (ancestor?.getAttribute('aria-required') === 'true' ||
         /\*\s*$/.test(label) ||
-        (shown(element) && /\*\s*$/.test(entryLabel)))
+        (visible && /\*\s*$/.test(entryLabel)))
         ? { requiredMarker: true as const }
         : {}),
-      visible:
-        element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden',
+      visible,
       disabled: element.matches(':disabled') || !!element.closest('[aria-disabled="true"]'),
       accept: text(element.getAttribute('accept') ?? ''),
       ...(field.maxLength >= 0 ? { maxLength: field.maxLength } : {}),
@@ -321,23 +366,23 @@ export const readFormControls = ({
         step: attribute(element, 'step'),
         uploadSizeLimit: 'unknown',
       },
-      options:
-        options?.slice(0, 100).map((option) => text(option.text)) ??
-        (option && option !== question ? [option] : []),
+      options: options?.slice(0, 100).map(text) ?? (option && option !== question ? [option] : []),
       ...(options
         ? {
             optionsTotal: options.length,
             optionsTruncated:
               options.length > 100 ||
-              options.slice(0, 100).some((option) => redact(option.text).trim().length > textLimit),
+              options.slice(0, 100).some((option) => redact(option).trim().length > textLimit),
           }
-        : {}),
+        : dropdown
+          ? { optionsTruncated: true }
+          : {}),
       ...(group ? { group } : {}),
     };
   });
   return {
     controls,
-    overflow: entries.length > 100,
+    overflow: entries.length > controlLimit,
     // Private fingerprint inputs are read with the metadata and never returned to agents.
     html: document.documentElement.outerHTML,
     values: Array.from(document.querySelectorAll<HTMLInputElement>(native)).map((field) => ({

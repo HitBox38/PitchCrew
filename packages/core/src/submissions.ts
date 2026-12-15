@@ -18,6 +18,8 @@ export interface FormControl extends FormControlEvidence {
   checked?: boolean | 'mixed';
   pressed?: boolean | 'mixed';
 }
+// The confirmed application form can retain up to 1,000 fields across the whole page.
+export const maxFormControls = 1000;
 export const formAssessmentInput = z
   .object({
     fields: z
@@ -31,7 +33,7 @@ export const formAssessmentInput = z
           })
           .strict(),
       )
-      .max(100),
+      .max(maxFormControls),
     blockers: z.array(z.string().max(1000)).max(30).default([]),
     uninspected: z.array(z.string().max(1000)).max(30).default([]),
   })

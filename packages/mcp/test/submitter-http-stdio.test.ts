@@ -73,7 +73,7 @@ it('exposes scoped form/receipt tools through real MCP stdio and rechecks revoke
     cardId: card.id,
     roleId: role.id,
   });
-  vi.spyOn(daemon.service.computer, 'inspect').mockResolvedValue({
+  const fixture = {
     url: 'https://example.com/apply',
     title: 'Fixture',
     text: 'Name',
@@ -91,6 +91,13 @@ it('exposes scoped form/receipt tools through real MCP stdio and rechecks revoke
         options: [],
       },
     ],
+  };
+  const snapshot = vi.fn(async () => fixture);
+  const perform = vi.fn(async () => {});
+  vi.spyOn(daemon.service.computer.browsers, 'driver').mockResolvedValue({
+    snapshot,
+    perform,
+    close: async () => {},
   });
   const client = new Client({ name: 'submitter-test', version: '1.0.0' });
   try {
@@ -117,12 +124,87 @@ it('exposes scoped form/receipt tools through real MCP stdio and rechecks revoke
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['pitchcrew_assess_form', 'pitchcrew_capture_submission']),
     );
+    const controls = Array.from({ length: 112 }, (_, i) => ({
+      ...fixture.controls![0]!,
+      selector: '#field' + i,
+    }));
+    snapshot.mockResolvedValue({ ...fixture, controls });
+    const overview = await client.callTool({ name: 'pitchcrew_computer_inspect', arguments: {} });
+    expect(overview.structuredContent).toMatchObject({
+      page: { controlCount: 112, readControls: expect.stringContaining('controlsOnly') },
+    });
+    expect(overview.structuredContent).not.toHaveProperty('page.controls');
+    const annotate = (selector: string) =>
+      client.callTool({
+        name: 'pitchcrew_assess_form',
+        arguments: { input: { fields: [{ selector, missingAnswer: 'Legal name' }] } },
+      });
+    expect((await annotate('#field0')).isError).toBe(true);
+    let cursor: string | null = null;
+    let combined = '';
+    do {
+      const page = await client.callTool({
+        name: 'pitchcrew_computer_inspect',
+        arguments: { controlsOnly: true, cursor: cursor ?? undefined },
+      });
+      const result = page.structuredContent as { text: string; nextCursor: string | null };
+      expect(result.text).toBeTruthy();
+      expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(8192);
+      combined += result.text;
+      cursor = result.nextCursor;
+    } while (cursor);
+    expect(JSON.parse(combined)).toEqual(controls);
+    const shifted = [
+      { ...controls[0]!, label: 'New field' },
+      ...controls.map((field, i) => ({ ...field, selector: '#field' + (i + 1) })),
+    ];
+    perform.mockImplementationOnce(async () => {
+      snapshot.mockResolvedValue({ ...fixture, digest: 'changed', controls: shifted });
+    });
+    const requested = await client.callTool({
+      name: 'pitchcrew_computer_request',
+      arguments: { input: { kind: 'click', selector: '#add' }, reason: 'Add another field' },
+    });
+    const { approval } = requested.structuredContent as { approval: { id: string } };
+    daemon.service.computer.decide(approval.id, true);
+    const action = await client.callTool({
+      name: 'pitchcrew_computer_execute',
+      arguments: { approvalId: approval.id },
+    });
+    expect(action.structuredContent).toMatchObject({
+      status: 'consumed',
+      page: { controlCount: 113 },
+    });
+    expect(action.structuredContent).not.toHaveProperty('page.controls');
+    expect((await annotate('#field0')).isError).toBe(true);
+    await client.callTool({ name: 'pitchcrew_computer_inspect', arguments: {} });
+    expect((await annotate('#field0')).isError).toBe(true);
+    expect(board.list('form_assessment')).toHaveLength(0);
+    const first = await client.callTool({
+      name: 'pitchcrew_computer_inspect',
+      arguments: { controlsOnly: true },
+    });
+    expect((await annotate('#field1')).isError).not.toBe(true);
+    expect(board.get<Card>('card', card.id).formAssessments?.[0]?.fields[1]?.missingAnswer).toBe(
+      'Legal name',
+    );
+    snapshot.mockResolvedValue(fixture);
+    const stale = await client.callTool({
+      name: 'pitchcrew_computer_inspect',
+      arguments: {
+        controlsOnly: true,
+        cursor: (first.structuredContent as { nextCursor: string }).nextCursor,
+      },
+    });
+    expect(stale.isError).toBe(true);
+    expect((await annotate('#name')).isError).toBe(true);
+    await client.callTool({ name: 'pitchcrew_computer_inspect', arguments: {} });
     const assessed = await client.callTool({
       name: 'pitchcrew_assess_form',
       arguments: { input: { fields: [{ selector: '#name', missingAnswer: 'Legal name' }] } },
     });
     expect(assessed.isError).not.toBe(true);
-    expect(board.get<Card>('card', card.id).formAssessments?.[0]?.fields[0]).toMatchObject({
+    expect(board.get<Card>('card', card.id).formAssessments?.at(-1)?.fields[0]).toMatchObject({
       required: true,
       missingAnswer: 'Legal name',
     });
@@ -137,7 +219,7 @@ it('exposes scoped form/receipt tools through real MCP stdio and rechecks revoke
       arguments: { input: { fields: [] } },
     });
     expect(revoked.isError).toBe(true);
-    expect(board.get<Card>('card', card.id).formAssessments).toHaveLength(1);
+    expect(board.get<Card>('card', card.id).formAssessments).toHaveLength(2);
     await expect(
       daemon.service.agentCall('submitter-token', 'computer_request', {
         input: { kind: 'click', selector: '#submit', purpose: 'submission' },

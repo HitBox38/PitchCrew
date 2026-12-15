@@ -4,7 +4,7 @@ import { assertSubmitterExport, submitterJobPaused } from './queue/submitter.ts'
 import { submitterCard } from './application-context/answer-view.ts';
 import { sourceArguments } from '../process.ts';
 import { failureDetails } from '@pitchcrew/core/operational-logs';
-import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
+import { QueueBusyError, reserveLaunch, reservesProfile } from './queue/admission.ts';
 import { ensureQueue } from './queue/state.ts';
 import { agentChatReferences } from '@pitchcrew/core/chat-references';
 import { selectedChatSkills } from './chat-references.ts';
@@ -605,6 +605,7 @@ export const startChatRun = async (
       roleId,
       rootRunId: args[4]?.rootRunId ?? args[8]?.rootRunId,
       routineId: scheduled?.routineId,
+      profileEdit: reservesProfile(context, args[8]?.requestId),
     },
     () =>
       context.runtimeMaintenance.guard(

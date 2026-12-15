@@ -9,7 +9,7 @@ import {
 
 // Leave room for the envelope, cursors and field names in both MCP representations.
 export const readPageBytes = 8 * 1024;
-const valueBytes = 6 * 1024;
+export const valueBytes = 6 * 1024;
 export const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
 /** Resolve only own properties of the already-authorized projection. */
@@ -28,7 +28,7 @@ export const readField = (
   return readValue(value, field, cursor);
 };
 
-const readValue = (value: unknown, field: string, cursor?: string) => {
+export const readValue = (value: unknown, field: string, cursor?: string) => {
   const json = JSON.stringify(value);
   if (!cursor && Buffer.byteLength(json) <= valueBytes) return { field, value };
   const encoding = typeof value === 'string' ? 'text' : 'json';

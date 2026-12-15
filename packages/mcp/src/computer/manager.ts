@@ -42,10 +42,20 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { automaticNavigation, explorationNavigation } from './form-policy.ts';
 import { accessModeAllows, choiceAnswers, classifyAction, needsTarget } from './access-modes.ts';
 import { BrowserSessions } from './sessions.ts';
-import { hash } from './helpers.ts';
+import { controlsFitInline, hash } from './helpers.ts';
 import type { BrowserDriver, BrowserTarget } from './types.ts';
 
+type InspectionOptions = {
+  includeImage?: boolean;
+  references?: boolean;
+  tabId?: string;
+  controlDelivery?: 'inline' | 'firstPage' | 'none';
+};
+const formFingerprint = (page: BrowserSnapshot) => hash({ url: page.url, controls: page.controls });
+
 export class ComputerManager {
+  private readonly inspectedForms = new Map<string, string>();
+  private readonly staleClicks = new Set<string>();
   private readonly sessions = new Map<string, Promise<BrowserDriver>>();
   readonly browsers: BrowserSessions;
   readonly desktopHosts = new DesktopBrowserHosts();
@@ -93,7 +103,7 @@ export class ComputerManager {
 
   inspect = async (
     runId: string,
-    options: { includeImage?: boolean; references?: boolean; tabId?: string } = {
+    options: InspectionOptions = {
       includeImage: true,
       references: true,
     },
@@ -107,11 +117,19 @@ export class ComputerManager {
       this.assertTabIdle(runId);
       await driver.targetTab(options.tabId);
     }
-    const page = await driver.snapshot(options);
+    const { controlDelivery = 'inline', ...snapshotOptions } = options;
+    const page = await driver.snapshot(snapshotOptions);
     this.browsers.assertAgent(runId);
     if (this.browsers.forRole(runId).observationGeneration !== generation)
       throw new Error('Manual control changed. Inspect the browser again.');
     if (this.stopped.has(runId)) throw new Error(browserRefusals.session);
+    // Element references are independent of which controls the agent receives.
+    if (
+      page.controls &&
+      (controlDelivery === 'firstPage' ||
+        (controlDelivery === 'inline' && controlsFitInline(page.controls)))
+    )
+      this.inspectedForms.set(runId, formFingerprint(page));
     return page;
   };
   wait = async (runId: string, raw: unknown, signal: AbortSignal, authorize: () => void) => {
@@ -368,6 +386,7 @@ export class ComputerManager {
         const { diagnostics: _diagnostics, ...inspected } = await this.inspect(scope.runId, {
           includeImage,
           references: false,
+          controlDelivery: 'none',
         });
         return target?.name
           ? {
@@ -402,6 +421,16 @@ export class ComputerManager {
       const automatic = !!grant;
       // The user reviews what they decide: the page as it is now, with its image.
       if (!automatic && accessMode) page = await inspectPage(true);
+      if (!automatic && action.kind === 'click' && this.staleClicks.has(scope.runId)) {
+        // Avoid repeatedly asking the user to approve a moving target. This is only
+        // a preflight. Execution still verifies the complete approved fingerprint.
+        await delay(300);
+        if ((await inspectPage(false)).digest !== page.digest)
+          throw new Error(
+            'The page is still changing. Wait for it to settle and inspect again. If it keeps changing, ask the user to take manual control.',
+          );
+        this.staleClicks.delete(scope.runId);
+      }
       if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
       this.browsers.assertAgent(scope.runId);
       const approval: ComputerApproval = {
@@ -542,8 +571,15 @@ export class ComputerManager {
               ? { uploadDigest: approval.uploadDigest, uploadMimeType: approval.uploadMimeType }
               : {}),
           })
-      )
+      ) {
+        if (
+          approval.action.kind === 'click' &&
+          !approval.automatic &&
+          page.digest !== approval.page.digest
+        )
+          this.staleClicks.add(runId);
         throw new Error(browserRefusals.changed);
+      }
       this.browsers.assertAgent(runId);
       if (approval.automatic) {
         const grant = await this.automaticGrant(
@@ -787,9 +823,20 @@ export class ComputerManager {
   ) => {
     // Saved evidence never keeps an image (pageEvidence drops it), so reading the form does not
     // wait on, or fail with, a screenshot.
-    const page = await this.inspect(scope.runId, { includeImage: false, references: true });
+    // A positional selector can still resolve after insertion, but now name another field.
+    // Internal snapshots must never replace the last inspection delivered to this run.
+    const page = await this.inspect(scope.runId, {
+      includeImage: false,
+      references: false,
+      controlDelivery: 'none',
+    });
     if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
     authorize();
+    const last = this.inspectedForms.get(scope.runId);
+    if (!last && page.controls && !controlsFitInline(page.controls))
+      throw new Error('Inspect this long form with controlsOnly: true before annotating fields.');
+    if (last && last !== formFingerprint(page))
+      throw new Error('Form controls changed. Inspect the page again before annotating fields.');
     return saveAssessment(this.board, scope, page, input);
   };
   capture = async (
@@ -805,7 +852,11 @@ export class ComputerManager {
       attempt.status !== 'uncertain'
     )
       throw new Error('This run cannot capture this submission.');
-    const page = await this.inspect(scope.runId, { includeImage: false, references: true });
+    const page = await this.inspect(scope.runId, {
+      includeImage: false,
+      references: true,
+      controlDelivery: 'none',
+    });
     if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
     if (!evidence.trim() || !page.text.includes(evidence) || page.digest === attempt.before.digest)
       throw new Error('Use an exact quotation from changed browser confirmation evidence.');
@@ -834,6 +885,8 @@ export class ComputerManager {
   };
   stop = async (runId: string, failure?: unknown) => {
     this.stopped.add(runId);
+    this.inspectedForms.delete(runId);
+    this.staleClicks.delete(runId);
     this.expire(
       runId,
       failure instanceof RuntimeTimeoutError

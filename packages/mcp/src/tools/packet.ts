@@ -73,14 +73,22 @@ export const registerPacketTools = (
     {
       title: 'Check packet evidence',
       description:
-        "Check exact source quotes and the user's packet rules. problems lists blocking errors; warnings are advisory. findings give each rule id, severity and document. layout reports formatted PDF page counts and warnings, including the one-page resume target. documents reports bounded text extraction, content retention and advisory geometry checks, with per-file findings and DOCX fallback when PDF is unavailable. This is a mechanical check, not a complete factual review." +
+        "Check exact source quotes and the user's packet rules. problems lists blocking errors; warnings are advisory. findings give each rule id, severity and document. layout.fonts lists the actual typefaces used for each formatted PDF, including fallbacks. layout reports page counts and warnings, including the one-page resume target. documents reports bounded text extraction, content retention and advisory geometry checks, with per-file findings and DOCX fallback when PDF is unavailable. This is a mechanical check, not a complete factual review." +
         (resumeOnly
           ? ' This specialist run checks only the supplied resume and its claims. Keep hidden coverLetter, formAnswers and note empty; claims may be empty. A resume-scoped result does not validate the full packet.'
           : ''),
-      inputSchema: { packet: resumeOnly ? resumeReviewPacketSchema : packetSchema },
+      inputSchema: {
+        packet: resumeOnly ? resumeReviewPacketSchema : packetSchema,
+        linePreview: (resumeOnly ? z.literal('resume') : z.enum(['resume', 'coverLetter']))
+          .optional()
+          .describe(
+            'Return rendered lines and page numbers for this PDF. For long previews, concatenate JSON text pages using nextCursor as cursor with the same packet and linePreview.',
+          ),
+        cursor: readFieldQuery.shape.cursor,
+      },
       annotations: readOnly,
     },
-    ({ packet }) => call('lint', { packet }),
+    ({ packet, ...input }) => call('lint', { packet, input }),
   );
   server.registerTool(
     'pitchcrew_get_packet_rules',

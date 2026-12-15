@@ -92,6 +92,27 @@ afterEach(async () => {
   for (const dispose of cleanup.splice(0)) await dispose();
 });
 
+it('rejects annotations when an inserted field takes an inspected positional selector', async () => {
+  const { board, manager, scope, page } = await fixture();
+  const selector = ':nth-match(:is(input,textarea,select), 1)';
+  const resume = { ...page.controls![0]!, selector };
+  page.controls = [resume];
+  await manager.inspect(scope.runId);
+  page.controls = [
+    { ...resume, label: 'Portfolio' },
+    { ...resume, selector: ':nth-match(:is(input,textarea,select), 2)' },
+  ];
+  const stale = { fields: [{ selector, condition: 'Resume only' }] };
+  await expect(manager.assess(scope, stale)).rejects.toThrow(/controls changed/i);
+  await expect(manager.assess(scope, stale)).rejects.toThrow(/controls changed/i);
+  expect(board.list('form_assessment')).toEqual([]);
+  const fresh = await manager.inspect(scope.runId);
+  const saved = await manager.assess(scope, {
+    fields: [{ selector: fresh.controls![1]!.selector, condition: 'Resume only' }],
+  });
+  expect(saved.fields.map((field) => field.condition)).toEqual(['', 'Resume only']);
+});
+
 it('preserves a legacy packet approval when reinspection adds choice groups and expires it when upload formats change', async () => {
   const { board, card, exported, manager, scope, page } = await fixture();
   const label = 'Can you work weekends?';
@@ -281,12 +302,17 @@ it('saves confirmation evidence and form requirements from page text, so a faili
   manager.decide(approval.id, true);
   await manager.execute(scope.runId, approval.id, signal, () => {}, 0);
   imagesFail = true;
+  page.controls = [{ ...page.controls![0]!, label: 'Replacement field' }];
   page.text = 'Your application was received.';
   page.digest = 'confirmation';
   const attempt = board.list<SubmissionAttempt>('submission_attempt')[0];
   await expect(
     manager.capture(scope, attempt.id, 'Your application was received.'),
   ).resolves.toMatchObject({ evidence: 'Your application was received.' });
+  await expect(manager.assess(scope, { fields: [{ selector: '#resume' }] })).rejects.toThrow(
+    /controls changed/i,
+  );
+  await manager.inspect(scope.runId, { includeImage: false });
   const assessment = await manager.assess(scope, { fields: [{ selector: '#resume' }] });
   expect(board.get<Card>('card', card.id).formAssessments).toEqual([assessment]);
 });

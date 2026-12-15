@@ -169,13 +169,19 @@ it('lints claimless specialist inputs without widening their scope or relaxing p
               claims: [],
             });
             expect(await direct(packet)).toMatchObject({ scope: 'resume', problems: [] });
+            await expect(
+              daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN!, 'lint', {
+                packet,
+                input: { linePreview: 'coverLetter' },
+              }),
+            ).rejects.toThrow('linePreview');
             const checked = await lint(packet);
             expect(checked.isError, JSON.stringify(checked)).not.toBe(true);
             expect(checked.structuredContent).toMatchObject({
               scope: 'resume',
               problems: [],
               documents: { errors: [], reports: [{ name: 'resume.pdf', status: 'verified' }] },
-              layout: { coverLetterPages: null },
+              layout: { coverLetterPages: null, fonts: { resume: expect.any(Array) } },
             });
             for (const field of ['coverLetter', 'formAnswers', 'note'] as const) {
               const expanded = { ...packet, [field]: 'Outside this specialist scope.' };

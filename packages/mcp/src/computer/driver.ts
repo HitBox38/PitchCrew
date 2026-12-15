@@ -534,6 +534,31 @@ const contextDriver = async (
         ? page.frameLocator(action.frame).locator(action.selector)
         : page.locator(action.selector);
       if ((await target.count()) !== 1) throw new Error(browserRefusals.element);
+      if (action.kind === 'fill') {
+        // Playwright waits for editability inside fill, after an approval has been consumed.
+        // Check both when requesting and before spending that single-use approval.
+        const fillable = await target.evaluate((element) => {
+          if (element instanceof HTMLInputElement)
+            return ![
+              'button',
+              'checkbox',
+              'file',
+              'hidden',
+              'image',
+              'radio',
+              'reset',
+              'submit',
+            ].includes(element.type);
+          return (
+            element instanceof HTMLTextAreaElement ||
+            (element instanceof HTMLElement && element.isContentEditable)
+          );
+        });
+        if (!fillable || !(await target.isVisible()) || !(await target.isEditable()))
+          throw new Error(
+            'Choose a visible, editable text field. Inspect the page again after the field is available.',
+          );
+      }
       if (action.kind === 'drag') {
         const destination = action.frame
           ? page.frameLocator(action.frame).locator(action.targetSelector)

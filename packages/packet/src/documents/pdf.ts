@@ -100,12 +100,24 @@ export const formattedPdf = async (
   document.setProducer('Pitchcrew');
   document.setCreationDate(new Date(0));
   document.setModificationDate(new Date(0));
-  return { bytes: Buffer.from(await document.save()), pages: document.getPageCount() };
+  return {
+    bytes: Buffer.from(await document.save()),
+    pages: document.getPageCount(),
+    fonts: [...writer.usedFonts].sort(),
+    lines: writer.lines,
+  };
 };
+
+export interface RenderedLine {
+  page: number;
+  text: string;
+}
 
 export interface RenderedDocument {
   bytes: Buffer;
   pages: number;
+  fonts: string[];
+  lines: RenderedLine[];
 }
 
 const labels: Record<DocumentKind, string> = { resume: 'resume', coverLetter: 'cover letter' };
@@ -126,6 +138,8 @@ const blockRuns = (block: Block): Run[][] =>
 const marker = (item: ListItem) => (item.ordered ? `${item.number}.` : markers[item.depth]);
 
 class PageWriter {
+  readonly usedFonts = new Set<string>();
+  readonly lines: RenderedLine[] = [];
   page!: PDFPage;
   y = 0;
   constructor(
@@ -197,6 +211,7 @@ class PageWriter {
   // widths, as measured for wrapping. Vertical offsets are left out: a text rise would split the
   // word for PDF readers that extract text.
   text = (text: string, font: PDFFont, x: number, y: number, size: number, color: RGB) => {
+    if (text.trim()) this.usedFonts.add(font.name.replace(/^[A-Z]{6}\+/, ''));
     const shaped = this.fonts.shaped.get(font);
     const run = shaped?.layout(text, { liga: false } as never);
     if (!shaped || !run || run.positions.every((position) => !position.xOffset)) {
@@ -231,8 +246,16 @@ class PageWriter {
     leading: number,
     width: number,
     direction: Direction,
+    prefix = '',
   ) => {
     const baseline = this.baseline(size, leading);
+    // Record actual wrapped rows after the page break, in logical reading order.
+    const text = line
+      .map((atom) =>
+        atom.kind === 'fill' ? '\t' : atom.pieces.map((piece) => piece.text).join(''),
+      )
+      .join('');
+    this.lines.push({ page: this.document.getPageCount(), text: prefix + text });
     const extra = Math.max(0, width - line.reduce((sum, atom) => sum + atom.width, 0));
     let offset = 0;
     for (const chunk of visualChunks(line, direction)) {
@@ -344,7 +367,7 @@ class PageWriter {
     const baseline = this.baseline(size, template.leading);
     this.pieces(visualChunks(label, text.direction)[0].pieces, markerX, baseline, size);
     if (!lines.length) this.y -= template.leading;
-    for (const line of lines)
+    for (const [index, line] of lines.entries())
       this.draw(
         line,
         rtl ? left : left + textIndent,
@@ -352,6 +375,7 @@ class PageWriter {
         template.leading,
         textWidth,
         text.direction,
+        index === 0 ? marker(item) + ' ' : '',
       );
     this.y -= template.itemAfter;
   };
