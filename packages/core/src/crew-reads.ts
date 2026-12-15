@@ -14,7 +14,10 @@ export const readFieldQuery = z.object({
     .describe('Use nextCursor with the same field to continue a long value.'),
 });
 
-export const profileReadQuery = readFieldQuery.pick({ cursor: true }).extend({
+export const profileReadQuery = z.object({
+  cursor: readFieldQuery.shape.cursor.describe(
+    'Pass nextCursor with the same name to continue a note. Omit name to continue the file list.',
+  ),
   name: z.string().min(1).max(255).optional().describe('Exact profile Markdown filename.'),
 });
 
