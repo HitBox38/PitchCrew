@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
-  isRetiredRuntime,
   type ChatRequest,
   type Conversation,
-  type Role,
   type Run,
   type UserInputRequest,
   type WorkQueue,
@@ -24,17 +22,6 @@ export const reservesProfile = (context: CrewContext, requestId?: string) => {
   const question = findEntity<UserInputRequest>(context, 'user_input', request?.userInputId);
   return !!question && question.continuationRequestId === requestId && pendingProfileEdit(question);
 };
-
-export const deliveryReady = (context: CrewContext, role: Role, configuration: Role) =>
-  role.enabled &&
-  !role.retiredAt &&
-  !context.runtimesPending &&
-  !isRetiredRuntime(configuration.runtime) &&
-  context.runtimes.some(
-    (runtime) => runtime.id === configuration.runtime && !runtime.checking && runtime.available,
-  ) &&
-  !context.configuring.has(role.id) &&
-  !context.runtimeMaintenance.held(configuration);
 
 // Recheck transient holds at admission so pausing or disabling an edit cannot stall the board.
 const readyProfileEdit = (context: CrewContext) =>

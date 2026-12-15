@@ -14,7 +14,7 @@ import { findEntity, queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
 import { pendingProfileEdit } from './user-input/profile-edit.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
-import { QueueBusyError, launchProblem, deliveryReady } from './queue/admission.ts';
+import { QueueBusyError, launchProblem } from './queue/admission.ts';
 import {
   StaleWorkflowError,
   queuedWorkflowStateSkip,
@@ -44,6 +44,7 @@ import { reconcileExportApprovalQuestions } from './user-input/export-approval.t
 import { randomUUID } from 'node:crypto';
 import {
   chatInput,
+  isRetiredRuntime,
   workflowSeat,
   type Card,
   type ChatRequest,
@@ -404,7 +405,19 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
           current.boardAction || current.routine
             ? role
             : { ...role, ...item.configurations[role.id] };
-        if (!deliveryReady(context, role, configuration)) continue;
+        if (
+          !role.enabled ||
+          role.retiredAt ||
+          context.runtimesPending ||
+          isRetiredRuntime(configuration.runtime) ||
+          !context.runtimes.some(
+            (runtime) =>
+              runtime.id === configuration.runtime && !runtime.checking && runtime.available,
+          ) ||
+          context.configuring.has(role.id) ||
+          context.runtimeMaintenance.held(configuration)
+        )
+          continue;
         if (
           launchProblem(context, {
             cardId: item.cardId,
