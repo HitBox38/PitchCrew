@@ -355,6 +355,46 @@ it('inspects editable chat boxes without copying their contents into form eviden
   }
 });
 
+it('reads custom dropdowns and only their linked options, without duplicating wrapped inputs', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  try {
+    const page = browser.contexts()[0].pages()[0];
+    await page.setContent(`
+      <label for="schedule">Schedule *</label>
+      <button id="schedule" type="button" role="combobox" aria-controls="shifts">Choose</button>
+      <div role="listbox" id="shifts"><div role="option">Day</div><div role="option">Night</div></div>
+      <div role="option">Unrelated</div>
+      <div role="combobox" aria-label="City" aria-owns="cities"><input></div>
+      <div role="listbox" id="cities"><div role="option">Oslo</div></div>
+      <div role="combobox" aria-label="Country" aria-expanded="false"></div>`);
+    const { controls } = await driver.snapshot({ includeImage: false });
+    expect(controls).toHaveLength(3);
+    expect(controls).toMatchObject([
+      { label: 'City', options: ['Oslo'] },
+      {
+        label: 'Schedule *',
+        type: 'combobox',
+        requiredMarker: true,
+        options: ['Day', 'Night'],
+        optionsTotal: 2,
+        optionsTruncated: false,
+      },
+      { label: 'Country', options: [], optionsTruncated: true },
+    ]);
+    expect(await page.locator(controls![1]!.selector).getAttribute('id')).toBe('schedule');
+    await page.setContent(`<label for="region">Region *</label>
+      <div role="combobox" id="region" aria-controls="regions">Choose<input type="hidden" value="internal"></div>
+      <div role="listbox" id="regions"><div role="option">West</div></div>`);
+    const updated = await driver.snapshot({ includeImage: false });
+    expect(updated.controls?.filter((field) => field.visible)).toMatchObject([
+      { type: 'combobox', label: 'Region *', requiredMarker: true, options: ['West'] },
+    ]);
+  } finally {
+    await driver.close();
+  }
+});
+
 it('retains frame selectors and reports control overflow without claiming completeness', async () => {
   const browser = await chromium.launch({ headless: true });
   const driver = await createBrowserDriver(browser);

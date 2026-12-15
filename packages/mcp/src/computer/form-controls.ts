@@ -9,13 +9,14 @@ export const readFormControls = ({
   controlOffset: number;
 }) => {
   const native = 'input,textarea,select';
+  const dropdowns = '[role="combobox"],button[aria-haspopup="listbox"]';
   const editors =
     '[role="textbox"],[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]';
   const custom = '[role="radio"],[role="checkbox"],button[aria-pressed]';
   const groupSelector = 'fieldset,[role="group"],[role="radiogroup"]';
   const choices = `input[type="radio"],input[type="checkbox"],${custom}`;
   const entrySelector = '[data-field-path][data-field-entry-id]';
-  const otherFields = `:is(${native},${editors},button):not(:is(${choices},input[type="hidden"]))`;
+  const otherFields = `:is(${native},${editors},${dropdowns},button):not(:is(${choices},input[type="hidden"]))`;
   const choiceGroups = new WeakMap<Element, boolean>();
   const isChoiceGroup = (group: Element) => {
     const cached = choiceGroups.get(group);
@@ -214,17 +215,33 @@ export const readFormControls = ({
     groups.push({ entry, parent, radioName, form });
     return id;
   };
-  const entries = [native, custom, editors].flatMap((selector) =>
+  const linkedOptions = (element: Element) => {
+    const id = element.getAttribute('aria-controls') || element.getAttribute('aria-owns');
+    const list = id
+      ? document.getElementById(id.trim())
+      : element.querySelector('[role="listbox"]');
+    if (!list?.matches('[role="listbox"]')) return;
+    return Array.from(
+      list.querySelectorAll('[role="option"]'),
+      (item) => name(item) || content(item),
+    );
+  };
+  const entries = [native, custom, editors, dropdowns].flatMap((selector) =>
     Array.from(document.querySelectorAll(selector))
       .map((element, index) => ({
         element,
         selector: `:nth-match(:is(${selector}), ${index + 1})`,
       }))
-      .filter(
-        ({ element }) =>
-          selector === native ||
-          (!element.matches(native) && (selector !== editors || !element.matches(custom))),
-      ),
+      .filter(({ element }) => {
+        if (selector === native) return true;
+        if (element.matches(native)) return false;
+        if (selector === dropdowns)
+          return (
+            !element.matches(custom) &&
+            !Array.from(element.querySelectorAll(`${native},${editors}`)).some(shown)
+          );
+        return selector === custom || !element.matches(`${custom},${dropdowns}`);
+      }),
   );
   const controls: FormControl[] = entries.slice(0, 100).map(({ element, selector }) => {
     const field = element as HTMLInputElement;
@@ -234,9 +251,11 @@ export const readFormControls = ({
         ? role
         : element.matches('button[aria-pressed]')
           ? 'toggle'
-          : !element.matches(native) && element.matches(editors)
-            ? 'textbox'
-            : field.type || element.tagName.toLowerCase();
+          : !element.matches(native) && element.matches(dropdowns)
+            ? 'combobox'
+            : !element.matches(native) && element.matches(editors)
+              ? 'textbox'
+              : field.type || element.tagName.toLowerCase();
     const parent = element.parentElement?.closest(groupSelector);
     const groupRole =
       parent?.getAttribute('role') ?? (parent?.tagName === 'FIELDSET' ? 'fieldset' : undefined);
@@ -268,9 +287,10 @@ export const readFormControls = ({
     const choiceGroup = choice
       ? choiceGroupId(entryLabel ? entry : null, external?.scope ?? choiceParent, element)
       : undefined;
-    const controlName = controlLabel(element);
+    const controlName =
+      controlLabel(element) || (element.matches(dropdowns) ? associatedLabel(element) : '');
     const ancestor = element.parentElement?.closest(`[role="combobox"],${entrySelector}`);
-    const combo = ancestor?.getAttribute('role') === 'combobox' ? ancestor : null;
+    const combo = ancestor?.getAttribute('role') === 'combobox' && shown(element) ? ancestor : null;
     const questionLabel = entry && firstShownNative(entry) === element ? entryLabel : '';
     const inheritedLabel = !controlName.trim()
       ? (combo && combo !== element ? name(combo) || associatedLabel(combo) : '') || questionLabel
@@ -281,7 +301,13 @@ export const readFormControls = ({
       element.getAttribute('aria-required') === 'true' ||
       ((role === 'radio' || field.type === 'radio') && group?.required === true);
     const option = question ? text(controlName || '') : '';
-    const options = element instanceof HTMLSelectElement ? Array.from(element.options) : undefined;
+    const dropdown = element.matches(dropdowns) ? element : combo;
+    const options =
+      element instanceof HTMLSelectElement
+        ? Array.from(element.options, (option) => option.text)
+        : dropdown
+          ? linkedOptions(dropdown)
+          : undefined;
     return {
       selector,
       label,
@@ -316,17 +342,17 @@ export const readFormControls = ({
         step: attribute(element, 'step'),
         uploadSizeLimit: 'unknown',
       },
-      options:
-        options?.slice(0, 100).map((option) => text(option.text)) ??
-        (option && option !== question ? [option] : []),
+      options: options?.slice(0, 100).map(text) ?? (option && option !== question ? [option] : []),
       ...(options
         ? {
             optionsTotal: options.length,
             optionsTruncated:
               options.length > 100 ||
-              options.slice(0, 100).some((option) => redact(option.text).trim().length > 500),
+              options.slice(0, 100).some((option) => redact(option).trim().length > 500),
           }
-        : {}),
+        : dropdown
+          ? { optionsTruncated: true }
+          : {}),
       ...(group ? { group } : {}),
     };
   });
