@@ -780,6 +780,29 @@ it('discovers permitted connector tools over stdio and rechecks role permissions
         })
       ).structuredContent,
     ).toMatchObject({ matched: true });
+    const waitForUser = () =>
+      client.callTool({
+        name: 'pitchcrew_computer_wait',
+        arguments: { input: { manualControl: true, timeoutMs: 100 } },
+      });
+    const session = daemon.service.computer.browsers.forRole('connector-fixture');
+    session.driver = daemon.service.computer.browsers.driver('connector-fixture');
+    session.info.status = 'open';
+    const captures = inspect.mock.calls.length;
+    expect((await waitForUser()).structuredContent).toMatchObject({
+      matched: false,
+      timedOut: true,
+    });
+    expect(session.info.manual).toBe(false);
+    const lease = daemon.service.computer.takeControl('connector-fixture');
+    expect((await waitForUser()).structuredContent).toMatchObject({
+      matched: true,
+      status: 'manual',
+    });
+    expect(session.info.manual).toBe(true);
+    expect(inspect).toHaveBeenCalledTimes(captures);
+    expect(daemon.service.computer.wait).toHaveBeenCalledTimes(1);
+    await daemon.service.computer.returnControl('connector-fixture', lease);
     const requested = await client.callTool({
       name: 'pitchcrew_computer_request',
       arguments: { input: { kind: 'click', selector: '#submit' }, reason: 'Submit fictional form' },
@@ -858,6 +881,7 @@ it('discovers permitted connector tools over stdio and rechecks role permissions
     for (const [name, input] of [
       ['pitchcrew_computer_tabs', { kind: 'list' }],
       ['pitchcrew_computer_wait', { text: 'Apply' }],
+      ['pitchcrew_computer_wait', { manualControl: true }],
     ] as const)
       expect((await client.callTool({ name, arguments: { input } })).isError).toBe(true);
     controller.abort();

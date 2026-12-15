@@ -1,4 +1,10 @@
-import { readFieldQuery, type Card, type Role, type Run } from '@pitchcrew/core';
+import {
+  manualControlWaitSchema,
+  readFieldQuery,
+  type Card,
+  type Role,
+  type Run,
+} from '@pitchcrew/core';
 import { jsonBytes, readField, readPageBytes } from './read-pages.ts';
 import { findRun } from '@pitchcrew/board';
 import { z } from 'zod';
@@ -36,6 +42,23 @@ export const computerAction = async (
     taskId: root?.id ?? active.id,
     mode: effectiveBrowserMode(context, active),
   });
+  if (action === 'computer_wait') {
+    const manual = manualControlWaitSchema.safeParse(data.input);
+    if (manual.success) {
+      const deadline = Date.now() + manual.data.timeoutMs;
+      // Observe ownership only. Never obtain a lease or inspect a private page.
+      for (;;) {
+        authorize();
+        const session = context.computer.browsers.forRole(capability.runId);
+        if (session.info.status !== 'open')
+          throw new Error('Open the browser before waiting for manual control.');
+        if (session.info.manual) return { matched: true, status: 'manual' };
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return { matched: false, timedOut: true };
+        await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)));
+      }
+    }
+  }
   const deadline = Date.now() + 30_000;
   while (context.computer.browsers.forRun(capability.runId)?.info.manual && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 250));

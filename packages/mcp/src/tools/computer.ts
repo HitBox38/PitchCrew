@@ -3,6 +3,7 @@ import {
   browserActionSchema,
   browserModeLabels,
   browserWaitSchema,
+  manualControlWaitSchema,
   browserTabsSchema,
   checkJobPostingsInput,
   formAssessmentInput,
@@ -79,8 +80,8 @@ export const registerComputerTools = (
       'pitchcrew_computer_wait',
       {
         description:
-          'Wait up to 30 seconds for all provided text, URL and visible selector/reference conditions. Private takeover interrupts the wait. Inspect again after a timeout or control change.',
-        inputSchema: { input: browserWaitSchema },
+          'Wait up to 30 seconds for text, URL and visible selector/reference conditions. For private sign-in, use pitchcrew_notify_user with kind attention to ask the user to take control in the browser panel. Then wait with manualControl: true alone to detect takeover without reading the page. This never changes control. Once manual, call pitchcrew_computer_inspect to wait for the user to return control. Never request credentials.',
+        inputSchema: { input: z.union([browserWaitSchema, manualControlWaitSchema]) },
         annotations: { ...readOnly, openWorldHint: true },
       },
       ({ input }) => call('computer_wait', { input }),
