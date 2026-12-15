@@ -1,0 +1,167 @@
+import type { ExtractedJob } from './application-context.ts';
+import type { FormControl } from './submissions.ts';
+
+export type FormAnswer = { question: string; answer: string };
+type Choice = Pick<
+  FormControl,
+  'label' | 'type' | 'options' | 'choiceGroup' | 'visible' | 'disabled'
+>;
+
+const unEmphasize = (text: string) =>
+  text
+    .trim()
+    .replace(/^(\*{1,3}|_{1,3})(.+?)\1$/, '$2')
+    .trim();
+
+/** Keep the question attached. A reviewed "Yes" is not evidence for every Yes on the page. */
+export const parseFormAnswers = (markdown: string): FormAnswer[] => {
+  const lines = markdown
+    .replace(/^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, '')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .split(/\r?\n/);
+  const answers: FormAnswer[] = [];
+  for (const raw of lines) {
+    const line = raw.trim().replace(/^(?:#{1,6}|[-*+]|\d+[.)])\s+/, '');
+    const emphasized = /^(\*{1,3}|_{1,3})(.+?)\1(?:\s*[:?]|\s+[-–—]\s+|\s+)\s*(.+)$/.exec(line);
+    const plain = emphasized ? null : /^(.+?[?:])\s+(.+)$/.exec(line);
+    const question = (emphasized?.[2] ?? plain?.[1] ?? '').trim().replace(/:$/, '').trim();
+    const answer = unEmphasize(emphasized?.[3] ?? plain?.[2] ?? '');
+    if (question && answer) answers.push({ question, answer });
+  }
+  return answers;
+};
+
+// Typography only. Keep every word, number, sign and parenthetical qualification.
+const labelKey = (value: string) =>
+  value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[‐‑–—]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\.$/, '');
+const questionKey = (value: string) =>
+  labelKey(value)
+    .replace(/\s*\*$/, '')
+    .replace(/[?:]$/, '')
+    .trim();
+
+const answerForQuestion = (answers: readonly FormAnswer[], question: string) => {
+  const key = questionKey(question);
+  if (!key || key.includes('[hidden]')) return;
+  const matching = answers.filter(
+    (entry) => questionKey(entry.question) === key && entry.answer.trim(),
+  );
+  const answer = matching[0] && unEmphasize(matching[0].answer);
+  if (
+    answer &&
+    !/^(?:tbd|unknown|confirm with (?:the )?(?:user|candidate)|\[add\])\.?$/i.test(answer) &&
+    matching.every((entry) => labelKey(unEmphasize(entry.answer)) === labelKey(answer))
+  )
+    return answer;
+};
+
+/** A single complete question and exactly one option must agree, including after normalization. */
+export const reviewedRadio = (
+  fields: readonly Choice[],
+  question: string,
+  answers: readonly FormAnswer[],
+  value?: string,
+) => {
+  const answer = answerForQuestion(answers, question);
+  if (!answer || !labelKey(answer) || question.length >= 500) return;
+  const key = questionKey(question);
+  const group = fields.filter((field) => questionKey(field.label) === key);
+  const id = group[0]?.choiceGroup;
+  if (
+    id === undefined ||
+    group.length < 2 ||
+    group.some(
+      (field) =>
+        field.type !== 'radio' ||
+        field.choiceGroup !== id ||
+        field.options.length !== 1 ||
+        !field.options[0]?.trim() ||
+        field.options[0].length >= 500 ||
+        field.options[0].includes('[hidden]'),
+    ) ||
+    fields.some((field) => field.choiceGroup === id && questionKey(field.label) !== key)
+  )
+    return;
+  const matches = group.filter((field) => labelKey(field.options[0]!) === labelKey(answer));
+  const selected = matches[0];
+  if (matches.length !== 1 || !selected?.visible || selected.disabled) return;
+  // An opaque ID is never positive evidence. A value naming a different option conflicts.
+  if (
+    value &&
+    group.some((field) => field !== selected && labelKey(field.options[0]!) === labelKey(value))
+  )
+    return;
+  return selected;
+};
+
+/** Display only. Neither inspection annotations nor the revision-bound brief are rewritten. */
+export const formAnswerView = <T extends ExtractedJob>(
+  brief: T,
+  packetAnswers: FormAnswer[],
+): T => {
+  const form = brief.form;
+  if (form?.status !== 'inspected') return brief;
+  const requirements = [...brief.requirements];
+  const answers = [...brief.requirements, ...packetAnswers];
+  const fields = form.fields.map((field) => ({ ...field }));
+  const questions = new Map<string, typeof fields>();
+  for (const field of fields) {
+    const key = questionKey(field.label);
+    if (!key) continue;
+    if (!questions.has(key)) questions.set(key, []);
+    questions.get(key)!.push(field);
+  }
+  for (const [key, group] of questions) {
+    const first = group[0]!;
+    if (
+      group.some(
+        (field) =>
+          !field.visible ||
+          field.disabled ||
+          !field.assessed ||
+          ['hidden', 'file', 'password', 'submit', 'button', 'reset'].includes(field.type),
+      )
+    )
+      continue;
+    if (
+      group.length > 1 &&
+      (first.choiceGroup === undefined ||
+        group.some((field) => field.choiceGroup !== first.choiceGroup || field.type !== 'radio'))
+    )
+      continue;
+    const question = first.label;
+    const entries = brief.requirements.filter((entry) => questionKey(entry.question) === key);
+    const entry = entries[0];
+    if (entries.length > 1 || (entry && !entry.personal)) continue;
+    const answer =
+      first.type === 'radio'
+        ? reviewedRadio(fields, question, answers)?.options[0]
+        : answerForQuestion(answers, question);
+    const missing = group.find((field) => field.missingAnswer)?.missingAnswer;
+    const required = group.some((field) => field.required || field.requiredMarker);
+    if (!entry && !missing && !answer && !(required && first.type === 'radio')) continue;
+    if (!entry) {
+      let id = 'form-' + fields.indexOf(first);
+      while (requirements.some((requirement) => requirement.id === id)) id += '-';
+      requirements.push({
+        id,
+        question,
+        personal: true,
+        required,
+        answer: answer ?? '',
+      });
+    } else {
+      requirements[requirements.indexOf(entry)] = { ...entry, answer: answer ?? '' };
+    }
+    for (const field of group) field.missingAnswer = '';
+    if (!answer) first.missingAnswer = missing || 'Confirm your answer.';
+  }
+  return { ...brief, requirements, form: { ...form, fields } };
+};

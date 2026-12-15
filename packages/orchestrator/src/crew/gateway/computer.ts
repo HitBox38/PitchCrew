@@ -2,6 +2,7 @@ import type { Card, Role, Run } from '@pitchcrew/core';
 import { findRun } from '@pitchcrew/board';
 import { z } from 'zod';
 import { briefDecision } from '../application-context/decision.ts';
+import { submitterCard } from '../application-context/answer-view.ts';
 import { effectiveBrowserMode } from '../browser-mode.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
 
@@ -55,9 +56,14 @@ export const computerAction = async (
         authorize('assessForms'),
       );
       authorize();
-      const pending = briefDecision(context.board.get<Card>('card', assessment.cardId));
+      const card = context.board.get<Card>('card', assessment.cardId);
+      const pending = briefDecision(card);
+      const latest =
+        capability.roleId === 'submitter' && !pending
+          ? submitterCard(card).formAssessments?.at(-1)
+          : undefined;
       return {
-        assessment,
+        assessment: latest?.id === assessment.id ? latest : assessment,
         ...(pending
           ? {
               briefReview: 'required',

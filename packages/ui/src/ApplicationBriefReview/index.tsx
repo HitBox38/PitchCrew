@@ -48,7 +48,7 @@ export const ApplicationBriefReview = ({
         {/* The Application step row titles this section; the heading keeps it navigable. */}
         <h3 className="sr-only">Application brief</h3>
         <BriefReviewHeader error={model.error} intro={sections.intro} compare={compare} />
-        {sections.showSummary ? <BriefSummary value={draft} /> : null}
+        {sections.showSummary ? <BriefSummary value={model.summary} /> : null}
         <FlaggedSource items={draft.flagged} />
         {sections.extractFirst ? (
           <BriefActions model={model} card={card} dockExtracts={dockOffers?.extract} />

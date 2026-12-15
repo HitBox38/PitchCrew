@@ -1,10 +1,25 @@
 import type { Card, ExtractedJob } from '@pitchcrew/core';
+import { formAnswerView, parseFormAnswers } from '@pitchcrew/core/form-answers';
 import type { ContextResponse } from './types.ts';
 export const emptyBrief = (): ExtractedJob => ({
   brief: { companyContext: '', responsibilities: [], qualifications: [], constraints: [] },
   requirements: [],
   flagged: [],
 });
+
+/** Keep derived answers out of the editor, dirty checks and confirmation payload. */
+export const briefSummary = (draft: ExtractedJob, card: Card, confirmed: boolean) => {
+  const revision = card.applicationContext?.revision;
+  const reviewed =
+    confirmed &&
+    revision &&
+    card.packetContextRevision === revision &&
+    card.packetReview?.contextRevision === revision;
+  return formAnswerView(
+    draft,
+    reviewed && card.packet ? parseFormAnswers(card.packet.formAnswers) : [],
+  );
+};
 /** Use the same server baseline for initialization, cancellation and dirty checks. */
 export const briefFromContext = (loaded: ContextResponse): ExtractedJob =>
   loaded.context

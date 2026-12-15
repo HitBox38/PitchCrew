@@ -23,9 +23,57 @@ import {
   waitForSnapshot,
 } from './helpers/daemon.ts';
 import { formAssessment } from '../../board/test/fixtures/form.ts';
+import { reviewFixturePacket } from '../../board/test/fixtures/application-context.ts';
+import { packet } from '../../board/test/fixtures/packet.ts';
+import { submitterCard } from '../src/crew/application-context/answer-view.ts';
 import { reviewSummary } from './helpers/review-summary.ts';
 
 afterEach(cleanup);
+it('reconciles the Submitter brief only for the exact current review and preserves stored evidence', async () => {
+  const { daemon, request } = await setup();
+  const { board } = daemon.service;
+  const card = daemon.service.createCard({ company: 'Fictional', title: 'Engineer' });
+  const assessment = formAssessment(card.id);
+  const question = 'Available on weekends?';
+  assessment.fields = ['Yes', 'No'].map((option) => ({
+    ...assessment.fields[1]!,
+    label: question,
+    type: 'radio',
+    choiceGroup: 0,
+    selector: '#' + option,
+    options: [option],
+    missingAnswer: 'Confirm availability',
+  }));
+  board.updateCard(card.id, { formAssessments: [assessment] }, 'submitter', 'Inspected');
+  await confirmFixtureApplication(request, card.id);
+  board.updateCard(
+    card.id,
+    { packet: { ...packet, formAnswers: '**Available on weekends?** Yes' } },
+    'writer',
+    'Draft',
+  );
+  const reviewed = reviewFixturePacket(board, card.id);
+  const visible = submitterCard(reviewed);
+  const view = visible.applicationContext!;
+  expect(view.requirements).toContainEqual(
+    expect.objectContaining({ question, answer: 'Yes', personal: true }),
+  );
+  expect(view.form).toMatchObject({ fields: [{ missingAnswer: '' }, { missingAnswer: '' }] });
+  expect(visible.formAssessments?.at(-1)?.fields[0]).toMatchObject({
+    selector: '#Yes',
+    missingAnswer: '',
+  });
+  expect(JSON.stringify(view)).not.toContain('#Yes');
+  expect(reviewed.formAssessments?.at(-1)?.fields[0]?.missingAnswer).toBe('Confirm availability');
+  expect(assertConfirmedContext(reviewed).requirements).toEqual([]);
+  expect(reviewed.applicationContext!.form).toMatchObject({
+    fields: [{ missingAnswer: 'Confirm availability' }, { missingAnswer: 'Confirm availability' }],
+  });
+  expect(submitterCard({ ...reviewed, packet }).applicationContext).toEqual(
+    reviewed.applicationContext,
+  );
+});
+
 it('lets the Writer ask a required radio question with a separate control per option', async () => {
   const { daemon, request } = await setup();
   const { service } = daemon;

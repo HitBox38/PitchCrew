@@ -1,7 +1,7 @@
 import type { FormControl } from '@pitchcrew/core';
 import type { Page } from 'playwright';
 import { credentialSelector, redactCredentials } from './credentials.ts';
-import { readFormControls } from './form-controls.ts';
+import { formSelectors, readFormControls } from './form-controls.ts';
 
 export const inspectControls = async (page: Page) => {
   const controls: FormControl[] = [];
@@ -29,6 +29,7 @@ export const inspectControls = async (page: Page) => {
         }
       }
       evidence = await frame.evaluate(readFormControls, {
+        selectors: formSelectors,
         credentials: credentialSelector,
         controlOffset: controls.length,
       });

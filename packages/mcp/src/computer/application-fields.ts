@@ -1,4 +1,4 @@
-import type { BrowserAction } from '@pitchcrew/core';
+import { browserRefusals, type BrowserAction } from '@pitchcrew/core';
 import type { Page } from 'playwright';
 import { credentialSelector } from './credentials.ts';
 import { hash } from './helpers.ts';
@@ -127,8 +127,6 @@ export const validateApplicationFields = async (
       )
     )
       continue;
-    throw new Error(
-      'Application field contains an unreviewed answer. Save your answer in the confirmed brief or enter it privately with manual takeover.',
-    );
+    throw new Error(browserRefusals.liveField);
   }
 };

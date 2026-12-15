@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   briefConfirmationBlocker,
+  briefSummary,
   cardVersion,
   emptyBrief,
   formFindings,
@@ -106,6 +107,41 @@ const field = (patch: Partial<InspectedField>): InspectedField => ({
 });
 
 describe('inspected form summary', () => {
+  it('shows only current reviewed answers and keeps the editable inspection unchanged', () => {
+    const question = 'Can you travel?';
+    const form = {
+      status: 'inspected' as const,
+      url: 'https://example.com/apply',
+      blockers: [],
+      uninspected: [],
+      fields: ['Yes', 'No'].map((option) =>
+        field({
+          label: question,
+          type: 'radio',
+          choiceGroup: 0,
+          options: [option],
+          missingAnswer: 'Confirm travel',
+        }),
+      ),
+    };
+    const draft = { ...emptyBrief(), form };
+    const card = {
+      applicationContext: { revision: 'current' },
+      packetContextRevision: 'current',
+      packetReview: { contextRevision: 'current' },
+      packet: { formAnswers: '**Can you travel?** Yes' },
+    } as Card;
+    const summary = briefSummary(draft, card, true);
+    expect(summary.requirements).toMatchObject([{ question, answer: 'Yes' }]);
+    expect(summary.form).toMatchObject({ fields: [{ missingAnswer: '' }, { missingAnswer: '' }] });
+    expect(
+      briefSummary(draft, { ...card, packetContextRevision: 'old' }, true).requirements[0]?.answer,
+    ).toBe('');
+    expect(briefSummary(draft, card, false).requirements[0]?.answer).toBe('');
+    expect(draft.requirements).toEqual([]);
+    expect(form.fields[0]?.missingAnswer).toBe('Confirm travel');
+  });
+
   it('pulls out what the user prepares and never counts uncertain controls as checked', () => {
     const found = formFindings({
       status: 'inspected',

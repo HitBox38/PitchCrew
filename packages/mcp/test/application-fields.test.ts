@@ -101,3 +101,79 @@ it('rejects source-generated form answers, checks live submission values, and ac
     await rm(directory, { recursive: true, force: true });
   }
 }, 30000);
+
+it('allows only the reviewed option for a Markdown answer to an Ashby radio question', async () => {
+  const question = 'Are you legally authorized to work in the country of employment?';
+  const answer = 'Authorized to work (No sponsorship required)';
+  const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-radio-'));
+  const board = new Board(join(directory, 'board.db'));
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const manager = new ComputerManager(board, directory, async () => driver);
+  const context = browser.contexts()[0]!;
+  await context.route('https://8.8.8.8/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<form><div data-field-path="auth" data-field-entry-id="123">
+        <label for="auth">${question}</label>
+        <label id="authorized-label"><input id="authorized" name="auth" type="radio">${answer}</label>
+        <label><input id="other" name="auth" type="radio">Authorized to work (Sponsorship required)</label>
+      </div><fieldset><legend>Another question?</legend>
+        <label><input id="unrelated" name="another" type="radio">${answer}</label>
+        <label><input name="another" type="radio">Other</label>
+      </fieldset></form>`,
+    }),
+  );
+  try {
+    await driver.perform({ kind: 'navigate', url: 'https://8.8.8.8/application' });
+    const card = board.createCard(cardInput.parse({ company: 'Fixture', title: 'Engineer' }));
+    board.record(
+      'card',
+      {
+        ...card,
+        state: 'agreed',
+        packet: { ...packet, formAnswers: `**${question}** ${answer}` },
+      },
+      'user',
+      'Fixture packet',
+    );
+    reviewFixturePacket(board, card.id);
+    const scope = { runId: 'radio-fixture', roleId: 'submitter', cardId: card.id };
+    manager.browsers.bind({ ...scope, taskId: 'radio-task', mode: 'full' });
+    const request = (selector: string) =>
+      manager.request(scope, { kind: 'click', selector }, 'Choose the reviewed answer');
+    await expect(request('#other')).rejects.toThrow('unreviewed answer');
+    await expect(request('#unrelated')).rejects.toThrow('unreviewed answer');
+    await expect(
+      manager.request(
+        scope,
+        { kind: 'press', selector: '#authorized', key: 'ArrowDown' },
+        'Move to the next option',
+      ),
+    ).rejects.toThrow('unreviewed answer');
+    const page = context.pages()[0]!;
+    const other = page.locator('#other').locator('..');
+    const original = await other.textContent();
+    await other.evaluate((label, text) => {
+      label.lastChild!.textContent = text;
+    }, answer.toUpperCase());
+    await expect(request('#authorized')).rejects.toThrow('unreviewed answer');
+    await other.evaluate((label, text) => {
+      label.lastChild!.textContent = text;
+    }, original);
+    const approval = await request('#authorized');
+    expect(approval).toMatchObject({ status: 'approved', automatic: true });
+    await manager.execute(scope.runId, approval.id, new AbortController().signal, () => {}, 0);
+    expect(await page.locator('#authorized').isChecked()).toBe(true);
+    const label = await request('#authorized-label');
+    board.updateCard(card.id, { packetReview: undefined }, 'reviewer', 'Review expired');
+    await expect(
+      manager.execute(scope.runId, label.id, new AbortController().signal, () => {}, 0),
+    ).rejects.toThrow('unreviewed answer');
+  } finally {
+    await manager.close();
+    await browser.close();
+    board.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30000);

@@ -2,6 +2,7 @@ import type { BrowserAction } from '@pitchcrew/core';
 import type { Page } from 'playwright';
 import type { ActionTarget } from './access-modes.ts';
 import { credentialSelector } from './credentials.ts';
+import { formSelectors } from './form-controls.ts';
 
 /** Elements an action on a nested node activates: the button around an icon, a field's label. */
 const activatable =
@@ -34,7 +35,10 @@ export const readActionTarget = async (
     const locator = frame.locator(action.selector);
     if ((await locator.count()) !== 1) return undefined;
     return await locator.evaluate(
-      (node, { credentials, selector, nativeSelector, embeddedSelector, limit }): ActionTarget => {
+      (
+        node,
+        { credentials, selector, nativeSelector, embeddedSelector, limit, selectors },
+      ): ActionTarget => {
         const text = (value: string | null | undefined) =>
           (value ?? '').replace(/\s+/g, ' ').trim();
         /** Elements under a root, including those in every open shadow root inside it. */
@@ -89,6 +93,10 @@ export const readActionTarget = async (
               : 'other';
           };
           const control = kind();
+          // Mirror readFormControls' frame-local selector, even when the agent clicked a label.
+          const radio = (tag === 'input' && type === 'radio') || role === 'radio';
+          const fields = element.matches(selectors.native) ? selectors.native : selectors.custom;
+          const index = radio ? [...document.querySelectorAll(fields)].indexOf(element) : -1;
           const labelled = (element.getAttribute('aria-labelledby') ?? '')
             .split(/\s+/)
             .map((id) => (id ? (element.ownerDocument.getElementById(id)?.textContent ?? '') : ''))
@@ -189,6 +197,7 @@ export const readActionTarget = async (
               : undefined;
           return {
             control,
+            ...(radio ? { radioSelector: `:nth-match(:is(${fields}), ${index + 1})` } : {}),
             name: names[0] ?? '',
             names,
             value:
@@ -238,6 +247,7 @@ export const readActionTarget = async (
       },
       {
         credentials: credentialSelector,
+        selectors: formSelectors,
         selector: activatable,
         nativeSelector: native,
         embeddedSelector: embedded,

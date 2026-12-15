@@ -1,15 +1,20 @@
 import type { FormControl } from '@pitchcrew/core';
 
+export const formSelectors = {
+  native: 'input,textarea,select',
+  custom: '[role="radio"],[role="checkbox"],button[aria-pressed]',
+};
+
 /** Serialized into each inspected frame; no page handlers or validation methods are invoked. */
 export const readFormControls = ({
   credentials,
   controlOffset,
+  selectors: { native, custom },
 }: {
   credentials: string;
   controlOffset: number;
+  selectors: typeof formSelectors;
 }) => {
-  const native = 'input,textarea,select';
-  const custom = '[role="radio"],[role="checkbox"],button[aria-pressed]';
   const groupSelector = 'fieldset,[role="group"],[role="radiogroup"]';
   const choices = `input[type="radio"],input[type="checkbox"],${custom}`;
   const entrySelector = '[data-field-path][data-field-entry-id]';

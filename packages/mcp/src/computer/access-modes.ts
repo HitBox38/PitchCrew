@@ -30,6 +30,8 @@ export interface ActionTarget {
   names: string[];
   /** A choice's own value, compared with reviewed answers; empty for anything else. */
   value: string;
+  /** Server-inspected control corresponding to the activated radio, including label clicks. */
+  radioSelector?: string;
   /**
    * The absolute address a navigating link opens, or that an explicit GET form's submit control or
    * field sends its entries to; empty for anything else.
@@ -356,10 +358,13 @@ export const classifyAction = (
  */
 export const choiceAnswers = (action: BrowserAction, target: ActionTarget | undefined) => {
   if (!target) return [];
-  if (action.kind === 'press' && action.key !== 'Space' && action.key !== 'Enter') return [];
+  if (action.kind === 'press' && action.key !== 'Space' && action.key !== 'Enter') {
+    // Navigation keys can select a different radio than the one the action names.
+    return target.radioSelector && /^(Arrow|Home|End)/.test(action.key) ? [target] : [];
+  }
   if (action.kind !== 'click' && action.kind !== 'press') return [];
   return [target, ...(target.enclosing ?? []), ...(target.nested ?? [])].filter(
-    (item) => item.control === 'choice',
+    (item) => item.control === 'choice' || item.radioSelector !== undefined,
   );
 };
 
