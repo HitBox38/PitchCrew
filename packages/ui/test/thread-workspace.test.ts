@@ -306,15 +306,14 @@ test('an empty job and a new conversation stay local until the first explicit se
   await action.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(() => posts.length).toBe(2);
   await button('Close queue').press('Escape');
-  await expect
-    .poll(() => button('Queue drawer').evaluate((el) => el === document.activeElement))
-    .toBe(true);
+  const queueDrawerFocused = () =>
+    button('Queue drawer').evaluate((el) => el === document.activeElement);
+  // Restoring the opener waits until the drawer unmounts. A busy runner can miss a 1s poll.
+  await expect.poll(queueDrawerFocused, { timeout: 5000 }).toBe(true);
   await button('Queue drawer').press('Enter');
   await button('Close queue').click();
-  await expect
-    .poll(() => button('Queue drawer').evaluate((el) => el === document.activeElement))
-    .toBe(true);
-}, 30000);
+  await expect.poll(queueDrawerFocused, { timeout: 5000 }).toBe(true);
+}, 45000);
 
 test('job tools and the mobile drawer fit the viewport and preserve the job location', async () => {
   const initial = posts.length;
@@ -566,8 +565,13 @@ test('long threads load earlier turns inline, preserve scroll position, and reco
     .getByText('Fictional long message #1', { exact: true })
     .waitFor();
   await loadButton.waitFor({ state: 'detached' });
-  const topAfter = await anchor.evaluate((el) => el.getBoundingClientRect().top);
-  expect(Math.abs(topAfter - topBefore)).toBeLessThan(2);
+  const drift = () =>
+    anchor.evaluate(
+      (el, before: number) => Math.abs(el.getBoundingClientRect().top - before),
+      topBefore,
+    );
+  // Prepended rows restore the anchor on a later frame, once their real height is known.
+  await expect.poll(drift, { timeout: 5000 }).toBeLessThan(2);
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>
@@ -576,8 +580,7 @@ test('long threads load earlier turns inline, preserve scroll position, and reco
         ),
       ),
   );
-  const topSettled = await anchor.evaluate((el) => el.getBoundingClientRect().top);
-  expect(Math.abs(topSettled - topBefore)).toBeLessThan(2);
+  expect(await drift()).toBeLessThan(2);
   const firstHeight = await page
     .locator('.tc-timeline [data-slot="message-scroller-item"]')
     .first()
@@ -587,4 +590,4 @@ test('long threads load earlier turns inline, preserve scroll position, and reco
   await page.locator('.tc-session .chat-rich-input').press('Control+f');
   await page.getByRole('textbox', { name: 'Find in messages' }).waitFor();
   await page.keyboard.press('Escape');
-}, 30000);
+}, 45000);
