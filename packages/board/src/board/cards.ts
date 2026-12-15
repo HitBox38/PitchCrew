@@ -58,6 +58,7 @@ export const updateCard = (
 ): Card => {
   const previous = context.get<Card>('card', id);
   const card = { ...previous, ...patch, updatedAt: new Date().toISOString() };
+  // Replacing a packet without delivery data clears stale skill records from the previous draft.
   if ('packet' in patch) card.packetSkills = patch.packetSkills;
   if (
     JSON.stringify(previous.packet) !== JSON.stringify(card.packet) ||

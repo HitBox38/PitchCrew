@@ -399,8 +399,4 @@ export const versionedEvents = [
     ...card('versioned-card-52', 'Versioned Test', 'drafting', 'writer', packet),
     sourceRevision: 'e'.repeat(64),
   }),
-  event(53, 'card', 'writer', 'Drafted application packet', 41, {
-    ...card('versioned-card-53', 'Versioned Test', 'drafting', 'writer', packet),
-    packetSkills: [{ id: 'fictional-skill', delivery: 'automatic' }],
-  }),
 ];

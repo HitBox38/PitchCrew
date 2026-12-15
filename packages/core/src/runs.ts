@@ -51,7 +51,7 @@ export type RuntimeActivity = Pick<
   failure?: RuntimeToolFailure;
 };
 export interface Run {
-  /** Local per-skill delivery for this agent turn. Absent on untracked and synthetic runs. */
+  /** Local per-skill delivery for this agent turn. Absent on untracked and synthetic runs. Event v53. */
   skillUsage?: SkillDelivery[];
   runtimeLimit?: import('./run-limits.ts').RuntimeUsageLimit;
   writingGuide?: Pick<import('./application-quality.ts').WritingGuide, 'revision' | 'preferences'>;
