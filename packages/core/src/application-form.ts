@@ -43,17 +43,26 @@ export const applicationFormSchema = z.discriminatedUnion('status', [
 ]);
 export type ApplicationForm = z.infer<typeof applicationFormSchema>;
 
-export const formHasQuestion = (form: ApplicationForm | undefined, question: string) =>
-  form?.status === 'inspected' &&
-  Boolean(question.trim()) &&
-  form.fields.filter(
+export const formHasQuestion = (form: ApplicationForm | undefined, question: string) => {
+  if (form?.status !== 'inspected' || !question.trim()) return false;
+  const matches = form.fields.filter(
     (field) =>
       field.label === question &&
       field.visible &&
       !field.disabled &&
       field.assessed &&
       !['file', 'hidden', 'password', 'submit', 'reset', 'button'].includes(field.type),
-  ).length === 1;
+  );
+  if (matches.length <= 1) return matches.length === 1;
+  const { choiceGroup } = matches[0]!;
+  return (
+    choiceGroup !== undefined &&
+    matches.every(
+      (field) =>
+        field.choiceGroup === choiceGroup && ['radio', 'checkbox', 'toggle'].includes(field.type),
+    )
+  );
+};
 
 const validatedRequirements = (assessment: FormAssessment) =>
   inspectedFormSchema.parse(inspectedFormRequirements(assessment));

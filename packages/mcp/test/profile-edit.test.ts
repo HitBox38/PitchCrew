@@ -435,6 +435,11 @@ describe('direct profile editing', () => {
 
   it.each([
     { origin: 'external', answer: { selected: ['approve-profile-edit'] }, allowed: true },
+    {
+      origin: 'external continuation',
+      answer: { selected: ['approve-profile-edit'] },
+      allowed: false,
+    },
     { origin: 'crew', answer: { selected: ['approve-profile-edit'] }, allowed: true },
     { origin: 'external', answer: { selected: ['decline-profile-edit'] }, allowed: false },
     { origin: 'external', answer: { text: 'Approve edit' }, allowed: false },
@@ -491,10 +496,35 @@ describe('direct profile editing', () => {
       await waitForSnapshot(f.request, (snapshot) =>
         snapshot.runs.some((run) => run.id === question.runId && run.status === 'waiting'),
       );
-      const response = await f.request(`/user-input/${question.id}/answer`, 'POST', answer);
+      const conversation = await service.externalCall('read_conversation', {
+        conversationId: question.threadId,
+      });
+      expect(conversation.pendingQuestions).toEqual([]);
+      await expect(
+        service.externalCall('answer_question', {
+          conversationId: question.threadId,
+          questionId: question.id,
+          selected: ['approve-profile-edit'],
+        }),
+      ).rejects.toThrow('Answer this question in Pitchcrew');
+      const response = await f.request<ChatRequest>(
+        `/user-input/${question.id}/answer`,
+        'POST',
+        answer,
+      );
       expect(response.response.status).toBe(202);
       await expect.poll(() => turns.length).toBe(origin === 'crew' ? 3 : 2);
       const continuation = turns.at(-1)!;
+      if (origin === 'external continuation') {
+        // Exercise the authorization boundary even if an external continuation reaches it.
+        const current = service.board.get<ChatRequest>('chat_request', response.result.id);
+        service.board.record(
+          'chat_request',
+          { ...current, external: true },
+          'orchestrator',
+          'External continuation fixture',
+        );
+      }
       const listed = await agent<{ approvedEdit?: typeof input }>(
         f,
         continuation.token,

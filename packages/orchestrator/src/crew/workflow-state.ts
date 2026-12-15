@@ -1,14 +1,7 @@
-import {
-  cardLifecycle,
-  workflowSeat,
-  type AgentTask,
-  type Card,
-  type ChatRequest,
-  type Role,
-} from '@pitchcrew/core';
+import { fixedRead } from '@pitchcrew/board';
+import { cardLifecycle, workflowSeat, type AgentTask, type Card, type Role } from '@pitchcrew/core';
 import { correctableDraft, currentWritingCorrection } from '../quality/corrections.ts';
 import { newerPacketReason, newerPacketSaved } from './queue/packet-version.ts';
-import { findEntity } from './queue/queries.ts';
 import type { CrewContext } from './types.ts';
 
 /** A queued workflow is no longer applicable; skip it instead of failing the job queue. */
@@ -56,6 +49,21 @@ export const queuedWorkflowStateSkip = (
   return undefined;
 };
 
+// Delegated chats can quote a group message without having a request of their own.
+// Check both the chain root and the request that supplied the exact quoted message.
+const relayedCorrection = fixedRead(`
+  WITH relays AS NOT MATERIALIZED (
+    SELECT id, json_extract(json,'$.messageId') AS messageId FROM entities WHERE kind='chat_request'
+      AND (json_extract(json,'$.external')=1 OR json_extract(json,'$.fromHandoff')=1)
+  )
+  SELECT 1 FROM relays WHERE id=?
+  UNION ALL
+  SELECT 1 FROM relays WHERE messageId=(
+    SELECT json_extract(json,'$.messageId') FROM entities WHERE kind='writing_correction' AND id=?
+  )
+  LIMIT 1
+`);
+
 export const checkQueuedWorkflow = (
   context: CrewContext,
   role: Role,
@@ -63,10 +71,9 @@ export const checkQueuedWorkflow = (
   task: AgentTask,
 ) => {
   const isWriter = workflowSeat(role) === 'writer';
-  const origin = task.writingCorrectionId
-    ? findEntity<ChatRequest>(context, 'chat_request', task.rootRunId)
-    : undefined;
-  const userCorrection = task.writingCorrectionId && !origin?.external && !origin?.fromHandoff;
+  const userCorrection =
+    task.writingCorrectionId &&
+    !relayedCorrection(context.board.db).get(task.rootRunId, task.writingCorrectionId);
   if (isWriter && userCorrection && correctableDraft(card))
     return currentWritingCorrection(context, card, task, true);
   const skip = queuedWorkflowStateSkip(role, card, task);

@@ -54,6 +54,7 @@ export {
   conversationReadQuery,
   historyReadQuery,
   messagePageQuery,
+  profileReadQuery,
   readFieldQuery,
 } from './crew-reads.ts';
 export {

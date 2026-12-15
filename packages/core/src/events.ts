@@ -74,7 +74,8 @@ export const decodeEvent = (raw: string): BoardEvent => {
     event.version !== 48 &&
     event.version !== 49 &&
     event.version !== 50 &&
-    event.version !== 51
+    event.version !== 51 &&
+    event.version !== 52
   )
     throw new Error(`Unsupported event version: ${event.version}`);
   return event;
@@ -133,7 +134,8 @@ export interface BoardEvent {
     | 48
     | 49
     | 50
-    | 51;
+    | 51
+    | 52;
   kind:
     | 'writing_guide'
     | 'writing_correction'
@@ -204,6 +206,7 @@ export interface BoardEvent {
   createdAt: string;
 }
 /**
+ * Version 52 records optional choice group identity on inspected form controls.
  * Version 51 records support for next-step suggestions on the originating chat request.
  * Version 50 marks chat requests started from agent handoffs.
  * Version 49 adds optional next-step proposals and handoff receipts to conversations.
@@ -222,4 +225,4 @@ export interface BoardEvent {
  * Version 39 adds the Accept edits, Auto and Full access browser modes and the mode that approved an
  * automatic browser action. Earlier versions remain readable.
  */
-export const currentEventVersion = 51 as const;
+export const currentEventVersion = 52 as const;

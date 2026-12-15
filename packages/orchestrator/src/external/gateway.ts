@@ -35,6 +35,7 @@ import { workspaceQueue } from '../crew/queue/projection.ts';
 import { activeRuns } from '../crew/queue/queries.ts';
 import { assertProfileReady, changeProfile } from '../profile-sources/mutation.ts';
 import { createExternalJob } from './jobs.ts';
+import { answerExternalQuestion, pendingExternalQuestions } from './questions.ts';
 import {
   confirmApplicationBrief,
   evaluateJobFit,
@@ -303,6 +304,7 @@ export const externalCall = async (
       );
       const report = reviewId && context.board.get<DeepReview>('deep_review', reviewId);
       return {
+        pendingQuestions: pendingExternalQuestions(context, input.conversationId),
         deepReviews: report ? [externalReviewDetail(context, report, input.subagentOffset)] : [],
         nextReviewOffset,
         ...history,
@@ -388,6 +390,8 @@ export const externalCall = async (
         ),
       };
     }
+    case 'answer_question':
+      return answerExternalQuestion(context, externalTools.answer_question.schema.parse(data));
     case 'send_message': {
       const { conversationId, content, clientRequestId } =
         externalTools.send_message.schema.parse(data);

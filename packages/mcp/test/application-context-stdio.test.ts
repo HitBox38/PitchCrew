@@ -15,6 +15,11 @@ import { confirmFixtureJob } from '../../board/test/fixtures/application-context
 afterEach(cleanup);
 it('exposes no extraction tools and only application-scoped drafting/review tools over real stdio', async () => {
   const { daemon } = await setup();
+  const name = 'fictional-review-evidence.md';
+  const evidence = 'A fictional project outcome. '.repeat(900);
+  await daemon.service.saveProfile(name, evidence);
+  const shortNote = { name: 'summary.md', content: 'Fictional résumé.' };
+  await daemon.service.saveProfile(shortNote.name, shortNote.content);
   const writer = daemon.service.board.get<Role>('role', 'writer');
   daemon.service.board.record(
     'role',
@@ -87,6 +92,35 @@ it('exposes no extraction tools and only application-scoped drafting/review tool
       } else {
         const tools = (await client.listTools()).tools;
         const names = tools.map((tool) => tool.name);
+        if (purpose === 'application-review') {
+          const readSource = (args: { name?: string; cursor?: string }) =>
+            client.callTool({ name: 'pitchcrew_read_profile', arguments: args });
+          const index = await readSource({});
+          expect(index.structuredContent).toMatchObject({
+            files: expect.arrayContaining([
+              { name, bytes: Buffer.byteLength(evidence) },
+              { name: shortNote.name, bytes: Buffer.byteLength(shortNote.content) },
+            ]),
+          });
+          expect((await readSource({ name: shortNote.name })).structuredContent).toEqual({
+            field: shortNote.name,
+            value: shortNote.content,
+          });
+          let content = '';
+          let evidenceCursor: string | null = null;
+          do {
+            const response = await readSource({
+              name,
+              ...(evidenceCursor ? { cursor: evidenceCursor } : {}),
+            });
+            const page = response.structuredContent as { text: string; nextCursor: string | null };
+            expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(8192);
+            content += page.text;
+            evidenceCursor = page.nextCursor;
+          } while (evidenceCursor);
+          expect(content).toBe(evidence);
+          expect((await readSource({ name: '../outside.md' })).isError).toBe(true);
+        }
         const ask = tools.find((tool) => tool.name === 'pitchcrew_ask_user')!;
         if (['fit', 'packet-evaluation'].includes(purpose)) {
           expect(ask.inputSchema.properties).not.toHaveProperty('applicationRequirementId');

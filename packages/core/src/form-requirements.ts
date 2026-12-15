@@ -11,7 +11,10 @@ const attributeKey = (attribute: DeclaredConstraints['maxLength']) =>
  * The renderer and daemon compare the inspected URL and control structure in a fixed key order.
  * Assessment annotations stay in the saved summary and can change between inspections.
  */
-export const formRequirementKey = (form: Omit<InspectedForm, 'status'>) =>
+export const formRequirementKey = (
+  form: Omit<InspectedForm, 'status'>,
+  includeChoiceGroups = true,
+) =>
   JSON.stringify([
     form.url,
     form.fields.map((field) => [
@@ -36,6 +39,7 @@ export const formRequirementKey = (form: Omit<InspectedForm, 'status'>) =>
       ],
       field.group && [field.group.role, field.group.label, field.group.required],
       ...(field.requiredMarker ? [field.requiredMarker] : []),
+      ...(includeChoiceGroups && field.choiceGroup !== undefined ? [field.choiceGroup] : []),
     ]),
   ]);
 
@@ -58,6 +62,7 @@ export const inspectedFormRequirements = (assessment: FormAssessment): Inspected
     ...(field.optionsTotal === undefined ? {} : { optionsTotal: field.optionsTotal }),
     ...(field.optionsTruncated === undefined ? {} : { optionsTruncated: field.optionsTruncated }),
     ...(field.group === undefined ? {} : { group: field.group }),
+    ...(field.choiceGroup === undefined ? {} : { choiceGroup: field.choiceGroup }),
     assessed: field.assessed,
     condition: field.condition,
     missingAnswer: field.missingAnswer,
@@ -91,9 +96,11 @@ export const formChoiceIsCurrent = (
   const latest = latestInspectedFormAssessment(card);
   if (!adopted) return !card.url && !latest;
   if (adopted.status === 'manual') return !latest;
+  if (!latest || !hasApplicationControls(adopted.fields)) return false;
+  // A pre-v52 brief could not confirm group identity. Reinspection alone does not adopt it.
+  const compareChoiceGroups = adopted.fields.some((field) => field.choiceGroup !== undefined);
   return (
-    !!latest &&
-    hasApplicationControls(adopted.fields) &&
-    formRequirementKey(adopted) === formRequirementKey(readRequirements(latest))
+    formRequirementKey(adopted) ===
+    formRequirementKey(readRequirements(latest), compareChoiceGroups)
   );
 };
