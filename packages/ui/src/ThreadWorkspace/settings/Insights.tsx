@@ -14,6 +14,7 @@ import { InsightsTidyUp } from '@/InsightsPage/components/InsightsTidyUp.tsx';
 import { TagScoreboard } from '@/InsightsPage/components/TagScoreboard.tsx';
 import { WeightDetails } from './WeightDetails.tsx';
 import { RecentLessons } from '@/InsightsPage/components/RecentLessons.tsx';
+import { PacketUsage } from '@/InsightsPage/components/PacketUsage.tsx';
 import './insights.css';
 
 const Outcomes = ({ insights, filtered }: { insights: ApplicationInsights; filtered: boolean }) => {
@@ -80,6 +81,7 @@ export const Insights = () => {
           </CollapsibleContent>
         </Collapsible>
         <Plans />
+        <PacketUsage report={model.usage} filtered={model.filtered} />
         {insights.total > 0 && (
           <>
             {insights.tagCount > 0 && <TagScoreboard insights={insights} change={model.change} />}

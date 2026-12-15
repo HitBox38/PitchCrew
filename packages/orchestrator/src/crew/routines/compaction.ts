@@ -10,6 +10,7 @@ import { jobPostingCheckRoutine } from '@pitchcrew/core/base-routines';
 import { RuntimeTimeoutError, runtimeTimeLimit } from '@pitchcrew/core/run-limits';
 import { randomUUID } from 'node:crypto';
 import { recordRunPhase } from '../chat-activity.ts';
+import { registerSkillRun } from '../skill-reads.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
 import { questionForRun } from '../user-input/lifecycle.ts';
 
@@ -83,7 +84,16 @@ export const runRoutineChat = async (
     const nextToken = randomUUID();
     onRestart(nextToken);
     context.capabilities.delete(token);
-    context.capabilities.set(nextToken, { runId: run.id, cardId: run.cardId, roleId: run.roleId });
+    registerSkillRun(
+      context,
+      nextToken,
+      {
+        runId: run.id,
+        cardId: run.cardId,
+        roleId: run.roleId,
+      },
+      capability,
+    );
     chat = {
       ...initial,
       deadline,

@@ -25,7 +25,8 @@ import { requireRole } from './roles.ts';
 import { saveAttachments, removeAttachments, prepareAttachments } from './attachments/storage.ts';
 import { validateReasoning } from './reasoning.ts';
 import { assertProfileReady } from '../profile-sources/mutation.ts';
-import { runConfiguration, packetDigest } from './pipeline/snapshots.ts';
+import { cardForAgent, runConfiguration, packetDigest } from './pipeline/snapshots.ts';
+import { registerSkillRun } from './skill-reads.ts';
 import { adapters } from '@pitchcrew/adapters';
 import { beginAiRun } from '../telemetry/ai.ts';
 import {
@@ -240,7 +241,7 @@ const startChatRunPrepared = async (
     if (submitterJobPaused(context, cardId)) throw new QueueBusyError('Paused by you.');
     assertSubmitterExport(context, roleId, cardId);
   }
-  const card = cardId ? context.board.get<Card>('card', cardId) : null;
+  const card = cardId ? cardForAgent(context.board.get<Card>('card', cardId)) : null;
   const run: Run = {
     id: randomUUID(),
     cardId,
@@ -262,7 +263,7 @@ const startChatRunPrepared = async (
   const controller = new AbortController();
   let token: string = randomUUID();
   context.controllers.set(run.id, controller);
-  context.capabilities.set(token, { runId: run.id, cardId, roleId });
+  const readSkillIds = registerSkillRun(context, token, { runId: run.id, cardId, roleId });
   context.board.record('run', run, roleId, `${role.name} started a chat turn`);
   startTaskRun(context, run);
   context.publishChat();
@@ -569,7 +570,17 @@ const startChatRunPrepared = async (
       );
     })
     .finally(async () => {
-      finishChatActivity(context, run.id);
+      finishChatActivity(
+        context,
+        run.id,
+        card?.sample
+          ? undefined
+          : {
+              skills: instructionSkills,
+              selectedSkills,
+              readSkillIds,
+            },
+      );
       const outcome = context.board.get<Run>('run', run.id).status;
       ai.finish(outcome === 'running' ? 'failed' : outcome);
       await context.computer.stop(run.id, failure);

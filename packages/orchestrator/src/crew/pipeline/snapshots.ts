@@ -2,6 +2,9 @@ import { digestPacket } from '@pitchcrew/board';
 import type { Card, Role, Run, Skill } from '@pitchcrew/core';
 import { createHash } from 'node:crypto';
 
+/** Local Insights metadata is irrelevant to other agents and can reveal unassigned skill IDs. */
+export const cardForAgent = ({ packetSkills: _usage, ...card }: Card): Card => card;
+
 // Recursively sort keys so config identity is independent of object property order.
 const stable = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(stable);

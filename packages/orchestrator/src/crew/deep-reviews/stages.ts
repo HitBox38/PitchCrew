@@ -3,6 +3,7 @@ import { guideForRun } from '../../quality/writing.ts';
 import { selectedChatSkills } from '../chat-references.ts';
 import { reviewClarifications } from './clarifications.ts';
 import { subagentCard } from './inputs.ts';
+import { registerSkillRun } from '../skill-reads.ts';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -90,7 +91,11 @@ const executeReviewStagePrepared = async (
   const token = randomUUID();
   const directory = join(context.directory, 'roles', role.id, 'runs', run.id);
   context.controllers.set(run.id, controller);
-  context.capabilities.set(token, { runId: run.id, cardId: card.id, roleId: role.id });
+  const readSkillIds = registerSkillRun(context, token, {
+    runId: run.id,
+    cardId: card.id,
+    roleId: role.id,
+  });
   context.board.record('run', run, role.id, run.message);
   context.publishChat();
   const ai = beginAiRun(context.diagnostics, 'workflow');
@@ -226,7 +231,7 @@ const executeReviewStagePrepared = async (
       role.id,
       'Completed deep-review stage',
     );
-    return { result: parsed, runId: run.id };
+    return { result: parsed, runId: run.id, draft: { skills, selectedSkills, readSkillIds } };
   } catch (error) {
     if (endQuestionTurn(context, run)) {
       if (context.board.get<Run>('run', run.id).status === 'cancelled') {
@@ -251,7 +256,17 @@ const executeReviewStagePrepared = async (
   } finally {
     const outcome = context.board.get<Run>('run', run.id).status;
     ai.finish(outcome === 'running' ? 'failed' : outcome);
-    finishChatActivity(context, run.id);
+    finishChatActivity(
+      context,
+      run.id,
+      card.sample || budgetRequest
+        ? undefined
+        : {
+            skills,
+            selectedSkills,
+            readSkillIds,
+          },
+    );
     live.controller.signal.removeEventListener('abort', abort);
     childSignal?.removeEventListener('abort', abort);
     context.controllers.delete(run.id);

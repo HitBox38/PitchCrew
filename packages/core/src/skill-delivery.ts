@@ -1,5 +1,10 @@
 import type { Skill } from './skills.ts';
 
+export interface SkillDelivery {
+  id: string;
+  delivery: 'automatic' | 'selected' | 'on_demand' | 'available';
+}
+
 /** Invalidate native sessions when instruction delivery changes, even for unchanged skills. */
 export const skillDeliveryVersion = 2;
 
@@ -22,4 +27,24 @@ export const skillDelivery = (
     (skillIncludedEveryRun(skill) || chosen.has(skill.id) ? included : available).push(skill);
   }
   return { included, available };
+};
+
+/** Count each assigned skill once, even when an agent rereads its instructions. */
+export const runSkillDelivery = (
+  skills: readonly Skill[],
+  reads: ReadonlySet<string>,
+  selected: readonly Skill[] = [],
+): SkillDelivery[] => {
+  const { included, available } = skillDelivery(skills, selected);
+  const chosen = new Set(selected.map((skill) => skill.id));
+  return [
+    ...included.map(({ id }): SkillDelivery => ({
+      id,
+      delivery: chosen.has(id) ? 'selected' : 'automatic',
+    })),
+    ...available.map(({ id }): SkillDelivery => ({
+      id,
+      delivery: reads.has(id) ? 'on_demand' : 'available',
+    })),
+  ];
 };

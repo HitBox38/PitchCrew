@@ -38,15 +38,11 @@ const compareTags = (sort: TagSort) => {
   };
 };
 
-export const applicationInsights = (
-  cards: readonly Card[],
-  filter: InsightsFilter = {},
-): ApplicationInsights => {
-  const sort = filter.sort ?? 'count';
+export const filteredApplications = (cards: readonly Card[], filter: InsightsFilter) => {
   const tag = filter.tag?.trim() ? tagKey(filter.tag) : '';
   const from = filter.from ? Date.parse(filter.from) : Number.NEGATIVE_INFINITY;
   const to = filter.to ? Date.parse(filter.to) : Number.POSITIVE_INFINITY;
-  const selected = cards.filter((card) => {
+  return cards.filter((card) => {
     const date = Date.parse(applicationDate(card));
     return (
       (filter.includeSamples || !card.sample) &&
@@ -55,6 +51,14 @@ export const applicationInsights = (
       date <= to
     );
   });
+};
+
+export const applicationInsights = (
+  cards: readonly Card[],
+  filter: InsightsFilter = {},
+): ApplicationInsights => {
+  const sort = filter.sort ?? 'count';
+  const selected = filteredApplications(cards, filter);
   const counts = { positive: 0, negative: 0, neutral: 0, pending: 0 };
   const weightCounts = new Map<number, number>(weights.map((weight) => [weight, 0]));
   const scores = new Map<string, TagScore & { weightTotal: number }>();

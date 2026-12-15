@@ -13,7 +13,10 @@ import {
   type ToolFailureObservation,
 } from '@pitchcrew/core';
 import { jobPostingCheckProgress, jobPostingCheckRoutine } from '@pitchcrew/core/base-routines';
-import type { CrewContext } from './types.ts';
+import type { CrewContext, SkillEvidence } from './types.ts';
+import { runSkillDelivery } from '@pitchcrew/core/skill-delivery';
+import { skillAgent } from '@pitchcrew/core/telemetry-skills';
+import { observeSkills } from '../telemetry/funnel.ts';
 import {
   checkpointActivity,
   clearActivityCheckpoint,
@@ -252,26 +255,37 @@ export const reportRuntimeFailure = (
   }
 };
 
-export const finishChatActivity = (context: CrewContext, runId: string) => {
+export const finishChatActivity = (
+  context: CrewContext,
+  runId: string,
+  evidence?: SkillEvidence,
+) => {
   const state = context.runActivities.get(runId);
-  if (state) {
-    if (state.entries.length || state.truncated) {
-      const run = context.board.get<Run>('run', runId);
+  const hasActivity = state && (state.entries.length || state.truncated);
+  if (hasActivity || evidence) {
+    const run = { ...context.board.get<Run>('run', runId) };
+    // A successful read confirms an agent ran even if it was interrupted later.
+    const usage =
+      evidence &&
+      !run.skillUsage &&
+      (run.status === 'completed' || run.status === 'waiting' || evidence.readSkillIds.size > 0)
+        ? runSkillDelivery(evidence.skills, evidence.readSkillIds, evidence.selectedSkills)
+        : undefined;
+    if (hasActivity) {
       const now = new Date().toISOString();
-      const activity = state.entries.map((entry) =>
+      run.activity = state.entries.map((entry) =>
         entry.status === 'running'
           ? { ...entry, status: 'interrupted' as const, finishedAt: now }
           : entry,
       );
-      context.board.record(
-        'run',
-        { ...run, activity, activityTruncated: state.truncated },
-        run.roleId,
-        'Saved turn activity',
-      );
+      run.activityTruncated = state.truncated;
     }
-    context.runActivities.delete(runId);
+    if (usage) run.skillUsage = usage;
+    if (hasActivity || usage) context.board.record('run', run, run.roleId, 'Saved turn activity');
+    if (usage && evidence)
+      observeSkills(context, evidence.skills, usage, { agent: skillAgent(run.roleId) });
   }
+  context.runActivities.delete(runId);
   clearActivityCheckpoint(context, runId);
   evictedStarts.get(context)?.delete(runId);
   thinkingText.get(context)?.delete(runId);

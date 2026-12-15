@@ -13,6 +13,7 @@ vi.mock('@/InsightsPage/hooks/useInsightsPage.ts', () => ({
       outcomes: { pending: 1, positive: 0, negative: 0, neutral: 0 },
     },
     lessons: {},
+    usage: { packets: 0, tracked: 0, notes: [], skills: [] },
     cards: [],
     tags: [],
     search,
@@ -36,6 +37,7 @@ it('starts with outcomes, keeps zero-count breakdowns out of the empty state and
   expect(filtered).toContain('Applied from');
   expect(filtered).toContain('Clear filters');
   expect(filtered).toContain('No applications match these filters.');
+  expect(filtered).toContain('No packets match these filters.');
 });
 
 it('keeps filters reachable for a single application and groups weights under a disclosure', () => {

@@ -396,6 +396,15 @@ it.each(['scheduled', 'on-demand'] as const)(
   'compacts a %s routine without restarting its run or losing its browser approval',
   async (trigger) => {
     const { service, driver, turns, runOf, bound } = await fixture('full');
+    const skills = ['Find postings', 'Compare postings'].map((name) =>
+      service.saveSkill({
+        name,
+        content: 'Review the fictional posting.',
+        scope: 'roles',
+        roleIds: ['scout'],
+        includeInEveryRun: false,
+      }),
+    );
     const card =
       trigger === 'on-demand'
         ? service.createCard({ company: 'Fictional Company', title: 'Engineer' })
@@ -408,6 +417,7 @@ it.each(['scheduled', 'on-demand'] as const)(
     const run = runOf(first);
     const mode = trigger === 'scheduled' ? 'supervised' : 'full';
     expect(await bound(first)).toBe(mode);
+    await service.agentCall(first.token, 'read_skill', { input: { skillId: skills[0].id } });
     const navigation = {
       input: { kind: 'navigate', url: 'https://8.8.8.8/fixture-job' },
       reason: 'Open the fictional posting',
@@ -417,6 +427,7 @@ it.each(['scheduled', 'on-demand'] as const)(
     };
     expect(approval.status).toBe(trigger === 'scheduled' ? 'pending' : 'approved');
     expect(approval).not.toHaveProperty('routineCompaction');
+    expect(approval).not.toHaveProperty('readSkillIds');
 
     first.context.onOutputNearLimit!();
     await expect(service.agentCall(first.token, 'computer_request', navigation)).rejects.toThrow(
@@ -438,6 +449,7 @@ it.each(['scheduled', 'on-demand'] as const)(
     await expect(service.agentCall(first.token, 'computer_inspect', {})).rejects.toThrow('expired');
     expect(driver.perform).not.toHaveBeenCalled();
     expect(await bound(resumed)).toBe(mode);
+    await service.agentCall(resumed.token, 'read_skill', { input: { skillId: skills[1].id } });
     if (approval.status === 'pending') service.computer.decide(approval.id, true);
     await expect(
       service.agentCall(resumed.token, 'computer_execute', { approvalId: approval.id }),
@@ -446,6 +458,9 @@ it.each(['scheduled', 'on-demand'] as const)(
     resumed.complete({ reply: 'Finished checking the postings.' });
 
     await expect.poll(() => service.board.get<Run>('run', run.id).status).toBe('completed');
+    await expect
+      .poll(() => service.board.get<Run>('run', run.id).skillUsage)
+      .toEqual(expect.arrayContaining(skills.map(({ id }) => ({ id, delivery: 'on_demand' }))));
     expect(service.routines().find(({ id }) => id === saved.id)).toMatchObject({
       runCount: 1,
       lastRunId: run.id,

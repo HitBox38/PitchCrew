@@ -34,6 +34,17 @@ import type { DetectorManager } from '../detectors/index.ts';
 /** Shared run state. Internal to the orchestrator; never exposed to runtime adapters. */
 export type SnapshotOptions = { workspace?: boolean; deferWorkspaceDetails?: boolean };
 
+export interface SkillEvidence {
+  skills: Skill[];
+  selectedSkills?: Skill[];
+  readSkillIds: Set<string>;
+}
+export interface ResultEvidence {
+  contextRevision: string;
+  runId: string;
+  draft?: SkillEvidence;
+}
+
 export interface CrewContext {
   diagnostics?: import('@pitchcrew/core').DiagnosticSink;
   funnelUsage?: import('@pitchcrew/core').DiagnosticSink;
@@ -57,7 +68,7 @@ export interface CrewContext {
   profileWriting: boolean;
   profileRevision: number;
   computer: ComputerManager;
-  capabilities: Map<string, { runId: string; cardId: string | null; roleId: RoleId }>;
+  capabilities: Map<string, RunCapability>;
   controllers: Map<string, AbortController>;
   streamingMessages: Map<string, ChatMessage>;
   runActivities: Map<
@@ -140,7 +151,7 @@ export interface CrewContext {
     data: unknown,
     profile?: ProfileFile[],
     signal?: AbortSignal,
-    evidence?: { contextRevision: string; runId: string },
+    evidence?: ResultEvidence,
   ): Promise<void>;
   cancelRun(id: string): void;
   addMessage(

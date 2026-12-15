@@ -140,7 +140,13 @@ it('saves server-owned reference labels and digests, routes only real mentions a
   await vi.waitFor(() => expect(contexts).toHaveLength(1));
   expect(contexts[0].selectedSkills?.map((s) => s.id)).toEqual([skill.id]);
   expect(instructionsFor(contexts[0])).toContain('Explicit user-selected skills');
-  await waitForSnapshot(request, (s) => s.runs.every((run) => run.status === 'completed'));
+  const snapshot = await waitForSnapshot(request, (s) =>
+    s.runs.every((run) => run.status === 'completed'),
+  );
+  expect(snapshot.runs.find((run) => run.roleId === 'scout')?.skillUsage).toContainEqual({
+    id: skill.id,
+    delivery: 'selected',
+  });
   await request(`/skills/${skill.id}`, 'PUT', {
     name: 'Renamed evidence check',
     content: skill.content,

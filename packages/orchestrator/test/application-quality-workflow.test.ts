@@ -354,6 +354,13 @@ it.each(['retry', 'skip', 'external relay', 'external answer'])(
 
 it('runs at most one document correction plus Reviewer recheck, with scoped tools usable in both stages', async () => {
   const { daemon, request, card } = await prepared();
+  const skill = daemon.service.saveSkill({
+    name: 'Layout guidance',
+    content: 'Check section breaks.',
+    scope: 'roles',
+    roleIds: ['writer'],
+    includeInEveryRun: false,
+  });
   const record = vi.spyOn(daemon.service.diagnostics!, 'record');
   vi.spyOn(documents, 'inspectPacketDocuments').mockResolvedValue({
     ...clearDocuments,
@@ -364,6 +371,11 @@ it('runs at most one document correction plus Reviewer recheck, with scoped tool
   const calls: string[] = [];
   vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
     calls.push(context.purpose!);
+    if (calls.length === 2)
+      await daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN, 'read_skill', {
+        input: { skillId: skill.id },
+      });
+    expect(context.card).not.toHaveProperty('packetSkills');
     await expect(
       daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN, 'card', {}),
     ).resolves.toHaveProperty('card');
@@ -374,6 +386,10 @@ it('runs at most one document correction plus Reviewer recheck, with scoped tool
   const run = (await request<Run>(`/cards/${card.id}/run`, 'POST', { roleId: 'writer' })).result;
   const snapshot = await finish(request, run.id);
   expect(calls).toEqual(['application-draft', 'application-draft', 'application-review']);
+  expect(snapshot.cards.find((c) => c.id === card.id)?.packetSkills).toContainEqual({
+    id: skill.id,
+    delivery: 'on_demand',
+  });
   expect(guard.mock.calls.map(([role]) => role.runtime)).toEqual(['demo', 'demo', 'demo']);
   expect(guard.mock.calls.map(([role]) => (role as Role).id)).toEqual([
     'writer',

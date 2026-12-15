@@ -58,6 +58,7 @@ import { registerAppUpdateRoutes } from './http/routes/app-updates.ts';
 import { registerTelemetryRoutes } from './http/routes/telemetry.ts';
 import { createTelemetryBuffer } from './telemetry/buffer.ts';
 import { sanitizeBackendObservation } from './telemetry/sanitize.ts';
+import { sanitizeFunnelObservation } from './telemetry/funnel.ts';
 
 export interface DaemonOptions {
   /** Isolated browser driver factory for local integration tests. */
@@ -128,13 +129,7 @@ const preparedDetail = (prepared: PreparedBoard) => {
 const startDaemon = async (options: DaemonOptions, releaseLock: () => Promise<void>) => {
   const url = `http://127.0.0.1:${options.port}`;
   const diagnostics = createTelemetryBuffer(sanitizeBackendObservation, !!options.analytics);
-  const funnelUsage = createTelemetryBuffer(
-    (event) =>
-      event === 'workflow_started' || event === 'packet_exported'
-        ? { observed_at_ms: Date.now() }
-        : null,
-    !!options.analytics,
-  );
+  const funnelUsage = createTelemetryBuffer(sanitizeFunnelObservation, !!options.analytics);
   const boot = options.boot;
   boot?.phase('board');
   // Loading the server module and opening the board both block; give health a turn between them.

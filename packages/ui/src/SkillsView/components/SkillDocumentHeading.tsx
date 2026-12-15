@@ -1,4 +1,6 @@
 import { Button } from '@pitchcrew/design-system/button';
+import { useMemo } from 'react';
+import { skillAgents, skillUsage } from '@/lib/skill-usage.ts';
 import { timeAgo } from '@/lib/time.ts';
 import { skillIncludedEveryRun } from '@pitchcrew/core/skill-delivery';
 import type { SkillsViewModel } from '@/SkillsView/types.ts';
@@ -9,6 +11,9 @@ import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
 
 export const SkillDocumentHeading = (c: SkillsViewModel) => {
   const skill = c.selected;
+  const { cards, skills, runs, roles } = c.data;
+  const usage = useMemo(() => skillUsage(cards, skills, runs, roles), [cards, skills, runs, roles]);
+  const count = usage.skills.find(({ id }) => id === skill?.id);
   if (!skill) return null;
   const note = starterNote(skill);
   return (
@@ -33,6 +38,14 @@ export const SkillDocumentHeading = (c: SkillsViewModel) => {
         </p>
         {note ? <p>{note}</p> : null}
         <p>{skillIncludedEveryRun(skill) ? 'Included in every run' : 'Read when relevant'}</p>
+        {count && (
+          <p>
+            {count.assigned
+              ? `Delivered in ${count.delivered} of ${count.assigned} assigned ${count.assigned === 1 ? 'run' : 'runs'}`
+              : 'No recorded assignments'}
+            {count.delivered > 0 && ` · ${skillAgents(count)}`}
+          </p>
+        )}
         <SkillAssignedChips skill={skill} roles={c.data.roles} />
       </div>
       <div className="skills-pane-actions">

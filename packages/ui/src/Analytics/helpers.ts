@@ -1,5 +1,6 @@
 import { sanitizeDiagnostic } from './diagnostics.ts';
 import { states } from '@pitchcrew/core/states';
+import { isSkillUsageEvent, sanitizeSkillUsageEvent } from '@pitchcrew/core/telemetry-skills';
 import { viewPaths, type View } from '../navigation.ts';
 import type { AnalyticsEvent, AnalyticsProperties } from './types.ts';
 
@@ -38,6 +39,11 @@ export const sanitizeEvent = (
   if (['browser', 'electron'].includes(input.renderer as string))
     properties.renderer = input.renderer;
   if (input.analytics_schema === 2) properties.analytics_schema = 2;
+  if (isSkillUsageEvent(event.event)) {
+    const safe = sanitizeSkillUsageEvent(event.event, input);
+    if (!safe) return null;
+    Object.assign(properties, safe);
+  }
   if (event.event === 'workspace_setup_observed') {
     for (const key of ['profile_ready', 'crew_ready', 'job_ready'])
       if (typeof input[key] === 'boolean') properties[key] = input[key];
@@ -164,6 +170,10 @@ const events: AnalyticsEvent[] = [
   'applications_imported',
   'application_status_changed',
   'workflow_started',
+  'packet_skill_usage',
+  'packet_starter_skill',
+  'agent_skill_usage',
+  'agent_starter_skill',
   'chat_sent',
   'conversation_created',
   'chat_continued',

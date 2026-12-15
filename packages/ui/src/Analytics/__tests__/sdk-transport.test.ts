@@ -134,8 +134,21 @@ it('uses private transport and aborts only sends covered by the withdrawn consen
     preferences.setDiagnostics(false);
     const diagnosticAborted = diagnostic.signal?.aborted;
     const usageStillActive = !usage.signal?.aborted;
+    const starter = {
+      draft_kind: 'initial',
+      starter: 'cover-letter',
+      delivery: 'available',
+    } as const;
+    analytics.capture('packet_starter_skill', starter);
+    const skillUsage = await afterSend('packet_starter_skill');
+    const byAgent = { agent: 'submitter', starter: 'cover-letter', delivery: 'on_demand' } as const;
+    analytics.capture('agent_starter_skill', byAgent);
+    const agentUsage = await afterSend('agent_starter_skill');
     preferences.setAnalytics(false);
     const usageAborted = usage.signal?.aborted;
+    const skillUsageAborted = skillUsage.signal?.aborted;
+    analytics.capture('packet_starter_skill', starter);
+    analytics.capture('agent_starter_skill', byAgent);
     preferences.setDiagnostics(true);
     preferences.setAnalytics(true);
     analytics.capture('profile_saved');
@@ -152,16 +165,26 @@ it('uses private transport and aborts only sends covered by the withdrawn consen
       diagnosticAborted,
       usageStillActive,
       usageAborted,
+      skillUsageAborted,
+      agentUsageAborted: agentUsage.signal?.aborted,
       newUsageActive: !newUsage.signal?.aborted,
     };
   }, host);
   expect(result).toEqual({
     enabled: true,
-    events: ['chat_sent', 'app_startup_finished', 'profile_saved'],
+    events: [
+      'chat_sent',
+      'app_startup_finished',
+      'packet_starter_skill',
+      'agent_starter_skill',
+      'profile_saved',
+    ],
     privateTransport: true,
     diagnosticAborted: true,
     usageStillActive: true,
     usageAborted: true,
+    skillUsageAborted: true,
+    agentUsageAborted: true,
     newUsageActive: true,
   });
 });

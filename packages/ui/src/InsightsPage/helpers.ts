@@ -1,6 +1,6 @@
 import type { Card, StaleSubmission } from '@pitchcrew/core';
 import {
-  applicationDate,
+  filteredApplications,
   cardOutcome,
   cardWeight,
   outcomes,
@@ -78,18 +78,11 @@ export const filteredLessons = (
   cards: readonly Card[],
   search: InsightsSearch,
 ): Record<Outcome, InsightLesson[]> => {
-  const filter = insightsFilter(search);
-  const tag = filter.tag ? tagKey(filter.tag) : '';
-  const from = filter.from ? Date.parse(filter.from) : Number.NEGATIVE_INFINITY;
-  const to = filter.to ? Date.parse(filter.to) : Number.POSITIVE_INFINITY;
   const groups = Object.fromEntries(outcomes.map((outcome) => [outcome, []])) as unknown as Record<
     Outcome,
     InsightLesson[]
   >;
-  for (const card of cards) {
-    const date = Date.parse(applicationDate(card));
-    if (card.sample || date < from || date > to) continue;
-    if (tag && !card.tags.some((value) => tagKey(value) === tag)) continue;
+  for (const card of filteredApplications(cards, insightsFilter(search))) {
     const outcome = cardOutcome(card.state);
     for (const lesson of card.lessons ?? [])
       groups[outcome].push({

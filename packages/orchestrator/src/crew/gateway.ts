@@ -6,6 +6,7 @@ import { lintRunPacket } from './gateway/packet.ts';
 import { requestExportApproval } from './export-approval.ts';
 import { readCardPage, readProfilePage } from './gateway/read-pages.ts';
 import { readCardHistory } from './gateway/card-history.ts';
+import { cardForAgent } from './pipeline/snapshots.ts';
 import { startDeepReview } from './deep-reviews/index.ts';
 import { reviewAgentAction } from './deep-reviews/subagents.ts';
 import { randomUUID } from 'node:crypto';
@@ -430,7 +431,10 @@ const dispatchAgentCall = async (
       );
     }
     const pending = briefDecision(card);
-    const visible = { ...card, currentExportApproval: currentExportApproval(context.board, card) };
+    const visible = {
+      ...cardForAgent(card),
+      currentExportApproval: currentExportApproval(context.board, card),
+    };
     return readCardPage(
       pending ? { ...visible, briefDecision: { context: pending.input.context } } : visible,
       toolInput(data),

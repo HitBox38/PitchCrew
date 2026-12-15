@@ -18,6 +18,7 @@ import {
 } from '@pitchcrew/core';
 import { z } from 'zod';
 import type { CrewContext, RunCapability } from '../types.ts';
+import { cardForAgent } from '../pipeline/snapshots.ts';
 import {
   identityInSource,
   messageBody,
@@ -71,7 +72,10 @@ export const trackingAction = async (
     token,
     !['applications', 'submission_attempts'].includes(action),
   );
-  if (action === 'applications') return searchApplications(context.board, data.input ?? {});
+  if (action === 'applications') {
+    const results = searchApplications(context.board, data.input ?? {});
+    return { ...results, cards: results.cards.map(cardForAgent) };
+  }
   if (action === 'submission_attempts') {
     const run = findRun(context.board, capability.runId);
     if (

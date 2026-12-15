@@ -1,0 +1,42 @@
+{
+  "projectId": 295060,
+  "verifiedAtUtc": "2026-12-15T13:13:05Z",
+  "insight": {
+    "id": 8287605,
+    "shortId": "Do3A2peC",
+    "url": "https://eu.posthog.com/project/295060/insights/Do3A2peC",
+    "name": "Weekly starter skill usage across all agents",
+    "description": "Each use counts one run that received instructions. Unread means available on demand. Blank uses mean no assignments were observed.",
+    "query": {
+      "kind": "DataVisualizationNode",
+      "source": {
+        "kind": "HogQLQuery",
+        "query": "SELECT skill,\n    if(sum(uses_by_agent + unread_count) > 0, sum(uses_by_agent), NULL) AS uses,\n    sum(auto_count) AS automatic,\n    sum(selected_count) AS selected,\n    sum(read_count) AS on_demand,\n    sum(unread_count) AS unread,\n    if(sum(uses_by_agent + unread_count) = 0, 'No assignments observed',\n        arrayStringConcat(arraySort(groupArrayIf(concat(agent, ' × ', toString(uses_by_agent)), uses_by_agent > 0)), ', ')) AS by_agent\nFROM (\n    SELECT toString(properties.starter) AS skill, toString(properties.agent) AS agent,\n        countIf(properties.delivery != 'available') AS uses_by_agent,\n        countIf(properties.delivery = 'automatic') AS auto_count,\n        countIf(properties.delivery = 'selected') AS selected_count,\n        countIf(properties.delivery = 'on_demand') AS read_count,\n        countIf(properties.delivery = 'available') AS unread_count\n    FROM events\n    WHERE {filters}\n        AND event = 'agent_starter_skill'\n        AND properties.renderer IN ('browser', 'electron') AND properties.analytics_schema = 2\n        AND properties.agent IN ('scout', 'writer', 'reviewer', 'submitter', 'tracker', 'documenter', 'pipeline-coach', 'career-coach', 'custom')\n        AND properties.delivery IN ('automatic', 'selected', 'on_demand', 'available')\n        AND properties.starter IN ('career-fit-assessment', 'career-application-tailoring', 'career-application-review', 'career-interview-preparation', 'career-interview-practice', 'career-interview-debrief', 'career-planning', 'career-offer-evaluation', 'career-company-research', 'career-linkedin-drafting', 'hiring-panel', 'prompt-injection-guard', 'improve-system', 'cover-letter', 'humanizer', 'resume-bullet-writer', 'unslop', 'view-pdf', 'article-writing', 'grilling', 'research', 'writing-fragments', 'writing-shape')\n    GROUP BY skill, agent\n    UNION ALL\n    SELECT arrayJoin(['career-fit-assessment', 'career-application-tailoring', 'career-application-review', 'career-interview-preparation', 'career-interview-practice', 'career-interview-debrief', 'career-planning', 'career-offer-evaluation', 'career-company-research', 'career-linkedin-drafting', 'hiring-panel', 'prompt-injection-guard', 'improve-system', 'cover-letter', 'humanizer', 'resume-bullet-writer', 'unslop', 'view-pdf', 'article-writing', 'grilling', 'research', 'writing-fragments', 'writing-shape']) AS skill, '' AS agent, 0 AS uses_by_agent,\n        0 AS auto_count, 0 AS selected_count, 0 AS read_count, 0 AS unread_count\n)\nGROUP BY skill ORDER BY uses DESC NULLS LAST, skill LIMIT 100",
+        "filters": {
+          "dateRange": {
+            "date_from": "-7d",
+            "explicitDate": false,
+            "excludeIncompletePeriods": false
+          },
+          "filterTestAccounts": true
+        }
+      },
+      "display": "ActionsTable"
+    }
+  },
+  "subscription": {
+    "id": 84247,
+    "resourceType": "insight",
+    "title": "Pitchcrew weekly skill usage by agent",
+    "enabled": true,
+    "targetType": "email",
+    "recipient": "authenticated-posthog-account",
+    "frequency": "weekly",
+    "interval": 1,
+    "byweekday": ["sunday"],
+    "timeZone": "UTC",
+    "startDate": "2026-12-20T06:00:00Z",
+    "summaryEnabled": false,
+    "sendTestNow": false
+  }
+}
