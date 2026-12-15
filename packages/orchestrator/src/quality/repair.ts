@@ -151,7 +151,13 @@ const stagePrepared = async (
       contextRevision: revision,
       runId: run.id,
       ...(purpose === 'application-draft'
-        ? { draft: { skills, readSkillIds: snapshotSkillReads(context, run.id) } }
+        ? {
+            draft: {
+              skills,
+              readSkillIds: snapshotSkillReads(context, run.id),
+              preservePrevious: true,
+            },
+          }
         : {}),
     });
     context.board.record(

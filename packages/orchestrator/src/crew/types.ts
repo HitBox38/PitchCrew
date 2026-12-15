@@ -38,6 +38,8 @@ export interface DraftSkillEvidence {
   skills: readonly Skill[];
   selectedSkills?: readonly Skill[];
   readSkillIds: ReadonlySet<string>;
+  /** Merge with the current packet's skill record instead of replacing it (automatic layout repair). */
+  preservePrevious?: boolean;
 }
 export interface ResultEvidence {
   contextRevision: string;

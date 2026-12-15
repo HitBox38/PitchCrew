@@ -1,7 +1,7 @@
 import type { CrewContext } from '../crew/types.ts';
 import type { DiagnosticSanitizer, Skill } from '@pitchcrew/core';
 import { baseSkills } from '@pitchcrew/core/base-skills';
-import type { SkillDelivery } from '@pitchcrew/core/skill-delivery';
+import { skillDeliveryPriority, type SkillDelivery } from '@pitchcrew/core/skill-delivery';
 import {
   isSkillUsageEvent,
   sanitizeSkillUsageEvent,
@@ -36,7 +36,7 @@ export const observeSkills = (
       if (!starter) continue;
       // Multiple local copies still represent one catalog skill per observation.
       const previous = starters.get(starter.name);
-      if (!previous || priority[delivery] > priority[previous])
+      if (!previous || skillDeliveryPriority[delivery] > skillDeliveryPriority[previous])
         starters.set(starter.name, delivery);
     }
     const [summaryEvent, starterEvent] =
@@ -61,9 +61,6 @@ export const observeSkills = (
     /* Analytics cannot interrupt a run. */
   }
 };
-
-// Prefer explicit or active delivery over passive inclusion when multiple local copies exist.
-const priority = { available: 0, automatic: 1, on_demand: 2, selected: 3 };
 
 export const observeBoardDispatch = (context: CrewContext, requestId: string, runId: string) => {
   if (!context.funnelUsage) return;

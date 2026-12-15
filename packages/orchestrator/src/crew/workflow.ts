@@ -56,7 +56,7 @@ import { readProfile, warningFeedback, writePacket } from '@pitchcrew/packet';
 import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { CrewContext, ResultEvidence } from './types.ts';
-import { runSkillDelivery } from '@pitchcrew/core/skill-delivery';
+import { mergeSkillDeliveries, runSkillDelivery } from '@pitchcrew/core/skill-delivery';
 import { finishRunSkills, snapshotSkillReads } from './skill-reads.ts';
 import { assertConfirmedContext, assertExtractedContext, digestPacket } from '@pitchcrew/board';
 import { draftingCard, missingPersonalAnswers } from '@pitchcrew/core';
@@ -446,8 +446,12 @@ export const applyResult = async (
     assertCurrent();
     const current = crewContext.board.get<Card>('card', cardId);
     const draft = evidence?.draft;
-    const packetSkills =
+    const runDeliveries =
       draft && runSkillDelivery(draft.skills, draft.readSkillIds, draft.selectedSkills);
+    const packetSkills =
+      runDeliveries && draft.preservePrevious && current.packetSkills
+        ? mergeSkillDeliveries(current.packetSkills, runDeliveries)
+        : runDeliveries;
     const firstStyleOffer =
       !current.packet && !current.documentStyleOffer && !current.documentStyle;
     crewContext.board.updateCard(
@@ -475,8 +479,8 @@ export const applyResult = async (
       `Drafted application packet: ${summary}`,
     );
     crewContext.board.move(cardId, 'in_review', role.id);
-    if (!current.sample && draft && packetSkills)
-      observeSkills(crewContext, draft.skills, packetSkills, {
+    if (!current.sample && draft && runDeliveries)
+      observeSkills(crewContext, draft.skills, runDeliveries, {
         draft_kind: current.packet ? 'revision' : 'initial',
       });
   }

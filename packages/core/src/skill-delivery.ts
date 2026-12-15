@@ -3,6 +3,14 @@ import type { Skill } from './skills.ts';
 export const skillDeliveryModes = ['automatic', 'selected', 'on_demand', 'available'] as const;
 export type SkillDeliveryMode = (typeof skillDeliveryModes)[number];
 
+/** Higher values represent stronger delivery signals when combining duplicate or repaired records. */
+export const skillDeliveryPriority: Record<SkillDeliveryMode, number> = {
+  available: 0,
+  automatic: 1,
+  on_demand: 2,
+  selected: 3,
+};
+
 export interface SkillDelivery {
   id: string;
   delivery: SkillDeliveryMode;
@@ -50,4 +58,18 @@ export const runSkillDelivery = (
       delivery: reads.has(id) ? 'on_demand' : 'available',
     })),
   ];
+};
+
+/** Combines skill deliveries across a draft and its automatic layout correction. */
+export const mergeSkillDeliveries = (
+  previous: readonly SkillDelivery[],
+  next: readonly SkillDelivery[],
+): SkillDelivery[] => {
+  const merged = new Map<string, SkillDeliveryMode>();
+  for (const { id, delivery } of [...previous, ...next]) {
+    const existing = merged.get(id);
+    if (!existing || skillDeliveryPriority[delivery] > skillDeliveryPriority[existing])
+      merged.set(id, delivery);
+  }
+  return Array.from(merged, ([id, delivery]) => ({ id, delivery }));
 };
