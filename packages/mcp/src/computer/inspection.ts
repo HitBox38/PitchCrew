@@ -1,4 +1,4 @@
-import type { FormControl } from '@pitchcrew/core';
+import { maxFormControls, type FormControl } from '@pitchcrew/core';
 import type { Page } from 'playwright';
 import { credentialSelector, redactCredentials } from './credentials.ts';
 import { readFormControls } from './form-controls.ts';
@@ -31,6 +31,7 @@ export const inspectControls = async (page: Page) => {
       evidence = await frame.evaluate(readFormControls, {
         credentials: credentialSelector,
         controlOffset: controls.length,
+        controlLimit: maxFormControls - controls.length,
       });
       controls.push(
         ...evidence.controls.map((control) => ({
@@ -38,7 +39,8 @@ export const inspectControls = async (page: Page) => {
           ...(frameSelector ? { frame: frameSelector } : {}),
         })),
       );
-      if (evidence.overflow) uninspected.push(`More than 100 controls in ${frame.url()}`);
+      const overflow = `More than ${maxFormControls} controls on the page`;
+      if (evidence.overflow && !uninspected.includes(overflow)) uninspected.push(overflow);
     } catch {
       uninspected.push(`Unavailable frame controls: ${frame.url()}`);
     }

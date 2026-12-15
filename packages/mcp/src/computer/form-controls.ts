@@ -4,9 +4,11 @@ import type { FormControl } from '@pitchcrew/core';
 export const readFormControls = ({
   credentials,
   controlOffset,
+  controlLimit,
 }: {
   credentials: string;
   controlOffset: number;
+  controlLimit: number;
 }) => {
   const native = 'input,textarea,select';
   const dropdowns = '[role="combobox"],button[aria-haspopup="listbox"]';
@@ -243,7 +245,7 @@ export const readFormControls = ({
         return selector === custom || !element.matches(`${custom},${dropdowns}`);
       }),
   );
-  const controls: FormControl[] = entries.slice(0, 100).map(({ element, selector }) => {
+  const controls: FormControl[] = entries.slice(0, controlLimit).map(({ element, selector }) => {
     const field = element as HTMLInputElement;
     const role = element.getAttribute('role');
     const type =
@@ -358,7 +360,7 @@ export const readFormControls = ({
   });
   return {
     controls,
-    overflow: entries.length > 100,
+    overflow: entries.length > controlLimit,
     // Private fingerprint inputs are read with the metadata and never returned to agents.
     html: document.documentElement.outerHTML,
     values: Array.from(document.querySelectorAll<HTMLInputElement>(native)).map((field) => ({

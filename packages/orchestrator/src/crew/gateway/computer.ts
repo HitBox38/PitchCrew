@@ -1,4 +1,5 @@
-import type { Card, Role, Run } from '@pitchcrew/core';
+import { readFieldQuery, type Card, type Role, type Run } from '@pitchcrew/core';
+import { jsonBytes, readField, readPageBytes } from './read-pages.ts';
 import { findRun } from '@pitchcrew/board';
 import { z } from 'zod';
 import { briefDecision } from '../application-context/decision.ts';
@@ -57,7 +58,18 @@ export const computerAction = async (
       authorize();
       const pending = briefDecision(context.board.get<Card>('card', assessment.cardId));
       return {
-        assessment,
+        assessment:
+          jsonBytes(assessment) <= readPageBytes
+            ? assessment
+            : {
+                id: assessment.id,
+                cardId: assessment.cardId,
+                fieldCount: assessment.fields.length,
+                assessedCount: assessment.fields.filter((field) => field.assessed).length,
+                blockerCount: assessment.blockers.length,
+                uninspectedCount: assessment.uninspected.length,
+                details: 'Read formAssessments on pitchcrew_get_card for the saved evidence.',
+              },
         ...(pending
           ? {
               briefReview: 'required',
@@ -97,8 +109,25 @@ export const computerAction = async (
         tabId: z.string().min(1).max(100).optional(),
       })
       .parse(data);
-    const page = await context.computer.inspect(capability.runId, { ...options, references: true });
+    const { controlsOnly, cursor } = z
+      .object({
+        controlsOnly: z.boolean().optional(),
+        cursor: readFieldQuery.shape.cursor,
+      })
+      .parse(data.input ?? {});
+    const page = await context.computer.inspect(capability.runId, {
+      ...options,
+      includeImage: !controlsOnly && !cursor && options.includeImage,
+      // A continuation can fail its revision check. It must not replace the
+      // inspected selector baseline with controls the agent never received.
+      references: !cursor,
+    });
     authorize();
+    if (controlsOnly || cursor)
+      return {
+        ...readField({ controls: page.controls ?? [] }, 'controls', cursor),
+        uninspected: page.uninspected,
+      };
     return { page };
   }
   if (action === 'computer_request') {

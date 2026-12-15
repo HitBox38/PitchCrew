@@ -73,7 +73,7 @@ it('exposes scoped form/receipt tools through real MCP stdio and rechecks revoke
     cardId: card.id,
     roleId: role.id,
   });
-  vi.spyOn(daemon.service.computer, 'inspect').mockResolvedValue({
+  const inspect = vi.spyOn(daemon.service.computer, 'inspect').mockResolvedValue({
     url: 'https://example.com/apply',
     title: 'Fixture',
     text: 'Name',
@@ -116,6 +116,48 @@ it('exposes scoped form/receipt tools through real MCP stdio and rechecks revoke
     );
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['pitchcrew_assess_form', 'pitchcrew_capture_submission']),
+    );
+    const fixture = await daemon.service.computer.inspect(run.id);
+    const controls = Array.from({ length: 112 }, (_, i) => ({
+      ...fixture.controls![0]!,
+      selector: '#field' + i,
+    }));
+    inspect.mockResolvedValue({ ...fixture, controls });
+    const overview = await client.callTool({ name: 'pitchcrew_computer_inspect', arguments: {} });
+    expect(overview.structuredContent).toMatchObject({
+      page: { controlCount: 112, readControls: expect.stringContaining('controlsOnly') },
+    });
+    expect(overview.structuredContent).not.toHaveProperty('page.controls');
+    let cursor: string | null = null;
+    let combined = '';
+    do {
+      const page = await client.callTool({
+        name: 'pitchcrew_computer_inspect',
+        arguments: { controlsOnly: true, cursor: cursor ?? undefined },
+      });
+      const result = page.structuredContent as { text: string; nextCursor: string | null };
+      expect(result.text).toBeTruthy();
+      expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(8192);
+      combined += result.text;
+      cursor = result.nextCursor;
+    } while (cursor);
+    expect(JSON.parse(combined)).toEqual(controls);
+    const first = await client.callTool({
+      name: 'pitchcrew_computer_inspect',
+      arguments: { controlsOnly: true },
+    });
+    inspect.mockResolvedValue(fixture);
+    const stale = await client.callTool({
+      name: 'pitchcrew_computer_inspect',
+      arguments: {
+        controlsOnly: true,
+        cursor: (first.structuredContent as { nextCursor: string }).nextCursor,
+      },
+    });
+    expect(stale.isError).toBe(true);
+    expect(inspect).toHaveBeenLastCalledWith(
+      run.id,
+      expect.objectContaining({ references: false }),
     );
     const assessed = await client.callTool({
       name: 'pitchcrew_assess_form',

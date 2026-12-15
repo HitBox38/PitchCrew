@@ -9,8 +9,21 @@ export const createAgentClient = (url: string, token: string) => {
       const result = (await response.json()) as Record<string, unknown>;
       if (!response.ok) throw new Error(String(result.error ?? 'Tool failed.'));
       const approval = result.approval as Record<string, unknown> | undefined;
-      const page = (result.page ?? approval?.page) as { screenshot?: string } | undefined;
-      const { screenshot, ...description } = page ?? {};
+      const page = (result.page ?? approval?.page) as
+        | { screenshot?: string; controls?: unknown[] }
+        | undefined;
+      const { screenshot, controls, ...metadata } = page ?? {};
+      // The stored approval keeps the exact evidence. Keep long control lists out of
+      // both agent-facing copies, including snapshots attached to action results.
+      const description =
+        controls && Buffer.byteLength(JSON.stringify(controls)) > 6 * 1024
+          ? {
+              ...metadata,
+              controlCount: controls.length,
+              readControls:
+                'Call pitchcrew_computer_inspect with controlsOnly: true and follow nextCursor for all controls on the current page.',
+            }
+          : { ...metadata, ...(controls ? { controls } : {}) };
       const image =
         action === 'chat_attachment'
           ? (result.image as { data: string; mimeType: string } | undefined)

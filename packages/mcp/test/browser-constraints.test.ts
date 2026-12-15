@@ -400,19 +400,42 @@ it('retains frame selectors and reports control overflow without claiming comple
   const driver = await createBrowserDriver(browser);
   const page = browser.contexts()[0].pages()[0];
   try {
-    await page.setContent('<iframe></iframe>' + '<input>'.repeat(101));
+    await page.setContent(
+      '<iframe></iframe>' + '<input>'.repeat(101) + '<input aria-label="Late resume" type="file">',
+    );
     await page
       .frames()[1]!
       .setContent('<label>Frame score<input type="number" min="1" max="5" step="any"></label>');
     const snapshot = await driver.snapshot({ includeImage: false });
-    expect(snapshot.controls).toHaveLength(101);
+    expect(snapshot.controls).toHaveLength(103);
+    const board = new Board(':memory:');
+    try {
+      const card = board.createCard(cardInput.parse({ company: 'Fixture', title: 'Engineer' }));
+      const saved = saveAssessment(
+        board,
+        { cardId: card.id, roleId: 'submitter', runId: 'long-form' },
+        snapshot,
+        { fields: snapshot.controls!.map(({ selector, frame }) => ({ selector, frame })) },
+      );
+      expect(saved.fields[101]).toMatchObject({
+        type: 'file',
+        label: 'Late resume',
+        assessed: true,
+      });
+    } finally {
+      board.close();
+    }
     const field = snapshot.controls!.find((control) => control.label === 'Frame score')!;
     expect(field).toMatchObject({
       frame: expect.any(String),
       constraints: { step: { status: 'declared', value: 'any' } },
     });
-    expect(snapshot.uninspected).toContain('More than 100 controls in about:blank');
+    expect(snapshot.uninspected).toEqual([]);
     expect(await page.frameLocator(field.frame!).locator(field.selector).count()).toBe(1);
+    await page.setContent('<input>'.repeat(1001));
+    const overflow = await driver.snapshot({ includeImage: false });
+    expect(overflow.controls).toHaveLength(1000);
+    expect(overflow.uninspected).toContain('More than 1000 controls on the page');
   } finally {
     await driver.close();
   }
