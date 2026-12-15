@@ -17,12 +17,19 @@ const readingRow = (scroller: HTMLElement) => {
  * while a skipped row still has its 10rem placeholder, and does not correct again when that row
  * takes its real height.
  */
-export const useHoldReadingRow = (
+export const useEarlierLoad = (
   thread: string,
-  active: boolean,
-  loading: boolean,
-  rowCount: number,
+  historyLoading: boolean,
+  earlier: { loading: boolean; items: readonly unknown[]; load: () => void },
 ) => {
+  const hold = useHoldReadingRow(thread, !historyLoading, earlier.loading, earlier.items.length);
+  return () => {
+    hold();
+    earlier.load();
+  };
+};
+
+const useHoldReadingRow = (thread: string, active: boolean, loading: boolean, rowCount: number) => {
   const pin = useRef<{ item: HTMLElement; top: number; scroller: HTMLElement } | null>(null);
   const holding = useRef(false);
   const seen = useRef(rowCount);
