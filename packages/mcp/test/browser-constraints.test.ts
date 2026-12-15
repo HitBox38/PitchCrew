@@ -80,6 +80,41 @@ it('saves question labels for grouped choices and keeps standalone labels in mix
   }
 });
 
+it('keeps the entry question on zero-sized native choices with visible labels', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  try {
+    await page.setContent(`
+      <style>input.tiny { width:0; height:0; padding:0; border:none; opacity:0 }</style>
+      <div data-field-path="shift" data-field-entry-id="fixture">
+        <label for="shift">Which shift?</label>
+        <label><input class="tiny" type="radio" name="shift">Day</label>
+        <label><input class="tiny" type="radio" name="shift">Night</label>
+        <input name="notes">
+      </div>
+      <input class="tiny" type="checkbox" id="alerts"><label for="alerts">Notify me</label>
+      <label><input type="checkbox" hidden>Hidden</label>
+      <label><input class="tiny" type="radio" style="visibility:hidden">Hidden</label>
+      <label hidden><input class="tiny" type="checkbox">Hidden</label>
+      <label><input class="tiny">Invisible text box</label>
+    `);
+    const snapshot = await driver.snapshot({ includeImage: false });
+    expect(snapshot.controls).toMatchObject([
+      { label: 'Which shift?', options: ['Day'], visible: true },
+      { label: 'Which shift?', options: ['Night'], visible: true },
+      { label: 'notes', visible: true },
+      { label: 'Notify me', visible: true },
+      { visible: false },
+      { visible: false },
+      { visible: false },
+      { visible: false },
+    ]);
+  } finally {
+    await driver.close();
+  }
+});
+
 it('binds external prompts to their option sets and leaves ambiguous page text out of the form', async () => {
   const browser = await chromium.launch({ headless: true });
   const driver = await createBrowserDriver(browser);

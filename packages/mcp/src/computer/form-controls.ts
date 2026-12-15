@@ -77,6 +77,14 @@ export const readFormControls = ({
     const rect = node.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility === 'visible';
   };
+  // A styled choice can collapse the native box and render its target in the label.
+  const shownControl = (node: Element) =>
+    shown(node) ||
+    (node instanceof HTMLInputElement &&
+      (node.type === 'radio' || node.type === 'checkbox') &&
+      node.getClientRects().length > 0 &&
+      getComputedStyle(node).visibility === 'visible' &&
+      Array.from(node.labels ?? []).some(shown));
   const questionText = /[?？]\s*\*?$/;
   const localPrompt = (node: Element | null) => {
     if (
@@ -169,7 +177,8 @@ export const readFormControls = ({
   const firstShownNative = (entry: Element) =>
     Array.from(entry.querySelectorAll('input,textarea,select')).find(
       (candidate) =>
-        !(candidate instanceof HTMLInputElement && candidate.type === 'hidden') && shown(candidate),
+        !(candidate instanceof HTMLInputElement && candidate.type === 'hidden') &&
+        shownControl(candidate),
     );
   const ashbyQuestion = (entry: Element | null) => {
     // Ashby labels the field path, which can differ from the option IDs or be absent as an ID.
@@ -305,6 +314,7 @@ export const readFormControls = ({
       element.getAttribute('aria-required') === 'true' ||
       ((role === 'radio' || field.type === 'radio') && group?.required === true);
     const option = question ? text(controlName || '') : '';
+    const visible = shownControl(element);
     const dropdown = element.matches(dropdowns) ? element : combo;
     const options =
       element instanceof HTMLSelectElement
@@ -330,10 +340,10 @@ export const readFormControls = ({
       !nativeRequired &&
       (ancestor?.getAttribute('aria-required') === 'true' ||
         /\*\s*$/.test(label) ||
-        (shown(element) && /\*\s*$/.test(entryLabel)))
+        (visible && /\*\s*$/.test(entryLabel)))
         ? { requiredMarker: true as const }
         : {}),
-      visible: shown(element),
+      visible,
       disabled: element.matches(':disabled') || !!element.closest('[aria-disabled="true"]'),
       accept: text(element.getAttribute('accept') ?? ''),
       ...(field.maxLength >= 0 ? { maxLength: field.maxLength } : {}),
