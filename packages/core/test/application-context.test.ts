@@ -1,7 +1,11 @@
 import { expect, it } from 'vitest';
 import { draftingCard, hasAttachableFormQuestions } from '../src/application-context.ts';
 import { cardInput, type Card } from '../src/cards.ts';
-import { inspectedApplicationForm, formHasQuestion } from '../src/application-form.ts';
+import {
+  applicationFormIsCurrent,
+  inspectedApplicationForm,
+  formHasQuestion,
+} from '../src/application-form.ts';
 import { formAssessment } from '../../board/test/fixtures/form.ts';
 
 const card: Card = {
@@ -121,6 +125,37 @@ it('binds a repeated label only when every eligible match belongs to the same ch
     const excluded = { ...yes, choiceGroup: 1, ...patch };
     expect(formHasQuestion({ ...form, fields: [excluded] }, yes.label)).toBe(false);
     expect(formHasQuestion({ ...form, fields: [yes, no, excluded] }, yes.label)).toBe(true);
+  }
+});
+
+it('detects a split or missing group after the brief adopts choice group IDs', () => {
+  const assessment = formAssessment(card.id);
+  assessment.fields = ['Yes', 'No'].map((option) => ({
+    ...assessment.fields[1]!,
+    selector: `#${option}`,
+    type: 'radio',
+    label: 'Can you work weekends?',
+    options: [option],
+    choiceGroup: 0,
+  }));
+  const form = inspectedApplicationForm({ formAssessments: [assessment] });
+  const confirmed = {
+    ...card,
+    applicationContext: { ...card.applicationContext!, form },
+    formAssessments: [assessment],
+  };
+  expect(applicationFormIsCurrent(confirmed)).toBe(true);
+  for (const groups of [
+    [0, 1],
+    [0, undefined],
+    [undefined, undefined],
+  ]) {
+    const fields = assessment.fields.map((field, index) => ({
+      ...field,
+      choiceGroup: groups[index],
+    }));
+    const refreshed = { ...assessment, fields };
+    expect(applicationFormIsCurrent({ ...confirmed, formAssessments: [refreshed] })).toBe(false);
   }
 });
 
