@@ -50,7 +50,7 @@ export const registerPacketTools = (
     {
       title: 'Read source profile',
       description:
-        'Read profile Markdown evidence. Small profiles are returned in full. Large profiles list filenames. Pass name to read an exact file. For long files or filename lists, append text pages using nextCursor as cursor with the same arguments.',
+        'Read profile Markdown evidence. Small profiles are returned in full. Large profiles list each file’s name and UTF-8 byte size. Pass an exact name to read a file. Short notes return their complete text in value. For long notes or file lists, concatenate text pages using nextCursor as cursor with the same arguments. Parse a paged file list as JSON after the final page.',
       inputSchema: profileReadQuery.shape,
       annotations: readOnly,
     },

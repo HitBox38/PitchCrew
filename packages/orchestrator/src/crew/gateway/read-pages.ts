@@ -60,7 +60,7 @@ export const readProfilePage = (profile: ProfileFile[], data: unknown) => {
     return readValue(file.content, name, cursor);
   }
   if (!cursor && jsonBytes({ profile }) <= valueBytes) return { profile };
-  const files = profile.map((file) => file.name);
+  const files = profile.map(({ name, content }) => ({ name, bytes: Buffer.byteLength(content) }));
   if (!cursor && jsonBytes({ files }) <= valueBytes) return { files };
   return readValue(files, 'files', cursor);
 };

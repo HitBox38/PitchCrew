@@ -18,6 +18,8 @@ it('exposes no extraction tools and only application-scoped drafting/review tool
   const name = 'fictional-review-evidence.md';
   const evidence = 'A fictional project outcome. '.repeat(900);
   await daemon.service.saveProfile(name, evidence);
+  const shortNote = { name: 'summary.md', content: 'Fictional résumé.' };
+  await daemon.service.saveProfile(shortNote.name, shortNote.content);
   const writer = daemon.service.board.get<Role>('role', 'writer');
   daemon.service.board.record(
     'role',
@@ -94,7 +96,16 @@ it('exposes no extraction tools and only application-scoped drafting/review tool
           const readSource = (args: { name?: string; cursor?: string }) =>
             client.callTool({ name: 'pitchcrew_read_profile', arguments: args });
           const index = await readSource({});
-          expect(index.structuredContent).toMatchObject({ files: expect.arrayContaining([name]) });
+          expect(index.structuredContent).toMatchObject({
+            files: expect.arrayContaining([
+              { name, bytes: Buffer.byteLength(evidence) },
+              { name: shortNote.name, bytes: Buffer.byteLength(shortNote.content) },
+            ]),
+          });
+          expect((await readSource({ name: shortNote.name })).structuredContent).toEqual({
+            field: shortNote.name,
+            value: shortNote.content,
+          });
           let content = '';
           let evidenceCursor: string | null = null;
           do {
