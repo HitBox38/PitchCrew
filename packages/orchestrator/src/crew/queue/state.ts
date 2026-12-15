@@ -12,6 +12,7 @@ import {
 import { runHeaders, type Board } from '@pitchcrew/board';
 import type { CrewContext } from '../types.ts';
 import { taskParentReady } from '../delegation-rounds.ts';
+import { pendingProfileEdit } from '../user-input/profile-edit.ts';
 import { readDataVersion, readEventHead } from '../board-cursor.ts';
 import { activeRuns, findEntity, tasksWithStatus, unsettledChatRequests } from './queries.ts';
 
@@ -118,14 +119,13 @@ const requestOrder = (a: ChatRequest, b: ChatRequest) =>
   a.order - b.order || a.id.localeCompare(b.id);
 
 interface QueueState {
-  version: number;
-  head: number;
   lanes: Map<string, ChatRequest[]>;
   waiting: Set<string>;
+  profileEdits: { lane: string; request: Readonly<ChatRequest>; roleId: string; runId: string }[];
 }
-const queueStates = new WeakMap<Board, QueueState>();
+const queueStates = new WeakMap<Board, QueueState & { version: number; head: number }>();
 
-const buildQueueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'waiting'> => {
+const buildQueueState = (context: CrewContext): QueueState => {
   const lanes = new Map<string, ChatRequest[]>();
   for (const request of unsettledChatRequests(context).filter(requestPending)) {
     const id = laneId(context, request.threadId, request.rootRunId);
@@ -135,9 +135,10 @@ const buildQueueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'wait
   }
   for (const requests of lanes.values()) requests.sort(requestOrder);
   // An exact profile edit is a workspace decision even when asked from a job conversation.
-  const pending = context.board
-    .list<UserInputRequest>('user_input')
-    .filter((q) => q.status === 'pending' && !(q.cardId && q.profileEditConfirmation));
+  const questions = context.board.list<UserInputRequest>('user_input');
+  const pending = questions.filter(
+    (q) => q.status === 'pending' && !(q.cardId && q.profileEditConfirmation),
+  );
   const runs = runHeaders(
     context.board,
     pending.map((q) => q.runId),
@@ -148,7 +149,24 @@ const buildQueueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'wait
       return run ? runLane(context, run) : workQueueId(q.cardId, q.sourceThreadId);
     }),
   );
-  return { lanes, waiting };
+  // Only a queued head can claim priority. Reuse the same board snapshot as the lane holds.
+  const edits = new Map(questions.filter(pendingProfileEdit).map((q) => [q.id, q]));
+  const profileEdits: QueueState['profileEdits'] = [];
+  for (const [lane, [head]] of lanes) {
+    if (!head?.userInputId || waiting.has(lane)) continue;
+    const question = edits.get(head.userInputId);
+    if (
+      question?.continuationRequestId === head.id &&
+      head.deliveries.some((d) => d.roleId === question.roleId && d.status === 'queued')
+    )
+      profileEdits.push({
+        lane,
+        request: head,
+        roleId: question.roleId,
+        runId: question.runId,
+      });
+  }
+  return { lanes, waiting, profileEdits };
 };
 
 /**
@@ -157,7 +175,7 @@ const buildQueueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'wait
  * connection always rebuilds them. Uncommitted state inside an outer transaction is computed
  * directly and never cached.
  */
-const queueState = (context: CrewContext): Pick<QueueState, 'lanes' | 'waiting'> => {
+const queueState = (context: CrewContext): QueueState => {
   const { board } = context;
   if (board.db.inTransaction) return buildQueueState(context);
   return board.db.transaction(() => {
@@ -181,6 +199,8 @@ export const queueRequestsByLane = (context: CrewContext): Map<string, ChatReque
 
 export const queueWaiting = (context: CrewContext, id: string): boolean =>
   queueState(context).waiting.has(id);
+export const queuedProfileEdits = (context: CrewContext): Readonly<QueueState['profileEdits']> =>
+  queueState(context).profileEdits;
 export const runLane = (
   context: CrewContext,
   run: Pick<Run, 'cardId' | 'threadId' | 'rootRunId' | 'id' | 'routineId'>,

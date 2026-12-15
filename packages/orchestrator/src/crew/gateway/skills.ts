@@ -2,6 +2,7 @@ import { runSkills } from '@pitchcrew/board';
 import type { Card, ChatRequest, Run } from '@pitchcrew/core';
 import { z } from 'zod';
 import { skillDigest } from '../chat-references.ts';
+import { recordSkillRead } from '../skill-reads.ts';
 import { canReadConversation } from '../conversations.ts';
 import { questionForRun } from '../user-input/lifecycle.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
@@ -56,6 +57,7 @@ export const readRunSkill = (
       skill.id === skillId && (skill.scope === 'all' || skill.roleIds.includes(capability.roleId)),
   );
   if (!skill) throw new Error('This skill is not assigned to this run.');
+  recordSkillRead(context, run.id, skill.id);
   // Only the immutable run snapshot is authoritative. Saved edits and upstream changes apply
   // to future runs, and a read never exposes another role's skills or any broader board data.
   return {

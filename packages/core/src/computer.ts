@@ -250,6 +250,10 @@ export const browserWaitSchema = z
     'Provide text, urlIncludes or selector.',
   );
 export type BrowserWait = z.infer<typeof browserWaitSchema>;
+export const manualControlWaitSchema = z.strictObject({
+  manualControl: z.literal(true),
+  timeoutMs: browserWaitSchema.shape.timeoutMs,
+});
 export interface BrowserElement {
   ref: string;
   tag: string;

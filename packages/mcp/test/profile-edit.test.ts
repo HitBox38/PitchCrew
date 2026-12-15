@@ -17,6 +17,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { digest } from '../../orchestrator/src/profile-sources/helpers.ts';
+import { launchProblem } from '../../orchestrator/src/crew/queue/admission.ts';
+import { requestProblem } from '../../orchestrator/src/crew/queue/requests.ts';
+import { patchQueue } from '../../orchestrator/src/crew/queue/state.ts';
 import { cleanup, setup, waitForSnapshot } from '../../orchestrator/test/helpers/daemon.ts';
 import { heldTurns } from '../../orchestrator/test/helpers/held-turns.ts';
 
@@ -179,6 +182,39 @@ afterEach(async () => {
 });
 
 describe('direct profile editing', () => {
+  it('lets the same editor inspect a pending proposal without granting approval', async () => {
+    const f = await setup();
+    const editor = active(f);
+    const edit = { action: 'save', name: 'proposed.md', baseline: null, content: revised };
+    const {
+      result: { question },
+    } = await agent<{ question: UserInputRequest }>(f, editor.token, 'update_profile', {
+      ...edit,
+      requestConfirmation: true,
+    });
+    const next = active(f);
+    const read = (questionId: string) =>
+      agent(f, next.token, 'profile_edit_sources', { questionId });
+    const view = await read(question.id);
+    expect(view.result).toEqual({ field: 'proposedEdit', value: edit });
+    expect((await read(randomUUID())).response.status).toBe(400);
+    for (const patch of [
+      { sourceThreadId: 'writer' },
+      { roleId: 'writer' },
+      { cardId: randomUUID() },
+      { status: 'answered' as const },
+    ]) {
+      f.daemon.service.board.record(
+        'user_input',
+        { ...question, ...patch },
+        'user',
+        'Different or resolved confirmation',
+      );
+      expect((await read(question.id)).response.status).toBe(400);
+    }
+    expect(await readProfile(f.directory)).toEqual([]);
+  });
+
   it('creates, edits and trashes a note through MCP stdio using current local baselines', async () => {
     const f = await setup();
     const run = active(f);
@@ -574,6 +610,97 @@ describe('direct profile editing', () => {
       continuation.complete();
     },
   );
+
+  it('drains existing readers before a ready approved edit and defers new chats and routines', async () => {
+    const f = await setup();
+    const service = f.daemon.service;
+    const turns = heldTurns();
+    const send = (conversationId: string) =>
+      service.externalCall('send_message', {
+        conversationId,
+        content: 'Check the fictional profile.',
+        clientRequestId: randomUUID(),
+      });
+    await send('documenter');
+    await expect.poll(() => turns.length).toBe(1);
+    const edit = { action: 'save', name: 'fictional.md', baseline: null, content: revised };
+    const {
+      result: { question },
+    } = await agent<{ question: UserInputRequest }>(f, turns[0]!.token, 'update_profile', {
+      ...edit,
+      requestConfirmation: true,
+    });
+    await waitForSnapshot(f.request, (s) =>
+      s.runs.some((r) => r.id === question.runId && r.status === 'waiting'),
+    );
+    await send('writer');
+    await expect.poll(() => turns.length).toBe(2);
+    const { result } = await f.request<ChatRequest>(`/user-input/${question.id}/answer`, 'POST', {
+      selected: ['approve-profile-edit'],
+    });
+    await service.runtimeMaintenance.context().drainConversationQueue();
+    expect(service.board.get<ChatRequest>('chat_request', result.id).deliveries[0]?.status).toBe(
+      'queued',
+    );
+    const context = service.runtimeMaintenance.context();
+    const routineProblem = () =>
+      launchProblem(context, {
+        cardId: null,
+        threadId: 'routine:fixture',
+        routineId: 'fixture',
+        roleId: 'scout',
+      });
+    expect(routineProblem()).toContain('approved profile edit');
+    const writer = service.board.get<Run>('run', service.capabilities.get(turns[1]!.token)!.runId);
+    expect(
+      launchProblem(context, {
+        threadId: writer.threadId!,
+        cardId: null,
+        roleId: 'reviewer',
+        rootRunId: writer.rootRunId ?? writer.id,
+      }),
+    ).toBe('');
+    patchQueue(context, 'conversation:documenter', { paused: true });
+    expect(routineProblem()).toBe('');
+    patchQueue(context, 'conversation:documenter', { paused: false });
+    context.configuring.add('documenter');
+    expect(routineProblem()).toBe('');
+    context.configuring.delete('documenter');
+    expect(routineProblem()).toContain('approved profile edit');
+    // The answer path creates a single chat delivery. Even a malformed saved continuation
+    // must not claim priority when the drain rejects another prerequisite.
+    const saved = service.board.get<ChatRequest>('chat_request', result.id);
+    const blocked = { ...saved, submissionApprovalId: randomUUID() };
+    service.board.record(
+      'chat_request',
+      blocked,
+      'system',
+      'Fixture with missing submission approval',
+    );
+    const reason = await requestProblem(context, blocked);
+    expect(reason).toBeTruthy();
+    expect(routineProblem()).toBe('');
+    patchQueue(context, 'conversation:documenter', { reason });
+    service.board.record('chat_request', saved, 'system', 'Restore the original continuation');
+    expect(routineProblem()).toContain('approved profile edit');
+    await send('scout');
+    // Even an older ordinary queue must not take the slot the editor is waiting for.
+    patchQueue(context, 'conversation:scout', { order: 1 });
+    await context.drainConversationQueue();
+    expect(turns).toHaveLength(2);
+    turns[1]!.complete();
+    await expect.poll(() => turns.length).toBe(3);
+    await send('writer');
+    await service.runtimeMaintenance.context().drainConversationQueue();
+    expect(turns).toHaveLength(3);
+    expect((await update(f, turns[2]!.token, edit)).response.status).toBe(200);
+    turns[2]!.complete();
+    await expect.poll(() => turns.length).toBe(5);
+    turns[3]!.complete();
+    turns[4]!.complete();
+    expect(routineProblem()).toBe('');
+    expect(await readProfile(f.directory)).toEqual([{ name: edit.name, content: revised }]);
+  });
 
   it('allows legacy direct chat runs only when their saved user message owns the same run', async () => {
     const f = await setup();

@@ -12,6 +12,7 @@ import { reportDrainFailure } from './queue/drain-failure.ts';
 import { observeBoardDispatch } from '../telemetry/funnel.ts';
 import { findEntity, queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
+import { pendingProfileEdit } from './user-input/profile-edit.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
 import { QueueBusyError, launchProblem } from './queue/admission.ts';
 import {
@@ -43,6 +44,7 @@ import { reconcileExportApprovalQuestions } from './user-input/export-approval.t
 import { randomUUID } from 'node:crypto';
 import {
   chatInput,
+  isRetiredRuntime,
   workflowSeat,
   type Card,
   type ChatRequest,
@@ -317,6 +319,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
         }
         if (waitingOnUser(context, request.threadId, delivery.roleId)) continue;
         let continuationPurpose: Run['purpose'];
+        let profileEdit = false;
         if (current.userInputId) {
           const question = context.board.get<import('@pitchcrew/core').UserInputRequest>(
             'user_input',
@@ -332,6 +335,8 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             continue;
           }
           continuationPurpose = origin.purpose;
+          profileEdit =
+            question.continuationRequestId === current.id && pendingProfileEdit(question);
         }
         const queue = ensureQueue(context, current.threadId, current.rootRunId);
         if (queue.paused) continue;
@@ -347,6 +352,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             cardId: item.cardId,
             threadId: item.id,
             roleId: delivery.roleId,
+            profileEdit,
             rootRunId: current.rootRunId ?? current.id,
           })
         )
@@ -402,8 +408,11 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
         if (
           !role.enabled ||
           role.retiredAt ||
+          context.runtimesPending ||
+          isRetiredRuntime(configuration.runtime) ||
           !context.runtimes.some(
-            (runtime) => runtime.id === configuration.runtime && runtime.available,
+            (runtime) =>
+              runtime.id === configuration.runtime && !runtime.checking && runtime.available,
           ) ||
           context.configuring.has(role.id) ||
           context.runtimeMaintenance.held(configuration)
@@ -414,11 +423,17 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             cardId: item.cardId,
             threadId: item.id,
             roleId: role.id,
+            profileEdit,
             rootRunId: current.rootRunId ?? current.id,
           })
         )
           continue;
-        if (!(await queueMayStart(context, queue.id, current.rootRunId ?? current.id))) continue;
+        // Older ordinary queues are themselves waiting for this exclusive edit.
+        if (
+          !profileEdit &&
+          !(await queueMayStart(context, queue.id, current.rootRunId ?? current.id))
+        )
+          continue;
         // Setup awaited: a Remove, Edit, Stop or deletion may have been saved meanwhile.
         // Launch only the request as it is saved now; a changed one gets a fresh pass.
         if (!openConversation(context, request.threadId)) continue;

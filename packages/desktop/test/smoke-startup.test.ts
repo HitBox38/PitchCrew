@@ -54,6 +54,7 @@ vi.mock('electron', () => ({
     close = vi.fn();
     isDestroyed = vi.fn(() => false);
     webContents = Object.assign(new EventEmitter(), {
+      ipc: { handle: vi.fn() },
       setWindowOpenHandler: vi.fn(),
       send: vi.fn(),
       mainFrame: { url: '' },

@@ -18,6 +18,7 @@ import {
   type ChatRequest,
   type Conversation,
   type Role,
+  type WorkQueue,
 } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 import { assertApplicationRuntime } from '../application-context/runtime.ts';
@@ -132,14 +133,14 @@ export const enqueueBoardAction = (
   })();
   return request;
 };
-export const requestProblem = async (
+// Admission and the drain share every synchronous prerequisite. Only board actions
+// that still need a Profile file read return undefined instead of a final verdict.
+export const requestPreflight = (
   context: CrewContext,
   request: ChatRequest,
-): Promise<string> => {
-  const stored = findEntity<Conversation>(context, 'conversation', request.threadId);
-  const thread = stored?.deletedAt == null ? stored : undefined;
-  if (!thread) return 'This conversation was deleted.';
-  const queue = ensureQueue(context, thread.id, request.rootRunId);
+  thread: Conversation,
+  queue: WorkQueue,
+): string | undefined => {
   if (queue.paused) return queue.reason || 'Queue paused.';
   if (queueWaiting(context, queue.id)) return 'Waiting for your answer.';
   const card =
@@ -229,6 +230,18 @@ export const requestProblem = async (
     return error instanceof Error ? error.message : 'Confirm the job brief.';
   }
   if (context.profileWriting) return 'Wait for the Profile update to finish.';
+  return undefined;
+};
+
+export const requestProblem = async (
+  context: CrewContext,
+  request: ChatRequest,
+): Promise<string> => {
+  const thread = findEntity<Conversation>(context, 'conversation', request.threadId);
+  if (!thread || thread.deletedAt != null) return 'This conversation was deleted.';
+  const queue = ensureQueue(context, thread.id, request.rootRunId);
+  const problem = requestPreflight(context, request, thread, queue);
+  if (problem !== undefined) return problem;
   try {
     assertProfileReady(context);
     if (!(await readProfile(context.directory)).length)

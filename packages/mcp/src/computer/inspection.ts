@@ -1,7 +1,7 @@
-import type { FormControl } from '@pitchcrew/core';
+import { maxFormControls, type FormControl } from '@pitchcrew/core';
 import type { Page } from 'playwright';
 import { credentialSelector, redactCredentials } from './credentials.ts';
-import { readFormControls } from './form-controls.ts';
+import { formControlConfig, inspectedFrameSelector, readFormControls } from './form-controls.ts';
 
 export const inspectControls = async (page: Page) => {
   const controls: FormControl[] = [];
@@ -19,18 +19,18 @@ export const inspectControls = async (page: Page) => {
       if (frame !== page.mainFrame()) {
         const handle = await frame.frameElement();
         try {
-          const index = await handle.evaluate((el) =>
-            Array.from(document.querySelectorAll('iframe,frame')).indexOf(el as HTMLIFrameElement),
-          );
-          if (index < 0) throw new Error('Frame is no longer addressable.');
-          frameSelector = `:nth-match(:is(iframe,frame), ${index + 1})`;
+          const selector = await handle.evaluate(inspectedFrameSelector);
+          if (!selector) throw new Error('Frame is no longer addressable.');
+          frameSelector = selector;
         } finally {
           await handle.dispose();
         }
       }
       evidence = await frame.evaluate(readFormControls, {
+        config: formControlConfig,
         credentials: credentialSelector,
         controlOffset: controls.length,
+        controlLimit: maxFormControls - controls.length,
       });
       controls.push(
         ...evidence.controls.map((control) => ({
@@ -38,7 +38,8 @@ export const inspectControls = async (page: Page) => {
           ...(frameSelector ? { frame: frameSelector } : {}),
         })),
       );
-      if (evidence.overflow) uninspected.push(`More than 100 controls in ${frame.url()}`);
+      const overflow = `More than ${maxFormControls} controls on the page`;
+      if (evidence.overflow && !uninspected.includes(overflow)) uninspected.push(overflow);
     } catch {
       uninspected.push(`Unavailable frame controls: ${frame.url()}`);
     }

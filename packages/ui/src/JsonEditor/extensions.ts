@@ -24,6 +24,7 @@ import {
 } from '@codemirror/autocomplete';
 import { lintGutter, linter } from '@codemirror/lint';
 import { formatJson } from './commands.ts';
+import { codeMirrorActions } from '../lib/codemirror-actions.ts';
 import { jsonHighlighting, jsonTheme } from './theme.ts';
 import type { JsonEditorProps } from './types.ts';
 import { issueDiagnostics } from './helpers.ts';
@@ -44,6 +45,7 @@ export const editorExtensions = (
   jsonTheme,
   lineNumbers(),
   history(),
+  codeMirrorActions,
   drawSelection(),
   highlightActiveLine(),
   indentOnInput(),

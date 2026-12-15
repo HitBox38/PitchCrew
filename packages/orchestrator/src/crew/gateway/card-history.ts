@@ -1,4 +1,5 @@
-import { historyReadQuery } from '@pitchcrew/core';
+import { historyReadQuery, type Card } from '@pitchcrew/core';
+import { cardForAgent } from '../pipeline/snapshots.ts';
 import { decodeStoredEvent, type Board } from '@pitchcrew/board';
 import { jsonBytes, readField, readPageBytes } from './read-pages.ts';
 
@@ -11,11 +12,8 @@ export const readCardHistory = (board: Board, cardId: string, data: unknown) => 
       )
       .get(eventId, cardId) as { json: string } | undefined;
     if (!row) throw new Error('Card event not found.');
-    return readField(
-      decodeStoredEvent(board, { id: eventId, json: row.json }),
-      field ?? 'data',
-      cursor,
-    );
+    const event = decodeStoredEvent(board, { id: eventId, json: row.json });
+    return readField({ ...event, data: cardForAgent(event.data as Card) }, field ?? 'data', cursor);
   }
   if (field || cursor) throw new Error('Choose an eventId to read an event field.');
   // Project the timeline in SQLite. Each event's data may hold the entire captured job page.

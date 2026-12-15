@@ -1,9 +1,10 @@
 import { proposeStep, retainedStep, stepAgents } from './next-step.ts';
 import { RuntimeLimitError } from '@pitchcrew/core/run-limits';
 import { assertSubmitterExport, submitterJobPaused } from './queue/submitter.ts';
+import { submitterCard } from './application-context/answer-view.ts';
 import { sourceArguments } from '../process.ts';
 import { failureDetails } from '@pitchcrew/core/operational-logs';
-import { QueueBusyError, reserveLaunch } from './queue/admission.ts';
+import { QueueBusyError, reserveLaunch, reservesProfile } from './queue/admission.ts';
 import { ensureQueue } from './queue/state.ts';
 import { agentChatReferences } from '@pitchcrew/core/chat-references';
 import { selectedChatSkills } from './chat-references.ts';
@@ -25,7 +26,8 @@ import { requireRole } from './roles.ts';
 import { saveAttachments, removeAttachments, prepareAttachments } from './attachments/storage.ts';
 import { validateReasoning } from './reasoning.ts';
 import { assertProfileReady } from '../profile-sources/mutation.ts';
-import { runConfiguration, packetDigest } from './pipeline/snapshots.ts';
+import { cardForAgent, runConfiguration, packetDigest } from './pipeline/snapshots.ts';
+import { finishRunSkills } from './skill-reads.ts';
 import { adapters } from '@pitchcrew/adapters';
 import { beginAiRun } from '../telemetry/ai.ts';
 import {
@@ -240,7 +242,7 @@ const startChatRunPrepared = async (
     if (submitterJobPaused(context, cardId)) throw new QueueBusyError('Paused by you.');
     assertSubmitterExport(context, roleId, cardId);
   }
-  const card = cardId ? context.board.get<Card>('card', cardId) : null;
+  const card = cardId ? cardForAgent(context.board.get<Card>('card', cardId)) : null;
   const run: Run = {
     id: randomUUID(),
     cardId,
@@ -346,7 +348,7 @@ const startChatRunPrepared = async (
     );
     recordRunPhase(context, run.id, 'Starting runtime…');
     const chat: ChatContext = {
-      card,
+      card: card && roleId === 'submitter' ? submitterCard(card) : card,
       role,
       skills: instructionSkills,
       selectedSkills,
@@ -569,6 +571,11 @@ const startChatRunPrepared = async (
       );
     })
     .finally(async () => {
+      finishRunSkills(
+        context,
+        run.id,
+        card?.sample || summarizing ? undefined : { skills, selectedSkills },
+      );
       finishChatActivity(context, run.id);
       const outcome = context.board.get<Run>('run', run.id).status;
       ai.finish(outcome === 'running' ? 'failed' : outcome);
@@ -604,6 +611,7 @@ export const startChatRun = async (
       roleId,
       rootRunId: args[4]?.rootRunId ?? args[8]?.rootRunId,
       routineId: scheduled?.routineId,
+      profileEdit: reservesProfile(context, args[8]?.requestId),
     },
     () =>
       context.runtimeMaintenance.guard(

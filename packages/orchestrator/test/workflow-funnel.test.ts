@@ -66,5 +66,15 @@ it('counts the first Board dispatch when an accepted request waits, is reused, a
   expect(
     daemon.service.board.list<Run>('run').filter((r) => r.requestId === accepted.result.id),
   ).toHaveLength(2);
-  expect(await observations()).toHaveLength(1);
+  // The quota hold never reached an agent. Only the successful retry reports skill delivery.
+  await vi.waitFor(async () => {
+    expect(await observations()).toMatchObject([
+      { event: 'workflow_started', sequence: baseline.cursor + 1 },
+      {
+        event: 'agent_skill_usage',
+        sequence: baseline.cursor + 2,
+        properties: { agent: 'scout', assigned_count: 0, delivered_count: 0 },
+      },
+    ]);
+  });
 });

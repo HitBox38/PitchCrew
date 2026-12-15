@@ -8,6 +8,7 @@ const bookkeeping = new Set([
   'Released deep-review application',
   'Claimed application for deep review',
   'Saved turn activity',
+  'Recorded run skill usage',
   'Consumed approval for local export',
   'Recorded memory sources',
   'Recorded run Profile version',

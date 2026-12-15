@@ -1,6 +1,7 @@
 import { updateJobDetails } from '@pitchcrew/board';
 import { updateJobInput, type Run } from '@pitchcrew/core';
 import type { CrewContext, RunCapability } from '../types.ts';
+import { cardForAgent } from '../pipeline/snapshots.ts';
 
 export const correctJobDetails = (
   context: CrewContext,
@@ -15,14 +16,13 @@ export const correctJobDetails = (
     throw new Error('Job corrections are scoped to the attached job.');
   const cardId = input.cardId ?? capability.cardId;
   if (!cardId) throw new Error('Choose a job ID or attach a job before correcting its details.');
-  return {
-    card: updateJobDetails(
-      context.board,
-      cardId,
-      input.changes,
-      capability.roleId,
-      capability.runId,
-      input.reason,
-    ),
-  };
+  const card = updateJobDetails(
+    context.board,
+    cardId,
+    input.changes,
+    capability.roleId,
+    capability.runId,
+    input.reason,
+  );
+  return { card: cardForAgent(card) };
 };

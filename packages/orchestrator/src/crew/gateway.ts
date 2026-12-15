@@ -1,11 +1,13 @@
 import { currentExportApproval, exportApprovalRequest, findRun } from '@pitchcrew/board';
 import { briefDecision } from './application-context/decision.ts';
+import { submitterCard } from './application-context/answer-view.ts';
 import { subagentCard } from './deep-reviews/inputs.ts';
 import { qualityAgentAction } from '../quality/agent.ts';
 import { lintRunPacket } from './gateway/packet.ts';
 import { requestExportApproval } from './export-approval.ts';
 import { readCardPage, readProfilePage } from './gateway/read-pages.ts';
 import { readCardHistory } from './gateway/card-history.ts';
+import { cardForAgent } from './pipeline/snapshots.ts';
 import { startDeepReview } from './deep-reviews/index.ts';
 import { reviewAgentAction } from './deep-reviews/subagents.ts';
 import { randomUUID } from 'node:crypto';
@@ -430,7 +432,10 @@ const dispatchAgentCall = async (
       );
     }
     const pending = briefDecision(card);
-    const visible = { ...card, currentExportApproval: currentExportApproval(context.board, card) };
+    const visible = {
+      ...cardForAgent(capability.roleId === 'submitter' ? submitterCard(card) : card),
+      currentExportApproval: currentExportApproval(context.board, card),
+    };
     return readCardPage(
       pending ? { ...visible, briefDecision: { context: pending.input.context } } : visible,
       toolInput(data),
@@ -446,6 +451,7 @@ const dispatchAgentCall = async (
       data.packet,
       !!activeRun?.reviewSubagentId,
       capability.cardId ?? undefined,
+      data.input,
     );
   if (action === 'packet_rules') {
     const state = context.packetRules.current();
@@ -481,7 +487,14 @@ const dispatchAgentCall = async (
       await requestExportApproval(context, card, formats, layout, authorize);
       approval = exportApprovalRequest(context.board, context.board.get<Card>('card', card.id));
     }
-    return { approval: approval && { id: approval.id, status: approval.status } };
+    if (approval) return { approval: { id: approval.id, status: approval.status } };
+    if (formats)
+      throw new Error('No current export request was found. Check the job before retrying.');
+    return {
+      approval: null,
+      message:
+        'Status check only. No current export approval was found or requested. To request approval from the user, pass formats such as ["pdf"], ["docx"], ["pdf", "docx"], or [] for Markdown only.',
+    };
   }
   if (action === 'export') {
     const approval = context.board.get<Approval>('approval', String(data.approvalId));

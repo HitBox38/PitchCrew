@@ -80,6 +80,41 @@ it('saves question labels for grouped choices and keeps standalone labels in mix
   }
 });
 
+it('keeps the entry question on zero-sized native choices with visible labels', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  const page = browser.contexts()[0].pages()[0];
+  try {
+    await page.setContent(`
+      <style>input.tiny { width:0; height:0; padding:0; border:none; opacity:0 }</style>
+      <div data-field-path="shift" data-field-entry-id="fixture">
+        <label for="shift">Which shift?</label>
+        <label><input class="tiny" type="radio" name="shift">Day</label>
+        <label><input class="tiny" type="radio" name="shift">Night</label>
+        <input name="notes">
+      </div>
+      <input class="tiny" type="checkbox" id="alerts"><label for="alerts">Notify me</label>
+      <label><input type="checkbox" hidden>Hidden</label>
+      <label><input class="tiny" type="radio" style="visibility:hidden">Hidden</label>
+      <label hidden><input class="tiny" type="checkbox">Hidden</label>
+      <label><input class="tiny">Invisible text box</label>
+    `);
+    const snapshot = await driver.snapshot({ includeImage: false });
+    expect(snapshot.controls).toMatchObject([
+      { label: 'Which shift?', options: ['Day'], visible: true },
+      { label: 'Which shift?', options: ['Night'], visible: true },
+      { label: 'notes', visible: true },
+      { label: 'Notify me', visible: true },
+      { visible: false },
+      { visible: false },
+      { visible: false },
+      { visible: false },
+    ]);
+  } finally {
+    await driver.close();
+  }
+});
+
 it('binds external prompts to their option sets and leaves ambiguous page text out of the form', async () => {
   const browser = await chromium.launch({ headless: true });
   const driver = await createBrowserDriver(browser);
@@ -198,7 +233,9 @@ it('only infers a single visible prompt that belongs to the wrapped radio set', 
       <p>First prompt?</p><p>Second prompt?</p><div>${radios('competing')}</div>
     </form>`);
     const { controls } = await driver.snapshot({ includeImage: false });
-    expect(controls!.map((control) => control.label)).toEqual([
+    expect(
+      controls!.filter((control) => control.type === 'radio').map((control) => control.label),
+    ).toEqual([
       'Yes',
       'No',
       'Yes',
@@ -333,24 +370,131 @@ it('inspects bounded declared constraints and semantic groups, persists them wit
   }
 });
 
+it('rejects non-fillable fields before approval and allows their editable replacements', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  try {
+    const page = browser.contexts()[0].pages()[0];
+    await page.setContent(`<input style="width:0;padding:0;border:0"><input readonly>
+      <textarea disabled></textarea><select></select><input type="checkbox">
+      <div role="textbox" aria-label="Placeholder">Placeholder</div>`);
+    const { controls } = await driver.snapshot({ includeImage: false });
+    expect(controls![0]!.visible).toBe(false);
+    for (const { selector } of controls!)
+      await expect(driver.validate!({ kind: 'fill', selector, value: 'Draft' })).rejects.toThrow(
+        /visible, editable/,
+      );
+    await page.setContent('<input><div role="textbox" contenteditable="true"></div>');
+    for (const { selector } of (await driver.snapshot({ includeImage: false })).controls!)
+      await expect(
+        driver.validate!({ kind: 'fill', selector, value: 'Draft' }),
+      ).resolves.toBeUndefined();
+  } finally {
+    await driver.close();
+  }
+});
+
+it('inspects editable chat boxes without copying their contents into form evidence', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const chat = await createBrowserDriver(browser);
+  try {
+    const page = browser.contexts()[0].pages()[0];
+    await page.setContent(`
+      <div role="textbox" aria-label="Message" contenteditable="true" aria-required="true">Private draft</div>
+      <div contenteditable="plaintext-only" aria-label="Note">Private note</div>
+      <textarea role="textbox" aria-label="Native"></textarea>`);
+    const { controls } = await chat.snapshot({ includeImage: false });
+    expect(controls?.map((field) => field.label)).toEqual(['Native', 'Message', 'Note']);
+    expect(controls![1]).toMatchObject({ type: 'textbox', required: true, visible: true });
+    expect(JSON.stringify(controls)).not.toContain('Private');
+    await page.locator(controls![1]!.selector).fill('Updated');
+    expect(await page.getByRole('textbox', { name: 'Message' }).textContent()).toBe('Updated');
+  } finally {
+    await chat.close();
+  }
+});
+
+it('reads custom dropdowns and only their linked options, without duplicating wrapped inputs', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const driver = await createBrowserDriver(browser);
+  try {
+    const page = browser.contexts()[0].pages()[0];
+    await page.setContent(`
+      <label for="schedule">Schedule *</label>
+      <button id="schedule" type="button" role="combobox" aria-controls="shifts">Choose</button>
+      <div role="listbox" id="shifts"><div role="option">Day</div><div role="option">Night</div></div>
+      <div role="option">Unrelated</div>
+      <div role="combobox" aria-label="City" aria-owns="cities"><input></div>
+      <div role="listbox" id="cities"><div role="option">Oslo</div></div>
+      <div role="combobox" aria-label="Country" aria-expanded="false"></div>`);
+    const { controls } = await driver.snapshot({ includeImage: false });
+    expect(controls).toHaveLength(3);
+    expect(controls).toMatchObject([
+      { label: 'City', options: ['Oslo'] },
+      {
+        label: 'Schedule *',
+        type: 'combobox',
+        requiredMarker: true,
+        options: ['Day', 'Night'],
+        optionsTotal: 2,
+        optionsTruncated: false,
+      },
+      { label: 'Country', options: [], optionsTruncated: true },
+    ]);
+    expect(await page.locator(controls![1]!.selector).getAttribute('id')).toBe('schedule');
+    await page.setContent(`<label for="region">Region *</label>
+      <div role="combobox" id="region" aria-controls="regions">Choose<input type="hidden" value="internal"></div>
+      <div role="listbox" id="regions"><div role="option">West</div></div>`);
+    const updated = await driver.snapshot({ includeImage: false });
+    expect(updated.controls?.filter((field) => field.visible)).toMatchObject([
+      { type: 'combobox', label: 'Region *', requiredMarker: true, options: ['West'] },
+    ]);
+  } finally {
+    await driver.close();
+  }
+});
+
 it('retains frame selectors and reports control overflow without claiming completeness', async () => {
   const browser = await chromium.launch({ headless: true });
   const driver = await createBrowserDriver(browser);
   const page = browser.contexts()[0].pages()[0];
   try {
-    await page.setContent('<iframe></iframe>' + '<input>'.repeat(101));
+    await page.setContent(
+      '<iframe></iframe>' + '<input>'.repeat(101) + '<input aria-label="Late resume" type="file">',
+    );
     await page
       .frames()[1]!
       .setContent('<label>Frame score<input type="number" min="1" max="5" step="any"></label>');
     const snapshot = await driver.snapshot({ includeImage: false });
-    expect(snapshot.controls).toHaveLength(101);
+    expect(snapshot.controls).toHaveLength(103);
+    const board = new Board(':memory:');
+    try {
+      const card = board.createCard(cardInput.parse({ company: 'Fixture', title: 'Engineer' }));
+      const saved = saveAssessment(
+        board,
+        { cardId: card.id, roleId: 'submitter', runId: 'long-form' },
+        snapshot,
+        { fields: snapshot.controls!.map(({ selector, frame }) => ({ selector, frame })) },
+      );
+      expect(saved.fields[101]).toMatchObject({
+        type: 'file',
+        label: 'Late resume',
+        assessed: true,
+      });
+    } finally {
+      board.close();
+    }
     const field = snapshot.controls!.find((control) => control.label === 'Frame score')!;
     expect(field).toMatchObject({
       frame: expect.any(String),
       constraints: { step: { status: 'declared', value: 'any' } },
     });
-    expect(snapshot.uninspected).toContain('More than 100 controls in about:blank');
+    expect(snapshot.uninspected).toEqual([]);
     expect(await page.frameLocator(field.frame!).locator(field.selector).count()).toBe(1);
+    await page.setContent('<input>'.repeat(1001));
+    const overflow = await driver.snapshot({ includeImage: false });
+    expect(overflow.controls).toHaveLength(1000);
+    expect(overflow.uninspected).toContain('More than 1000 controls on the page');
   } finally {
     await driver.close();
   }

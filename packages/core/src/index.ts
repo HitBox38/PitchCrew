@@ -14,11 +14,13 @@ export * from './hold-reasons.ts';
 export * from './skill-updates.ts';
 export * from './application-context.ts';
 export * from './application-form.ts';
+export * from './form-answers.ts';
 export * from './pipeline-reviews.ts';
 export type { AppBuild, AppUpdateInfo } from './app-updates.ts';
 export type { DesktopUpdateBridge, DesktopUpdateState } from './desktop-updates.ts';
 export type { DesktopStartupBridge } from './desktop-startup.ts';
 export type { DesktopLinkBridge, DesktopLinkBlockedReason } from './desktop-links.ts';
+export type { DesktopEditingBridge, DesktopTextMenu } from './desktop-editing.ts';
 export * from './reasoning.ts';
 export type { OnboardingState } from './onboarding.ts';
 export { defaultInstructionRevisionId, instructionUpdateDecision } from './default-instructions.ts';
@@ -51,6 +53,7 @@ export {
   type PdfStyle,
 } from './document-styles.ts';
 export {
+  conversationListQuery,
   conversationReadQuery,
   historyReadQuery,
   messagePageQuery,
@@ -210,6 +213,7 @@ export { publicText } from './browser-action-labels.ts';
 export * from './browser-modes.ts';
 export {
   browserErrorText,
+  browserRefusals,
   isUserControlError,
   isUserDeclinedError,
   userControlPauseLabel,

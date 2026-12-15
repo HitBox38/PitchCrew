@@ -4,7 +4,7 @@ import {
   inspectedFormRequirements,
   latestInspectedFormAssessment,
 } from './form-requirements.ts';
-import type { FormAssessment } from './submissions.ts';
+import { maxFormControls, type FormAssessment } from './submissions.ts';
 import type { Card } from './cards.ts';
 import { formControlEvidence } from './form-constraints.ts';
 
@@ -32,7 +32,7 @@ const inspectedFormSchema = z
           })
           .strict(),
       )
-      .max(1000),
+      .max(maxFormControls),
     blockers: z.array(text).max(30),
     uninspected: z.array(text).max(100),
   })

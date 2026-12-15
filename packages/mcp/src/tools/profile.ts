@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { readFieldQuery } from '@pitchcrew/core';
 import { maxEditedProfileFilenameLength } from '@pitchcrew/core/profile-filenames';
 import { z } from 'zod';
 import type { AgentCall } from './client.ts';
@@ -11,10 +12,18 @@ export const registerProfileTools = (server: McpServer, call: AgentCall) => {
       title: 'Read profile edit sources and baselines',
       description:
         'Requires editProfile in an eligible chat turn. Read local note SHA-256 baselines and connected profile import mappings. After the user approves a specific edit, the owning continuation also receives approvedEdit to submit unchanged. Use pitchcrew_read_profile for note content. Project watches are excluded. No account credentials are returned.',
-      inputSchema: {},
+      inputSchema: {
+        questionId: z
+          .uuid()
+          .optional()
+          .describe(
+            'Read only the proposed edit for your pending confirmation in this conversation. This grants no approval. For long edits, concatenate JSON text pages using nextCursor as cursor.',
+          ),
+        cursor: readFieldQuery.shape.cursor,
+      },
       annotations: readOnly,
     },
-    () => call('profile_edit_sources'),
+    (input) => call('profile_edit_sources', { input }),
   );
   server.registerTool(
     'pitchcrew_update_profile',

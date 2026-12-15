@@ -1,9 +1,55 @@
 import { randomUUID } from 'node:crypto';
-import { type WorkQueue } from '@pitchcrew/core';
+import {
+  type ChatRequest,
+  type Conversation,
+  type Run,
+  type UserInputRequest,
+  type WorkQueue,
+} from '@pitchcrew/core';
+import { questionContinuationAllowed } from '../user-input/context.ts';
+import { waitingOnUser } from '../user-input/lifecycle.ts';
+import { pendingProfileEdit } from '../user-input/profile-edit.ts';
 import type { CrewContext } from '../types.ts';
-import { activeQueues, concurrency, runLane, queueWaiting } from './state.ts';
+import { activeQueues, concurrency, runLane, queueWaiting, queuedProfileEdits } from './state.ts';
 import { activeRuns, findEntity } from './queries.ts';
+import { requestPreflight } from './requests.ts';
+
+// The reservation covers async startup, then the live controller covers the turn.
+// No persistent lock survives a failed launch, cancellation or daemon restart.
+const profileEditor = new WeakMap<CrewContext, string>();
+export const reservesProfile = (context: CrewContext, requestId?: string) => {
+  const request = findEntity<ChatRequest>(context, 'chat_request', requestId);
+  const question = findEntity<UserInputRequest>(context, 'user_input', request?.userInputId);
+  return !!question && question.continuationRequestId === requestId && pendingProfileEdit(question);
+};
+
+// Recheck transient holds at admission so pausing or disabling an edit cannot stall the board.
+const readyProfileEdit = (context: CrewContext) =>
+  queuedProfileEdits(context).some(({ lane, request, roleId, runId }) => {
+    const queue = findEntity<WorkQueue>(context, 'work_queue', lane);
+    const thread = findEntity<Conversation>(context, 'conversation', request.threadId);
+    const origin = findEntity<Run>(context, 'run', runId);
+    return (
+      queue &&
+      thread &&
+      thread.deletedAt == null &&
+      thread.participants.includes(roleId) &&
+      !waitingOnUser(context, thread.id, roleId) &&
+      requestPreflight(context, request, thread, queue) === '' &&
+      origin &&
+      questionContinuationAllowed(context, origin)
+    );
+  });
+
 export const launchProblem = (context: CrewContext, input: LaunchScope): string => {
+  const editor = profileEditor.get(context);
+  if (editor && (context.queueReservations.has(editor) || context.controllers.has(editor)))
+    return 'Waiting for the approved profile edit to finish.';
+  if (
+    input.profileEdit &&
+    (context.queueReservations.size || context.controllers.size || activeRuns(context).length)
+  )
+    return 'Waiting for active runs to finish before editing the profile.';
   const lane =
     input.routineId && !input.cardId
       ? `routine:${input.routineId}`
@@ -16,6 +62,9 @@ export const launchProblem = (context: CrewContext, input: LaunchScope): string 
   if (roots && (!input.rootRunId || [...roots].some((root) => root !== input.rootRunId)))
     return 'This job or conversation already has active work.';
   if (!roots && active.size >= concurrency(context)) return 'Waiting for workspace capacity.';
+  // Let already admitted chains drain, but do not let a stream of fresh readers starve a writer.
+  if (!roots && !input.profileEdit && readyProfileEdit(context))
+    return 'Waiting for the approved profile edit to finish.';
   if (
     !input.isolated &&
     activeRuns(context).some(
@@ -50,8 +99,10 @@ export const reserveLaunch = async <T extends { id: string; rootRunId?: string }
     thread: input.threadId,
     role: input.roleId,
   });
+  if (input.profileEdit) profileEditor.set(context, key);
   try {
     const result = await launch();
+    if (input.profileEdit) profileEditor.set(context, result.id);
     context.queueChains.set(lane, result.rootRunId ?? result.id);
     return result;
   } finally {
@@ -61,6 +112,7 @@ export const reserveLaunch = async <T extends { id: string; rootRunId?: string }
 
 export class QueueBusyError extends Error {}
 export interface LaunchScope {
+  profileEdit?: boolean;
   isolated?: boolean;
   cardId: string | null;
   threadId: string;

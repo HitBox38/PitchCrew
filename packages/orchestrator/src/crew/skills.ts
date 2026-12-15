@@ -17,6 +17,17 @@ export const skills = (context: CrewContext, roleId?: RoleId): Skill[] => {
         !skill.deletedAt && (!roleId || skill.scope === 'all' || skill.roleIds.includes(roleId)),
     );
 };
+export const matchesStarterSource = (skill: Skill, starter: BaseSkill): boolean => {
+  if (starter.sourceType === 'bundled') return skill.bundledId === starter.name;
+  const source = skill.source;
+  return (
+    !!source &&
+    source.path === starter.skillPath &&
+    [starter.source, ...(starter.sourceAliases ?? [])].some(
+      (repository) => repository.toLowerCase() === source.repository.toLowerCase(),
+    )
+  );
+};
 export const hasStarterSkill = (context: CrewContext, starter: BaseSkill): boolean => {
   // Tombstones count too: a user's deletion must survive startup and retries.
   return context.board
@@ -24,13 +35,7 @@ export const hasStarterSkill = (context: CrewContext, starter: BaseSkill): boole
     .some(
       (skill) =>
         skill.name.toLowerCase() === starter.name.toLowerCase() ||
-        (starter.sourceType === 'bundled' && skill.bundledId === starter.name) ||
-        (starter.sourceType === 'github' &&
-          skill.source &&
-          [starter.source, ...(starter.sourceAliases ?? [])].some(
-            (source) => source.toLowerCase() === skill.source!.repository.toLowerCase(),
-          ) &&
-          skill.source.path === starter.skillPath),
+        matchesStarterSource(skill, starter),
     );
 };
 export const seedStarterSkills = async (

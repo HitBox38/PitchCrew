@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ElementHandle, Page } from 'playwright';
 import type { BrowserAction, BrowserElement } from '@pitchcrew/core';
 import { credentialSelector, redactCredentials } from './credentials.ts';
+import { inspectedFrameSelector } from './form-controls.ts';
 
 const candidates = 'body,a,button,input,textarea,select,[role],[tabindex]';
 const dispose = (handle: ElementHandle) => void handle.dispose().catch(() => {});
@@ -43,14 +44,9 @@ export const browserReferences = () => {
         if (frame !== page.mainFrame()) {
           const element = await acquire(() => frame.frameElement());
           try {
-            const index = await read(() =>
-              element.evaluate((el) =>
-                Array.from(document.querySelectorAll('iframe,frame')).indexOf(
-                  el as HTMLIFrameElement,
-                ),
-              ),
-            );
-            frameSelector = `:nth-match(:is(iframe,frame), ${index + 1})`;
+            const selector = await read(() => element.evaluate(inspectedFrameSelector));
+            if (!selector) continue;
+            frameSelector = selector;
           } finally {
             held.delete(element);
             dispose(element);

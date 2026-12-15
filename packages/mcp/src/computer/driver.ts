@@ -1,6 +1,6 @@
 import { browserReadDeadline, type BrowserRead } from './read-deadline.ts';
 import { randomUUID } from 'node:crypto';
-import { browserViewportSchema, type BrowserSnapshot } from '@pitchcrew/core';
+import { browserRefusals, browserViewportSchema, type BrowserSnapshot } from '@pitchcrew/core';
 import type { Browser, BrowserContext, Page, Dialog } from 'playwright';
 import { browserDiagnostics } from './diagnostics.ts';
 import { browserReferences } from './references.ts';
@@ -529,18 +529,41 @@ const contextDriver = async (
         return;
       }
       if (action.frame && (await page.locator(action.frame).count()) !== 1)
-        throw new Error('Choose a frame selector matching exactly one frame.');
+        throw new Error(browserRefusals.frame);
       const target = action.frame
         ? page.frameLocator(action.frame).locator(action.selector)
         : page.locator(action.selector);
-      if ((await target.count()) !== 1)
-        throw new Error('Choose a selector matching exactly one element.');
+      if ((await target.count()) !== 1) throw new Error(browserRefusals.element);
+      if (action.kind === 'fill') {
+        // Playwright waits for editability inside fill, after an approval has been consumed.
+        // Check both when requesting and before spending that single-use approval.
+        const fillable = await target.evaluate((element) => {
+          if (element instanceof HTMLInputElement)
+            return ![
+              'button',
+              'checkbox',
+              'file',
+              'hidden',
+              'image',
+              'radio',
+              'reset',
+              'submit',
+            ].includes(element.type);
+          return (
+            element instanceof HTMLTextAreaElement ||
+            (element instanceof HTMLElement && element.isContentEditable)
+          );
+        });
+        if (!fillable || !(await target.isVisible()) || !(await target.isEditable()))
+          throw new Error(
+            'Choose a visible, editable text field. Inspect the page again after the field is available.',
+          );
+      }
       if (action.kind === 'drag') {
         const destination = action.frame
           ? page.frameLocator(action.frame).locator(action.targetSelector)
           : page.locator(action.targetSelector);
-        if ((await destination.count()) !== 1)
-          throw new Error('Choose a drop target matching exactly one element.');
+        if ((await destination.count()) !== 1) throw new Error(browserRefusals.destination);
       }
     },
     perform: async (action, file, automatic = false) => {
@@ -577,8 +600,7 @@ const contextDriver = async (
       const target = action.frame
         ? page.frameLocator(action.frame).locator(action.selector)
         : page.locator(action.selector);
-      if ((await target.count()) !== 1)
-        throw new Error('Choose a selector matching exactly one element.');
+      if ((await target.count()) !== 1) throw new Error(browserRefusals.element);
       if (automatic)
         guard.protect(
           await page
@@ -602,8 +624,7 @@ const contextDriver = async (
         const destination = action.frame
           ? page.frameLocator(action.frame).locator(action.targetSelector)
           : page.locator(action.targetSelector);
-        if ((await destination.count()) !== 1)
-          throw new Error('Choose a drop target matching exactly one element.');
+        if ((await destination.count()) !== 1) throw new Error(browserRefusals.destination);
         await target.dragTo(destination, { timeout: 10000 });
       }
 

@@ -1,11 +1,12 @@
 {
   "name": "@pitchcrew/core",
-  "version": "2.7.2",
+  "version": "2.8.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./form-requirements": "./src/form-requirements.ts",
+    "./form-answers": "./src/form-answers.ts",
     "./isolated-worker": "./src/isolated-worker.ts",
     "./deep-review-labels": "./src/deep-review-labels.ts",
     "./skill-updates": "./src/skill-updates.ts",
@@ -29,6 +30,7 @@
     "./operational-logs": "./src/operational-logs.ts",
     "./telemetry-ai": "./src/telemetry-ai.ts",
     "./telemetry-mcp": "./src/telemetry-mcp.ts",
+    "./telemetry-skills": "./src/telemetry-skills.ts",
     "./telemetry-errors": "./src/telemetry-errors.ts",
     "./telemetry-tool-failures": "./src/telemetry-tool-failures.ts",
     "./tool-activity": "./src/tool-activity.ts",

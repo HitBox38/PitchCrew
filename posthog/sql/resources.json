@@ -10,9 +10,95 @@
     "date": "2026-10-12",
     "schema": "events table columns confirmed via information_schema; new schemas verified against reviewed source code, not live collected data",
     "catalog": "data_catalog:read missing; approval status unknown",
-    "compiler": "All seven exact templates accepted by connected execute-sql using timestamp >= now() AND timestamp < now(); this validates compilation only, not data availability."
+    "compiler": "The original seven templates compiled with a zero-length window. The four skill templates have only been tested offline."
   },
   "queries": [
+    {
+      "key": "agent_skill_usage",
+      "name": "Skill usage across all agent runs",
+      "sources": [
+        {
+          "table": "events",
+          "events": ["agent_skill_usage"],
+          "properties": [
+            "agent",
+            "assigned_count",
+            "delivered_count",
+            "automatic_count",
+            "selected_count",
+            "on_demand_count",
+            "renderer",
+            "analytics_schema"
+          ]
+        }
+      ],
+      "coverage": "prepared_not_collected",
+      "caveats": [
+        "Each use counts delivery of one skill in one run. Counts include custom skills.",
+        "Custom roles are grouped together. Saved draft events are excluded to avoid counting Writer runs twice."
+      ],
+      "sql": "SELECT toString(properties.agent) AS agent,\n    count() AS runs,\n    sum(toFloat(properties.assigned_count)) AS assigned,\n    sum(toFloat(properties.delivered_count)) AS uses,\n    sum(toFloat(properties.automatic_count)) AS automatic,\n    sum(toFloat(properties.selected_count)) AS selected,\n    sum(toFloat(properties.on_demand_count)) AS on_demand,\n    countIf(toFloat(properties.selected_count) > 0 OR toFloat(properties.on_demand_count) > 0) AS runs_with_active_choice\nFROM events\nWHERE timestamp >= now() - INTERVAL {{days}} DAY AND timestamp < now()\n    AND event = 'agent_skill_usage'\n    AND properties.renderer IN ('browser', 'electron') AND properties.analytics_schema = 2\n    AND properties.agent IN ('scout', 'writer', 'reviewer', 'submitter', 'tracker', 'documenter', 'pipeline-coach', 'career-coach', 'custom')\nGROUP BY agent ORDER BY uses DESC, agent LIMIT {{limit}}"
+    },
+    {
+      "key": "agent_starter_skills",
+      "name": "Starter skill counts by agent",
+      "sources": [
+        {
+          "table": "events",
+          "events": ["agent_starter_skill"],
+          "properties": ["agent", "starter", "delivery", "renderer", "analytics_schema"]
+        }
+      ],
+      "coverage": "prepared_not_collected",
+      "caveats": [
+        "Each agent run counts a given starter at most once. Unread assignments are excluded from uses.",
+        "The weekly subscription also lists starters with no observed assignments. Missing data cannot establish non-use."
+      ],
+      "sql": "SELECT toString(properties.starter) AS skill, toString(properties.agent) AS agent,\n    countIf(properties.delivery != 'available') AS uses_by_agent,\n    countIf(properties.delivery = 'automatic') AS auto_count,\n    countIf(properties.delivery = 'selected') AS selected_count,\n    countIf(properties.delivery = 'on_demand') AS read_count,\n    countIf(properties.delivery = 'available') AS unread_count\nFROM events\nWHERE timestamp >= now() - INTERVAL {{days}} DAY AND timestamp < now()\n    AND event = 'agent_starter_skill'\n    AND properties.renderer IN ('browser', 'electron') AND properties.analytics_schema = 2\n    AND properties.agent IN ('scout', 'writer', 'reviewer', 'submitter', 'tracker', 'documenter', 'pipeline-coach', 'career-coach', 'custom')\n    AND properties.delivery IN ('automatic', 'selected', 'on_demand', 'available')\n    AND properties.starter IN ('career-fit-assessment', 'career-application-tailoring', 'career-application-review', 'career-interview-preparation', 'career-interview-practice', 'career-interview-debrief', 'career-planning', 'career-offer-evaluation', 'career-company-research', 'career-linkedin-drafting', 'hiring-panel', 'prompt-injection-guard', 'improve-system', 'cover-letter', 'humanizer', 'resume-bullet-writer', 'unslop', 'view-pdf', 'article-writing', 'grilling', 'research', 'writing-fragments', 'writing-shape')\nGROUP BY skill, agent\nORDER BY uses_by_agent DESC, skill, agent LIMIT {{limit}}"
+    },
+    {
+      "key": "packet_skill_usage",
+      "name": "Writer skill delivery by draft type",
+      "sources": [
+        {
+          "table": "events",
+          "events": ["packet_skill_usage"],
+          "properties": [
+            "draft_kind",
+            "assigned_count",
+            "delivered_count",
+            "automatic_count",
+            "selected_count",
+            "on_demand_count",
+            "renderer",
+            "analytics_schema"
+          ]
+        }
+      ],
+      "coverage": "prepared_not_collected",
+      "caveats": [
+        "Counts observed saved drafts, including those with zero skills. Revisions include layout corrections.",
+        "Delivery modes can overlap on a draft. The selected or on-demand percentage counts each qualifying draft once."
+      ],
+      "sql": "SELECT toString(properties.draft_kind) AS draft,\n    count() AS drafts,\n    countIf(toFloat(properties.assigned_count) > 0) AS with_assignments,\n    countIf(toFloat(properties.delivered_count) > 0) AS with_delivery,\n    countIf(toFloat(properties.automatic_count) > 0) AS with_automatic,\n    countIf(toFloat(properties.selected_count) > 0) AS with_selection,\n    countIf(toFloat(properties.on_demand_count) > 0) AS with_on_demand_read,\n    100.0 * countIf(toFloat(properties.selected_count) > 0 OR toFloat(properties.on_demand_count) > 0) / nullIf(count(), 0) AS selected_or_on_demand_percent\nFROM events\nWHERE timestamp >= now() - INTERVAL {{days}} DAY AND timestamp < now()\n    AND properties.renderer IN ('browser', 'electron') AND properties.analytics_schema = 2\n    AND properties.draft_kind IN ('initial', 'revision')\n    AND event = 'packet_skill_usage'\nGROUP BY draft ORDER BY draft LIMIT {{limit}}"
+    },
+    {
+      "key": "packet_starter_skills",
+      "name": "Starter skills assigned and read by the Writer",
+      "sources": [
+        {
+          "table": "events",
+          "events": ["packet_starter_skill"],
+          "properties": ["draft_kind", "starter", "delivery", "renderer", "analytics_schema"]
+        }
+      ],
+      "coverage": "prepared_not_collected",
+      "caveats": [
+        "Counts one assignment per catalog skill per observed saved draft. Delivery cannot establish influence on the writing.",
+        "On-demand uptake excludes automatic and selected delivery. A null rate means the skill had no on-demand opportunities."
+      ],
+      "sql": "SELECT toString(properties.draft_kind) AS draft, toString(properties.starter) AS starter,\n    count() AS assigned,\n    countIf(properties.delivery = 'automatic') AS automatic,\n    countIf(properties.delivery = 'selected') AS selected,\n    countIf(properties.delivery = 'on_demand') AS requested,\n    countIf(properties.delivery = 'available') AS unread,\n    100.0 * countIf(properties.delivery = 'on_demand') / nullIf(countIf(properties.delivery IN ('on_demand', 'available')), 0) AS on_demand_percent\nFROM events\nWHERE timestamp >= now() - INTERVAL {{days}} DAY AND timestamp < now()\n    AND properties.renderer IN ('browser', 'electron') AND properties.analytics_schema = 2\n    AND properties.draft_kind IN ('initial', 'revision')\n    AND event = 'packet_starter_skill'\n    AND properties.delivery IN ('automatic', 'selected', 'on_demand', 'available')\n    AND properties.starter IN ('career-fit-assessment', 'career-application-tailoring', 'career-application-review', 'career-interview-preparation', 'career-interview-practice', 'career-interview-debrief', 'career-planning', 'career-offer-evaluation', 'career-company-research', 'career-linkedin-drafting', 'hiring-panel', 'prompt-injection-guard', 'improve-system', 'cover-letter', 'humanizer', 'resume-bullet-writer', 'unslop', 'view-pdf', 'article-writing', 'grilling', 'research', 'writing-fragments', 'writing-shape')\nGROUP BY draft, starter ORDER BY draft, assigned DESC, starter LIMIT {{limit}}"
+    },
     {
       "key": "action_mix",
       "name": "Accepted action mix by day",

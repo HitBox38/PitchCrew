@@ -1,4 +1,6 @@
 import type { View } from '../navigation.ts';
+import type { SkillDeliveryMode } from '@pitchcrew/core/skill-delivery';
+import type { SkillUsageEvent } from '@pitchcrew/core/telemetry-skills';
 
 export interface AnalyticsConfig {
   token: string;
@@ -6,6 +8,7 @@ export interface AnalyticsConfig {
 }
 
 export type AnalyticsEvent =
+  | SkillUsageEvent
   | '$pageview'
   | 'workspace_setup_observed'
   | 'job_created'
@@ -48,4 +51,13 @@ export interface AnalyticsProperties {
   status?: string;
   step?: number;
   action?: 'open' | 'close' | 'take' | 'release';
+  agent?: string;
+  draft_kind?: 'initial' | 'revision';
+  starter?: string;
+  delivery?: SkillDeliveryMode;
+  assigned_count?: number;
+  delivered_count?: number;
+  automatic_count?: number;
+  selected_count?: number;
+  on_demand_count?: number;
 }

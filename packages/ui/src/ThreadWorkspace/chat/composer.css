@@ -1,10 +1,22 @@
 .tc-lane .tc-compose,
-.tc-lane .tc-readonly {
+.tc-lane .tc-readonly,
+.tc-lane .chat-queue {
   flex-shrink: 0;
   width: calc(100% - 2 * var(--tc-gutter));
   max-width: var(--chat-content-width);
   margin-inline: auto;
-  padding: 6px 0 clamp(10px, 2dvh, 20px);
+}
+.tc-lane .tc-compose,
+.tc-lane .tc-readonly {
+  padding: 8px 0 clamp(12px, 2dvh, 20px);
+}
+/* Queued follow-ups share the composer's edge without extra horizontal padding. */
+.tc-lane .chat-queue {
+  padding-inline: 0;
+}
+/* Short windows keep the composer in view when the queue, a request and a question are all open. */
+.tc-lane .chat-queue-content {
+  max-height: min(14rem, 20dvh);
 }
 .tc-lane .pending-user-questions + .tc-compose {
   padding-top: 0;
@@ -222,6 +234,8 @@
 @container chat-desk (width < 28rem) {
   .tc-lane .tc-compose,
   .tc-lane .tc-readonly,
+  .tc-lane .tw-attention,
+  .tc-lane .chat-queue,
   .tc-lane .pending-user-questions {
     --tc-gutter: 12px;
   }

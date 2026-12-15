@@ -2,6 +2,7 @@ import type { ArtifactLayout, Packet, PacketArtifact, PdfLayout } from '@pitchcr
 import { createHash } from 'node:crypto';
 import { type FontSearch, systemFonts } from './documents/font-search.ts';
 import { readZip } from './documents/zip.ts';
+import type { RenderedLine } from './documents/pdf.ts';
 
 // Formatted layouts read Markdown structure; plain layouts print the Markdown literally. Neither
 // executes HTML, fetches URLs or silently drops text, and identical input gives identical bytes.
@@ -95,13 +96,20 @@ export const checkLayout = async (
     sources = ['resume', 'coverLetter'],
     pdf,
     onePageResume,
-  }: RenderOptions = {},
+    linePreview,
+  }: RenderOptions & { linePreview?: PacketArtifact['source'] } = {},
 ): Promise<LayoutReport> => {
   const { formattedPdf } = await import('./documents/pdf.ts');
   const warnings: string[] = [];
+  const usedFonts: LayoutReport['fonts'] = {};
+  let lines: RenderedLine[] | undefined;
   const count = (source: 'resume' | 'coverLetter') =>
     formattedPdf(packet[source], source, fonts, pdf).then(
-      (rendered) => rendered.pages,
+      (rendered) => {
+        usedFonts[source] = rendered.fonts;
+        if (linePreview === source) lines = rendered.lines;
+        return rendered.pages;
+      },
       (error: unknown) => {
         warnings.push(error instanceof Error ? error.message : String(error));
         return null;
@@ -111,7 +119,13 @@ export const checkLayout = async (
   const coverLetterPages = sources.includes('coverLetter') ? await count('coverLetter') : null;
   if (resumePages !== null && resumePages > resumePageTarget && (onePageResume || !pdf?.style))
     warnings.push(resumePageWarning(resumePages));
-  return { resumePages, coverLetterPages, warnings };
+  return {
+    resumePages,
+    coverLetterPages,
+    warnings,
+    fonts: usedFonts,
+    ...(lines ? { lines } : {}),
+  };
 };
 
 export const digestBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -146,6 +160,8 @@ const mimeTypes = {
 const pageCounts = new Map<string, Promise<number | null>>();
 
 export interface LayoutReport {
+  lines?: RenderedLine[];
+  fonts: Partial<Record<PacketArtifact['source'], string[]>>;
   resumePages: number | null;
   coverLetterPages: number | null;
   warnings: string[];

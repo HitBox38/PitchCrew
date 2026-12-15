@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { Conversation } from '@pitchcrew/core';
+import { cardInput, type Conversation } from '@pitchcrew/core';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -78,6 +78,57 @@ it('forwards conversation tool arguments through the agent HTTP route', async ()
       };
     };
 
+    const list = async (args: Record<string, unknown>) =>
+      (await client.callTool({ name: 'pitchcrew_list_conversations', arguments: args }))
+        .structuredContent as { conversations: Conversation[]; beforeId: string | null };
+    const job = service.board.createCard(
+      cardInput.parse({
+        title: 'Engineer',
+        company: 'Fixture',
+        description: 'A fictional job',
+      }),
+    );
+    const threads = Array.from({ length: 3 }, (_, i) =>
+      service.createConversation({
+        title: 'Job thread ' + i,
+        participants: ['scout'],
+        cardId: job.id,
+      }),
+    );
+    service.board.record(
+      'conversation',
+      {
+        ...threads[0]!,
+        summary: { content: 'x'.repeat(12000), through: 'latest', sources: [] },
+      },
+      'system',
+      'Long thread summary',
+    );
+    const deleted = service.createConversation({
+      title: 'Deleted',
+      participants: ['scout'],
+      cardId: job.id,
+    });
+    service.board.record(
+      'conversation',
+      { ...deleted, deletedAt: new Date().toISOString() },
+      'user',
+      'Removed',
+    );
+    const page = await list({ cardId: job.id, limit: 2 });
+    expect(page.conversations).toHaveLength(2);
+    expect(page.beforeId).toBeTruthy();
+    const previous = await list({ cardId: job.id, beforeId: page.beforeId });
+    expect(previous.beforeId).toBeNull();
+    expect(
+      [...page.conversations, ...previous.conversations].map((item) => item.id).sort(),
+    ).toEqual(threads.map((item) => item.id).sort());
+    expect(Buffer.byteLength(JSON.stringify(await list({})))).toBeLessThanOrEqual(8192);
+    const invalid = await client.callTool({
+      name: 'pitchcrew_list_conversations',
+      arguments: { beforeId: other.id },
+    });
+    expect(invalid.isError).toBe(true);
     const latest = await read({ conversationId: shared.id, limit: 2 });
     expect(latest.isError).toBeFalsy();
     expect(latest.structuredContent?.messages.map((item) => item.id)).toEqual(ids.slice(1));

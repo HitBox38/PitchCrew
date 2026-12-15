@@ -2,6 +2,8 @@ import type { DesktopBrowserBridge } from '@pitchcrew/core/native-browser';
 import type { DesktopBootBridge, DesktopBootPhase } from '@pitchcrew/core/desktop-startup';
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  DesktopEditingBridge,
+  DesktopTextMenu,
   DesktopStartupBridge,
   DesktopUpdateBridge,
   DesktopUpdateState,
@@ -33,6 +35,15 @@ const exposeBootBridge = () => {
 };
 
 const exposeAppBridges = () => {
+  const editing: DesktopEditingBridge = {
+    subscribe: (listener) => {
+      const receive = (_event: unknown, menu: DesktopTextMenu | null) => listener(menu);
+      ipcRenderer.on('pitchcrew:text-menu', receive);
+      return () => ipcRenderer.removeListener('pitchcrew:text-menu', receive);
+    },
+    run: (id, action) => ipcRenderer.invoke('pitchcrew:text-action', id, action),
+  };
+  contextBridge.exposeInMainWorld('pitchcrewEditing', editing);
   contextBridge.exposeInMainWorld('pitchcrewSetAskOnClose', (enabled: boolean) =>
     ipcRenderer.send('pitchcrew:ask-on-close', enabled),
   );

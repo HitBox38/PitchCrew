@@ -17,6 +17,7 @@ const fixed: Record<string, string> = {
   'Recovered saved user request': 'Recovered a saved request after a restart',
   'Conversation activity': 'Conversation updated',
   'Saved turn activity': 'Saved the turn’s steps',
+  'Recorded run skill usage': 'Recorded the skills used in the run',
   'Linked the user question': 'Asked you a question',
   'Answered user question': 'Answered a question',
   'Recorded memory sources': 'Saved the memories a reply used',

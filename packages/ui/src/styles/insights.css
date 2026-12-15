@@ -374,13 +374,75 @@ th[aria-sort] .insights-sort {
   color: var(--ink);
 }
 
-/* Weights and lessons share a 1:1 row from 840px. */
+/* Packet usage and the weights/lessons pair stack on narrow surfaces. */
 .insights-pair {
   container: insights-pair / inline-size;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
   gap: 24px;
   align-items: start;
+}
+.insights-usage .ui-section-heading {
+  flex-wrap: wrap;
+}
+.insights-usage .insights-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+}
+.insights-usage-list {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.insights-usage-list h3,
+.insights-usage-list li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  width: 100%;
+}
+.insights-usage-list h3 {
+  margin: 0;
+  font: 600 var(--text-label)/1.4 var(--font-sans);
+}
+.insights-usage-list p {
+  margin: 0;
+}
+.insights-usage-list ul {
+  width: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.insights-usage-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding-block: 8px;
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+.insights-usage-list li > div {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+.insights-usage-agents {
+  grid-column: 1 / -1;
+  font-variant-numeric: tabular-nums;
+}
+.insights-usage-list .numeric {
+  font-size: var(--text-detail);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.insights-usage-list[data-kind='notes'] .insights-weight-bar > span {
+  background: var(--teal);
+}
+.insights-usage-list[data-kind='skills'] .insights-weight-bar > span {
+  background: var(--plum);
 }
 .insights-weight-list,
 .insights-lesson-list {

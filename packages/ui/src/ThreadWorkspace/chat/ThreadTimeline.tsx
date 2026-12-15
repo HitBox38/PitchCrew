@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { Button } from '@pitchcrew/design-system/button';
 import { Conversation } from '@/components/ai-elements/conversation/components/Conversation.tsx';
 import { ConversationContent } from '@/components/ai-elements/conversation/components/ConversationContent.tsx';
@@ -6,11 +5,10 @@ import { ConversationScrollButton } from '@/components/ai-elements/conversation/
 import { ChatDocumentStyles } from '@/ChatView/components/ChatDocumentStyles.tsx';
 import { SubmissionVerification } from '@/ChatView/components/SubmissionVerification.tsx';
 import { useOpenQuestionId } from '@/UserQuestions/QuestionDockProvider.tsx';
-import { visibleEntries } from './entries.ts';
+import { emptyThread, visibleEntries } from './entries.ts';
+import { useFocusRun } from './useFocusRun.ts';
 import { ThreadLog } from './ThreadLog.tsx';
-import { HistoryNavigation } from '@/ChatView/components/HistoryNavigation.tsx';
 import { useConversationHistory } from '@/ChatView/hooks/useConversationHistory.ts';
-import { HISTORY_PAGE_SIZE } from '@/ChatView/history.ts';
 import { usePendingSends } from '@/ChatView/send-flight.ts';
 import type { ChatViewModel } from '@/ChatView/types.ts';
 import { JobOrigin } from '../jobs/JobOrigin.tsx';
@@ -20,31 +18,22 @@ import { useThreadFrame } from '../context.ts';
 import { ThreadTools } from './ThreadTools.tsx';
 import { FindMessages } from './FindMessages.tsx';
 import { useMessageFinder } from './useMessageFinder.ts';
+import { useEarlierTurns } from './useEarlierTurns.ts';
+import { useEarlierLoad } from './hold-reading-row.ts';
+import { HistoryDivider } from './HistoryDivider.tsx';
 
 export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
-  const { page, total, loading, error, retry } = useConversationHistory(chat);
+  const { page: shown, total, loading, error, retry } = useConversationHistory(chat);
+  const earlier = useEarlierTurns(chat, shown);
+  const loadEarlier = useEarlierLoad(chat.thread, loading, earlier);
+  const roundIds = [...earlier.roundIds, ...(shown.roundIds ?? [])];
+  const page = { ...shown, older: earlier.older, roundIds };
   const pending = usePendingSends((state) => !!state[chat.thread]);
   const finder = useMessageFinder();
   const { section } = useThreadFrame();
-  const items = visibleEntries(page.items, useOpenQuestionId());
-  const focused = useRef(false);
-  useEffect(() => {
-    if (loading || !chat.focusRunId || focused.current) return;
-    const run = document.getElementById(`run-${chat.focusRunId}`);
-    if (!run) return;
-    focused.current = true;
-    run.scrollIntoView({ block: 'center' });
-    run.focus({ preventScroll: true });
-  }, [loading, chat.focusRunId, page.items]);
-  const empty =
-    !loading &&
-    !error &&
-    !total &&
-    !pending &&
-    !chat.messages.length &&
-    !chat.questions.length &&
-    !chat.running.length &&
-    !chat.data.delegationRounds?.some((round) => round.threadId === chat.thread);
+  const items = visibleEntries([...earlier.items, ...shown.items], useOpenQuestionId());
+  useFocusRun(chat.focusRunId, loading, shown.items);
+  const empty = emptyThread(chat, { loading, error, total, pending });
   return (
     <>
       <ThreadTools chat={chat} find={finder.show} />
@@ -53,9 +42,8 @@ export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
         {...chat}
         browserPanel={section ? { ...chat.browserPanel, available: false } : chat.browserPanel}
       />
-      {total > HISTORY_PAGE_SIZE ? <HistoryNavigation page={page} total={total} /> : null}
       {finder.open ? (
-        <FindMessages {...finder} items={items} paged={total > HISTORY_PAGE_SIZE} />
+        <FindMessages {...finder} items={items} paged={!!page.older || !page.latest} />
       ) : null}
       {error ? (
         <div role="alert" className="tc-history-status">
@@ -81,10 +69,25 @@ export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
             aria-label={`${chat.conversation?.title ?? chat.role.name} messages`}
             className="chat-transcript tc-timeline"
             scrollClassName="min-h-0 flex-1"
+            header={
+              page.older ? (
+                <HistoryDivider busy={earlier.loading} error={earlier.error} onClick={loadEarlier}>
+                  {earlier.loading ? 'Loading earlier turns…' : 'Load earlier turns'}
+                </HistoryDivider>
+              ) : null
+            }
           >
             {chat.attached && !page.older ? <JobOrigin card={chat.attached} /> : null}
             {empty ? <ThreadWelcome chat={chat} /> : null}
-            <ThreadLog chat={chat} page={{ ...page, items }} />
+            <ThreadLog chat={chat} page={{ ...page, items }} earlier={earlier.items} />
+            {page.latest ? null : (
+              <HistoryDivider
+                busy={'pending' in page && !!page.pending}
+                onClick={() => page.navigate(null)}
+              >
+                {'pending' in page && page.pending ? 'Loading latest turns…' : 'Show latest turns'}
+              </HistoryDivider>
+            )}
             {page.latest && !pending && <NextStep key={chat.thread} />}
           </ConversationContent>
           {page.latest && !empty ? <ConversationScrollButton className="tc-jump" /> : null}
