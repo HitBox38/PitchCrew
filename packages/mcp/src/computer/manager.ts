@@ -2,6 +2,7 @@ import { DesktopBrowserHosts } from './native-host.ts';
 import type { Board } from '@pitchcrew/board';
 import {
   computerApprovalLifecycle,
+  browserRefusals,
   browserActionSchema,
   browserErrorText,
   browserWaitSchema,
@@ -34,18 +35,12 @@ import {
 } from './submissions.ts';
 import type { Card, SubmissionAttempt } from '@pitchcrew/core';
 import { randomUUID } from 'node:crypto';
-import { applicationValues, normalizedValue } from './application-values.ts';
+import { applicationValues, normalizedValue, reviewedChoices } from './application-values.ts';
 import { readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { automaticNavigation, explorationNavigation } from './form-policy.ts';
-import {
-  accessModeAllows,
-  choiceAnswers,
-  classifyAction,
-  needsTarget,
-  type ActionTarget,
-} from './access-modes.ts';
+import { accessModeAllows, choiceAnswers, classifyAction, needsTarget } from './access-modes.ts';
 import { BrowserSessions } from './sessions.ts';
 import { hash } from './helpers.ts';
 import type { BrowserDriver, BrowserTarget } from './types.ts';
@@ -80,7 +75,7 @@ export class ComputerManager {
     );
   }
   private session = (runId: string) => {
-    if (this.stopped.has(runId)) throw new Error('Browser session has ended.');
+    if (this.stopped.has(runId)) throw new Error(browserRefusals.session);
     const session = this.browsers.driver(runId).catch((error) => {
       this.sessions.delete(runId);
       throw error;
@@ -116,7 +111,7 @@ export class ComputerManager {
     this.browsers.assertAgent(runId);
     if (this.browsers.forRole(runId).observationGeneration !== generation)
       throw new Error('Manual control changed. Inspect the browser again.');
-    if (this.stopped.has(runId)) throw new Error('Browser session has ended.');
+    if (this.stopped.has(runId)) throw new Error(browserRefusals.session);
     return page;
   };
   wait = async (runId: string, raw: unknown, signal: AbortSignal, authorize: () => void) => {
@@ -334,7 +329,7 @@ export class ComputerManager {
     raw: unknown,
     reason: string,
   ) => {
-    if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
+    if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
     if (this.busyRoles.has(this.browsers.keyForRun(scope.runId)))
       throw new Error('A browser action is in progress.');
     let action = browserActionSchema.parse(raw);
@@ -351,7 +346,7 @@ export class ComputerManager {
         .list<ComputerApproval>('computer_approval')
         .some((a) => a.runId === scope.runId && computerApprovalLifecycle.is('open', a.status))
     )
-      throw new Error('Resolve the previous browser action first.');
+      throw new Error(browserRefusals.previous);
     if (this.busy.has(scope.runId)) throw new Error('A browser action is in progress.');
     this.busy.add(scope.runId);
     this.busyRoles.add(this.browsers.keyForRun(scope.runId));
@@ -389,7 +384,7 @@ export class ComputerManager {
       let page = await inspectPage(!accessMode);
       if (action.kind === 'dialog' && action.submissionAttemptId && !page.dialog)
         throw new Error('Submission continuation requires an inspected browser dialog.');
-      if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
+      if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
       await driver?.validate?.(action);
       await this.checkApplicationValues(scope.cardId, action, driver);
       const file = await this.uploadFile(action, scope.cardId);
@@ -402,12 +397,12 @@ export class ComputerManager {
               action.file.startsWith('resume.') ? 'resume' : 'coverLetter'
             ]
           : undefined;
-      if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
+      if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
       const grant = await this.automaticGrant(scope.runId, action, driver, page, scope.cardId);
       const automatic = !!grant;
       // The user reviews what they decide: the page as it is now, with its image.
       if (!automatic && accessMode) page = await inspectPage(true);
-      if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
+      if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
       this.browsers.assertAgent(scope.runId);
       const approval: ComputerApproval = {
         id: randomUUID(),
@@ -548,7 +543,7 @@ export class ComputerManager {
               : {}),
           })
       )
-        throw new Error('The page changed. Inspect it and request a new approval.');
+        throw new Error(browserRefusals.changed);
       this.browsers.assertAgent(runId);
       if (approval.automatic) {
         const grant = await this.automaticGrant(
@@ -600,7 +595,7 @@ export class ComputerManager {
       performed = true;
       authorize();
       signal.throwIfAborted();
-      if (this.stopped.has(runId)) throw new Error('Browser session has ended.');
+      if (this.stopped.has(runId)) throw new Error(browserRefusals.session);
       // The action already ran. A click that starts a cross-site navigation can make the
       // first capture fail while the new renderer settles; that must not report the
       // action itself as failed (the agent would then claim it was blocked).
@@ -665,7 +660,7 @@ export class ComputerManager {
     runId: string,
     action: BrowserAction,
     driver: BrowserDriver,
-    page: Pick<BrowserSnapshot, 'url' | 'dialog'>,
+    page: Pick<BrowserSnapshot, 'url' | 'dialog' | 'controls' | 'uninspected'>,
     cardId: string | null,
   ): Promise<{ mode?: BrowserAccessMode } | null> => {
     const session = this.browsers.forRun(runId);
@@ -677,12 +672,17 @@ export class ComputerManager {
       if (mode !== 'full' && !accessModeAllows(mode, classifyAction(action, target, page.dialog)))
         return null;
       const choices = choiceAnswers(action, target);
-      if (!cardId || !choices.length || (await this.reviewedChoices(cardId, choices)))
-        return { mode };
-      if (mode === 'full')
-        throw new Error(
-          'Application choice contains an unreviewed answer. Save your answer in the confirmed brief or select it privately with manual takeover.',
-        );
+      if (!cardId || !choices.length) return { mode };
+      try {
+        if (
+          !(action.kind === 'press' && action.key !== 'Space' && action.key !== 'Enter') &&
+          (await reviewedChoices(this.board, this.directory, cardId, choices, page))
+        )
+          return { mode };
+      } catch (error) {
+        if (mode === 'full') throw error;
+      }
+      if (mode === 'full') throw new Error(browserRefusals.choice);
       return null;
     }
     if (!session || mode !== 'autonomous' || isSubmission(action)) return null;
@@ -705,22 +705,6 @@ export class ComputerManager {
       return {};
     return null;
   };
-  /**
-   * On a job's application a ticked box or picked option is an answer: the server gives one on its
-   * own only when its label or value is a reviewed answer, as for a chosen select option.
-   */
-  private reviewedChoices = async (cardId: string, choices: readonly ActionTarget[]) => {
-    try {
-      const values = await applicationValues(this.board, this.directory, cardId);
-      return choices.every((choice) =>
-        [choice.name, ...choice.names, choice.value].some(
-          (value) => !!normalizedValue(value) && values.includes(normalizedValue(value)),
-        ),
-      );
-    } catch {
-      return false;
-    }
-  };
   private checkApplicationValues = async (
     cardId: string | null,
     action: BrowserAction,
@@ -733,9 +717,7 @@ export class ComputerManager {
       normalizedValue(action.value) &&
       !values.includes(normalizedValue(action.value))
     )
-      throw new Error(
-        'Application field contains an unreviewed answer. Save your personal answer in the confirmed brief first.',
-      );
+      throw new Error(browserRefusals.field);
     if (driver?.validateApplicationValues) await driver.validateApplicationValues(values, action);
     else if (isSubmission(action) || action.kind === 'select')
       throw new Error(
@@ -806,7 +788,7 @@ export class ComputerManager {
     // Saved evidence never keeps an image (pageEvidence drops it), so reading the form does not
     // wait on, or fail with, a screenshot.
     const page = await this.inspect(scope.runId, { includeImage: false, references: true });
-    if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
+    if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
     authorize();
     return saveAssessment(this.board, scope, page, input);
   };
@@ -824,7 +806,7 @@ export class ComputerManager {
     )
       throw new Error('This run cannot capture this submission.');
     const page = await this.inspect(scope.runId, { includeImage: false, references: true });
-    if (this.stopped.has(scope.runId)) throw new Error('Browser session has ended.');
+    if (this.stopped.has(scope.runId)) throw new Error(browserRefusals.session);
     if (!evidence.trim() || !page.text.includes(evidence) || page.digest === attempt.before.digest)
       throw new Error('Use an exact quotation from changed browser confirmation evidence.');
     authorize();
