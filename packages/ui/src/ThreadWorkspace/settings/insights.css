@@ -12,7 +12,7 @@
 .thread-weights .ui-section-heading {
   display: none;
 }
-.thread-insights > :is(.thread-plans, .insights-tags, .insights-lessons) {
+.thread-insights > :is(.thread-plans, .insights-tags, .insights-lessons, .insights-usage) {
   border-top: 1px solid var(--border);
   padding-top: 20px;
 }

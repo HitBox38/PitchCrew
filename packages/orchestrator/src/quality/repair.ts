@@ -1,3 +1,4 @@
+import { finishRunSkills, snapshotSkillReads } from '../crew/skill-reads.ts';
 import { sourceArguments } from '../process.ts';
 import { adapters } from '@pitchcrew/adapters';
 import { digestPacket, assertConfirmedContext, runsForCard } from '@pitchcrew/board';
@@ -149,6 +150,15 @@ const stagePrepared = async (
     await context.applyResult(card.id, role, result, profile, signal, {
       contextRevision: revision,
       runId: run.id,
+      ...(purpose === 'application-draft'
+        ? {
+            draft: {
+              skills,
+              readSkillIds: snapshotSkillReads(context, run.id),
+              preservePrevious: true,
+            },
+          }
+        : {}),
     });
     context.board.record(
       'run',
@@ -179,6 +189,7 @@ const stagePrepared = async (
   } finally {
     const outcome = context.board.get<Run>('run', run.id).status;
     ai.finish(outcome === 'running' ? 'failed' : outcome);
+    finishRunSkills(context, run.id, card.sample ? undefined : { skills });
     finishChatActivity(context, run.id);
     context.capabilities.delete(token);
     context.controllers.delete(run.id);

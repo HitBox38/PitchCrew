@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { TelemetryBatch } from '@pitchcrew/core';
+import { isSkillUsageEvent, sanitizeSkillUsageEvent } from '@pitchcrew/core/telemetry-skills';
 import { api } from '../../api.ts';
 import { useDevicePreferences } from '../../lib/device-preferences.ts';
 import { useAnalyticsConfig } from '../api.ts';
@@ -24,15 +25,22 @@ export const useFunnelObservations = () => {
           undefined,
           request.signal,
         ),
-      capture: (event, { observed_at_ms }) => {
+      capture: (event, properties) => {
+        const { observed_at_ms } = properties;
         if (
-          (event === 'workflow_started' || event === 'packet_exported') &&
-          typeof observed_at_ms === 'number' &&
-          Number.isSafeInteger(observed_at_ms) &&
-          observed_at_ms > 0 &&
-          observed_at_ms <= Date.now()
+          typeof observed_at_ms !== 'number' ||
+          !Number.isSafeInteger(observed_at_ms) ||
+          observed_at_ms <= 0 ||
+          observed_at_ms > Date.now()
         )
-          analytics.capture(event, undefined, new Date(observed_at_ms));
+          return;
+        const timestamp = new Date(observed_at_ms);
+        if (event === 'workflow_started' || event === 'packet_exported')
+          analytics.capture(event, undefined, timestamp);
+        else if (isSkillUsageEvent(event)) {
+          const safe = sanitizeSkillUsageEvent(event, properties);
+          if (safe) analytics.capture(event, safe, timestamp);
+        }
       },
     });
     const reset = () => {

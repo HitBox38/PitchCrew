@@ -64,6 +64,7 @@ it('skips an entry whose message, request and snapshot parts are unchanged', () 
   // A stream update with an unrelated change: the shared data keeps everything else.
   const next = shareEqual(data, { ...structuredClone(data), runs: [] }) as Snapshot;
   expect(sameEntry(base, { ...base, data: next, name: (id) => id })).toBe(true);
+  expect(sameEntry(base, { ...base, measure: true })).toBe(false);
   expect(sameEntry(base, { ...base, streamingIds: new Set(['m1']) })).toBe(false);
   const request = { ...data, chatRequests: [{ id: 'q1', messageId: 'm1', deliveries: [{}] }] };
   expect(sameEntry(base, { ...base, data: request as unknown as Snapshot })).toBe(false);

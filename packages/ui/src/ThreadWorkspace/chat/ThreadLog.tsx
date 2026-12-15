@@ -72,6 +72,7 @@ export const ThreadLog = ({
         item={item}
         events={events.get(item.id)}
         fresh={!seen.has(key)}
+        measure={!opened.has(key)}
         day={startsDay(items[index - 1], item)}
         continued={joined(index)}
         replying={item.kind === 'turn' && streaming.has(item.run.id)}

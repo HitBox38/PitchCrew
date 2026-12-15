@@ -13,6 +13,7 @@ import { assertSubmitterExport } from './queue/submitter.ts';
 import { ensureQueue, patchQueue, runLane } from './queue/state.ts';
 import { abortRunChains, findEntity, tasksWithStatus } from './queue/queries.ts';
 import { recordOperationalLog } from '../telemetry/logs.ts';
+import { observeSkills } from '../telemetry/funnel.ts';
 import { documentReviewCycle } from '../quality/repair.ts';
 import { guideForRun, finishWritingCorrection } from '../quality/writing.ts';
 import { correctableDraft } from '../quality/corrections.ts';
@@ -54,7 +55,9 @@ import {
 import { readProfile, warningFeedback, writePacket } from '@pitchcrew/packet';
 import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
-import type { CrewContext } from './types.ts';
+import type { CrewContext, ResultEvidence } from './types.ts';
+import { mergeSkillDeliveries, runSkillDelivery } from '@pitchcrew/core/skill-delivery';
+import { finishRunSkills, snapshotSkillReads } from './skill-reads.ts';
 import { assertConfirmedContext, assertExtractedContext, digestPacket } from '@pitchcrew/board';
 import { draftingCard, missingPersonalAnswers } from '@pitchcrew/core';
 import { assertApplicationRuntime } from './application-context/runtime.ts';
@@ -310,6 +313,9 @@ const startRunPrepared = async (
         await crewContext.applyResult(cardId, role, result, profile, controller.signal, {
           contextRevision: applicationContext.revision,
           runId: run.id,
+          ...(seat === 'writer'
+            ? { draft: { skills, readSkillIds: snapshotSkillReads(crewContext, run.id) } }
+            : {}),
         });
       if (correction && result.role === 'writer')
         finishWritingCorrection(
@@ -383,6 +389,7 @@ const startRunPrepared = async (
           roleId,
           'Writer is waiting for your answer',
         );
+      finishRunSkills(crewContext, run.id, card.sample ? undefined : { skills });
       finishChatActivity(crewContext, run.id);
       crewContext.controllers.delete(run.id);
       crewContext.capabilities.delete(token);
@@ -401,7 +408,7 @@ export const applyResult = async (
   data: unknown,
   profile: ProfileFile[] = [],
   signal?: AbortSignal,
-  evidence?: { contextRevision: string; runId: string },
+  evidence?: ResultEvidence,
 ): Promise<void> => {
   const result: RunResult = runResultSchema.parse(data);
   if (result.role !== workflowSeat(role)) throw new Error('Result role does not match the run.');
@@ -438,12 +445,20 @@ export const applyResult = async (
     await writePacket(crewContext.directory, cardId, result.packet);
     assertCurrent();
     const current = crewContext.board.get<Card>('card', cardId);
+    const draft = evidence?.draft;
+    const runDeliveries =
+      draft && runSkillDelivery(draft.skills, draft.readSkillIds, draft.selectedSkills);
+    const packetSkills =
+      runDeliveries && draft.preservePrevious && current.packetSkills
+        ? mergeSkillDeliveries(current.packetSkills, runDeliveries)
+        : runDeliveries;
     const firstStyleOffer =
       !current.packet && !current.documentStyleOffer && !current.documentStyle;
     crewContext.board.updateCard(
       cardId,
       {
         packet: result.packet,
+        packetSkills,
         ...(firstStyleOffer
           ? {
               documentStyleOffer: {
@@ -464,6 +479,10 @@ export const applyResult = async (
       `Drafted application packet: ${summary}`,
     );
     crewContext.board.move(cardId, 'in_review', role.id);
+    if (!current.sample && draft && runDeliveries)
+      observeSkills(crewContext, draft.skills, runDeliveries, {
+        draft_kind: current.packet ? 'revision' : 'initial',
+      });
   }
   if (result.role === 'reviewer') {
     const card = crewContext.board.get<Card>('card', cardId);

@@ -83,7 +83,15 @@ it('reads IDs supplied to real isolated review stages and children without expos
   ).result;
   const snapshot = await finish(request, run.id);
   expect(snapshot.cards.find((item) => item.id === card.id)?.state).toBe('agreed');
+  expect(snapshot.cards.find((item) => item.id === card.id)?.packetSkills).toEqual([
+    { id: included.id, delivery: 'automatic' },
+    { id: deferred.id, delivery: 'on_demand' },
+  ]);
   expect(stages).toEqual(expect.arrayContaining(['draft', 'child', 'review', 'recheck']));
+  const measured = snapshot.runs.filter((item) => item.skillUsage);
+  expect(measured).toHaveLength(stages.length);
+  for (const stage of measured)
+    expect(stage.skillUsage).toContainEqual({ id: deferred.id, delivery: 'on_demand' });
   expect(service.board.list<DeepReview>('deep_review')[0]!.status).toBe('completed');
   expect(service.board.list<ReviewSubagent>('review_subagent')).toEqual([
     expect.objectContaining({ status: 'completed' }),

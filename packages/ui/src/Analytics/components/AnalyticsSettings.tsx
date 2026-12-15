@@ -16,7 +16,7 @@ export const AnalyticsSettings = () => {
       id="analytics-heading"
       title="Usage analytics"
       scope="This device"
-      description="When sharing is enabled, anonymous page visits and feature usage go to PostHog. Profile notes, messages, job content and packets stay out of analytics. Session replay requires a separate opt-in."
+      description="When sharing is enabled, PostHog receives anonymous page visits and feature usage, including skill counts and starter skill delivery by agent role. Profile notes and citations, custom names, instructions, messages, job content and packet text stay private. Session replay requires a separate opt-in."
     >
       <p className="settings-callout">
         {!loaded

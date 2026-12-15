@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type SyntheticEvent,
+} from 'react';
 import type { DesktopTextMenu } from '@pitchcrew/core';
 import { editorMenu, textField, writable, type EditorMenu } from '../editing.ts';
 import type { BaseUIEvent } from '@base-ui/react/types';
@@ -22,6 +29,21 @@ export const useAppContextMenu = (props: AppContextMenuProps) => {
     [],
   );
   useEffect(() => () => editor?.dismiss(), [editor]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    // Focus moves to the menu on the next animation frame; capture Escape before an underlying
+    // field (e.g. BoardSearch) can clear itself and stop propagation before Base UI dismisses it.
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      if (editor) setTimeout(editor.close, 0);
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+  }, [open, editor]);
   const [anchor, setAnchor] = useState<ContextMenuContentProps['anchor']>();
   const [selection, setSelection] = useState('');
   const [link, setLink] = useState('');

@@ -20,6 +20,7 @@ import { warningFeedback } from '@pitchcrew/packet';
 import { z } from 'zod';
 import type { CrewContext, RunCapability } from '../types.ts';
 import { oneLineChangeSummary } from '../change-summary.ts';
+import { cardForAgent } from '../pipeline/snapshots.ts';
 
 export const changeWorkflow = (
   context: CrewContext,
@@ -81,7 +82,7 @@ export const changeWorkflow = (
   const state = z.enum(states).parse(data.state);
   const review = data.review === undefined ? undefined : reviewFeedbackInput.parse(data.review);
   const card = applyJobChange(context, capability, cardId, input.reason, state, review);
-  return { card };
+  return { card: card && cardForAgent(card) };
 };
 
 const applyJobChange = (

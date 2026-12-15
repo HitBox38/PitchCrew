@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { packetChangeNotesSchema, packetReviewSummarySchema, packetSchema } from './packets.ts';
 import type { Role } from './roles.ts';
 import type { Skill } from './skills.ts';
+import type { SkillDelivery } from './skill-delivery.ts';
 import type { ReasoningLevel } from './reasoning.ts';
 import type { ActivityToolKind } from './tool-activity.ts';
 import type { ToolFailureReason } from './tool-failures.ts';
@@ -50,6 +51,8 @@ export type RuntimeActivity = Pick<
   failure?: RuntimeToolFailure;
 };
 export interface Run {
+  /** Local per-skill delivery for this agent turn. Absent on untracked and synthetic runs. Event v53. */
+  skillUsage?: SkillDelivery[];
   runtimeLimit?: import('./run-limits.ts').RuntimeUsageLimit;
   writingGuide?: Pick<import('./application-quality.ts').WritingGuide, 'revision' | 'preferences'>;
   writingCorrectionId?: string;

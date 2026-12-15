@@ -8,8 +8,8 @@ import { sameEntry, type TranscriptEntryProps } from '@/ChatView/transcript-entr
 import { WorkRibbon } from './WorkRibbon.tsx';
 
 export const LogEntry = memo((props: TranscriptEntryProps) => {
-  const { item, fresh, events, day, replying } = props;
-  const young = useYoung(fresh);
+  const { item, fresh, measure, events, day, replying } = props;
+  const young = useYoung(fresh || Boolean(measure));
   const sent = item.kind === 'message' && item.message.from === 'user';
   return (
     <MessageScrollerItem

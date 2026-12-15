@@ -6,6 +6,8 @@ export type TranscriptEntryProps = Omit<MessageTranscriptProps, 'messages' | 'fo
   item: TranscriptItem;
   /** Added since the page opened: it enters, and as a user message the scroller pins it. */
   fresh: boolean;
+  /** Mounted after the page opened, so its first frame lays out at real height before skipping. */
+  measure?: boolean;
   /** Starts a new day, so it shows the day. */
   day: boolean;
   events?: PlacedJobEvents;
@@ -92,6 +94,7 @@ export const sameEntry = (a: TranscriptEntryProps, b: TranscriptEntryProps) => {
   }
   return (
     a.fresh === b.fresh &&
+    a.measure === b.measure &&
     a.day === b.day &&
     a.events === b.events &&
     a.continued === b.continued &&

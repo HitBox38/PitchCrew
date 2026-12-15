@@ -568,6 +568,21 @@ test('long threads load earlier turns inline, preserve scroll position, and reco
   await loadButton.waitFor({ state: 'detached' });
   const topAfter = await anchor.evaluate((el) => el.getBoundingClientRect().top);
   expect(Math.abs(topAfter - topBefore)).toBeLessThan(2);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+      ),
+  );
+  const topSettled = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  expect(Math.abs(topSettled - topBefore)).toBeLessThan(2);
+  const firstHeight = await page
+    .locator('.tc-timeline [data-slot="message-scroller-item"]')
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().height);
+  expect(firstHeight).toBeLessThan(150);
 
   await page.locator('.tc-session .chat-rich-input').press('Control+f');
   await page.getByRole('textbox', { name: 'Find in messages' }).waitFor();

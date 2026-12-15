@@ -265,7 +265,7 @@ const writeStage = async (
       ? 'Writer is creating the first tailored draft'
       : 'Writer is addressing review findings',
   );
-  const { result, runId } = await executeReviewStage(
+  const { result, runId, draft } = await executeReviewStage(
     context,
     live,
     live.writer,
@@ -275,6 +275,7 @@ const writeStage = async (
   await context.applyResult(card.id, live.writer, result, live.profile, live.controller.signal, {
     contextRevision: live.contextRevision,
     runId,
+    draft,
   });
   const current = context.board.get<Card>('card', card.id);
   live.packet = current.packet;
