@@ -14,7 +14,6 @@ export const registerProfileTools = (server: McpServer, call: AgentCall) => {
         'Requires editProfile in an eligible chat turn. Read local note SHA-256 baselines and connected profile import mappings. After the user approves a specific edit, the owning continuation also receives approvedEdit to submit unchanged. Use pitchcrew_read_profile for note content. Project watches are excluded. No account credentials are returned.',
       inputSchema: {
         questionId: z
-          .string()
           .uuid()
           .optional()
           .describe(

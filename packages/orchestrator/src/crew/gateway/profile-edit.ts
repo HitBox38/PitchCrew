@@ -192,7 +192,7 @@ export const profileEditAction = async (
   if (action === 'profile_edit_sources') {
     const { questionId, cursor } = z
       .object({
-        questionId: z.string().uuid().optional(),
+        questionId: z.uuid().optional(),
         cursor: readFieldQuery.shape.cursor,
       })
       .parse(data ?? {});
