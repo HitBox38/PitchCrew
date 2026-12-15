@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import type { TranscriptItem } from '@pitchcrew/core';
 import { MessageScrollerItem } from '@pitchcrew/design-system/message-scroller';
 import { usePendingSend } from '@/ChatView/hooks/usePendingSend.ts';
 import { usePinSent } from '@/ChatView/hooks/usePinSent.ts';
@@ -17,6 +18,14 @@ import {
   type ThreadPage,
 } from './entries.ts';
 
+const addSeen = (seen: Set<string>, items: readonly TranscriptItem[]) => {
+  for (const item of items) {
+    seen.add(transcriptKey(item.id));
+    if (item.kind === 'message' && item.message.runId) seen.add(`turn-${item.message.runId}`);
+  }
+  return seen;
+};
+
 export const ThreadLog = ({
   chat,
   page,
@@ -25,14 +34,17 @@ export const ThreadLog = ({
   chat: ChatViewModel;
   page: ThreadPage;
   /** Turns the reader loaded above the page: history, so they neither enter nor get pinned. */
-  earlier: ReadonlySet<string>;
+  earlier: readonly TranscriptItem[];
 }) => {
   const { thread, data, onOpenCard, answerQuestion, replyToMessage } = chat;
   const messageProps = messageContext(chat);
   const roundProps = { data, thread, name: chat.name, action: chat.action, working: chat.working };
   const handlers = useStableCallbacks({ onOpenCard, answerQuestion, replyToMessage });
-  const [opened] = useState(() => new Set(page.items.map((item) => transcriptKey(item.id))));
-  const seen = earlier.size ? new Set([...opened, ...[...earlier].map(transcriptKey)]) : opened;
+  const [opened] = useState(() => addSeen(new Set(), page.items));
+  const seen = useMemo(
+    () => (earlier.length ? addSeen(new Set(opened), earlier) : opened),
+    [opened, earlier],
+  );
   const edges = { oldest: !page.older, newest: !page.newer };
   const pending = usePendingSend(thread, page.items, data.chatRequests, edges.newest);
   const items = withCompletedTurns(pending, data);

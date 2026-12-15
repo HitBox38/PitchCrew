@@ -74,7 +74,6 @@ export const useEarlierTurns = (source: Source, page: ShownPage) => {
     const unique = state.items.filter((item) => !shown.has(item.id));
     return unique.length === state.items.length ? state.items : unique;
   }, [state.items, page.items]);
-  const ids = useMemo(() => new Set(items.map((item) => item.id)), [items]);
   const load = () => {
     if (!cursor || state.loading) return;
     active.current?.abort();
@@ -111,7 +110,6 @@ export const useEarlierTurns = (source: Source, page: ShownPage) => {
   };
   return {
     items,
-    ids,
     roundIds: state.roundIds,
     /** Where the next earlier page starts, or null once the first turn is shown. */
     older: cursor ?? null,

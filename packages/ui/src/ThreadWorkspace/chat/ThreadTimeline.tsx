@@ -77,7 +77,7 @@ export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
           >
             {chat.attached && !page.older ? <JobOrigin card={chat.attached} /> : null}
             {empty ? <ThreadWelcome chat={chat} /> : null}
-            <ThreadLog chat={chat} page={{ ...page, items }} earlier={earlier.ids} />
+            <ThreadLog chat={chat} page={{ ...page, items }} earlier={earlier.items} />
             {page.latest ? null : (
               <HistoryDivider
                 busy={'pending' in page && !!page.pending}
