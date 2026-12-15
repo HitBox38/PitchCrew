@@ -62,6 +62,25 @@ it.each([
   expect(prompt.includes('pitchcrew_check_job_postings')).toBe(fixture.visible);
 });
 
+it('keeps large profiles out of chat and workflow prompts and points to scoped reads', () => {
+  const profile = [{ name: 'facts.md', content: 'Evidence'.repeat(24000) }];
+  const turn = { ...context, profile, request: 'Current turn sentinel' };
+  for (const prompt of [
+    chatPromptFor({ ...turn, messages: [] }),
+    promptFor(turn),
+    promptFor({ ...turn, purpose: 'application-review' }),
+  ]) {
+    expect(Buffer.byteLength(prompt)).toBeLessThan(48000);
+    expect(prompt).toContain('pitchcrew_read_profile');
+    expect(prompt).toContain('facts.md');
+    expect(prompt).toContain('Current turn sentinel');
+  }
+  expect(promptFor({ ...turn, purpose: 'source-extraction' })).not.toContain('facts.md');
+  expect(
+    promptFor({ ...context, profile: [{ name: 'short.md', content: 'Inline evidence' }] }),
+  ).toContain('Inline evidence');
+});
+
 it('only offers next-step suggestions when the chat has an eligible team', () => {
   const chat = { ...context, messages: [] };
   expect(chatPromptFor(chat)).not.toContain('"nextStep"');
