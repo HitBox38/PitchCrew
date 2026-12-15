@@ -1,6 +1,12 @@
 import { chromium, type Browser } from 'playwright';
 import { afterEach, expect, test } from 'vitest';
-import type { Card } from '@pitchcrew/core';
+import {
+  applicationFormIsCurrent,
+  formHasQuestion,
+  inspectedApplicationForm,
+  type Card,
+} from '@pitchcrew/core';
+import { jobSourceRevision, saveApplicationContext } from '../../board/src/index.ts';
 import { cleanup, setup } from './helpers/daemon.ts';
 import { formAssessment } from '../../board/test/fixtures/form.ts';
 
@@ -9,6 +15,80 @@ afterEach(async () => {
   await browser?.close();
   await cleanup();
 });
+
+test('Edit brief and Confirm brief adopt updated choice groups without editing the brief text', async () => {
+  const host = await setup();
+  const { service } = host.daemon;
+  service.onboarding.save({ version: 1, status: 'dismissed', step: 0 });
+  const card = service.createCard({
+    company: 'Fixture Studio',
+    title: 'Engineer',
+    url: 'https://example.com/apply',
+  });
+  service.moveCard(card.id, 'shortlisted');
+  const question = 'Can you work weekends?';
+  const legacy = formAssessment(card.id);
+  legacy.fields = ['Yes', 'No'].map((option) => ({
+    ...legacy.fields[1]!,
+    label: question,
+    selector: '#' + option,
+    type: 'radio',
+    options: [option],
+  }));
+  const { board } = service;
+  const current = () => board.get<Card>('card', card.id);
+  board.updateCard(
+    card.id,
+    { formAssessments: [legacy] },
+    'submitter',
+    'Saved fictional legacy inspection',
+  );
+  const confirmed = saveApplicationContext(
+    board,
+    card.id,
+    jobSourceRevision(current()),
+    null,
+    {
+      brief: {
+        companyContext: 'Fixture',
+        responsibilities: [],
+        qualifications: [],
+        constraints: [],
+      },
+      requirements: [],
+      flagged: [],
+      form: inspectedApplicationForm(current()),
+    },
+    true,
+  ).applicationContext!;
+  const refreshed = {
+    ...legacy,
+    id: 'grouped-inspection',
+    fields: legacy.fields.map((field) => ({ ...field, choiceGroup: 0 })),
+  };
+  board.updateCard(
+    card.id,
+    { formAssessments: [legacy, refreshed] },
+    'submitter',
+    'Grouped fictional options',
+  );
+  expect(applicationFormIsCurrent(current())).toBe(true);
+  expect(formHasQuestion(current().applicationContext!.form, question)).toBe(false);
+
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(`${host.daemon.url}/pipeline`);
+  await page.locator(`#board-job-${card.id} .clay-job-card`).click();
+  const sheet = page.getByRole('dialog', { name: 'Job details', exact: true });
+  await sheet.getByRole('tab', { name: 'Application', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Brief and requirements Confirmed' }).click();
+  await sheet.getByRole('button', { name: 'Edit brief', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Confirm brief', exact: true }).click();
+  await expect.poll(() => formHasQuestion(current().applicationContext?.form, question)).toBe(true);
+  expect(current().applicationContext!.brief).toEqual(confirmed.brief);
+  expect(current().applicationContext!.revision).not.toBe(confirmed.revision);
+}, 30000);
 
 test('requires form inspection or explicit manual checking, then confirms the actual fields and files before drafting', async () => {
   const host = await setup();

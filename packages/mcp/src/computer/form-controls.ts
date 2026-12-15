@@ -85,15 +85,21 @@ export const readFormControls = ({
     return questionText.test(prompt) ? text(prompt) : '';
   };
   const externalPrompts = new WeakMap<Element, { scope: Element; label: string } | null>();
-  const nearbyRadioPrompt = (scope: Element, options: Element[]) => {
+  const namedRadioPrompt = (scope: Element, options: Element[]) => {
     const first = options[0]!;
     const existing = controlLabel(first);
     if (existing && options.every((option) => controlLabel(option) === existing)) return '';
+    const choiceRow =
+      scope.matches('div,ol,ul') &&
+      [null, 'none', 'presentation', 'list'].includes(scope.getAttribute('role'));
+    const explicit = text(labelledBy(scope));
     const prompts = Array.from(scope.children)
       .filter((child) => child.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)
       .map(localPrompt)
-      .filter(Boolean);
+      .filter((prompt) => prompt && (choiceRow || prompt !== explicit));
     if (prompts.length) return prompts.length === 1 ? prompts[0]! : '';
+    // Section and landmark names describe the region. Only a plain choice row can borrow a label.
+    if (explicit) return choiceRow ? explicit : '';
     const previous = scope.previousElementSibling;
     if (scope.matches('form') || localPrompt(previous?.previousElementSibling ?? null)) return '';
     return localPrompt(previous);
@@ -141,11 +147,11 @@ export const readFormControls = ({
       !scope.querySelector(`form,${entrySelector}`) &&
       scope.querySelectorAll(choices).length === options.length
     ) {
-      if (!scope.matches('form') && scope.hasAttribute('aria-labelledby')) {
+      if (namedRadio) {
+        label = namedRadioPrompt(scope, options);
+      } else if (!scope.matches('form')) {
         const explicit = text(labelledBy(scope));
-        if (namedRadio || questionText.test(explicit)) label = explicit;
-      } else if (namedRadio) {
-        label = nearbyRadioPrompt(scope, options);
+        if (questionText.test(explicit)) label = explicit;
       }
     }
     const prompt = scope && label ? { scope, label } : null;
@@ -252,7 +258,7 @@ export const readFormControls = ({
     const external = choice && !semanticQuestion ? externalChoicePrompt(element) : null;
     const question = semanticQuestion || external?.label;
     const choiceGroup = choice
-      ? choiceGroupId(entryLabel ? entry : null, choiceParent ?? external?.scope ?? null, element)
+      ? choiceGroupId(entryLabel ? entry : null, external?.scope ?? choiceParent, element)
       : undefined;
     const controlName = controlLabel(element);
     const ancestor = element.parentElement?.closest(`[role="combobox"],${entrySelector}`);
