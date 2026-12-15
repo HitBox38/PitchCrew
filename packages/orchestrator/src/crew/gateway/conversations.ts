@@ -30,13 +30,13 @@ export const conversationAction = async (
   const role = requireRole(context, capability.roleId);
   const permissions = role.capabilities ?? defaultCapabilities;
   if (action === 'conversations') {
-    const { cardId, beforeId, limit = 40 } = conversationListQuery.parse(data);
+    const { cardId: filterCardId, beforeId, limit = 40 } = conversationListQuery.parse(data);
     const visible = conversations(context)
       .filter(
         (item) =>
           item.deletedAt == null &&
           item.participants.includes(role.id) &&
-          (!cardId || item.cardId === cardId),
+          (!filterCardId || item.cardId === filterCardId),
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
     const start = beforeId ? visible.findIndex((item) => item.id === beforeId) + 1 : 0;
@@ -45,13 +45,9 @@ export const conversationAction = async (
     let bytes = 200;
     for (const item of visible.slice(start, start + limit)) {
       const { id, title, kind, leadId, cardId, archived, updatedAt, participants } = item;
-      const summary = { id, title, kind, leadId, cardId, archived, updatedAt };
-      const entry =
-        jsonBytes(participants) > readPageBytes / 2
-          ? { ...summary, participantCount: participants.length }
-          : { ...summary, participants };
+      const entry = { id, title, kind, leadId, cardId, archived, updatedAt, participants };
       bytes += jsonBytes(entry) + 1;
-      if (bytes > readPageBytes) break;
+      if (page.length && bytes > readPageBytes) break;
       page.push(entry);
     }
     return {
