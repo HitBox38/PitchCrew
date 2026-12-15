@@ -11,6 +11,7 @@ import {
 } from '@pitchcrew/core';
 import type { CrewContext } from '../types.ts';
 import { findEntity } from '../queue/queries.ts';
+import { savedAnswerContent } from '../user-input/answer-content.ts';
 
 export const isCurrentApplicationQuestion = (
   application: ApplicationContext,
@@ -23,7 +24,7 @@ export const isCurrentApplicationQuestion = (
       !origin.deepReviewId &&
       !hasAttachableFormQuestions(application)));
 
-/** Recover user-authored answers directly; never copy agent continuation notes or requests. */
+/** Recover attributed answers directly; never copy agent continuation notes or requests. */
 export const applicationUserAnswers = (
   context: CrewContext,
   cardId: string,
@@ -62,13 +63,7 @@ export const applicationUserAnswers = (
     })
     .flatMap((question) => {
       const message = context.board.get<ChatMessage>('message', question.answerMessageId!);
-      const options = new Map(question.options.map((option) => [option.id, option.label]));
-      const answer = [
-        ...question.answer!.selected.map((id) => options.get(id)),
-        question.answer!.text,
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const answer = savedAnswerContent(context, question);
       if (
         message.from !== 'user' ||
         message.cardId !== cardId ||

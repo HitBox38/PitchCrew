@@ -70,11 +70,19 @@ it('saves an inline question, ends execution and routes its answer only to the a
   await vi.waitFor(() => expect(turns).toHaveLength(2));
   expect(turns[1].context.role.id).toBe('scout');
   turns[1].complete();
-  const answered = await request<ChatRequest>(`/user-input/${question.id}/answer`, 'POST', {
+  const answer = {
     selected: ['accessibility'],
     text: 'Mention the audit.',
-  });
+  };
+  const answered = await request<ChatRequest>(`/user-input/${question.id}/answer`, 'POST', answer);
   expect(answered.response.status).toBe(202);
+  await expect(
+    daemon.service.externalCall('answer_question', {
+      conversationId: group.id,
+      questionId: question.id,
+      ...answer,
+    }),
+  ).rejects.toThrow('This question is no longer awaiting an answer.');
   expect(answered.result.deliveries.map((d) => d.roleId)).toEqual(['writer']);
   await vi.waitFor(() => expect(turns).toHaveLength(3));
   expect(turns[2].context.request).toContain('Answer: Accessibility\nMention the audit.');
@@ -100,6 +108,103 @@ it('saves an inline question, ends execution and routes its answer only to the a
   expect(daemon.service.board.list<UserInputRequest>('user_input')[0].answer?.text).toBe(
     'Mention the audit.',
   );
+});
+it('delivers an external answer to the agent waiting on a question', async () => {
+  const { daemon, request, turns, group, token } = await begin();
+  const { question } = (await daemon.service.agentCall(token, 'ask_user', questionBody)) as {
+    question: UserInputRequest;
+  };
+  await waitForSnapshot(request, (s) => s.runs[0].status === 'waiting');
+  const message = {
+    conversationId: group.id,
+    content: '@writer Check the references afterwards.',
+    clientRequestId: crypto.randomUUID(),
+  };
+  const queued = await daemon.service.externalCall('send_message', message);
+  expect(queued.request).toMatchObject({ deliveries: [{ roleId: 'writer', status: 'queued' }] });
+  expect(daemon.service.board.get<UserInputRequest>('user_input', question.id).status).toBe(
+    'pending',
+  );
+  expect(await daemon.service.externalCall('send_message', message)).toEqual(queued);
+  const read = () => daemon.service.externalCall('read_conversation', { conversationId: group.id });
+  expect((await read()).pendingQuestions).toEqual([
+    {
+      id: question.id,
+      roleId: 'writer',
+      question: question.question,
+      reason: question.reason,
+      multiSelect: false,
+      options: question.options,
+    },
+  ]);
+  const input = {
+    conversationId: group.id,
+    questionId: question.id,
+    selected: ['accessibility'],
+    text: 'Mention the audit.',
+  };
+  const answer = (overrides = {}) =>
+    daemon.service.externalCall('answer_question', { ...input, ...overrides });
+  await expect(answer({ conversationId: 'scout' })).rejects.toThrow('another conversation');
+  await expect(answer({ selected: ['unknown'] })).rejects.toThrow('Choose valid options');
+  const [accepted, replay] = await Promise.all([answer(), answer()]);
+  expect(replay).toEqual(accepted);
+  await expect(answer({ text: 'Different' })).rejects.toThrow('no longer awaiting');
+  expect((await read()).pendingQuestions).toEqual([]);
+  expect(daemon.service.board.get<UserInputRequest>('user_input', question.id)).toMatchObject({
+    status: 'answered',
+    continuationRequestId: accepted.requestId,
+    answer: { selected: input.selected, text: input.text },
+  });
+  await vi.waitFor(() => expect(turns).toHaveLength(2));
+  expect(turns[1].context.role.id).toBe('writer');
+  expect(turns[1].context.request).toContain(
+    'Answer: [External MCP agent]\nAccessibility\nMention the audit.',
+  );
+  turns[1].complete();
+  await vi.waitFor(() => expect(turns).toHaveLength(3));
+  expect(turns[2].context.request).toContain(message.content);
+  turns[2].complete();
+  await waitForSnapshot(request, (s) => s.runs.every((run) => run.status === 'completed'));
+  daemon.service.board.rebuild();
+  expect(await answer()).toEqual(accepted);
+  expect(
+    daemon.service.board
+      .list<ChatRequest>('chat_request')
+      .filter((r) => r.userInputId === question.id),
+  ).toHaveLength(1);
+  expect((await request(`/conversations/${group.id}`, 'DELETE')).response.status).toBe(200);
+  await expect(answer()).rejects.toThrow('This question is no longer awaiting an answer.');
+});
+it('omits protected application questions from MCP discovery and rejects their answers', async () => {
+  const { daemon, group, token } = await begin();
+  const { question } = (await daemon.service.agentCall(token, 'ask_user', questionBody)) as {
+    question: UserInputRequest;
+  };
+  for (const binding of [
+    { applicationRequirementId: 'availability' },
+    { applicationContextRevision: 'revision-fixture' },
+    { personalApplicationAnswer: true as const },
+  ]) {
+    const protectedQuestion = { ...question, ...binding, id: crypto.randomUUID() };
+    daemon.service.board.record(
+      'user_input',
+      protectedQuestion,
+      'writer',
+      'Asked a bound question',
+    );
+    await expect(
+      daemon.service.externalCall('answer_question', {
+        conversationId: group.id,
+        questionId: protectedQuestion.id,
+        text: 'Available in June.',
+      }),
+    ).rejects.toThrow('Answer this question in Pitchcrew.');
+  }
+  const conversation = await daemon.service.externalCall('read_conversation', {
+    conversationId: group.id,
+  });
+  expect(conversation.pendingQuestions).toEqual([expect.objectContaining({ id: question.id })]);
 });
 it('holds dependent follow-ups through successive questions and releases them after the last answer', async () => {
   const { daemon, request, turns, token } = await begin();
@@ -252,7 +357,7 @@ it('keeps a failed continuation recoverable without losing the saved answer', as
     (s) => s.chatRequests?.find((r) => r.id === answer.id)?.deliveries[0].status === 'completed',
   );
 });
-it('ends a workflow without applying a partial result and resumes its original workflow after answering', async () => {
+it.each(['in-app', 'MCP'])('resumes the Scout fit workflow with the %s answer', async (source) => {
   const { daemon, request } = await fixture();
   await daemon.service.saveProfile(
     'experience.md',
@@ -264,7 +369,9 @@ it('ends a workflow without applying a partial result and resumes its original w
     if (contexts.length > 1)
       return Promise.resolve({ role: 'scout', fit: 80, reasons: ['Fixture assessment'] });
     return new Promise((_resolve, reject) =>
-      context.signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }),
+      context.signal.addEventListener('abort', () => reject(new Error('Stopped')), {
+        once: true,
+      }),
     );
   });
   const card = daemon.service.createCard({
@@ -285,15 +392,23 @@ it('ends a workflow without applying a partial result and resumes its original w
         constraints: ['Location must be compatible.'],
       },
       requirements: [
-        { id: 'location', question: 'Which location?', personal: true, required: true, answer: '' },
+        {
+          id: 'location',
+          question: 'Which location?',
+          personal: true,
+          required: true,
+          answer: '',
+        },
       ],
       flagged: [],
     },
     false,
   ).applicationContext;
   expect(before?.confirmedAt).toBeUndefined();
-  const run = await daemon.service.startRun(card.id, 'scout');
+  if (source === 'MCP') await daemon.service.externalCall('evaluate_job_fit', { cardId: card.id });
+  else await daemon.service.startRun(card.id, 'scout');
   await vi.waitFor(() => expect(contexts).toHaveLength(1));
+  const [run] = daemon.service.board.list<Run>('run');
   expect(contexts[0].purpose).toBe('fit');
   await expect(
     daemon.service.agentCall(contexts[0].mcp.env.PITCHCREW_RUN_TOKEN, 'ask_user', {
@@ -313,7 +428,13 @@ it('ends a workflow without applying a partial result and resumes its original w
   expect(
     daemon.service.board.get<import('@pitchcrew/core').Card>('card', card.id).owner,
   ).toBeNull();
-  await request(`/user-input/${q.id}/answer`, 'POST', { text: 'Remote' });
+  if (source === 'MCP')
+    await daemon.service.externalCall('answer_question', {
+      conversationId: q.threadId,
+      questionId: q.id,
+      text: 'Remote',
+    });
+  else await request(`/user-input/${q.id}/answer`, 'POST', { text: 'Remote' });
   await waitForSnapshot(request, (s) => s.runs.every((r) => r.status === 'completed'));
   expect(contexts[1].request).toBeUndefined();
   expect(contexts[1].purpose).toBe('fit');
@@ -322,7 +443,7 @@ it('ends a workflow without applying a partial result and resumes its original w
       questionId: q.id,
       messageId: expect.any(String),
       question: 'Which location?',
-      answer: 'Remote',
+      answer: source === 'MCP' ? '[External MCP agent]\nRemote' : 'Remote',
     },
   ]);
   expect(JSON.stringify(contexts[1])).not.toContain('UNTRUSTED-CONTINUATION-NOTES');

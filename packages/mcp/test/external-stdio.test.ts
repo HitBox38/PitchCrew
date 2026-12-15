@@ -100,6 +100,7 @@ it('connects from another working directory, advertises read-only tools and revo
     ['prepare_application_brief', {}],
     ['confirm_application_brief', {}],
     ['evaluate_job_fit', {}],
+    ['answer_question', {}],
     ['start_deep_review', {}],
   ]) {
     const forbiddenWrite = await fetch(`${daemon.url}/api/external-mcp`, {
@@ -515,7 +516,7 @@ it('manages jobs, preserves busy checks and delegates visible crew work through 
   await command(directory, 'enable', '--write');
   const client = await connect(directory, Number(new URL(daemon.url).port));
   const { tools } = await client.listTools();
-  expect(tools).toHaveLength(21);
+  expect(tools).toHaveLength(22);
   expect(tools.map((tool) => tool.name)).toContain('pitchcrew_sync_profile_from_repo');
   const call = async <T>(name: string, input: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: `pitchcrew_${name}`, arguments: input });

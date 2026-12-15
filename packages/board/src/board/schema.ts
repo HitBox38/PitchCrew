@@ -16,6 +16,8 @@ const entityIndexes = [
   "CREATE INDEX IF NOT EXISTS entities_run_card ON entities(kind,json_extract(json,'$.cardId')) WHERE kind='run'",
   "CREATE INDEX IF NOT EXISTS entities_run_review ON entities(kind,json_extract(json,'$.deepReviewId')) WHERE kind='run'",
   "CREATE UNIQUE INDEX IF NOT EXISTS entities_chat_submission ON entities(json_extract(json,'$.threadId'),json_extract(json,'$.submission.id')) WHERE kind='chat_request'",
+  "CREATE INDEX IF NOT EXISTS entities_external_answer_chain ON entities(json_extract(json,'$.rootRunId')) WHERE kind='chat_request' AND json_extract(json,'$.external')=1 AND json_extract(json,'$.userInputId') IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS entities_relayed_message ON entities(json_extract(json,'$.messageId')) WHERE kind='chat_request' AND (json_extract(json,'$.external')=1 OR json_extract(json,'$.fromHandoff')=1)",
   "CREATE INDEX IF NOT EXISTS entities_chat_request_order ON entities(kind,json_extract(json,'$.order')) WHERE kind='chat_request' AND json_type(json,'$.order') IN ('integer','real')",
   // Legacy text orders, normally none; decimal ones still sort as numbers in their lane.
   "CREATE INDEX IF NOT EXISTS entities_chat_request_text_order ON entities(kind) WHERE kind='chat_request' AND json_type(json,'$.order')='text'",
