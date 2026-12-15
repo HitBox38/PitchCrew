@@ -4,6 +4,8 @@ import type { Conversation, Snapshot } from '@pitchcrew/core';
 import { expect, it, vi } from 'vitest';
 import { EarlierWork } from '../EarlierWork.tsx';
 import { EarlierHistory } from '../EarlierHistory.tsx';
+import { HistoryDivider } from '../HistoryDivider.tsx';
+import { localHistoryPage } from '../useEarlierTurns.ts';
 import { useThreadFrame } from '../../context.ts';
 
 vi.mock('../../context.ts', () => ({ useThreadFrame: vi.fn() }));
@@ -69,4 +71,42 @@ it('previews only the selected history without exposing its message actions', ()
   expect(html).not.toContain('Message in Current');
   expect(html).not.toContain('Reply');
   expect(html).not.toContain('<button');
+});
+
+it('shows an inline Load earlier turns divider for long previews and uses alert semantics on errors', () => {
+  const messages = Array.from({ length: 65 }, (_, index) => ({
+    id: `m-${index + 1}`,
+    threadId: 'Long',
+    from: index % 2 ? 'scout' : 'user',
+    to: index % 2 ? 'user' : 'scout',
+    runId: null,
+    cardId: 'job',
+    createdAt: new Date(Date.UTC(2026, 5, 3, 16, index)).toISOString(),
+    content: `Fictional turn ${index + 1}`,
+  }));
+  const longData = { ...data, messages } as unknown as Snapshot;
+  const firstPage = localHistoryPage(longData, 'Long', null);
+  expect(firstPage.total).toBe(65);
+  expect(firstPage.items).toHaveLength(50);
+  expect(firstPage.older).toBe('m-1');
+
+  const html = renderToStaticMarkup(
+    createElement(EarlierHistory, { data: longData, thread: 'Long' }),
+  );
+  expect(html).toContain('Load earlier turns');
+  expect(html).toContain('Fictional turn 65');
+  expect(html).not.toContain('Fictional turn 1</p>');
+  expect(html).not.toContain('Newer');
+
+  const divider = renderToStaticMarkup(
+    HistoryDivider({
+      busy: true,
+      error: 'Could not load earlier turns. Try again.',
+      onClick: () => {},
+      children: 'Loading earlier turns…',
+    }),
+  );
+  expect(divider).toContain('aria-disabled="true"');
+  expect(divider).toContain('role="alert"');
+  expect(divider).toContain('Could not load earlier turns. Try again.');
 });
