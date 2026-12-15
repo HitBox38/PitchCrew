@@ -19,11 +19,13 @@ import { ThreadTools } from './ThreadTools.tsx';
 import { FindMessages } from './FindMessages.tsx';
 import { useMessageFinder } from './useMessageFinder.ts';
 import { useEarlierTurns } from './useEarlierTurns.ts';
+import { useEarlierLoad } from './hold-reading-row.ts';
 import { HistoryDivider } from './HistoryDivider.tsx';
 
 export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
   const { page: shown, total, loading, error, retry } = useConversationHistory(chat);
   const earlier = useEarlierTurns(chat, shown);
+  const loadEarlier = useEarlierLoad(chat.thread, loading, earlier);
   const roundIds = [...earlier.roundIds, ...(shown.roundIds ?? [])];
   const page = { ...shown, older: earlier.older, roundIds };
   const pending = usePendingSends((state) => !!state[chat.thread]);
@@ -69,7 +71,7 @@ export const ThreadTimeline = ({ chat }: { chat: ChatViewModel }) => {
             scrollClassName="min-h-0 flex-1"
             header={
               page.older ? (
-                <HistoryDivider busy={earlier.loading} error={earlier.error} onClick={earlier.load}>
+                <HistoryDivider busy={earlier.loading} error={earlier.error} onClick={loadEarlier}>
                   {earlier.loading ? 'Loading earlier turns…' : 'Load earlier turns'}
                 </HistoryDivider>
               ) : null
