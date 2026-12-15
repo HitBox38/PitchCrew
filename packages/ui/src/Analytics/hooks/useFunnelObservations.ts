@@ -37,7 +37,7 @@ export const useFunnelObservations = () => {
         const timestamp = new Date(observed_at_ms);
         if (event === 'workflow_started' || event === 'packet_exported')
           analytics.capture(event, undefined, timestamp);
-        if (isSkillUsageEvent(event)) {
+        else if (isSkillUsageEvent(event)) {
           const safe = sanitizeSkillUsageEvent(event, properties);
           if (safe) analytics.capture(event, safe, timestamp);
         }

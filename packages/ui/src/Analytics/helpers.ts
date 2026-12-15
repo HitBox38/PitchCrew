@@ -1,6 +1,10 @@
 import { sanitizeDiagnostic } from './diagnostics.ts';
 import { states } from '@pitchcrew/core/states';
-import { isSkillUsageEvent, sanitizeSkillUsageEvent } from '@pitchcrew/core/telemetry-skills';
+import {
+  isSkillUsageEvent,
+  sanitizeSkillUsageEvent,
+  skillUsageEvents,
+} from '@pitchcrew/core/telemetry-skills';
 import { viewPaths, type View } from '../navigation.ts';
 import type { AnalyticsEvent, AnalyticsProperties } from './types.ts';
 
@@ -170,10 +174,7 @@ const events: AnalyticsEvent[] = [
   'applications_imported',
   'application_status_changed',
   'workflow_started',
-  'packet_skill_usage',
-  'packet_starter_skill',
-  'agent_skill_usage',
-  'agent_starter_skill',
+  ...skillUsageEvents,
   'chat_sent',
   'conversation_created',
   'chat_continued',

@@ -1,8 +1,11 @@
 import type { Skill } from './skills.ts';
 
+export const skillDeliveryModes = ['automatic', 'selected', 'on_demand', 'available'] as const;
+export type SkillDeliveryMode = (typeof skillDeliveryModes)[number];
+
 export interface SkillDelivery {
   id: string;
-  delivery: 'automatic' | 'selected' | 'on_demand' | 'available';
+  delivery: SkillDeliveryMode;
 }
 
 /** Invalidate native sessions when instruction delivery changes, even for unchanged skills. */
@@ -33,7 +36,7 @@ export const skillDelivery = (
 export const runSkillDelivery = (
   skills: readonly Skill[],
   reads: ReadonlySet<string>,
-  selected: readonly Skill[] = [],
+  selected: readonly Pick<Skill, 'id'>[] = [],
 ): SkillDelivery[] => {
   const { included, available } = skillDelivery(skills, selected);
   const chosen = new Set(selected.map((skill) => skill.id));

@@ -1,8 +1,8 @@
-import type { SkillDelivery } from './skill-delivery.ts';
+import { skillDeliveryModes, type SkillDeliveryMode } from './skill-delivery.ts';
 import { defaultRoleIds } from './states.ts';
 
 /** Keep the renderer allowlist independent of the catalog's instruction bodies. */
-const starters = new Set([
+export const starterSkillNames = [
   'career-fit-assessment',
   'career-application-tailoring',
   'career-application-review',
@@ -26,19 +26,20 @@ const starters = new Set([
   'research',
   'writing-fragments',
   'writing-shape',
-]);
+] as const;
 
-export type SkillUsageEvent =
-  | 'packet_skill_usage'
-  | 'packet_starter_skill'
-  | 'agent_skill_usage'
-  | 'agent_starter_skill';
-const agents = new Set<string>(defaultRoleIds);
-export const skillAgent = (roleId: string) => (agents.has(roleId) ? roleId : 'custom');
+export const skillUsageEvents = [
+  'packet_skill_usage',
+  'packet_starter_skill',
+  'agent_skill_usage',
+  'agent_starter_skill',
+] as const;
+export type SkillUsageEvent = (typeof skillUsageEvents)[number];
+
 export type SkillUsageScope = { draft_kind: 'initial' | 'revision' } | { agent: string };
 export type SkillUsageProperties = SkillUsageScope &
   (
-    | { starter: string; delivery: SkillDelivery['delivery'] }
+    | { starter: string; delivery: SkillDeliveryMode }
     | {
         assigned_count: number;
         delivered_count: number;
@@ -47,16 +48,25 @@ export type SkillUsageProperties = SkillUsageScope &
         on_demand_count: number;
       }
   );
-export const isSkillUsageEvent = (event: string): event is SkillUsageEvent =>
-  event === 'packet_skill_usage' ||
-  event === 'packet_starter_skill' ||
-  event === 'agent_skill_usage' ||
-  event === 'agent_starter_skill';
 
-const count = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100;
-const validDelivery = (value: unknown): value is SkillDelivery['delivery'] =>
-  value === 'automatic' || value === 'selected' || value === 'on_demand' || value === 'available';
+// Matches the 100-skill workspace cap enforced by saveSkill.
+const maxSkillCount = 100;
+const starters = new Set<string>(starterSkillNames);
+const usageEventSet = new Set<string>(skillUsageEvents);
+const deliveryModes = new Set<string>(skillDeliveryModes);
+const defaultAgents = new Set<string>(defaultRoleIds);
+const allowedAgents = new Set<string>([...defaultRoleIds, 'custom']);
+
+export const skillAgent = (roleId: string) => (defaultAgents.has(roleId) ? roleId : 'custom');
+
+export const isSkillUsageEvent = (event: string): event is SkillUsageEvent =>
+  usageEventSet.has(event);
+
+const validCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maxSkillCount;
+
+const validDelivery = (value: unknown): value is SkillDeliveryMode =>
+  typeof value === 'string' && deliveryModes.has(value);
 
 /** Rebuild the payload at the daemon, relay and SDK boundaries. */
 export const sanitizeSkillUsageEvent = (
@@ -66,7 +76,7 @@ export const sanitizeSkillUsageEvent = (
   let scope: SkillUsageScope;
   if (event === 'agent_skill_usage' || event === 'agent_starter_skill') {
     const { agent } = input;
-    if (typeof agent !== 'string' || skillAgent(agent) !== agent) return null;
+    if (typeof agent !== 'string' || !allowedAgents.has(agent)) return null;
     scope = { agent };
   } else {
     const { draft_kind } = input;
@@ -81,10 +91,10 @@ export const sanitizeSkillUsageEvent = (
   }
   const { assigned_count, automatic_count, selected_count, on_demand_count } = input;
   if (
-    !count(assigned_count) ||
-    !count(automatic_count) ||
-    !count(selected_count) ||
-    !count(on_demand_count)
+    !validCount(assigned_count) ||
+    !validCount(automatic_count) ||
+    !validCount(selected_count) ||
+    !validCount(on_demand_count)
   )
     return null;
   const delivered_count = automatic_count + selected_count + on_demand_count;

@@ -1,7 +1,7 @@
 import { baseSkills } from '@pitchcrew/core/base-skills';
 import { expect, it } from 'vitest';
 import { sanitizeEvent } from '../helpers.ts';
-import { skillAgent } from '@pitchcrew/core/telemetry-skills';
+import { skillAgent, starterSkillNames } from '@pitchcrew/core/telemetry-skills';
 
 it('reports only known roles or the custom group without skill or agent names', () => {
   const event = 'agent_starter_skill';
@@ -22,6 +22,7 @@ it('reports only known roles or the custom group without skill or agent names', 
 });
 
 it('accepts only reviewed starter identifiers and delivery modes, even without diagnostics', () => {
+  expect([...starterSkillNames].sort()).toEqual(baseSkills.map(({ name }) => name).sort());
   const event = 'packet_starter_skill';
   const properties = {
     draft_kind: 'revision',

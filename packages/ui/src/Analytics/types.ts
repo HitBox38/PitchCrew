@@ -1,5 +1,6 @@
 import type { View } from '../navigation.ts';
-import type { SkillUsageEvent, SkillUsageProperties } from '@pitchcrew/core/telemetry-skills';
+import type { SkillDeliveryMode } from '@pitchcrew/core/skill-delivery';
+import type { SkillUsageEvent } from '@pitchcrew/core/telemetry-skills';
 
 export interface AnalyticsConfig {
   token: string;
@@ -39,7 +40,7 @@ export type AnalyticsEvent =
   | 'packet_exported'
   | 'onboarding_updated';
 
-export type AnalyticsProperties = Partial<SkillUsageProperties> & {
+export interface AnalyticsProperties {
   page?: View;
   profile_ready?: boolean;
   crew_ready?: boolean;
@@ -50,4 +51,13 @@ export type AnalyticsProperties = Partial<SkillUsageProperties> & {
   status?: string;
   step?: number;
   action?: 'open' | 'close' | 'take' | 'release';
-};
+  agent?: string;
+  draft_kind?: 'initial' | 'revision';
+  starter?: string;
+  delivery?: SkillDeliveryMode;
+  assigned_count?: number;
+  delivered_count?: number;
+  automatic_count?: number;
+  selected_count?: number;
+  on_demand_count?: number;
+}
