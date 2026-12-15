@@ -9,8 +9,8 @@ import { useYoung } from '../hooks/useYoung.ts';
 
 /** One transcript entry, rendered again only when something it shows changed (see sameEntry). */
 export const TranscriptEntry = memo(
-  ({ item, fresh, day, events, continued, replying, ...props }: TranscriptEntryProps) => {
-    const young = useYoung(fresh);
+  ({ item, fresh, measure, day, events, continued, replying, ...props }: TranscriptEntryProps) => {
+    const young = useYoung(fresh || Boolean(measure));
     return (
       <MessageScrollerItem
         messageId={item.id}
