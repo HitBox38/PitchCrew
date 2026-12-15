@@ -1,9 +1,33 @@
 import { randomUUID } from 'node:crypto';
-import { type WorkQueue } from '@pitchcrew/core';
+import type { ChatRequest, UserInputRequest, WorkQueue } from '@pitchcrew/core';
+import { choseProfileEdit } from '../user-input/profile-edit.ts';
 import type { CrewContext } from '../types.ts';
 import { activeQueues, concurrency, runLane, queueWaiting } from './state.ts';
 import { activeRuns, findEntity } from './queries.ts';
+
+// The reservation covers async startup, then the live controller covers the turn.
+// No persistent lock survives a failed launch, cancellation or daemon restart.
+const profileEditor = new WeakMap<CrewContext, string>();
+export const reservesProfile = (context: CrewContext, requestId?: string) => {
+  const request = findEntity<ChatRequest>(context, 'chat_request', requestId);
+  const question = findEntity<UserInputRequest>(context, 'user_input', request?.userInputId);
+  return (
+    !!question &&
+    question.continuationRequestId === requestId &&
+    choseProfileEdit(question) &&
+    !question.profileEditConfirmation?.consumed
+  );
+};
+
 export const launchProblem = (context: CrewContext, input: LaunchScope): string => {
+  const editor = profileEditor.get(context);
+  if (editor && (context.queueReservations.has(editor) || context.controllers.has(editor)))
+    return 'Waiting for the approved profile edit to finish.';
+  if (
+    input.profileEdit &&
+    (context.queueReservations.size || context.controllers.size || activeRuns(context).length)
+  )
+    return 'Waiting for active runs to finish before editing the profile.';
   const lane =
     input.routineId && !input.cardId
       ? `routine:${input.routineId}`
@@ -50,8 +74,10 @@ export const reserveLaunch = async <T extends { id: string; rootRunId?: string }
     thread: input.threadId,
     role: input.roleId,
   });
+  if (input.profileEdit) profileEditor.set(context, key);
   try {
     const result = await launch();
+    if (input.profileEdit) profileEditor.set(context, result.id);
     context.queueChains.set(lane, result.rootRunId ?? result.id);
     return result;
   } finally {
@@ -61,6 +87,7 @@ export const reserveLaunch = async <T extends { id: string; rootRunId?: string }
 
 export class QueueBusyError extends Error {}
 export interface LaunchScope {
+  profileEdit?: boolean;
   isolated?: boolean;
   cardId: string | null;
   threadId: string;

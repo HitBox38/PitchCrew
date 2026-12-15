@@ -608,6 +608,49 @@ describe('direct profile editing', () => {
     },
   );
 
+  it('queues an approved edit until profile readers finish and excludes new readers until the edit runs', async () => {
+    const f = await setup();
+    const service = f.daemon.service;
+    const turns = heldTurns();
+    const send = (conversationId: string) =>
+      service.externalCall('send_message', {
+        conversationId,
+        content: 'Check the fictional profile.',
+        clientRequestId: randomUUID(),
+      });
+    await send('documenter');
+    await expect.poll(() => turns.length).toBe(1);
+    const edit = { action: 'save', name: 'fictional.md', baseline: null, content: revised };
+    const {
+      result: { question },
+    } = await agent<{ question: UserInputRequest }>(f, turns[0]!.token, 'update_profile', {
+      ...edit,
+      requestConfirmation: true,
+    });
+    await waitForSnapshot(f.request, (s) =>
+      s.runs.some((r) => r.id === question.runId && r.status === 'waiting'),
+    );
+    await send('writer');
+    await expect.poll(() => turns.length).toBe(2);
+    const { result } = await f.request<ChatRequest>(`/user-input/${question.id}/answer`, 'POST', {
+      selected: ['approve-profile-edit'],
+    });
+    await service.runtimeMaintenance.context().drainConversationQueue();
+    expect(service.board.get<ChatRequest>('chat_request', result.id).deliveries[0]?.status).toBe(
+      'queued',
+    );
+    turns[1]!.complete();
+    await expect.poll(() => turns.length).toBe(3);
+    await send('writer');
+    await service.runtimeMaintenance.context().drainConversationQueue();
+    expect(turns).toHaveLength(3);
+    expect((await update(f, turns[2]!.token, edit)).response.status).toBe(200);
+    turns[2]!.complete();
+    await expect.poll(() => turns.length).toBe(4);
+    turns[3]!.complete();
+    expect(await readProfile(f.directory)).toEqual([{ name: edit.name, content: revised }]);
+  });
+
   it('allows legacy direct chat runs only when their saved user message owns the same run', async () => {
     const f = await setup();
     const run = active(f, { run: { requestId: undefined } });

@@ -12,6 +12,7 @@ import { reportDrainFailure } from './queue/drain-failure.ts';
 import { observeBoardDispatch } from '../telemetry/funnel.ts';
 import { findEntity, queuedChatRequests } from './queue/queries.ts';
 import { submitChatOnce } from './chat-submissions.ts';
+import { choseProfileEdit } from './user-input/profile-edit.ts';
 import { pauseForUnfinishedHead, resumeHeadRequest } from './queue/recovery.ts';
 import { QueueBusyError, launchProblem } from './queue/admission.ts';
 import {
@@ -317,6 +318,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
         }
         if (waitingOnUser(context, request.threadId, delivery.roleId)) continue;
         let continuationPurpose: Run['purpose'];
+        let profileEdit = false;
         if (current.userInputId) {
           const question = context.board.get<import('@pitchcrew/core').UserInputRequest>(
             'user_input',
@@ -332,6 +334,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             continue;
           }
           continuationPurpose = origin.purpose;
+          profileEdit = choseProfileEdit(question) && !question.profileEditConfirmation?.consumed;
         }
         const queue = ensureQueue(context, current.threadId, current.rootRunId);
         if (queue.paused) continue;
@@ -347,6 +350,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             cardId: item.cardId,
             threadId: item.id,
             roleId: delivery.roleId,
+            profileEdit,
             rootRunId: current.rootRunId ?? current.id,
           })
         )
@@ -414,6 +418,7 @@ export const drainConversationQueue = async (context: CrewContext): Promise<void
             cardId: item.cardId,
             threadId: item.id,
             roleId: role.id,
+            profileEdit,
             rootRunId: current.rootRunId ?? current.id,
           })
         )

@@ -16,6 +16,7 @@ import { changeProfile } from '../../profile-sources/mutation.ts';
 import { findEntity } from '../queue/queries.ts';
 import type { CrewContext, RunCapability } from '../types.ts';
 import { questionTaskOrigin } from '../user-input/context.ts';
+import { approveEdit, choseProfileEdit } from '../user-input/profile-edit.ts';
 import { questionForRun } from '../user-input/lifecycle.ts';
 import { askUser } from '../user-input/questions.ts';
 import { profileEditTarget, syncProfileEdit } from './profile-sync.ts';
@@ -23,7 +24,6 @@ import { readField } from './read-pages.ts';
 import { canReadConversation } from '../conversations.ts';
 
 const externalAgentPrefix = '[External MCP agent]\n';
-const approveEdit = 'approve-profile-edit';
 const ordinaryChat = (run: Run) =>
   run.mode === 'chat' && !run.purpose && !run.routineId && !run.deepReviewId;
 const restrictedRequest = (request: ChatRequest | undefined) =>
@@ -117,9 +117,9 @@ export const authorizeProfileEdit = (
   const question = findEntity<UserInputRequest>(context, 'user_input', request?.userInputId);
   const answer = findEntity<ChatMessage>(context, 'message', question?.answerMessageId);
   const approval =
-    question?.profileEditConfirmation &&
+    question &&
+    choseProfileEdit(question) &&
     !request?.external &&
-    question.status === 'answered' &&
     question.roleId === role.id &&
     question.sourceThreadId === run.threadId &&
     question.continuationRequestId === request?.id &&
@@ -128,10 +128,7 @@ export const authorizeProfileEdit = (
     answer.to === role.id &&
     answer.threadId === question.threadId &&
     answer.userInput?.id === question.id &&
-    answer.userInput.kind === 'answer' &&
-    question.answer?.selected.length === 1 &&
-    question.answer.selected[0] === approveEdit &&
-    question.answer.text === ''
+    answer.userInput.kind === 'answer'
       ? question
       : undefined;
   return { signal, direct: false, approval };
