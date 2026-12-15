@@ -1,16 +1,17 @@
 .tc-lane .tc-compose,
-.tc-lane .tc-readonly {
+.tc-lane .tc-readonly,
+.tc-lane .chat-queue {
   flex-shrink: 0;
   width: calc(100% - 2 * var(--tc-gutter));
   max-width: var(--chat-content-width);
   margin-inline: auto;
+}
+.tc-lane .tc-compose,
+.tc-lane .tc-readonly {
   padding: 8px 0 clamp(12px, 2dvh, 20px);
 }
-/* Queued follow-ups share the composer's edge. */
+/* Queued follow-ups share the composer's edge without extra horizontal padding. */
 .tc-lane .chat-queue {
-  width: calc(100% - 2 * var(--tc-gutter));
-  max-width: var(--chat-content-width);
-  margin-inline: auto;
   padding-inline: 0;
 }
 /* Short windows keep the composer in view when the queue, a request and a question are all open. */
