@@ -14,6 +14,10 @@ export const readFieldQuery = z.object({
     .describe('Use nextCursor with the same field to continue a long value.'),
 });
 
+export const profileReadQuery = readFieldQuery.pick({ cursor: true }).extend({
+  name: z.string().min(1).max(255).optional().describe('Exact profile Markdown filename.'),
+});
+
 export const historyReadQuery = readFieldQuery.extend({
   eventId: z.number().int().positive().optional().describe('Read one event from this card by ID.'),
   beforeEventId: z.number().int().positive().optional().describe('Exclusive event list cursor.'),

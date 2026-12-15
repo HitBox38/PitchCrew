@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { readFieldQuery, type Card, type ExtractedJob } from '@pitchcrew/core';
+import {
+  profileReadQuery,
+  readFieldQuery,
+  type ProfileFile,
+  type Card,
+  type ExtractedJob,
+} from '@pitchcrew/core';
 
 // Leave room for the envelope, cursors and field names in both MCP representations.
 export const readPageBytes = 8 * 1024;
@@ -19,6 +25,10 @@ export const readField = (
     value = (value as Record<string, unknown>)[key];
   }
   if (value === undefined) throw new Error('Field not found in this record.');
+  return readValue(value, field, cursor);
+};
+
+const readValue = (value: unknown, field: string, cursor?: string) => {
   const json = JSON.stringify(value);
   if (!cursor && Buffer.byteLength(json) <= valueBytes) return { field, value };
   const encoding = typeof value === 'string' ? 'text' : 'json';
@@ -40,6 +50,19 @@ export const readField = (
     text: source.slice(start, end),
     nextCursor: end < source.length ? `${revision}:${end}` : null,
   };
+};
+
+export const readProfilePage = (profile: ProfileFile[], data: unknown) => {
+  const { name, cursor } = profileReadQuery.parse(data);
+  if (name) {
+    const file = profile.find((entry) => entry.name === name);
+    if (!file) throw new Error('File not found in this profile.');
+    return readValue(file.content, name, cursor);
+  }
+  if (!cursor && jsonBytes({ profile }) <= valueBytes) return { profile };
+  const files = profile.map((file) => file.name);
+  if (!cursor && jsonBytes({ files }) <= valueBytes) return { files };
+  return readValue(files, 'files', cursor);
 };
 
 export const readCardPage = (

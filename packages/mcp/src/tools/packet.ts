@@ -3,6 +3,7 @@ import {
   exportApprovalOptions,
   historyReadQuery,
   packetSchema,
+  profileReadQuery,
   readFieldQuery,
   resumeReviewPacketSchema,
 } from '@pitchcrew/core';
@@ -48,11 +49,12 @@ export const registerPacketTools = (
     'pitchcrew_read_profile',
     {
       title: 'Read source profile',
-      description: 'Read the profile Markdown files that support application claims.',
-      inputSchema: {},
+      description:
+        'Read profile Markdown evidence. Small profiles are returned in full. Large profiles list filenames. Pass name to read an exact file. For long files or filename lists, append text pages using nextCursor as cursor with the same arguments.',
+      inputSchema: profileReadQuery.shape,
       annotations: readOnly,
     },
-    () => call('profile'),
+    (input) => call('profile', { input }),
   );
   if (!isolated)
     server.registerTool(
