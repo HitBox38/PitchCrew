@@ -234,6 +234,26 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   await button('Clear search').click();
   await expect.poll(() => isFocused(search)).toBe(true);
   expect(await search.inputValue()).toBe('');
+
+  // Enter typed before the message search answers waits, says so, then opens the top match.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/conversations/search?*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await search.fill('Portfolio notes');
+    await search.press('Enter');
+    await page.locator('.tw-results').getByText('Searching messages…').waitFor();
+    expect(page.url()).toContain(sibling);
+    answer();
+    await expect.poll(() => page.url()).toContain(chat);
+  } finally {
+    answer();
+    await page.unroute('**/api/conversations/search?*');
+  }
+  expect(await search.inputValue()).toBe('');
   expect(posts).toEqual([]);
 });
 
