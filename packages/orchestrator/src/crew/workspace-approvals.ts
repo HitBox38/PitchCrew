@@ -8,13 +8,14 @@ const openBrowserActions = computerApprovalLifecycle.groups.open;
 const placeholders = (values: readonly string[]) => values.map(() => '?').join(',');
 
 // Keep packet identity, file names, digests and verification for the board and history.
-// json_replace preserves older records that have no artifacts array.
+// json_replace preserves older records that have no artifacts array. SQLite does not carry
+// the JSON subtype out of a subquery, so json() keeps the files an array, not a string.
 export const workspaceApprovals = workspaceEntities(
   'approval',
   `SELECT id, CASE WHEN json_extract(json,'$.status') NOT IN (${placeholders(openPackets)})
-    THEN json_set(json_replace(json,'$.artifacts',(
+    THEN json_set(json_replace(json,'$.artifacts',json((
       SELECT json_group_array(json_set(file.value,'$.bytes','') ORDER BY CAST(file.key AS INTEGER))
-      FROM json_each(entities.json,'$.artifacts') file)), '$.compact',json('true'))
+      FROM json_each(entities.json,'$.artifacts') file))), '$.compact',json('true'))
     ELSE json END AS json FROM entities WHERE kind='approval'`,
   (row: JsonRow) => JSON.parse(row.json) as Approval,
   openPackets,
