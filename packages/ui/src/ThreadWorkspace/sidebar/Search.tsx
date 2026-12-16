@@ -9,6 +9,9 @@ import { focusList } from './keys.ts';
 import { useEnterAhead } from './useEnterAhead.ts';
 import type { Narrowing } from './state.ts';
 
+// Keys that change nothing on their own keep a waiting Enter; any other key cancels it.
+const held = /^(Enter|Shift|Control|Alt|AltGraph|Meta|CapsLock)$/;
+
 export const ThreadSearch = ({
   query,
   setQuery,
@@ -52,8 +55,7 @@ export const ThreadSearch = ({
           onBlur={ahead.cancel}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
-            // A lone modifier is not a next step; any other key cancels a waiting Enter.
-            if (!/^(Enter|Shift|Control|Alt|Meta)$/.test(event.key)) ahead.cancel();
+            if (!held.test(event.key)) ahead.cancel();
             if (event.key === 'Escape') {
               if (query || narrowing) clear();
               else focusList('current');
