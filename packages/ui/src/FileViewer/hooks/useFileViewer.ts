@@ -1,5 +1,5 @@
 import { copyText } from '@/lib/clipboard.ts';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { defaultViewerSettings, type ViewerFile, type ViewerSettings } from '../types.ts';
 import { useDocumentFind } from './useDocumentFind.ts';
 import { useViewerZoom } from './useViewerZoom.ts';
@@ -92,22 +92,21 @@ export const useFileViewer = (
   const zoom = useViewerZoom(file, settings, change);
   // Trackpad pinch and Ctrl+wheel zoom the file at the pointer, never the app. The listener must
   // not be passive to stop the browser's own page zoom; pinch deltas add up to one preset step.
-  const pinch = useRef({ steps: createPinch(), step: (_event: WheelEvent) => {} });
+  const pinchSteps = useRef(createPinch());
   const zoomAt = (direction: 1 | -1, point?: { x: number; y: number }) => {
     pinchPoint.current = point ?? null;
     zoom.zoomBy(direction);
   };
   // Every Ctrl+wheel in the viewer is the viewer's, so the app never zooms; it anchors at the
   // pointer when that is over the document.
-  pinch.current.step = (event) => {
+  const onWheel = useEffectEvent((event: WheelEvent) => {
     if (!event.ctrlKey) return;
     event.preventDefault();
-    const direction = pinch.current.steps(event);
+    const direction = pinchSteps.current(event);
     if (!direction) return;
     const over = body.current?.contains(event.target as Node);
     zoomAt(direction, over ? { x: event.clientX, y: event.clientY } : undefined);
-  };
-  const onWheel = useCallback((event: WheelEvent) => pinch.current.step(event), []);
+  });
   const [bodyElement, setBodyElement] = useState<HTMLElement | null>(null);
   // Stable, so the dialog's wheel listener is added once per document region, not every render.
   const attachBody = useCallback((element: HTMLElement | null) => {
@@ -117,9 +116,10 @@ export const useFileViewer = (
   useEffect(() => {
     const dialog = bodyElement?.closest<HTMLElement>('[data-slot="dialog-content"]');
     if (!dialog) return;
-    dialog.addEventListener('wheel', onWheel, { passive: false });
-    return () => dialog.removeEventListener('wheel', onWheel);
-  }, [bodyElement, onWheel]);
+    const listener = (event: WheelEvent) => onWheel(event);
+    dialog.addEventListener('wheel', listener, { passive: false });
+    return () => dialog.removeEventListener('wheel', listener);
+  }, [bodyElement]);
   // After a zoom, fit or rotation re-lays out the document, put the reader's place back; once
   // more a frame later and after the Word frame or late page sizes settle.
   useEffect(() => {

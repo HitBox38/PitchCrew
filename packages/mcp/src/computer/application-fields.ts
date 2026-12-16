@@ -10,13 +10,11 @@ export const captureManualField = async (page: Page, manual: Set<string>) => {
     const field = await frame
       .evaluate(() => {
         const target = document.activeElement;
-        if (
-          !(
-            target instanceof HTMLInputElement ||
-            target instanceof HTMLTextAreaElement ||
-            target instanceof HTMLSelectElement
-          )
-        )
+        if (!(
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement
+        ))
           return null;
         const index = Array.from(document.querySelectorAll('input,textarea,select')).indexOf(
           target,
@@ -61,13 +59,11 @@ export const validateApplicationFields = async (
                 ? [element]
                 : Array.from(root.querySelectorAll('input,textarea,select'));
             return fields.flatMap((field) => {
-              if (
-                !(
-                  field instanceof HTMLInputElement ||
-                  field instanceof HTMLTextAreaElement ||
-                  field instanceof HTMLSelectElement
-                )
-              ) {
+              if (!(
+                field instanceof HTMLInputElement ||
+                field instanceof HTMLTextAreaElement ||
+                field instanceof HTMLSelectElement
+              )) {
                 if (args.action.kind === 'fill')
                   throw new Error('Application text must use an inspected native field.');
                 return [];

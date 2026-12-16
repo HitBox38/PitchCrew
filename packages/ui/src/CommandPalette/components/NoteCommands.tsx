@@ -18,15 +18,19 @@ export const NoteCommands = ({ notes, run, onOpenNote }: NoteCommandsProps) => {
   const search = useCommandState((state) => state.search).trim();
   // The palette's filter reads note text from this index (see `commandFilter`).
   const valueOf = indexNotes(notes);
+  const rows = [];
   let snippets = 0;
+  for (const note of notes) {
+    const value = valueOf(note);
+    const found = noteTextHit(value, search);
+    const hit = found && snippets < maxSnippets ? passage(note.content, found) : undefined;
+    if (hit) snippets++;
+    rows.push({ note, value, found, hit });
+  }
   return (
     <CommandGroup heading="Profile notes">
-      {notes.map((note) => {
-        const value = valueOf(note);
+      {rows.map(({ note, value, found, hit }) => {
         const title = /^#\s+(.+)$/m.exec(note.content)?.[1]?.trim().slice(0, 120);
-        const found = noteTextHit(value, search);
-        const hit = found && snippets < maxSnippets ? passage(note.content, found) : undefined;
-        if (hit) snippets++;
         const label = noteLabel(note.name);
         return (
           <PaletteItem

@@ -192,9 +192,7 @@ export const nextRunSummary = (
 };
 
 /** The row's next-run line: a paused routine never promises a time it will not run. */
-export const nextRunLine = (
-  routine: Pick<Routine, 'enabled' | 'nextRunAt' | 'timezone'>,
-): string =>
+export const nextRunLine = (routine: Pick<Routine, 'enabled' | 'nextRunAt' | 'timezone'>): string =>
   !routine.nextRunAt
     ? 'No run scheduled'
     : !routine.enabled
