@@ -208,22 +208,31 @@ it('reads saved sidebar state defensively and lets an opened thread show through
     parseSaved({
       scope: 'Jobs',
       shelves: { Settled: false, Bogus: true, Active: 'yes' },
-      projects: { 'job:a': false, '../escape': true },
+      projects: {
+        'job:a': 'thread-1',
+        'job:b': true,
+        'job:c': false,
+        'job:d': 'not a place!',
+        '../escape': true,
+      },
     }),
-  ).toEqual({ scope: 'Jobs', shelves: { Settled: false }, projects: { 'job:a': false } });
+  ).toEqual({
+    scope: 'Jobs',
+    shelves: { Settled: false },
+    projects: { 'job:a': 'thread-1', 'job:b': true },
+  });
   expect(parseSaved('nonsense')).toEqual({ scope: 'All', shelves: {}, projects: {} });
   expect(parseSaved({ scope: 'Everything' }).scope).toBe('All');
   // By default a project is open while selected and folded otherwise.
-  expect(projectOpen(undefined, true, 't1', undefined)).toBe(true);
-  expect(projectOpen(undefined, false, undefined, undefined)).toBe(false);
-  expect(projectOpen(true, false, undefined, undefined)).toBe(true);
-  // A fold holds away from the project and at the thread where it was made…
-  expect(projectOpen(false, false, undefined, 't1')).toBe(false);
-  expect(projectOpen(false, true, 't1', 't1')).toBe(false);
-  // …but another thread, a new draft, or the open thread after a reload shows itself.
-  expect(projectOpen(false, true, 't2', 't1')).toBe(true);
-  expect(projectOpen(false, true, 'new', 't1')).toBe(true);
-  expect(projectOpen(false, true, 't1', undefined)).toBe(true);
+  expect(projectOpen(undefined, true, 't1')).toBe(true);
+  expect(projectOpen(undefined, false)).toBe(false);
+  expect(projectOpen(true, false)).toBe(true);
+  // A fold holds away from the project and at the thread where it was made, after a reload too…
+  expect(projectOpen('t1', false)).toBe(false);
+  expect(projectOpen('t1', true, 't1')).toBe(false);
+  // …while another thread or a new draft of the project shows itself.
+  expect(projectOpen('t1', true, 't2')).toBe(true);
+  expect(projectOpen('t1', true, 'new')).toBe(true);
 });
 
 it('marks every unread thread on a row read, whatever the list currently shows', () => {

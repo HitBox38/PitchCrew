@@ -197,6 +197,11 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   await page.keyboard.press('ArrowLeft');
   await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
   expect(await heading.getAttribute('aria-current')).toBe('page');
+  // The fold holds at this thread after a reload.
+  await page.reload();
+  await heading.waitFor();
+  expect(await fold.getAttribute('aria-expanded')).toBe('false');
+  await heading.focus();
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
   expect(page.url()).toContain(sibling);
@@ -254,6 +259,18 @@ test('a job groups independent threads, supports a fresh draft and searches exac
     await page.unroute('**/api/conversations/search?*');
   }
   expect(await search.inputValue()).toBe('');
+
+  // A fold made on a new draft is let go once the draft is left, so the next draft shows itself.
+  const draft = () => button('New thread for Northwind · Design Engineer').click();
+  await draft();
+  await page.getByRole('region', { name: 'New thread' }).waitFor();
+  await fold.click();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
+  await heading.click();
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/^\/chat\//);
+  await draft();
+  await page.getByRole('region', { name: 'New thread' }).waitFor();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
   expect(posts).toEqual([]);
 });
 
