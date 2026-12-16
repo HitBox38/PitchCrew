@@ -23,7 +23,8 @@ export const extractDocument = async (
     };
   }
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const task = getDocument(pdfOptions(bytes));
+  // PDF.js sends a font's name to this thread only with its extra properties.
+  const task = getDocument({ ...pdfOptions(bytes), fontExtraProperties: checkFonts });
   try {
     const document = await task.promise;
     if (document.numPages > 100)

@@ -52,6 +52,29 @@ it('stops and restores a matching service through its manager', async () => {
   expect(deps.stopOwned).not.toHaveBeenCalled();
 });
 
+it('recovers with an owned daemon when the service was disabled while its daemon ran, and keeps owning it', async () => {
+  const { deps, handoff } = fixture({
+    plan: { action: 'reuse', owner: 'service' },
+    serviceEnabled: vi.fn(async () => false),
+    externalService: vi.fn(async () => false),
+  });
+  await handoff.prepare();
+  await handoff.recover();
+  expect(deps.stopService).toHaveBeenCalledTimes(1);
+  expect(deps.startService).not.toHaveBeenCalled();
+  expect(deps.startOwned).toHaveBeenCalledTimes(1);
+
+  // A retried update in the same session stops and restarts the launcher's daemon, not the service.
+  vi.mocked(deps.matchesService).mockResolvedValue(false);
+  expect(await handoff.available()).toBe(true);
+  await handoff.prepare();
+  await handoff.recover();
+  expect(deps.stopOwned).toHaveBeenCalledTimes(1);
+  expect(deps.stopService).toHaveBeenCalledTimes(1);
+  expect(deps.startOwned).toHaveBeenCalledTimes(2);
+  expect(deps.startService).not.toHaveBeenCalled();
+});
+
 it.each([
   { action: 'reuse', owner: 'other' },
   { action: 'reuse', owner: 'service' },

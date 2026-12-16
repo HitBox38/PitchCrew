@@ -3,7 +3,11 @@ import type { DaemonBootPhase } from '@pitchcrew/core/desktop-startup';
 import { samePath } from './paths.ts';
 import type { DaemonSettings } from './settings.ts';
 
-/** A booting daemon still owns its folder and port; it is reused, never duplicated. */
+/**
+ * A booting daemon still owns its folder and port; it is reused, never duplicated. A disabled
+ * service cannot be started (Task Scheduler refuses to run a disabled task), so the launcher
+ * spawns its own daemon instead.
+ */
 export const planDaemon = (
   health: DaemonHealth | null,
   service: ServiceView | null,
@@ -14,6 +18,7 @@ export const planDaemon = (
   if (
     platform &&
     service?.installed &&
+    service.enabled &&
     service.port === settings.port &&
     samePath(platform, service.directory, settings.directory)
   )
@@ -141,7 +146,7 @@ export type DaemonPlan =
   | { action: 'start-service' }
   | { action: 'spawn' };
 
-type ServiceView = Pick<BackgroundServiceStatus, 'installed' | 'directory' | 'port'>;
+type ServiceView = Pick<BackgroundServiceStatus, 'installed' | 'enabled' | 'directory' | 'port'>;
 
 export const stopsOnExit = (plan: DaemonPlan) => plan.action === 'spawn';
 

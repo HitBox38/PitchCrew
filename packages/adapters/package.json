@@ -1,12 +1,12 @@
 {
   "name": "@pitchcrew/adapters",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
     "@pitchcrew/core": "workspace:*",
     "@pitchcrew/packet": "workspace:*",
-    "node-pty": "1.2.0-beta.15"
+    "node-pty": "1.2.0-beta.19"
   }
 }

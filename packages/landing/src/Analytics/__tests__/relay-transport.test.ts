@@ -38,14 +38,10 @@ it('preserves native pageleave while keeping relay requests private and disablin
       if (request.method() === 'POST') {
         const headers = await request.allHeaders();
         relayHeaders.push(headers);
+        // Unload events arrive as a plain-text base64 body.
         const body =
           searchParams.get('compression') === 'base64'
-            ? JSON.parse(
-                Buffer.from(
-                  new URLSearchParams(request.postData() ?? '').get('data') ?? '',
-                  'base64',
-                ).toString(),
-              )
+            ? JSON.parse(Buffer.from(request.postData() ?? '', 'base64').toString())
             : request.postDataJSON();
         const events: Event[] = body.batch ?? [body];
         const retry = searchParams.get('retry_count');

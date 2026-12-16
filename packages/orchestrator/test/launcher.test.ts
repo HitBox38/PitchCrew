@@ -9,7 +9,12 @@ import {
 } from '../src/background/launcher.ts';
 
 const settings = { directory: 'C:\\Users\\Fixture User\\.pitchcrew', port: 4417 };
-const installed = { installed: true, directory: 'c:\\users\\fixture user\\.pitchcrew', port: 4417 };
+const installed = {
+  installed: true,
+  enabled: true,
+  directory: 'c:\\users\\fixture user\\.pitchcrew',
+  port: 4417,
+};
 const ready: DaemonHealth = { app: 'pitchcrew', service: false, ready: true };
 const booting = (id: string, progress?: number): DaemonHealth => ({
   app: 'pitchcrew',
@@ -74,6 +79,12 @@ describe('desktop launcher ownership', () => {
       [planDaemon(null, installed, settings, 'linux'), { action: 'spawn' }, true],
       [
         planDaemon(null, { ...installed, installed: false }, settings, 'windows'),
+        { action: 'spawn' },
+        true,
+      ],
+      // Task Scheduler refuses to run a disabled task, so the launcher runs its own daemon.
+      [
+        planDaemon(null, { ...installed, enabled: false }, settings, 'windows'),
         { action: 'spawn' },
         true,
       ],

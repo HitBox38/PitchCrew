@@ -4,6 +4,8 @@ export interface UpdateHandoffDependencies {
   plan: DaemonPlan;
   matchesService(): Promise<boolean>;
   externalService?(): Promise<boolean>;
+  /** False when the service can no longer be started (a disabled login task); unknown is true. */
+  serviceEnabled?(): Promise<boolean>;
   stopService(): Promise<void>;
   startService(): Promise<void>;
   stopOwned(): Promise<void>;
@@ -21,12 +23,16 @@ const recoverWithin = 45_000;
 /** Leaves external daemons alone and keeps service restart policy under its service manager. */
 export const createUpdateHandoff = (deps: UpdateHandoffDependencies) => {
   let stopped = false;
-  const serviceOwned =
-    deps.plan.action === 'start-service' ||
-    (deps.plan.action === 'reuse' && deps.plan.owner === 'service');
+  /** Who runs the daemon now; recovery can move a disabled service's daemon to the launcher. */
+  let owner: 'launcher' | 'service' | 'external' =
+    deps.plan.action === 'spawn'
+      ? 'launcher'
+      : deps.plan.action === 'start-service' || deps.plan.owner === 'service'
+        ? 'service'
+        : 'external';
   const available = async () =>
-    (deps.plan.action === 'spawn' && !(await deps.externalService?.())) ||
-    (serviceOwned && (await deps.matchesService()));
+    (owner === 'launcher' && !(await deps.externalService?.())) ||
+    (owner === 'service' && (await deps.matchesService()));
   return {
     available,
     prepare: async () => {
@@ -34,7 +40,7 @@ export const createUpdateHandoff = (deps: UpdateHandoffDependencies) => {
         throw new Error('Close the separately running daemon before updating.');
       // Remember partial stops as well, so failures can recover the previous runtime.
       stopped = true;
-      if (serviceOwned) await deps.stopService();
+      if (owner === 'service') await deps.stopService();
       else await deps.stopOwned();
       for (let i = 0; i < 120; i++) {
         if (!(await deps.answers())) return;
@@ -47,7 +53,10 @@ export const createUpdateHandoff = (deps: UpdateHandoffDependencies) => {
       const now = deps.now ?? Date.now;
       // One deadline for starting the daemon and waiting for it.
       const deadline = now() + recoverWithin;
-      if (serviceOwned) await deps.startService();
+      // A service disabled while its daemon ran cannot start it again; the launcher runs one, and
+      // owns it from then on (later updates stop it, and it stops with the window).
+      if (owner === 'service' && (await deps.serviceEnabled?.()) === false) owner = 'launcher';
+      if (owner === 'service') await deps.startService();
       else await deps.startOwned();
       // An early listener answers before the board opens; only a ready daemon has recovered.
       while (now() < deadline) {

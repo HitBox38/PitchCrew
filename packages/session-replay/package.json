@@ -1,13 +1,13 @@
 {
   "name": "@pitchcrew/session-replay",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "posthog-js": "^1.435.8"
+    "posthog-js": "^1.464.1"
   },
   "devDependencies": {
-    "playwright": "^1.63.0"
+    "playwright": "^1.66.0"
   }
 }

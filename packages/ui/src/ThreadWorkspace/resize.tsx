@@ -27,6 +27,7 @@ export const Grip = ({
       data-reverse={reverse || undefined}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="separator"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A focusable separator is an interactive window splitter.
       tabIndex={0}
       aria-label={label}
       aria-orientation="vertical"
