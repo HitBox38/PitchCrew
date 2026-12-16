@@ -6,9 +6,23 @@ import { ThreadLink } from './ThreadLink.tsx';
 const page = 40;
 
 /** Search and narrowing results, flat and in rank order, a page at a time. */
-export const Results = ({ rows, onOpen }: { rows: ThreadRow[]; onOpen?: () => void }) => {
+export const Results = ({
+  rows,
+  answers,
+  onOpen,
+}: {
+  rows: ThreadRow[];
+  /** A new search or narrowing starts again at one page, without remounting the rows. */
+  answers: string;
+  onOpen?: () => void;
+}) => {
   const { current, chat } = useThreadFrame();
   const [limit, setLimit] = useState(page);
+  const [paged, setPaged] = useState(answers);
+  if (paged !== answers) {
+    setPaged(answers);
+    setLimit(page);
+  }
   const end = Math.max(limit, rows.findIndex((row) => row.key === current?.key) + 1);
   return (
     <>

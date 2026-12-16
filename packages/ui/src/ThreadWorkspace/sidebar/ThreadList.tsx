@@ -74,7 +74,7 @@ export const ThreadList = () => {
           ))
         ) : (
           <Results
-            key={needle + ' ' + narrowing}
+            answers={list.answers}
             rows={list.visible}
             onOpen={needle ? afterOpen : undefined}
           />

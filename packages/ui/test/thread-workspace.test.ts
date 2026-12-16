@@ -181,6 +181,59 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   await search.press('Enter');
   await expect.poll(() => page.url()).toContain(sibling);
   expect(await page.locator('.tw-row[data-current]').count()).toBe(1);
+
+  // Right enters the job's threads; Left steps back out, then folds the job over its open thread.
+  const heading = project.locator('.tw-row .tw-link');
+  const fold = project.locator('.tw-fold');
+  const isFocused = (target: typeof heading) =>
+    target.evaluate((element) => element === document.activeElement);
+  await heading.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.matches('a.tw-child')))
+    .toBe(true);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => isFocused(heading)).toBe(true);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
+  expect(await heading.getAttribute('aria-current')).toBe('page');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
+  expect(page.url()).toContain(sibling);
+
+  // Alt+Up and Alt+Down step between the job's threads and back again.
+  const hrefs = await project
+    .locator('a.tw-child')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''));
+  const last = hrefs.at(-1)?.includes(sibling);
+  await page.keyboard.press(last ? 'Alt+ArrowUp' : 'Alt+ArrowDown');
+  await expect.poll(() => page.url()).toContain(chat);
+  await page.keyboard.press(last ? 'Alt+ArrowDown' : 'Alt+ArrowUp');
+  await expect.poll(() => page.url()).toContain(sibling);
+
+  // A job thread's own menu settles or deletes that thread only.
+  await project.getByRole('button', { name: 'Actions for Writing samples', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settle thread' }).waitFor();
+  await page.getByRole('menuitem', { name: 'Delete thread' }).waitFor();
+  await page.keyboard.press('Escape');
+
+  // A failed message search shows its error for that query only; a new query starts clean.
+  const alert = page.locator('.tw-list [role="alert"]');
+  await page.route('**/api/conversations/search?*', (route) =>
+    route.fulfill({ status: 500, json: { error: 'Search is unavailable' } }),
+  );
+  try {
+    await search.fill('zzq unmatched');
+    await alert.waitFor();
+  } finally {
+    await page.unroute('**/api/conversations/search?*');
+  }
+  await search.fill('zzq unmatched again');
+  await alert.waitFor({ state: 'detached' });
+  // Clearing the search keeps focus in it.
+  await button('Clear search').click();
+  await expect.poll(() => isFocused(search)).toBe(true);
+  expect(await search.inputValue()).toBe('');
   expect(posts).toEqual([]);
 });
 

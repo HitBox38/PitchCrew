@@ -2,7 +2,9 @@ import { expect, it } from 'vitest';
 import type { Snapshot } from '@pitchcrew/core';
 import type { AttentionItem } from '@/lib/attention.ts';
 import { buildThreads, narrowRows, searchRows, shelfFor } from '../threads.ts';
-import { askStatus, shelfSummary } from '../sidebar/status.ts';
+import { askStatus, markRowRead, shelfSummary } from '../sidebar/status.ts';
+import { parseSaved, projectOpen } from '../sidebar/state.ts';
+import { useChatPreferenceStore } from '@/ChatView/preferences.ts';
 import { orderPins } from '../sidebar/pin-order.ts';
 import { validateHomeSearch } from '@/navigation.ts';
 const chat = (id: string, cardId?: string, kind = 'direct') => ({
@@ -179,4 +181,59 @@ it('labels a row by its first ranked ask, counts the rest and keeps rose for fai
   expect(askStatus([])).toBeUndefined();
   const rows = buildThreads(data, asks, {});
   expect(shelfSummary(rows)).toEqual({ waiting: 1, failed: false, unread: false });
+});
+
+it('narrows search results to what still needs the user, and opens the thread that asks', () => {
+  const rows = buildThreads(data, asks, {});
+  // History matched two threads of the job. Only one asks, so it alone is listed and opened.
+  const both = searchRows(rows, data, 'zz-none', ['drafting', 'followup']).find(
+    (row) => row.key === 'job:a',
+  )!;
+  expect(both.preferred?.id).toBe('drafting');
+  const [asking] = narrowRows([both], 'Needs you');
+  expect(asking.preferred?.id).toBe('followup');
+  expect(asking.threads.map((t) => t.conversation.id)).toEqual(['followup']);
+  // A search that left the asking thread out keeps the job's own ask and the thread it matched.
+  const [job] = narrowRows(searchRows(rows, data, 'drafting', []), 'Needs you');
+  expect(job.asks.map((ask) => ask.key)).toEqual(['packet:2']);
+  expect(job.threads.map((t) => t.conversation.id)).toEqual(['drafting']);
+  expect(job.preferred?.id).toBe('drafting');
+  // With only a thread ask, missing the asking thread means the row no longer needs the user.
+  const threadOnly = buildThreads(data, asks.slice(0, 1), {});
+  expect(narrowRows(searchRows(threadOnly, data, 'drafting', []), 'Needs you')).toEqual([]);
+});
+
+it('reads saved sidebar state defensively and lets an opened thread show through a fold', () => {
+  expect(
+    parseSaved({
+      scope: 'Jobs',
+      shelves: { Settled: false, Bogus: true, Active: 'yes' },
+      projects: { 'job:a': false, '../escape': true },
+    }),
+  ).toEqual({ scope: 'Jobs', shelves: { Settled: false }, projects: { 'job:a': false } });
+  expect(parseSaved('nonsense')).toEqual({ scope: 'All', shelves: {}, projects: {} });
+  expect(parseSaved({ scope: 'Everything' }).scope).toBe('All');
+  // By default a project is open while selected and folded otherwise.
+  expect(projectOpen(undefined, true, 't1', undefined)).toBe(true);
+  expect(projectOpen(undefined, false, undefined, undefined)).toBe(false);
+  expect(projectOpen(true, false, undefined, undefined)).toBe(true);
+  // A fold holds away from the project and at the thread where it was made…
+  expect(projectOpen(false, false, undefined, 't1')).toBe(false);
+  expect(projectOpen(false, true, 't1', 't1')).toBe(false);
+  // …but another thread, a new draft, or the open thread after a reload shows itself.
+  expect(projectOpen(false, true, 't2', 't1')).toBe(true);
+  expect(projectOpen(false, true, 'new', 't1')).toBe(true);
+  expect(projectOpen(false, true, 't1', undefined)).toBe(true);
+});
+
+it('marks every unread thread on a row read, whatever the list currently shows', () => {
+  const job = buildThreads(data, asks, {}).find((row) => row.key === 'job:a')!;
+  markRowRead({
+    ...job,
+    threads: job.threads.map((t) => ({ ...t, unread: t.conversation.id !== 'crew' })),
+  });
+  expect(Object.keys(useChatPreferenceStore.getState().readAt).sort()).toEqual([
+    'drafting',
+    'followup',
+  ]);
 });

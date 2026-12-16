@@ -79,8 +79,9 @@ export const listKeys = (event: KeyboardEvent, root: HTMLElement) => {
 };
 
 /**
- * Alt+Up and Alt+Down open the previous or next thread. A folded job, or a new thread that is
- * not yet a link, still counts as the current place, so stepping never jumps back to the top.
+ * Alt+Up and Alt+Down open the previous or next thread. A folded job, a new thread that is not
+ * yet a link, or an open thread hidden by a fold or a search still has a place in the list: the
+ * draft, or else its job's heading. Stepping goes on from there instead of jumping to an end.
  */
 export const stepThread = (up: boolean) => {
   const links = Array.from(
@@ -97,9 +98,16 @@ export const stepThread = (up: boolean) => {
   let next: HTMLAnchorElement | undefined;
   if (index >= 0) next = links[(index + (up ? -1 : 1) + links.length) % links.length];
   else {
-    const anchor = document.querySelector('.tw-side:not([inert]) .tw-children > [aria-current]');
-    const after = anchor ? links.findIndex((link) => anchor.compareDocumentPosition(link) & 4) : -1;
-    const base = after < 0 ? (up ? links.length : 0) : after;
+    const side = '.tw-side:not([inert]) ';
+    const anchor =
+      document.querySelector(side + '.tw-children > [aria-current]') ??
+      document.querySelector(side + '.tw-row[data-current]');
+    const following = Node.DOCUMENT_POSITION_FOLLOWING;
+    const after = anchor
+      ? links.findIndex((link) => anchor.compareDocumentPosition(link) & following)
+      : -1;
+    // With nothing after the place, or no place at all, Down wraps to the top and Up takes the end.
+    const base = after < 0 ? links.length : after;
     next = links[up ? (base - 1 + links.length) % links.length : base % links.length];
   }
   next?.click();

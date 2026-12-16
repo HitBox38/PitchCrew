@@ -91,6 +91,8 @@ export const useListRows = (query: string, narrowing?: Narrowing) => {
     flat,
     scope,
     searching,
+    /** What the results currently answer: the settled query and narrowing. */
+    answers: deferred.trim() + ' ' + (narrowing ?? ''),
     stale: query !== deferred || pending,
     error,
     total: rows.length,

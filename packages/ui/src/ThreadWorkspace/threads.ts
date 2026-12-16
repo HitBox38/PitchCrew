@@ -207,13 +207,25 @@ export const searchRows = (
  * opens the exact conversations that matched, so the click lands where the filter pointed.
  */
 export const narrowRows = (rows: ThreadRow[], narrowing: 'Unread' | 'Needs you') =>
-  rows.flatMap((row) => {
+  rows.flatMap((row): ThreadRow[] => {
     if (narrowing === 'Needs you') {
-      if (!row.asks.length) return [];
-      const asked = row.threads.filter(({ conversation }) =>
-        row.asks.some((ask) => ask.threadId === conversation.id),
+      // A search may have left some of the row's threads out. Their asks no longer count, while
+      // an ask on the job itself always does. The badge, the threads and the link then agree.
+      const shown = new Set(row.threads.map(({ conversation }) => conversation.id));
+      const asks = row.asks.filter(
+        (ask) =>
+          !ask.threadId ||
+          shown.has(ask.threadId) ||
+          !row.conversations.some(({ id }) => id === ask.threadId),
       );
-      return [asked.length ? { ...row, threads: asked } : row];
+      if (!asks.length) return [];
+      const asked = row.threads.filter(({ conversation }) =>
+        asks.some((ask) => ask.threadId === conversation.id),
+      );
+      if (!asked.length) return [{ ...row, asks }];
+      return [
+        { ...row, asks, threads: asked, preferred: preferredChat(asked, asks) ?? row.preferred },
+      ];
     }
     const threads = row.threads.filter((item) => item.unread && !item.conversation.archived);
     if (!threads.length) return [];

@@ -8,12 +8,15 @@ export const useHistorySearch = (query: string, revision?: string) => {
     query: '',
     threads: [],
   });
-  const [error, setError] = useState({ query: '', message: '' });
+  // An error belongs to the search that failed: its query against one revision of history.
+  const [error, setError] = useState<{ query: string; revision?: string; message: string }>({
+    query: '',
+    message: '',
+  });
   useEffect(() => {
     if (!query.trim() || revision === undefined) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      setError({ query: '', message: '' });
       void api<{ threads: string[] }>(
         `/conversations/search?q=${encodeURIComponent(query.trim())}`,
         'GET',
@@ -25,6 +28,7 @@ export const useHistorySearch = (query: string, revision?: string) => {
           if (!controller.signal.aborted)
             setError({
               query,
+              revision,
               message: failure instanceof Error ? failure.message : 'Could not search messages.',
             });
         });
@@ -34,12 +38,15 @@ export const useHistorySearch = (query: string, revision?: string) => {
       controller.abort();
     };
   }, [query, revision]);
-  // An error belongs to the query that failed; a new or cleared search shows none.
-  const failed = !!query.trim() && error.query === query;
+  // A new query, a retry against newer history or a cleared search shows no old error.
+  const failed = !!query.trim() && error.query === query && error.revision === revision;
   return {
     matches: result.query === query ? result.threads : noMatches,
     error: failed ? error.message : '',
-    /** Saved history is still being searched for this query. */
+    /**
+     * Saved history is still being searched for this query. A refresh after new messages keeps the
+     * last matches and is not pending, so an active conversation never makes the results flicker.
+     */
     pending: !!query.trim() && revision !== undefined && result.query !== query && !failed,
   };
 };

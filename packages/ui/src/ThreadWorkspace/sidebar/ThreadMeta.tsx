@@ -1,13 +1,12 @@
 import { Fragment } from 'react';
-import { durationLabel } from '@/lib/time.ts';
+import { durationLabel, useClock } from '@/lib/time.ts';
 import { LoaderCircle } from 'lucide-react';
 import { threadTime, type ThreadRow } from '../threads.ts';
-import { useMinute } from './clock.ts';
 import { askStatus } from './status.ts';
 
-/** Minute-precision labels subscribe on their own, so the row around them stays memoized. */
+/** Time labels follow the shared clock on their own, so the row around them stays memoized. */
 const Ago = ({ date }: { date: string }) => {
-  const now = useMinute();
+  const now = useClock() * 30_000;
   return (
     <time dateTime={date} title={'Updated ' + new Date(date).toLocaleString()}>
       <span className="sr-only">Updated </span>
@@ -17,10 +16,10 @@ const Ago = ({ date }: { date: string }) => {
 };
 
 const Elapsed = ({ since }: { since: string }) => {
-  const now = useMinute();
+  const now = useClock() * 30_000;
   return (
     <time dateTime={since} title={'Started ' + new Date(since).toLocaleString()}>
-      <span className="sr-only"> working for </span>
+      <span className="sr-only"> working, </span>
       {durationLabel(since, now, 'compact')}
     </time>
   );

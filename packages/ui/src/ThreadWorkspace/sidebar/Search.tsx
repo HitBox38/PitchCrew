@@ -30,6 +30,7 @@ export const ThreadSearch = ({
   const { app, open } = useThreadFrame();
   // Enter typed ahead of the results waits for them, so it opens the top match for that query.
   const armed = useRef('');
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!armed.current || stale) return;
     const wanted = armed.current;
@@ -44,6 +45,7 @@ export const ThreadSearch = ({
         <Search size={16} aria-hidden="true" />
         <input
           type="text"
+          ref={input}
           id="tw-search"
           aria-label="Search threads"
           aria-keyshortcuts="/"
@@ -57,7 +59,7 @@ export const ThreadSearch = ({
             if (event.key === 'Escape') {
               if (query || narrowing) clear();
               else focusList('current');
-            } else if (event.key === 'Enter' && results && stale) armed.current = query;
+            } else if (event.key === 'Enter' && stale) armed.current = query;
             else if (event.key === 'Enter' && results?.length) {
               // Enter opens the first row shown, the same one ArrowDown would reach.
               void open(results[0]);
@@ -67,9 +69,23 @@ export const ThreadSearch = ({
             event.preventDefault();
           }}
         />
-        {!query && <kbd className="tw-search-key">/</kbd>}
+        {!query && (
+          <kbd className="tw-search-key" aria-hidden="true">
+            /
+          </kbd>
+        )}
       </label>
-      {query ? <ThreadIcon icon={X} label="Clear search" onClick={() => setQuery('')} /> : null}
+      {query ? (
+        <ThreadIcon
+          icon={X}
+          label="Clear search"
+          onClick={() => {
+            // The button leaves with the query; focus stays with the search it cleared.
+            setQuery('');
+            input.current?.focus();
+          }}
+        />
+      ) : null}
       <RowFilter narrowing={narrowing} narrow={narrow} />
       <ThreadIcon
         icon={SquarePen}
