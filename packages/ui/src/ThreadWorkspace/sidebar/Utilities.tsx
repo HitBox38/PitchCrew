@@ -91,6 +91,7 @@ export const Utilities = () => {
           label="Settings"
           icon={Settings}
           hint={modKey + ','}
+          className="settings-control"
           onClick={() => go('settings')}
         />
       </div>
