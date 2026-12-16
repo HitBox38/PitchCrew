@@ -75,8 +75,10 @@
     display: none;
   }
 }
+/* Full width so it centers in the thread shell's flex row as well as in #root. */
 .boot {
-  min-height: 100vh;
+  width: 100%;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
