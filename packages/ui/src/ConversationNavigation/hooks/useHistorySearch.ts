@@ -8,12 +8,12 @@ export const useHistorySearch = (query: string, revision?: string) => {
     query: '',
     threads: [],
   });
-  const [error, setError] = useState('');
+  const [error, setError] = useState({ query: '', message: '' });
   useEffect(() => {
     if (!query.trim() || revision === undefined) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      setError('');
+      setError({ query: '', message: '' });
       void api<{ threads: string[] }>(
         `/conversations/search?q=${encodeURIComponent(query.trim())}`,
         'GET',
@@ -23,7 +23,10 @@ export const useHistorySearch = (query: string, revision?: string) => {
         .then(({ threads }) => setResult({ query, threads }))
         .catch((failure) => {
           if (!controller.signal.aborted)
-            setError(failure instanceof Error ? failure.message : 'Could not search messages.');
+            setError({
+              query,
+              message: failure instanceof Error ? failure.message : 'Could not search messages.',
+            });
         });
     }, 150);
     return () => {
@@ -31,9 +34,12 @@ export const useHistorySearch = (query: string, revision?: string) => {
       controller.abort();
     };
   }, [query, revision]);
-  // An error belongs to the query that failed; a cleared search shows none.
+  // An error belongs to the query that failed; a new or cleared search shows none.
+  const failed = !!query.trim() && error.query === query;
   return {
     matches: result.query === query ? result.threads : noMatches,
-    error: query.trim() ? error : '',
+    error: failed ? error.message : '',
+    /** Saved history is still being searched for this query. */
+    pending: !!query.trim() && revision !== undefined && result.query !== query && !failed,
   };
 };

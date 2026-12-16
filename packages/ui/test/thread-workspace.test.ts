@@ -146,7 +146,7 @@ test('a job groups independent threads, supports a fresh draft and searches exac
     .waitFor();
   expect(await page.locator('.tw-link').filter({ hasText: 'Northwind' }).count()).toBe(1);
 
-  expect(await page.locator('.tw-link').count()).toBe(2);
+  expect(await page.locator('.tw-project .tw-link').count()).toBe(2);
   await button('Thread details').click();
   const details = page.getByRole('complementary', { name: 'Thread details' });
   await details.getByText('Stage').waitFor();
@@ -170,7 +170,7 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   await project.getByRole('link', { name: /Writing samples/ }).click();
   await page.getByText('Lead with your accessibility work.', { exact: true }).first().waitFor();
   expect(page.url()).toContain(sibling);
-  await button('New thread for Northwind').click();
+  await button('New thread for Northwind · Design Engineer').click();
   await page.getByRole('region', { name: 'New thread' }).waitFor();
   expect(new URL(page.url()).searchParams.get('job')).toBe(jobWithHistory);
   expect(await page.locator('[contenteditable="true"]:visible').count()).toBe(1);
@@ -292,7 +292,7 @@ test('an empty job and a new conversation stay local until the first explicit se
     .first()
     .waitFor();
   await page
-    .locator('.tw-shelf[data-shelf="Active"] .tw-row[data-current] .tw-meta time')
+    .locator('.tw-shelf[data-shelf="Active"] .tw-row[data-current] .tw-status time')
     .waitFor();
   await button('Queue drawer').click();
   const drawer = page.getByRole('region', { name: 'Job queue drawer' });
@@ -452,7 +452,7 @@ test('a suggested next step starts work without a message and hides just the sou
   const { service } = host.daemon;
   const project = page.getByRole('region', { name: 'Northwind · Design Engineer' });
   await enable('/chat/' + chat);
-  await button('New thread for Northwind').click();
+  await button('New thread for Northwind · Design Engineer').click();
   const input = page.locator('.tw-draft [contenteditable="true"]:visible');
   await input.fill('Review the role for me');
   await input.press('Enter');

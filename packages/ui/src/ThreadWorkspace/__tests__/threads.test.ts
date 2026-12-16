@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import type { Snapshot } from '@pitchcrew/core';
 import type { AttentionItem } from '@/lib/attention.ts';
-import { buildThreads, searchRows, shelfFor } from '../threads.ts';
+import { buildThreads, narrowRows, searchRows, shelfFor } from '../threads.ts';
+import { askStatus, shelfSummary } from '../sidebar/status.ts';
 import { orderPins } from '../sidebar/pin-order.ts';
 import { validateHomeSearch } from '@/navigation.ts';
 const chat = (id: string, cardId?: string, kind = 'direct') => ({
@@ -126,4 +127,56 @@ it('keeps read-only and archived standalone records out of draft recovery', () =
   const rows = buildThreads({ ...data, conversations }, [], {}).filter((row) => !row.card);
   expect(rows.map((row) => row.preferred?.id).sort()).toEqual(['archived', 'history']);
   expect(rows.every((row) => !row.messageTarget)).toBe(true);
+});
+
+it('keeps idle chats on their own shelf until they need the user, work or are moved', () => {
+  const rows = buildThreads(data, asks, {});
+  const standalone = rows.find((r) => r.key === 'chat:standalone')!;
+  expect(shelfFor(standalone, undefined, 0)).toBe('Chats');
+  expect(shelfFor({ ...standalone, working: true }, undefined, 0)).toBe('Working');
+  expect(shelfFor({ ...standalone, asks: asks.slice(0, 1) }, undefined, 0)).toBe('Active');
+  expect(shelfFor(standalone, 'active', 0)).toBe('Active');
+  expect(shelfFor({ ...standalone, settled: true }, undefined, 0)).toBe('Settled');
+  expect(
+    shelfFor(
+      rows.find((r) => r.key === 'job:b')!,
+      undefined,
+      0,
+    ),
+  ).toBe('Active');
+});
+
+it('narrows to the exact thread that asks or is unread, and opens that thread', () => {
+  const rows = buildThreads(data, asks, {});
+  const job = rows.find((r) => r.key === 'job:a')!;
+  const [asking] = narrowRows([job], 'Needs you');
+  expect(asking.threads.map((t) => t.conversation.id)).toEqual(['followup']);
+  expect(narrowRows([rows.find((r) => r.key === 'job:b')!], 'Needs you')).toEqual([]);
+  expect(narrowRows([job], 'Unread')).toEqual([]);
+  const unread = {
+    ...job,
+    unread: true,
+    threads: job.threads.map((t) => ({ ...t, unread: t.conversation.id === 'drafting' })),
+  };
+  const [read] = narrowRows([unread], 'Unread');
+  expect(read.preferred?.id).toBe('drafting');
+  expect(read.threads.map((t) => t.conversation.id)).toEqual(['drafting']);
+});
+
+it('labels a row by its first ranked ask, counts the rest and keeps rose for failed work', () => {
+  const item = (kind: string, tone = 'ochre', stage?: string) =>
+    ({ kind, tone, stage }) as unknown as AttentionItem;
+  expect(askStatus([item('browser'), item('failure', 'rose')])).toEqual({
+    label: 'Approval',
+    failed: false,
+    more: 1,
+    summary: 'Approval, Failed',
+  });
+  expect(askStatus([item('failure', 'rose')])).toMatchObject({ label: 'Failed', failed: true });
+  expect(askStatus([item('packet', 'ochre', 'approve')])?.label).toBe('Approval');
+  expect(askStatus([item('question')])?.label).toBe('Question');
+  expect(askStatus([item('export')])?.label).toBe('Needs you');
+  expect(askStatus([])).toBeUndefined();
+  const rows = buildThreads(data, asks, {});
+  expect(shelfSummary(rows)).toEqual({ waiting: 1, failed: false, unread: false });
 });

@@ -21,6 +21,8 @@ export interface ThreadRow {
   detail: string;
   updated: string;
   startedAt?: string;
+  /** The agent running the oldest live run, when one is running. */
+  runner?: string;
   asks: readonly AttentionItem[];
   unread: boolean;
   working: boolean;
@@ -76,11 +78,12 @@ export const buildThreads = (
     list.push(item);
     pending.set(key, list);
   }
-  const running = new Map<string, string>();
+  const running = new Map<string, { startedAt: string; roleId: string }>();
   for (const run of executingRuns(data.runs)) {
     const key = run.cardId ? 'job:' + run.cardId : 'chat:' + run.threadId;
     const oldest = running.get(key);
-    if (!oldest || oldest > run.startedAt) running.set(key, run.startedAt);
+    if (!oldest || oldest.startedAt > run.startedAt)
+      running.set(key, { startedAt: run.startedAt, roleId: run.roleId });
   }
   const waitingJobs = new Set(
     data.queue?.queues
@@ -96,6 +99,7 @@ export const buildThreads = (
     const first = chats[0]?.conversation;
     const key = card ? 'job:' + card.id : 'chat:' + first.id;
     const asks = pending.get(key) ?? [];
+    const run = running.get(key);
     const preferred = preferredChat(chats, asks) ?? (card ? undefined : first);
     const messageTarget =
       preferred && (!writable(preferred) || preferred.archived)
@@ -138,7 +142,8 @@ export const buildThreads = (
         card?.updatedAt ?? '',
       ),
       unread: chats.some((row) => row.unread && !row.conversation.archived),
-      startedAt: running.get(key),
+      startedAt: run?.startedAt,
+      runner: run && (roles.get(run.roleId) ?? run.roleId),
       working: running.has(key) || !!card?.owner || chats.some((row) => row.working),
       queued: !!(card && waitingJobs.has(card.id)) || chats.some((row) => row.waiting),
       pinned: chats.some((row) => row.conversation.pinned && !row.conversation.archived),
@@ -151,7 +156,7 @@ export const buildThreads = (
   ].sort((a, b) => b.updated.localeCompare(a.updated) || a.key.localeCompare(b.key));
 };
 
-export const shelfNames = ['Pinned', 'Working', 'Active', 'Snoozed', 'Settled'] as const;
+export const shelfNames = ['Pinned', 'Working', 'Active', 'Chats', 'Snoozed', 'Settled'] as const;
 export type Shelf = (typeof shelfNames)[number];
 export const shelfFor = (
   row: ThreadRow,
@@ -165,7 +170,10 @@ export const shelfFor = (
   if (row.working) return separateWorking ? 'Working' : 'Active';
   if (row.queued || placement === 'active') return 'Active';
   if (typeof placement === 'number' && placement > now) return 'Snoozed';
-  return placement === 'settled' || row.settled ? 'Settled' : 'Active';
+  if (placement === 'settled' || row.settled) return 'Settled';
+  // Jobs lead the list. Standalone chats wait on their own shelf until they need the user,
+  // start working or are moved to Active, so the list never changes with what is open.
+  return row.card ? 'Active' : 'Chats';
 };
 
 export const searchRows = (
@@ -194,6 +202,24 @@ export const searchRows = (
       : [];
   });
 };
+/**
+ * Narrow rows to the ones that need the user or carry unread messages. Each row then lists and
+ * opens the exact conversations that matched, so the click lands where the filter pointed.
+ */
+export const narrowRows = (rows: ThreadRow[], narrowing: 'Unread' | 'Needs you') =>
+  rows.flatMap((row) => {
+    if (narrowing === 'Needs you') {
+      if (!row.asks.length) return [];
+      const asked = row.threads.filter(({ conversation }) =>
+        row.asks.some((ask) => ask.threadId === conversation.id),
+      );
+      return [asked.length ? { ...row, threads: asked } : row];
+    }
+    const threads = row.threads.filter((item) => item.unread && !item.conversation.archived);
+    if (!threads.length) return [];
+    return [{ ...row, threads, preferred: threads[0].conversation }];
+  });
+
 export const threadTime = (date: string, now: number) => {
   const minutes = Math.floor((now - Date.parse(date)) / 60000);
   if (!Number.isFinite(minutes)) return '';
