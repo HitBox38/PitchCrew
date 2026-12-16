@@ -261,8 +261,12 @@
   }
   .tw-side > header .tw-icon,
   .tw-side .tw-desk-row .tw-icon,
+  .tw-side .tw-desk-row .app-update-button,
   .tw-search .tw-icon {
     width: 26px;
+  }
+  .tw-desk-row:has(> .app-update) .tw-tool-menu > svg:last-child {
+    display: none;
   }
   .tw-desk {
     font-size: 0.8125rem;
@@ -323,6 +327,20 @@
 }
 @container tw-side (250px <= width < 272px) {
   .tw-desk:has(strong) > svg {
+    display: none;
+  }
+}
+/* An available update adds a fourth footer target, so the Workspace menu keeps to its icon longer. */
+@container tw-side (width < 320px) {
+  .tw-desk-row:has(> .app-update) .tw-tool-menu > span {
+    display: none;
+  }
+  .tw-desk-row:has(> .app-update) .tw-tool-menu .tw-menu-icon {
+    display: inline;
+  }
+}
+@container tw-side (width < 250px) {
+  .tw-desk-row:has(> .app-update) .tw-desk:has(strong) > svg {
     display: none;
   }
 }

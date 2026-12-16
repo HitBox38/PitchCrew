@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ComputerApproval } from '@pitchcrew/core';
+import type { AppUpdateInfo, ComputerApproval } from '@pitchcrew/core';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { seedAttention, type AttentionFixture } from './fixtures/attention.ts';
@@ -105,22 +105,59 @@ test('ranked requests honor item links, retain answers across tabs and only act 
     .waitFor();
 }, 30000);
 
-test('the entire footer stays usable at the minimum sidebar width with requests waiting', async () => {
+test('the entire footer stays on one usable row at every sidebar width with requests waiting and an update available', async () => {
+  const update: AppUpdateInfo = {
+    current: { version: '0.1.0', commit: 'a'.repeat(40), packaged: true },
+    automatic: true,
+    status: 'available',
+    checkedAt: '2026-10-20T00:00:00Z',
+    latest: {
+      commit: 'b'.repeat(40),
+      url: 'https://github.com/HitBox38/PitchCrew/releases/tag/build-' + 'b'.repeat(40),
+      version: '0.2.0',
+      changes: ['Inline update actions'],
+      moreChanges: false,
+    },
+    message: 'A newer Pitchcrew build is available.',
+  };
+  await page.route('**/api/app-updates**', (route) => route.fulfill({ json: update }));
   await go('/', 'home');
+  const footer = page.locator('.tw-desk-row');
+  const target = footer.getByRole('button', { name: /^Pitchcrew update/ });
+  const settings = footer.getByRole('button', { name: 'Settings', exact: true });
+  const middle = async (button: typeof target) => {
+    const box = (await button.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  // Nothing overflows, and an icon either shows at full size or is hidden, never squeezed.
+  const fit = (width: number) =>
+    footer.evaluate(
+      (row, px) =>
+        px +
+        (Array.from(row.children).every(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ) &&
+        row.scrollWidth <= row.clientWidth + 1 &&
+        Array.from(row.querySelectorAll('svg')).every(
+          (icon) =>
+            getComputedStyle(icon).display === 'none' || icon.getBoundingClientRect().width >= 12,
+        )
+          ? 'px fits'
+          : 'px overflows'),
+      width,
+    );
+  await target.waitFor();
   const resize = page.getByRole('separator', { name: 'Resize sidebar' });
   await resize.press('Home');
+  // 12px keyboard steps cross every footer breakpoint until the Workspace label returns.
+  for (let width = 208; width <= 328; width += 12) {
+    if (width > 208) await resize.press('ArrowRight');
+    await expect.poll(() => resize.getAttribute('aria-valuenow')).toBe(String(width));
+    await expect.poll(() => fit(width)).toBe(width + 'px fits');
+    expect(await middle(target)).toBeCloseTo(await middle(settings), 0);
+  }
+  await resize.press('Home');
   await expect.poll(() => resize.getAttribute('aria-valuenow')).toBe('208');
-  const footer = page.locator('.tw-desk-row');
-  await expect
-    .poll(() =>
-      footer.evaluate(
-        (row) =>
-          Array.from(row.children).every(
-            (element) => element.scrollWidth <= element.clientWidth + 1,
-          ) && row.scrollWidth <= row.clientWidth + 1,
-      ),
-    )
-    .toBe(true);
   const menu = footer.getByRole('button', { name: 'Workspace' });
   await menu.locator('svg.tw-menu-icon').waitFor();
   await menu.click();
@@ -128,6 +165,7 @@ test('the entire footer stays usable at the minimum sidebar width with requests 
   await page.keyboard.press('Escape');
   await resize.dblclick();
   await expect.poll(() => resize.getAttribute('aria-valuenow')).toBe('256');
+  await page.unroute('**/api/app-updates**');
 });
 
 test('opening a job exposes a pending browser action, with one form per question and no automatic decisions', async () => {
