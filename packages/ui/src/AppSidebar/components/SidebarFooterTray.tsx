@@ -27,7 +27,7 @@ export const SidebarFooterTray = ({ data, active }: { data: Snapshot; active: bo
               className={buttonVariants({
                 variant: 'ghost',
                 size: 'icon-sm',
-                className: 'sidebar-strip-button sidebar-settings',
+                className: 'sidebar-strip-button sidebar-settings settings-control',
               })}
               aria-label="Settings"
               aria-current={active ? 'page' : undefined}
