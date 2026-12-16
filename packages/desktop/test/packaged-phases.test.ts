@@ -43,3 +43,17 @@ it('fails when the launcher exits before answering', async () => {
   launcher.child.emit('exit', 1);
   await expect(started).rejects.toThrow('Local daemon launcher exited (1).');
 });
+
+it("fails with the launcher's own reason when it reports one before exiting", async () => {
+  const { startPackagedDaemon } = await import('../src/packaged.ts');
+  const started = startPackagedDaemon('/fixture/resources');
+  for (const message of [
+    { type: 'failed' },
+    { type: 'failed', message: '   ' },
+    { type: 'failed', message: 'x'.repeat(501) },
+    { type: 'failed', message: ' schtasks /Run failed: the fixture task is disabled. ' },
+  ])
+    launcher.child.emit('message', message);
+  launcher.child.emit('exit', 1);
+  await expect(started).rejects.toThrow(/^schtasks \/Run failed: the fixture task is disabled\.$/);
+});

@@ -189,10 +189,11 @@ try {
     plan,
     matchesService: async () =>
       !process.env.APPIMAGE && !!service && (await service.matchesRuntime()),
+    // A disabled service cannot restart a daemon behind the update, so it does not block one.
     externalService: async () => {
       if (!service) return false;
       const status = await service.status();
-      return status.installed && status.port === settings.port;
+      return status.installed && status.enabled && status.port === settings.port;
     },
     stopService: async () => service?.stop(),
     startService: async () => service?.start(),
@@ -235,5 +236,18 @@ try {
 } catch (error) {
   console.error(error);
   daemon?.kill();
+  // The desktop discards this process's stderr, so it shows the reason it receives here.
+  const message = (error instanceof Error ? error.message : String(error)).trim().slice(0, 500);
+  await Promise.race([
+    new Promise<void>((resolve) => {
+      if (!process.send) return resolve();
+      try {
+        process.send({ type: 'failed', message }, () => resolve());
+      } catch {
+        resolve();
+      }
+    }),
+    new Promise((resolve) => setTimeout(resolve, 1000)),
+  ]);
   process.exit(1);
 }
