@@ -679,6 +679,20 @@ test('long threads load earlier turns inline, preserve scroll position, and reco
     .locator('.tc-timeline')
     .getByText('Fictional long message #16', { exact: true });
   await anchor.waitFor();
+  // A skipped row above the anchor is still 10rem until the browser measures it. Wait for that
+  // height, or the collapse lands during the load and looks like the prepend moved the reader.
+  await expect
+    .poll(async () =>
+      anchor.evaluate((el) => {
+        const row = el.closest<HTMLElement>('[data-slot="message-scroller-item"]');
+        const placeholder = 10 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+        const pending = (node: Element | null) =>
+          node instanceof HTMLElement &&
+          Math.abs(node.getBoundingClientRect().height - placeholder) <= 2;
+        return pending(row) || pending(row?.previousElementSibling ?? null);
+      }),
+    )
+    .toBe(false);
   const topBefore = await anchor.evaluate((el) => el.getBoundingClientRect().top);
 
   // First attempt fails: shows an alert and allows retry without losing the divider.
