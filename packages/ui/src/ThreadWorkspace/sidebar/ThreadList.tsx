@@ -1,96 +1,84 @@
-import { useCallback, useMemo, useState } from 'react';
-import { useDevicePreferences } from '@/lib/device-preferences.ts';
-import { useNow } from '@/ClayInterface/hooks/useNow.ts';
-import { useHistorySearch } from '@/ConversationNavigation/hooks/useHistorySearch.ts';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useThreadFrame } from '../context.ts';
-import { usePlacements } from '../placement.ts';
-import { searchRows, shelfFor, shelfNames, type ThreadRow } from '../threads.ts';
-import { orderActive, useWaitingLine } from './active-order.ts';
+import { shelfNames } from '../threads.ts';
 import { ThreadShelf } from './ThreadShelf.tsx';
 import { ThreadSearch } from './Search.tsx';
-import type { Filter } from './RowFilter.tsx';
-import { ThreadLink } from './ThreadLink.tsx';
+import { ListStatus } from './ListStatus.tsx';
+import { Results } from './Results.tsx';
+import { listKeys } from './keys.ts';
+import { listScroll, type Narrowing } from './state.ts';
+import { useListRows } from './useListRows.ts';
 
 export const ThreadList = () => {
-  const { source, rows, current, chat } = useThreadFrame();
-  const line = useWaitingLine();
-  const [choice, setFilter] = useState<Filter>();
+  const { current, chat } = useThreadFrame();
+  const [narrowing, narrow] = useState<Narrowing>();
   const [query, setQuery] = useState('');
-  const inChat = !!current && !current.card;
-  const filter = choice ?? (query.trim() ? 'All' : inChat ? 'Chats' : 'Jobs');
-  const { matches, error } = useHistorySearch(query, source.messageHistory?.revision);
-  const positions = usePlacements((state) => state.positions);
-  const now = useNow();
-  const workingShelf = useDevicePreferences((s) => s.workingShelf);
-  const filtered = useMemo(
-    () =>
-      searchRows(rows, source, query, matches).filter(
-        (row) =>
-          filter === 'All' ||
-          (filter === 'Jobs'
-            ? !!row.card || (!query.trim() && shelfFor(row, positions[row.key], now) === 'Pinned')
-            : filter === 'Chats'
-              ? !row.card
-              : filter === 'Unread'
-                ? row.unread
-                : row.asks.length > 0),
-      ),
-    [rows, source, query, matches, filter, positions, now],
-  );
-  const groups = useMemo(() => {
-    const groups = new Map(shelfNames.map((name) => [name, [] as ThreadRow[]]));
-    for (const row of filtered)
-      groups.get(shelfFor(row, positions[row.key], now, workingShelf))!.push(row);
-    groups.set('Active', orderActive(groups.get('Active')!, line));
-    return groups;
-  }, [filtered, positions, now, workingShelf, line]);
-  const searching = !!query.trim() || filter !== 'Jobs';
-  const afterOpen = useCallback(() => setQuery(''), []);
+  const list = useListRows(query, narrowing);
+  const needle = query.trim();
   const clear = useCallback(() => {
     setQuery('');
-    setFilter(undefined);
+    narrow(undefined);
   }, []);
+  const afterOpen = useCallback(() => setQuery(''), []);
+  const nav = useRef<HTMLElement>(null);
+  // Settings and Manage jobs replace the list. Coming back lands where the user left it.
+  useLayoutEffect(() => {
+    const element = nav.current;
+    if (!element) return;
+    element.scrollTop = listScroll.top;
+    const keys = (event: KeyboardEvent) => listKeys(event, element);
+    element.addEventListener('keydown', keys);
+    return () => {
+      listScroll.top = element.scrollTop;
+      element.removeEventListener('keydown', keys);
+    };
+  }, []);
+  // Reveal the exact open thread when the place changes, never on background updates, and not
+  // when the list returns to a place it already showed: the restored scroll wins then.
+  const place = [current?.key, chat?.id, list.flat].join(' ');
+  useEffect(() => {
+    if (place === listScroll.place) return;
+    listScroll.place = place;
+    const element = nav.current;
+    const mark =
+      element?.querySelector('[aria-current="page"]') ??
+      element?.querySelector('.tw-row[data-current]');
+    mark?.scrollIntoView?.({ block: 'nearest' });
+  }, [place]);
   return (
     <>
-      <ThreadSearch {...{ query, setQuery, filter, setFilter, filtered, clear }} />
-      <nav className="tw-list" aria-label="Threads">
-        {error && (
-          <p role="alert" className="tw-list-note">
-            {error}
-          </p>
+      <ThreadSearch
+        query={query}
+        setQuery={setQuery}
+        narrowing={narrowing}
+        narrow={narrow}
+        results={list.flat ? list.visible : undefined}
+        stale={list.stale}
+        clear={clear}
+      />
+      <nav ref={nav} className="tw-list" aria-label="Threads" aria-busy={list.stale || undefined}>
+        <ListStatus
+          count={list.visible.length}
+          flat={list.flat}
+          scope={list.scope}
+          narrowing={narrowing}
+          query={needle}
+          stale={list.stale}
+          error={list.error}
+          total={list.total}
+          clear={clear}
+        />
+        {!list.total ? null : list.groups ? (
+          shelfNames.map((name) => (
+            <ThreadShelf key={name} name={name} rows={list.groups!.get(name)!} />
+          ))
+        ) : (
+          <Results
+            answers={list.answers}
+            rows={list.visible}
+            onOpen={needle ? afterOpen : undefined}
+          />
         )}
-        {searching && (
-          <div className="tw-results">
-            <output>
-              {filtered.length} · {filter}
-            </output>
-            <button
-              type="button"
-              onClick={inChat && !query && !choice ? () => setFilter('Jobs') : clear}
-            >
-              {inChat && !query && !choice ? 'Show jobs' : 'Clear'}
-            </button>
-          </div>
-        )}
-        {!filtered.length ? (
-          <p className="tw-list-note">
-            {searching ? 'No matching threads.' : 'Add a job to start your first thread.'}
-          </p>
-        ) : null}
-        {searching
-          ? filtered.map((row) => (
-              <ThreadLink
-                selected={current?.key === row.key}
-                active={current?.key === row.key ? chat?.id : undefined}
-                row={row}
-                now={now}
-                key={row.key}
-                onOpen={query.trim() ? afterOpen : undefined}
-              />
-            ))
-          : shelfNames.map((name) => (
-              <ThreadShelf key={name} name={name} rows={groups.get(name)!} now={now} />
-            ))}
       </nav>
     </>
   );

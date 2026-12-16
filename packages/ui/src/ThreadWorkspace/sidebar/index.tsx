@@ -36,7 +36,20 @@ export const ThreadSidebar = () => {
       <Sidebar collapsible="offcanvas">
         <div className="tw-side" inert={!open && !isMobile}>
           <header>
-            <ThreadIcon icon={PanelLeft} label="Hide sidebar" onClick={toggleSidebar} />
+            <ThreadIcon
+              icon={PanelLeft}
+              label="Hide sidebar"
+              onClick={() => {
+                toggleSidebar();
+                // The hidden sidebar turns inert. Focus moves to the control that brings it back.
+                if (!isMobile)
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLElement>('button[aria-label="Show sidebar"]')
+                      ?.focus(),
+                  );
+              }}
+            />
             <span className="tw-brand">Pitchcrew</span>
             <ThreadIcon
               icon={ChevronLeft}

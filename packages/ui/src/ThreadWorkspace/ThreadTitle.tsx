@@ -6,6 +6,7 @@ import { Link, useSearch } from '@tanstack/react-router';
 import { useThreadFrame } from './context.ts';
 
 import { ThreadIcon } from './ThreadIcon.tsx';
+import { focusList } from './sidebar/keys.ts';
 
 export const ThreadTitle = () => {
   const { app, card, draft, chat, current, settings } = useThreadFrame();
@@ -43,7 +44,15 @@ export const ThreadTitle = () => {
   return (
     <>
       {isMobile || !open ? (
-        <ThreadIcon icon={PanelLeft} label="Show sidebar" onClick={toggleSidebar} />
+        <ThreadIcon
+          icon={PanelLeft}
+          label="Show sidebar"
+          onClick={() => {
+            toggleSidebar();
+            // The button leaves with the closed sidebar. Focus lands on the open thread.
+            if (!isMobile) requestAnimationFrame(() => focusList('current'));
+          }}
+        />
       ) : null}
       <h1 className="tw-title" data-job={card ? true : undefined}>
         {view === 'inbox' ? (

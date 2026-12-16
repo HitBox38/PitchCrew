@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ComputerApproval } from '@pitchcrew/core';
+import type { AppUpdateInfo, ComputerApproval } from '@pitchcrew/core';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { seedAttention, type AttentionFixture } from './fixtures/attention.ts';
@@ -105,22 +105,59 @@ test('ranked requests honor item links, retain answers across tabs and only act 
     .waitFor();
 }, 30000);
 
-test('the entire footer stays usable at the minimum sidebar width with requests waiting', async () => {
+test('the entire footer stays on one usable row at every sidebar width with requests waiting and an update available', async () => {
+  const update: AppUpdateInfo = {
+    current: { version: '0.1.0', commit: 'a'.repeat(40), packaged: true },
+    automatic: true,
+    status: 'available',
+    checkedAt: '2026-10-20T00:00:00Z',
+    latest: {
+      commit: 'b'.repeat(40),
+      url: 'https://github.com/HitBox38/PitchCrew/releases/tag/build-' + 'b'.repeat(40),
+      version: '0.2.0',
+      changes: ['Inline update actions'],
+      moreChanges: false,
+    },
+    message: 'A newer Pitchcrew build is available.',
+  };
+  await page.route('**/api/app-updates**', (route) => route.fulfill({ json: update }));
   await go('/', 'home');
+  const footer = page.locator('.tw-desk-row');
+  const target = footer.getByRole('button', { name: /^Pitchcrew update/ });
+  const settings = footer.getByRole('button', { name: 'Settings', exact: true });
+  const middle = async (button: typeof target) => {
+    const box = (await button.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  // Nothing overflows, and an icon either shows at full size or is hidden, never squeezed.
+  const fit = (width: number) =>
+    footer.evaluate(
+      (row, px) =>
+        px +
+        (Array.from(row.children).every(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ) &&
+        row.scrollWidth <= row.clientWidth + 1 &&
+        Array.from(row.querySelectorAll('svg')).every(
+          (icon) =>
+            getComputedStyle(icon).display === 'none' || icon.getBoundingClientRect().width >= 12,
+        )
+          ? 'px fits'
+          : 'px overflows'),
+      width,
+    );
+  await target.waitFor();
   const resize = page.getByRole('separator', { name: 'Resize sidebar' });
   await resize.press('Home');
+  // 12px keyboard steps cross every footer breakpoint until the Workspace label returns.
+  for (let width = 208; width <= 328; width += 12) {
+    if (width > 208) await resize.press('ArrowRight');
+    await expect.poll(() => resize.getAttribute('aria-valuenow')).toBe(String(width));
+    await expect.poll(() => fit(width)).toBe(width + 'px fits');
+    expect(await middle(target)).toBeCloseTo(await middle(settings), 0);
+  }
+  await resize.press('Home');
   await expect.poll(() => resize.getAttribute('aria-valuenow')).toBe('208');
-  const footer = page.locator('.tw-desk-row');
-  await expect
-    .poll(() =>
-      footer.evaluate(
-        (row) =>
-          Array.from(row.children).every(
-            (element) => element.scrollWidth <= element.clientWidth + 1,
-          ) && row.scrollWidth <= row.clientWidth + 1,
-      ),
-    )
-    .toBe(true);
   const menu = footer.getByRole('button', { name: 'Workspace' });
   await menu.locator('svg.tw-menu-icon').waitFor();
   await menu.click();
@@ -128,6 +165,7 @@ test('the entire footer stays usable at the minimum sidebar width with requests 
   await page.keyboard.press('Escape');
   await resize.dblclick();
   await expect.poll(() => resize.getAttribute('aria-valuenow')).toBe('256');
+  await page.unroute('**/api/app-updates**');
 });
 
 test('opening a job exposes a pending browser action, with one form per question and no automatic decisions', async () => {
@@ -135,7 +173,7 @@ test('opening a job exposes a pending browser action, with one form per question
   const row = (company: string) => page.locator('.tw-link').filter({ hasText: company }).first();
   const initech = row('Initech');
   await initech.waitFor();
-  const working = page.locator('.tw-shelf[data-shelf="Working"] .tw-meta');
+  const working = page.locator('.tw-shelf[data-shelf="Working"] .tw-status');
   await working.locator('svg.tw-working').first().waitFor();
   expect(await working.filter({ hasText: 'Working' }).count()).toBeGreaterThan(0);
   expect(await working.locator('time[datetime]').count()).toBe(await working.count());
@@ -535,7 +573,7 @@ test('the sidebar exposes queue, job import and the guarded job editor', async (
   await page.getByRole('list', { name: 'Workspace waiting order' }).waitFor();
   await expect.poll(() => forward.isDisabled()).toBe(true);
   await page.getByRole('button', { name: 'Filter threads' }).click();
-  await page.getByRole('menuitem', { name: 'Unread' }).waitFor();
+  await page.getByRole('menuitemradio', { name: 'Unread' }).waitFor();
   expect(await page.getByRole('menuitem', { name: /Manage jobs|New / }).count()).toBe(0);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Workspace' }).click();
@@ -583,7 +621,7 @@ test('agent search and activity links work in narrow windows', async () => {
 test('a new approval reopens after collapse and a live queue transition keeps the job form', async () => {
   await go('/', 'home');
   await page.getByRole('button', { name: 'Filter threads' }).click();
-  await page.getByRole('menuitem', { name: 'Needs you' }).click();
+  await page.getByRole('menuitemradio', { name: 'Needs you' }).click();
   await page.locator('.tw-list .tw-link').filter({ hasText: 'Initech' }).click();
   const dock = page.getByRole('region', { name: 'Needs you in this thread' });
   const approve = dock.getByRole('button', { name: 'Approve submission' });
@@ -651,4 +689,72 @@ test('a new approval reopens after collapse and a live queue transition keeps th
     .waitFor();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(decisions).toEqual([]);
+}, 30000);
+
+test('the sidebar keeps folds and scope across reloads, and the keyboard browses without opening', async () => {
+  await go('/', 'home');
+  const shelf = (name: string) => page.locator(`.tw-shelf[data-shelf="${name}"]`);
+  const title = (name: string) => shelf(name).locator('.tw-shelf-title');
+  await title('Active').click();
+  await expect.poll(() => title('Active').getAttribute('aria-expanded')).toBe('false');
+  // A folded shelf still says how many rows wait on the user.
+  await shelf('Active').locator('.tw-shelf-waiting').waitFor();
+  expect(await shelf('Active').locator('.tw-link').count()).toBe(0);
+  await go('/', 'home');
+  expect(await title('Active').getAttribute('aria-expanded')).toBe('false');
+  await title('Active').click();
+  await shelf('Active').locator('.tw-link').first().waitFor();
+
+  const url = page.url();
+  const focused = () =>
+    page.evaluate(
+      () => document.activeElement?.getAttribute('data-thread') ?? document.activeElement?.id,
+    );
+  await page.keyboard.press('/');
+  await expect.poll(focused).toBe('tw-search');
+  await page.keyboard.press('ArrowDown');
+  const first = await focused();
+  expect(first).toMatch(/^(job|chat):/);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(focused).not.toBe(first);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focused).toBe(first);
+  // Shelf titles are stops too, then search sits above the list.
+  await page.keyboard.press('ArrowUp');
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.className))
+    .toContain('tw-shelf-title');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focused).toBe('tw-search');
+  expect(page.url()).toBe(url);
+
+  await page.getByRole('button', { name: 'Filter threads' }).click();
+  await page.getByRole('menuitemradio', { name: 'Jobs', exact: true }).click();
+  const status = page.locator('.tw-results');
+  await status.getByText('Showing jobs').waitFor();
+  expect(await page.locator('.tw-project-heading[data-chat]').count()).toBe(0);
+  await go('/', 'home');
+  await status.getByText('Showing jobs').waitFor();
+  await status.getByRole('button', { name: 'Show all' }).click();
+  await page.locator('.tw-project-heading[data-chat]').first().waitFor();
+
+  // A chat moved to Active can always go back to Chats.
+  const key = await shelf('Chats')
+    .locator('.tw-link[data-thread^="chat:"]')
+    .first()
+    .getAttribute('data-thread');
+  const link = (name: string) => shelf(name).locator('.tw-link[data-thread="' + key + '"]');
+  const move = async (label: string) => {
+    await page
+      .locator('.tw-row')
+      .filter({ has: page.locator('.tw-link[data-thread="' + key + '"]') })
+      .locator('.tw-options')
+      .click();
+    await page.getByRole('menuitem', { name: label }).click();
+  };
+  await move('Move to Active');
+  await link('Active').waitFor();
+  await move('Move to Chats');
+  await link('Chats').waitFor();
+  expect(errors).toEqual([]);
 }, 30000);

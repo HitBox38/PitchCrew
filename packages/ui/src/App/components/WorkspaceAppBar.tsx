@@ -69,7 +69,7 @@ export const WorkspaceAppBar = memo(
                 className={buttonVariants({
                   variant: 'ghost',
                   size: 'icon-sm',
-                  className: 'sidebar-strip-button workspace-settings',
+                  className: 'sidebar-strip-button workspace-settings settings-control',
                 })}
                 aria-label="Settings"
                 aria-current={settingsActive ? 'page' : undefined}

@@ -51,6 +51,9 @@
   flex: 1 1 0;
   cursor: text;
 }
+.tw-search label:hover {
+  background: rgb(var(--tint) / 0.045);
+}
 .tw-search label:focus-within {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--border-strong);
@@ -70,6 +73,22 @@
 }
 .tw-search input::placeholder {
   color: var(--muted);
+}
+.tw-search-key {
+  flex: none;
+  min-width: 16px;
+  padding-inline: 4px;
+  border-radius: 4px;
+  background: rgb(var(--tint) / 0.06);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.tw-search label:focus-within .tw-search-key {
+  display: none;
 }
 .tw-list {
   flex: 1;
@@ -98,6 +117,9 @@
     }
   }
 }
+.tw-list[aria-busy] {
+  cursor: progress;
+}
 .tw-list-note,
 .tw-results {
   font-size: 0.84375rem;
@@ -107,9 +129,38 @@
 .tw-results {
   justify-content: space-between;
 }
-.tw-results button {
+.tw-results output {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tw-results button,
+.tw-more-rows {
   color: var(--primary);
   font-weight: 600;
+  flex: none;
+}
+.tw-more-rows {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 8px;
+}
+.tw-more-rows:hover {
+  background: rgb(var(--tint) / 0.055);
+}
+.tw-list-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 8px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.tw-list-empty p {
+  flex-basis: 100%;
 }
 .tw-shelf + .tw-shelf {
   margin-top: 8px;
@@ -120,117 +171,42 @@
   align-items: center;
   gap: 5px;
   padding: 6px 7px;
+  border-radius: 7px;
   font-size: 0.8125rem;
   color: var(--muted);
   font-weight: 600;
   line-height: 18px;
   text-align: left;
 }
-.tw-shelf-title span {
+.tw-shelf-title:not(:disabled):hover {
+  color: var(--ink);
+}
+.tw-shelf-title > svg:last-child {
+  flex: none;
+  transition: rotate 140ms ease-out;
+}
+.tw-shelf-title[aria-expanded='true'] > svg:last-child {
+  rotate: 90deg;
+}
+.tw-shelf-count {
   margin-left: auto;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.tw-shelf-title[aria-expanded='true'] svg:last-child {
-  transform: rotate(90deg);
-}
-.tw-shelf-title:hover {
-  color: var(--ink);
-}
-.tw-row {
-  position: relative;
-  margin-block: 2px;
-}
-.tw-row .tw-link {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
-  color: var(--ink);
-  padding: 7px 8px;
-  border-radius: 10px;
-  text-align: left;
-  text-decoration: none;
-  line-height: 1.28;
-}
-.tw-row:hover .tw-link,
-.tw-desk:hover {
-  background-color: rgb(var(--tint) / 0.055);
-}
-.tw-row[data-current] .tw-link,
-.tw-desk[data-selected] {
-  background: var(--clay-fill);
-  box-shadow: var(--clay);
-}
-.tw-row .tw-meta,
-.tw-link small {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 0.78125rem;
-}
-
-.tw-meta > span,
-.tw-row-name,
-.tw-link small span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tw-meta .tw-working,
-.tw-meta time,
-.tw-meta strong {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
-.tw-meta time {
-  font-variant-numeric: tabular-nums;
-}
-.tw-meta strong {
-  border-radius: 6px;
+.tw-shelf-waiting {
+  min-width: 18px;
   padding-inline: 5px;
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
-  font-weight: 600;
+  border-radius: 9px;
+  font-size: 0.71875rem;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--ochre);
+  background-color: color-mix(in srgb, var(--ochre) 13%, transparent);
 }
-.tw-meta strong[data-failed] {
+.tw-shelf-waiting[data-failed] {
   color: var(--rose);
-}
-.tw-row-name {
-  font-size: 0.9375rem;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.tw-link small,
-.tw-row-name {
-  padding-right: 22px;
-}
-.tw-link small svg,
-.tw-meta svg {
-  flex-shrink: 0;
-}
-.tw-row[data-unread] .tw-row-name {
-  font-weight: 700;
-}
-.tw-row[data-unread] .tw-meta > svg {
-  color: var(--primary);
-  stroke-width: 2.5;
-}
-.tw-side .tw-options {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  height: 26px;
-  width: 26px;
-  min-height: 26px;
-  opacity: 0;
-}
-.tw-row:is(:hover, :focus-within) .tw-options,
-.tw-side .tw-options[data-popup-open] {
-  opacity: 1;
+  background-color: color-mix(in srgb, var(--rose) 12%, transparent);
 }
 .tw-utilities {
   padding: 6px 9px 9px;
@@ -238,6 +214,13 @@
 }
 .tw-desk-row {
   justify-content: space-between;
+}
+.tw-desk:hover {
+  background-color: rgb(var(--tint) / 0.055);
+}
+.tw-desk[data-selected] {
+  background: var(--clay-fill);
+  box-shadow: var(--clay);
 }
 .tw-desk {
   flex: 1;
@@ -261,8 +244,12 @@
   }
   .tw-side > header .tw-icon,
   .tw-side .tw-desk-row .tw-icon,
+  .tw-side .tw-desk-row .app-update-button,
   .tw-search .tw-icon {
     width: 26px;
+  }
+  .tw-desk-row:has(> .app-update) .tw-tool-menu > svg:last-child {
+    display: none;
   }
   .tw-desk {
     font-size: 0.8125rem;
@@ -283,21 +270,22 @@
     font-size: 0.875rem;
     padding-left: 2px;
   }
+  .tw-search-key {
+    display: none;
+  }
 }
 @media (pointer: coarse) {
-  .tw-side .tw-options {
-    opacity: 1;
-  }
   .tw-side .tw-icon {
     min-height: 38px;
   }
+  .tw-shelf-title {
+    min-height: 40px;
+  }
 }
-.tw-link[data-drop] {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-}
-.tw-meta strong[data-waiting]:not([data-failed]) {
-  color: var(--ochre);
+@media (prefers-reduced-motion: reduce) {
+  .tw-shelf-title > svg:last-child {
+    transition: none;
+  }
 }
 .tw-side .tw-tool-menu {
   padding-inline: 5px;
@@ -326,6 +314,17 @@
     display: none;
   }
 }
-.tw-meta .tw-working + time {
-  margin-left: 0;
+/* An available update adds a fourth footer target, so the Workspace menu keeps to its icon longer. */
+@container tw-side (width < 320px) {
+  .tw-desk-row:has(> .app-update) .tw-tool-menu > span {
+    display: none;
+  }
+  .tw-desk-row:has(> .app-update) .tw-tool-menu .tw-menu-icon {
+    display: inline;
+  }
+}
+@container tw-side (width < 250px) {
+  .tw-desk-row:has(> .app-update) .tw-desk:has(strong) > svg {
+    display: none;
+  }
 }

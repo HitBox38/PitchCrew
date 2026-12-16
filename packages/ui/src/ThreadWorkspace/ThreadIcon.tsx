@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@pitchcrew/design-system/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@pitchcrew/design-system/tooltip';
+import { cn } from '@pitchcrew/design-system/utils';
 
 export const ThreadIcon = ({
   icon: Icon,
@@ -9,6 +10,7 @@ export const ThreadIcon = ({
   onClick,
   hint,
   disabled,
+  className,
 }: {
   icon: LucideIcon;
   label: string;
@@ -16,6 +18,7 @@ export const ThreadIcon = ({
   onClick: () => void;
   hint?: string;
   disabled?: boolean;
+  className?: string;
 }) => (
   <Tooltip>
     <TooltipTrigger
@@ -26,7 +29,7 @@ export const ThreadIcon = ({
           aria-label={label}
           disabled={disabled}
           aria-pressed={active}
-          className="tw-icon"
+          className={cn('tw-icon', className)}
           onClick={onClick}
         />
       }

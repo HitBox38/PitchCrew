@@ -4,6 +4,7 @@ import type { useThreads } from './useThreads.ts';
 import { threadOverlayOpen } from './overlays.ts';
 import { useSidebar } from '@pitchcrew/design-system/sidebar';
 import { typing } from '@/shortcuts.ts';
+import { stepThread } from './sidebar/keys.ts';
 
 export const useThreadKeys = (frame: ReturnType<typeof useThreads>) => {
   const { toggleSidebar } = useSidebar();
@@ -51,23 +52,7 @@ export const useThreadKeys = (frame: ReturnType<typeof useThreads>) => {
         !typing(event.target) &&
         (key === 'arrowup' || key === 'arrowdown')
       ) {
-        const links = Array.from(
-          document.querySelectorAll<HTMLAnchorElement>(
-            '.tw-side:not([inert]) :is(.tw-link, a.tw-child)',
-          ),
-        ).filter(
-          (link) =>
-            link.offsetWidth &&
-            !link.closest('.tw-project-heading:has([aria-expanded="true"]):has(+ .tw-children a)'),
-        );
-        if (!links.length) return;
-        const index = links.findIndex((link) => link.hasAttribute('aria-current'));
-        const next =
-          links[
-            index === -1 ? 0 : (index + (key === 'arrowup' ? -1 : 1) + links.length) % links.length
-          ];
-        next.click();
-        next.focus();
+        if (!stepThread(key === 'arrowup')) return;
       } else if (!mod && !event.altKey && key === '/' && !frame.settings && !typing(event.target)) {
         const input =
           document.getElementById('tw-job-search') ?? document.getElementById('tw-search');

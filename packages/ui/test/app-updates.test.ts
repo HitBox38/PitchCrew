@@ -237,6 +237,21 @@ test('inspects update details before download, retains the compact target when c
   expect(await action().getAttribute('aria-label')).toContain('Download update');
 }, 45000);
 
+test('threads workspace restores dismissal focus to its Settings control', async () => {
+  await page.addInitScript(() => localStorage.setItem('pitchcrew-thread-workspace-v1', 'true'));
+  await open();
+  const panel = await inspectUpdate();
+  await panel.getByRole('button', { name: 'Dismiss update notice' }).click();
+  await expect.poll(() => action().count()).toBe(0);
+  await expect
+    .poll(() =>
+      page
+        .getByRole('button', { name: 'Settings', exact: true })
+        .evaluate((element) => document.activeElement === element),
+    )
+    .toBe(true);
+}, 45000);
+
 test('native progress stays visible through navigation and restart requires its explicit action', async () => {
   await page.addInitScript((initial) => {
     const fixture = window as unknown as FixtureWindow;

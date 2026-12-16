@@ -10,8 +10,9 @@ import { AppUpdateButton } from './components/AppUpdateButton.tsx';
 import { UpdateTooltip } from './components/UpdateTooltip.tsx';
 import { useUpdateControl } from './hooks/useUpdateControl.ts';
 
+/** Each layout marks its Settings control with the style-free `settings-control` class. */
 const settingsControl = () =>
-  Array.from(document.querySelectorAll<HTMLElement>('.workspace-settings, .sidebar-settings')).find(
+  Array.from(document.querySelectorAll<HTMLElement>('.settings-control')).find(
     (element) => element.getClientRects().length,
   );
 

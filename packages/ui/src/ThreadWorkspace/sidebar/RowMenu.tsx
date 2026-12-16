@@ -1,22 +1,33 @@
 import { useNow } from '@/ClayInterface/hooks/useNow.ts';
+import { markRowRead } from './status.ts';
+import { ConversationItems } from './ThreadMenu.tsx';
 import { menuComponents } from '@pitchcrew/design-system/menu-components';
 import {
   Pin,
   PinOff,
   CircleCheck,
+  CheckCheck,
   Undo2,
   AlarmClock,
-  Trash2,
-  Archive,
   PanelRight,
+  Plus,
 } from 'lucide-react';
 import { useThreadFrame } from '../context.ts';
 import { usePlacements } from '../placement.ts';
 import { shelfFor, type ThreadRow } from '../threads.ts';
 
-export const RowMenu = ({ row, context = false }: { row: ThreadRow; context?: boolean }) => {
+/** Row actions. A row narrowed by a search or a filter still acts on all of its threads. */
+export const RowMenu = ({
+  row,
+  context = false,
+  onOpen,
+}: {
+  row: ThreadRow;
+  context?: boolean;
+  onOpen?: () => void;
+}) => {
   const Menu = menuComponents(context);
-  const { app, actions } = useThreadFrame();
+  const { app, create, rows } = useThreadFrame();
   const { place, positions } = usePlacements();
   const { key, card } = row;
   const shelf = shelfFor(row, positions[key], useNow());
@@ -24,15 +35,20 @@ export const RowMenu = ({ row, context = false }: { row: ThreadRow; context?: bo
   const snoozed = shelf === 'Snoozed';
   const settled = shelf === 'Settled';
   const busy = row.working || row.queued || row.asks.length > 0;
-  const active = card ? undefined : row.preferred;
-  const pin = () => place(key, pinned ? 'unpinned' : 'pinned');
+  const chat = card ? undefined : row.preferred;
   return (
     <Menu.Group>
-      <Menu.Item onClick={pin}>
+      <Menu.Item onClick={() => place(key, pinned ? 'unpinned' : 'pinned')}>
         {pinned ? <PinOff /> : <Pin />}
         {pinned ? 'Unpin' : 'Pin'} {card ? 'job' : 'thread'}
       </Menu.Item>
-      {!active?.archived && (
+      {row.unread && (
+        <Menu.Item onClick={() => markRowRead(rows.find((item) => item.key === key) ?? row)}>
+          <CheckCheck />
+          Mark as read
+        </Menu.Item>
+      )}
+      {!chat?.archived && (
         <Menu.Item
           disabled={busy}
           onClick={() => place(key, snoozed ? 'unpinned' : Date.now() + 3600000)}
@@ -41,33 +57,32 @@ export const RowMenu = ({ row, context = false }: { row: ThreadRow; context?: bo
           {snoozed ? (card ? 'Wake job' : 'Wake thread') : 'Snooze for an hour'}
         </Menu.Item>
       )}
-      <Menu.Item disabled={busy} onClick={() => place(key, settled ? 'active' : 'settled')}>
-        {settled ? <Undo2 /> : <CircleCheck />}
-        {settled ? 'Move to Active' : card ? 'Settle job' : 'Settle thread'}
-      </Menu.Item>
+      {/* A job settles on this device only. A conversation settles by archiving, everywhere. */}
+      {card ? (
+        <Menu.Item disabled={busy} onClick={() => place(key, settled ? 'active' : 'settled')}>
+          {settled ? <Undo2 /> : <CircleCheck />}
+          {settled ? 'Move to Active' : 'Settle job'}
+        </Menu.Item>
+      ) : null}
       {card && (
         <>
+          <Menu.Item
+            onClick={() => {
+              onOpen?.();
+              create(card.id);
+            }}
+          >
+            <Plus />
+            New thread
+          </Menu.Item>
           <Menu.Item onClick={() => app.openCard(card.id)}>
             <PanelRight />
             Job tools
           </Menu.Item>
         </>
       )}
-      {active && (
-        <>
-          <Menu.Item disabled={app.working} onClick={() => void actions.archive(active)}>
-            <Archive />
-            {active.archived ? 'Restore' : 'Archive'} conversation
-          </Menu.Item>
-          <Menu.Item
-            disabled={app.working || busy}
-            variant="destructive"
-            onClick={() => actions.requestDelete(active)}
-          >
-            <Trash2 />
-            Delete conversation
-          </Menu.Item>
-        </>
+      {chat && (
+        <ConversationItems chat={chat} rowKey={key} shelf={shelf} busy={busy} context={context} />
       )}
     </Menu.Group>
   );

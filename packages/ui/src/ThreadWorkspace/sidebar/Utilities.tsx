@@ -86,14 +86,15 @@ export const Utilities = () => {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <AppUpdates />
         <ThreadIcon
           label="Settings"
           icon={Settings}
           hint={modKey + ','}
+          className="settings-control"
           onClick={() => go('settings')}
         />
       </div>
-      <AppUpdates />
     </footer>
   );
 };
