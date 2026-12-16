@@ -86,6 +86,7 @@ export const Utilities = () => {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <AppUpdates />
         <ThreadIcon
           label="Settings"
           icon={Settings}
@@ -93,7 +94,6 @@ export const Utilities = () => {
           onClick={() => go('settings')}
         />
       </div>
-      <AppUpdates />
     </footer>
   );
 };
