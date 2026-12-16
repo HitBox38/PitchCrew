@@ -51,6 +51,27 @@ const stop = async (graceful = false) => {
   } else owned?.kill();
   process.exit(0);
 };
+let failing = false;
+/** Exits after telling the desktop why: the packaged app discards this process's stderr. */
+const fail = async (error: unknown) => {
+  if (failing) return;
+  failing = true;
+  console.error(error);
+  daemon?.kill();
+  const message = (error instanceof Error ? error.message : String(error)).trim().slice(0, 500);
+  await Promise.race([
+    new Promise<void>((resolve) => {
+      if (!process.send) return resolve();
+      try {
+        process.send({ type: 'failed', message }, () => resolve());
+      } catch {
+        resolve();
+      }
+    }),
+    new Promise((resolve) => setTimeout(resolve, 1000)),
+  ]);
+  process.exit(1);
+};
 process.on('disconnect', () => void stop());
 process.on('message', async (message: unknown) => {
   if (message === 'stop') {
@@ -164,10 +185,7 @@ try {
         windowsHide: true,
       },
     );
-    daemon.on('error', (error) => {
-      console.error(error);
-      process.exit(1);
-    });
+    daemon.on('error', (error) => void fail(error));
     return daemon;
   };
   const { plan } = await prepareDaemon({
@@ -195,6 +213,12 @@ try {
       const status = await service.status();
       return status.installed && status.enabled && status.port === settings.port;
     },
+    serviceEnabled: async () =>
+      !service ||
+      (await service.status().then(
+        (status) => status.enabled,
+        () => true,
+      )),
     stopService: async () => service?.stop(),
     startService: async () => service?.start(),
     stopOwned: async () => {
@@ -234,20 +258,5 @@ try {
   phase('ready', { detail: readyDetail });
   process.send?.({ url, ownsDaemon: !!daemon, canUpdate: await handoff.available() });
 } catch (error) {
-  console.error(error);
-  daemon?.kill();
-  // The desktop discards this process's stderr, so it shows the reason it receives here.
-  const message = (error instanceof Error ? error.message : String(error)).trim().slice(0, 500);
-  await Promise.race([
-    new Promise<void>((resolve) => {
-      if (!process.send) return resolve();
-      try {
-        process.send({ type: 'failed', message }, () => resolve());
-      } catch {
-        resolve();
-      }
-    }),
-    new Promise((resolve) => setTimeout(resolve, 1000)),
-  ]);
-  process.exit(1);
+  await fail(error);
 }

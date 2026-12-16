@@ -52,6 +52,18 @@ it('stops and restores a matching service through its manager', async () => {
   expect(deps.stopOwned).not.toHaveBeenCalled();
 });
 
+it('recovers with an owned daemon when the service was disabled while its daemon ran', async () => {
+  const { deps, handoff } = fixture({
+    plan: { action: 'reuse', owner: 'service' },
+    serviceEnabled: vi.fn(async () => false),
+  });
+  await handoff.prepare();
+  await handoff.recover();
+  expect(deps.stopService).toHaveBeenCalledTimes(1);
+  expect(deps.startService).not.toHaveBeenCalled();
+  expect(deps.startOwned).toHaveBeenCalledTimes(1);
+});
+
 it.each([
   { action: 'reuse', owner: 'other' },
   { action: 'reuse', owner: 'service' },

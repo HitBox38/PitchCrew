@@ -4,6 +4,8 @@ export interface UpdateHandoffDependencies {
   plan: DaemonPlan;
   matchesService(): Promise<boolean>;
   externalService?(): Promise<boolean>;
+  /** False when the service can no longer be started (a disabled login task); unknown is true. */
+  serviceEnabled?(): Promise<boolean>;
   stopService(): Promise<void>;
   startService(): Promise<void>;
   stopOwned(): Promise<void>;
@@ -47,7 +49,8 @@ export const createUpdateHandoff = (deps: UpdateHandoffDependencies) => {
       const now = deps.now ?? Date.now;
       // One deadline for starting the daemon and waiting for it.
       const deadline = now() + recoverWithin;
-      if (serviceOwned) await deps.startService();
+      // A service disabled while its daemon ran cannot start it again; run an owned one instead.
+      if (serviceOwned && (await deps.serviceEnabled?.()) !== false) await deps.startService();
       else await deps.startOwned();
       // An early listener answers before the board opens; only a ready daemon has recovered.
       while (now() < deadline) {
