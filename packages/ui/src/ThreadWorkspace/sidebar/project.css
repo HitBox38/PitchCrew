@@ -1,25 +1,201 @@
+/* Every row shares one gutter: a job's fold control or a chat's mark, so names line up. */
 .tw-project-heading {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 30px;
-  align-items: center;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
 }
 .tw-fold {
   display: grid;
   place-items: center;
+  height: 32px;
+  margin-top: 1px;
+  border-radius: 6px;
   color: var(--muted);
-  min-height: 36px;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
 }
-.tw-fold[aria-expanded='true'] svg {
-  transform: rotate(90deg);
+.tw-fold:hover {
+  color: var(--ink);
+}
+.tw-fold > svg {
+  transition: rotate 140ms ease-out;
+}
+.tw-fold[aria-expanded='true'] > svg {
+  rotate: 90deg;
+}
+/* The fold shows when there is something to fold: several threads, an open project, or a pointer. */
+.tw-project:is([data-many], :hover, :focus-within) .tw-fold,
+.tw-fold[aria-expanded='true'] {
+  opacity: 1;
+}
+.tw-glyph {
+  justify-self: center;
+  margin-top: 10px;
+  color: var(--muted);
+}
+.tw-row {
+  --tw-row-bg: var(--paper);
+  position: relative;
+  margin-block: 1px;
+  border-radius: 9px;
+}
+.tw-row:hover {
+  --tw-row-bg: color-mix(in srgb, rgb(var(--tint)) 5.5%, var(--paper));
+}
+.tw-row[data-current] {
+  --tw-row-bg: var(--surface);
+}
+.tw-row .tw-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+  line-height: 1.3;
+}
+.tw-row:hover .tw-link {
+  background-color: var(--tw-row-bg);
+}
+.tw-row[data-current] .tw-link {
+  background: var(--clay-fill);
+  box-shadow: var(--clay);
 }
 .tw-project:has(.tw-child[aria-current]) .tw-row[data-current] .tw-link {
   background: transparent;
   box-shadow: none;
 }
+.tw-project:has(.tw-child[aria-current]) .tw-row[data-current] {
+  --tw-row-bg: var(--paper);
+}
+.tw-row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tw-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 20px;
+}
+.tw-row[data-unread] .tw-row-name {
+  font-weight: 700;
+}
+.tw-unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.tw-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 60%;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 18px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tw-status strong {
+  border-radius: 6px;
+  padding-inline: 5px;
+  font-weight: 600;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+.tw-status strong[data-waiting] {
+  color: var(--ochre);
+}
+.tw-status strong[data-failed] {
+  color: var(--rose);
+}
+.tw-more {
+  margin-left: 3px;
+  font-weight: 500;
+}
+.tw-status svg {
+  flex: none;
+}
+.tw-runner {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+}
+.tw-meta {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.78125rem;
+  line-height: 17px;
+}
+.tw-meta > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-meta > span:not(:first-child) {
+  flex: none;
+}
+/* Row actions surface on hover or focus, over the quieter second line, and fade into the row. */
+.tw-actions {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  display: flex;
+  gap: 1px;
+  padding-left: 16px;
+  border-radius: 0 8px 8px 0;
+  background: linear-gradient(to right, transparent, var(--tw-row-bg) 14px);
+  opacity: 0;
+}
+.tw-row:is(:hover, :focus-within) .tw-actions,
+.tw-actions:has([data-popup-open]) {
+  opacity: 1;
+}
+.tw-side .tw-actions :is(.tw-icon, .tw-options) {
+  position: static;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  border-radius: 6px;
+  opacity: 1;
+}
+.tw-link[data-drop] {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
 .tw-children {
   margin: 0 4px 8px 28px;
   padding-left: 6px;
   border-left: 1px solid var(--border);
+}
+.tw-children .tw-list-note {
+  display: block;
+  padding: 6px 8px;
+  font-size: 0.8125rem;
+}
+.tw-child-row {
+  --tw-row-bg: var(--paper);
+  position: relative;
+}
+.tw-child-row:is(:hover, :has([data-popup-open])),
+.tw-child-row:has(> .tw-child[aria-current]) {
+  --tw-row-bg: var(--primary-soft);
 }
 .tw-children .tw-child {
   display: grid;
@@ -32,13 +208,13 @@
   border-radius: 8px;
   text-decoration: none;
 }
-.tw-child:hover,
+.tw-child-row:is(:hover, :has([data-popup-open])) > .tw-child,
 .tw-child[aria-current] {
   background: var(--primary-soft);
   color: var(--primary-deep);
 }
 .tw-child[aria-current],
-.tw-child[data-unread] span {
+.tw-child[data-unread] > span {
   font-weight: 600;
 }
 .tw-child > * {
@@ -52,13 +228,90 @@
   font-size: 0.78125rem;
   font-weight: 400;
 }
+.tw-child b {
+  font-weight: 600;
+}
+.tw-child b[data-tone='waiting'] {
+  color: var(--ochre);
+}
+.tw-child b[data-tone='failed'] {
+  color: var(--rose);
+}
+.tw-side .tw-child-row .tw-options {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  border-radius: 6px;
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  translate: 0 -50%;
+  box-shadow: -14px 0 10px -2px var(--tw-row-bg);
+  background: var(--tw-row-bg);
+  opacity: 0;
+}
+.tw-side .tw-child-row:is(:hover, :focus-within) .tw-options,
+.tw-side .tw-child-row .tw-options[data-popup-open] {
+  opacity: 1;
+}
 .tw-settled {
   padding: 6px 8px;
   cursor: pointer;
   display: flex;
   gap: 6px;
   align-items: center;
+  border-radius: 8px;
+}
+.tw-settled:hover {
+  color: var(--ink);
 }
 .tw-settled[aria-expanded='true'] svg {
-  transform: rotate(90deg);
+  rotate: 90deg;
+}
+@container tw-side (width < 250px) {
+  .tw-runner {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .tw-fold,
+  .tw-actions,
+  .tw-side .tw-child-row .tw-options {
+    opacity: 1;
+  }
+  .tw-fold {
+    height: 40px;
+  }
+  .tw-project-heading {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+  .tw-side :is(.tw-actions .tw-icon, .tw-actions .tw-options, .tw-child-row .tw-options) {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+  /* Without hover, the row menu carries New thread and the second line keeps clear of it. */
+  .tw-actions .tw-icon {
+    display: none;
+  }
+  .tw-actions {
+    bottom: 50%;
+    translate: 0 50%;
+    background: none;
+    padding-left: 0;
+  }
+  .tw-row .tw-link,
+  .tw-child-row .tw-child {
+    padding-right: 40px;
+  }
+  .tw-side .tw-child-row .tw-options {
+    box-shadow: none;
+    background: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tw-fold,
+  .tw-fold > svg {
+    transition: none;
+  }
 }

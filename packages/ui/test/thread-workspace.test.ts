@@ -146,7 +146,7 @@ test('a job groups independent threads, supports a fresh draft and searches exac
     .waitFor();
   expect(await page.locator('.tw-link').filter({ hasText: 'Northwind' }).count()).toBe(1);
 
-  expect(await page.locator('.tw-link').count()).toBe(2);
+  expect(await page.locator('.tw-project .tw-link').count()).toBe(2);
   await button('Thread details').click();
   const details = page.getByRole('complementary', { name: 'Thread details' });
   await details.getByText('Stage').waitFor();
@@ -170,7 +170,7 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   await project.getByRole('link', { name: /Writing samples/ }).click();
   await page.getByText('Lead with your accessibility work.', { exact: true }).first().waitFor();
   expect(page.url()).toContain(sibling);
-  await button('New thread for Northwind').click();
+  await button('New thread for Northwind · Design Engineer').click();
   await page.getByRole('region', { name: 'New thread' }).waitFor();
   expect(new URL(page.url()).searchParams.get('job')).toBe(jobWithHistory);
   expect(await page.locator('[contenteditable="true"]:visible').count()).toBe(1);
@@ -181,6 +181,142 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   await search.press('Enter');
   await expect.poll(() => page.url()).toContain(sibling);
   expect(await page.locator('.tw-row[data-current]').count()).toBe(1);
+
+  // Right enters the job's threads; Left steps back out, then folds the job over its open thread.
+  const heading = project.locator('.tw-row .tw-link');
+  const fold = project.locator('.tw-fold');
+  const isFocused = (target: typeof heading) =>
+    target.evaluate((element) => element === document.activeElement);
+  await heading.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.matches('a.tw-child')))
+    .toBe(true);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => isFocused(heading)).toBe(true);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
+  expect(await heading.getAttribute('aria-current')).toBe('page');
+  // The fold holds at this thread after a reload.
+  await page.reload();
+  await heading.waitFor();
+  expect(await fold.getAttribute('aria-expanded')).toBe('false');
+  await heading.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
+  expect(page.url()).toContain(sibling);
+
+  // Alt+Up and Alt+Down step between the job's threads and back again.
+  const hrefs = await project
+    .locator('a.tw-child')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''));
+  const last = hrefs.at(-1)?.includes(sibling);
+  await page.keyboard.press(last ? 'Alt+ArrowUp' : 'Alt+ArrowDown');
+  await expect.poll(() => page.url()).toContain(chat);
+  await page.keyboard.press(last ? 'Alt+ArrowDown' : 'Alt+ArrowUp');
+  await expect.poll(() => page.url()).toContain(sibling);
+
+  // A job thread's own menu settles or deletes that thread only.
+  await project.getByRole('button', { name: 'Actions for Writing samples', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settle thread' }).waitFor();
+  await page.getByRole('menuitem', { name: 'Delete thread' }).waitFor();
+  await page.keyboard.press('Escape');
+
+  // A failed message search shows its error for that query only; a new query starts clean.
+  const alert = page.locator('.tw-list [role="alert"]');
+  await page.route('**/api/conversations/search?*', (route) =>
+    route.fulfill({ status: 500, json: { error: 'Search is unavailable' } }),
+  );
+  try {
+    await search.fill('zzq unmatched');
+    await alert.waitFor();
+  } finally {
+    await page.unroute('**/api/conversations/search?*');
+  }
+  await search.fill('zzq unmatched again');
+  await alert.waitFor({ state: 'detached' });
+  // Back at the failed query, it is searched again and the answer clears the old error for good.
+  const retried = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).searchParams.get('q') === 'zzq unmatched' && response.ok(),
+  );
+  await search.fill('zzq unmatched');
+  await retried;
+  await expect.poll(() => alert.count()).toBe(0);
+  // Clearing the search keeps focus in it.
+  await button('Clear search').click();
+  await expect.poll(() => isFocused(search)).toBe(true);
+  expect(await search.inputValue()).toBe('');
+
+  // Enter typed before the message search answers waits, says so, then opens the top match.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/conversations/search?*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await search.fill('Portfolio notes');
+    await search.press('Enter');
+    // A lone modifier press keeps the waiting Enter.
+    await search.press('Shift');
+    await page.locator('.tw-results').getByText('Searching messages…').waitFor();
+    expect(page.url()).toContain(sibling);
+    answer();
+    await expect.poll(() => page.url()).toContain(chat);
+  } finally {
+    answer();
+    await page.unroute('**/api/conversations/search?*');
+  }
+  expect(await search.inputValue()).toBe('');
+
+  // Moving on before the search answers cancels the waiting Enter.
+  let reply = () => {};
+  const waiting = new Promise<void>((resolve) => (reply = resolve));
+  await page.route('**/api/conversations/search?*', async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  try {
+    await search.fill('Writing samples');
+    await search.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    reply();
+    await page.locator('.tw-results .tw-searching').waitFor({ state: 'detached' });
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    expect(page.url()).toContain(chat);
+  } finally {
+    reply();
+    await page.unroute('**/api/conversations/search?*');
+  }
+  await search.fill('');
+
+  // A fold made on a new draft is let go once the draft is left, so the next draft shows itself.
+  const draft = () => button('New thread for Northwind · Design Engineer').click();
+  await draft();
+  await page.getByRole('region', { name: 'New thread' }).waitFor();
+  await fold.click();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
+  await heading.click();
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/^\/chat\//);
+  await draft();
+  await page.getByRole('region', { name: 'New thread' }).waitFor();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
+
+  // A fold made at one thread yields to another after a reload, and folding there works at once.
+  await visit('/chat/' + sibling);
+  await heading.waitFor();
+  await fold.click();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
+  await visit('/chat/' + chat);
+  await heading.waitFor();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
+  await fold.click();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
+  await fold.click();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
   expect(posts).toEqual([]);
 });
 
@@ -292,7 +428,7 @@ test('an empty job and a new conversation stay local until the first explicit se
     .first()
     .waitFor();
   await page
-    .locator('.tw-shelf[data-shelf="Active"] .tw-row[data-current] .tw-meta time')
+    .locator('.tw-shelf[data-shelf="Active"] .tw-row[data-current] .tw-status time')
     .waitFor();
   await button('Queue drawer').click();
   const drawer = page.getByRole('region', { name: 'Job queue drawer' });
@@ -452,7 +588,7 @@ test('a suggested next step starts work without a message and hides just the sou
   const { service } = host.daemon;
   const project = page.getByRole('region', { name: 'Northwind · Design Engineer' });
   await enable('/chat/' + chat);
-  await button('New thread for Northwind').click();
+  await button('New thread for Northwind · Design Engineer').click();
   const input = page.locator('.tw-draft [contenteditable="true"]:visible');
   await input.fill('Review the role for me');
   await input.press('Enter');

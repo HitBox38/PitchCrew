@@ -173,7 +173,7 @@ test('opening a job exposes a pending browser action, with one form per question
   const row = (company: string) => page.locator('.tw-link').filter({ hasText: company }).first();
   const initech = row('Initech');
   await initech.waitFor();
-  const working = page.locator('.tw-shelf[data-shelf="Working"] .tw-meta');
+  const working = page.locator('.tw-shelf[data-shelf="Working"] .tw-status');
   await working.locator('svg.tw-working').first().waitFor();
   expect(await working.filter({ hasText: 'Working' }).count()).toBeGreaterThan(0);
   expect(await working.locator('time[datetime]').count()).toBe(await working.count());
@@ -573,7 +573,7 @@ test('the sidebar exposes queue, job import and the guarded job editor', async (
   await page.getByRole('list', { name: 'Workspace waiting order' }).waitFor();
   await expect.poll(() => forward.isDisabled()).toBe(true);
   await page.getByRole('button', { name: 'Filter threads' }).click();
-  await page.getByRole('menuitem', { name: 'Unread' }).waitFor();
+  await page.getByRole('menuitemradio', { name: 'Unread' }).waitFor();
   expect(await page.getByRole('menuitem', { name: /Manage jobs|New / }).count()).toBe(0);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Workspace' }).click();
@@ -621,7 +621,7 @@ test('agent search and activity links work in narrow windows', async () => {
 test('a new approval reopens after collapse and a live queue transition keeps the job form', async () => {
   await go('/', 'home');
   await page.getByRole('button', { name: 'Filter threads' }).click();
-  await page.getByRole('menuitem', { name: 'Needs you' }).click();
+  await page.getByRole('menuitemradio', { name: 'Needs you' }).click();
   await page.locator('.tw-list .tw-link').filter({ hasText: 'Initech' }).click();
   const dock = page.getByRole('region', { name: 'Needs you in this thread' });
   const approve = dock.getByRole('button', { name: 'Approve submission' });
@@ -689,4 +689,72 @@ test('a new approval reopens after collapse and a live queue transition keeps th
     .waitFor();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(decisions).toEqual([]);
+}, 30000);
+
+test('the sidebar keeps folds and scope across reloads, and the keyboard browses without opening', async () => {
+  await go('/', 'home');
+  const shelf = (name: string) => page.locator(`.tw-shelf[data-shelf="${name}"]`);
+  const title = (name: string) => shelf(name).locator('.tw-shelf-title');
+  await title('Active').click();
+  await expect.poll(() => title('Active').getAttribute('aria-expanded')).toBe('false');
+  // A folded shelf still says how many rows wait on the user.
+  await shelf('Active').locator('.tw-shelf-waiting').waitFor();
+  expect(await shelf('Active').locator('.tw-link').count()).toBe(0);
+  await go('/', 'home');
+  expect(await title('Active').getAttribute('aria-expanded')).toBe('false');
+  await title('Active').click();
+  await shelf('Active').locator('.tw-link').first().waitFor();
+
+  const url = page.url();
+  const focused = () =>
+    page.evaluate(
+      () => document.activeElement?.getAttribute('data-thread') ?? document.activeElement?.id,
+    );
+  await page.keyboard.press('/');
+  await expect.poll(focused).toBe('tw-search');
+  await page.keyboard.press('ArrowDown');
+  const first = await focused();
+  expect(first).toMatch(/^(job|chat):/);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(focused).not.toBe(first);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focused).toBe(first);
+  // Shelf titles are stops too, then search sits above the list.
+  await page.keyboard.press('ArrowUp');
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.className))
+    .toContain('tw-shelf-title');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focused).toBe('tw-search');
+  expect(page.url()).toBe(url);
+
+  await page.getByRole('button', { name: 'Filter threads' }).click();
+  await page.getByRole('menuitemradio', { name: 'Jobs', exact: true }).click();
+  const status = page.locator('.tw-results');
+  await status.getByText('Showing jobs').waitFor();
+  expect(await page.locator('.tw-project-heading[data-chat]').count()).toBe(0);
+  await go('/', 'home');
+  await status.getByText('Showing jobs').waitFor();
+  await status.getByRole('button', { name: 'Show all' }).click();
+  await page.locator('.tw-project-heading[data-chat]').first().waitFor();
+
+  // A chat moved to Active can always go back to Chats.
+  const key = await shelf('Chats')
+    .locator('.tw-link[data-thread^="chat:"]')
+    .first()
+    .getAttribute('data-thread');
+  const link = (name: string) => shelf(name).locator('.tw-link[data-thread="' + key + '"]');
+  const move = async (label: string) => {
+    await page
+      .locator('.tw-row')
+      .filter({ has: page.locator('.tw-link[data-thread="' + key + '"]') })
+      .locator('.tw-options')
+      .click();
+    await page.getByRole('menuitem', { name: label }).click();
+  };
+  await move('Move to Active');
+  await link('Active').waitFor();
+  await move('Move to Chats');
+  await link('Chats').waitFor();
+  expect(errors).toEqual([]);
 }, 30000);

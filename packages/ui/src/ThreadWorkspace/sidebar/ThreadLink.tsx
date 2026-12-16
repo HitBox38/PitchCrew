@@ -1,8 +1,8 @@
 import { Project } from './Project.tsx';
-import { memo, useEffect, useRef } from 'react';
+import { memo } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useSidebar } from '@pitchcrew/design-system/sidebar';
-import { RowOptions } from './RowOptions.tsx';
+import { RowActions } from './RowOptions.tsx';
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -17,79 +17,67 @@ const Row = ({
   selected,
   active,
   row,
-  now,
   onOpen,
+  reveal,
   drag,
-  grouped,
   index,
 }: {
   selected: boolean;
   active?: string;
   row: ThreadRow;
-  now: number;
   onOpen?: () => void;
+  /** Set in results: the search and narrowing they answer. */
+  reveal?: string;
   index?: number;
-  grouped?: boolean;
   drag?: ReturnType<typeof import('./pin-order.ts').usePinnedRows>['drag'];
 }) => {
   const { setOpenMobile } = useSidebar();
   const handlers = drag?.(row.key, index ?? 0);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (selected) ref.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [selected]);
   const { card, scope, title, preferred } = row;
   const held = row.asks.some((item) => item.holdsSlot);
   const target = preferred?.id;
   const link = target
     ? { to: '/chat/$thread' as const, params: { thread: target } }
     : { to: '/' as const, search: { job: card?.id } };
+  // A chat, or a job folded over its open thread, is itself the current page.
+  const current = (open: boolean) => (selected && (!card || !open) ? ('page' as const) : undefined);
+  const hint = [scope, title, row.runner && row.runner + ' is working', held && 'Holding a slot'];
   return (
-    <Project active={active} row={row} selected={selected} onOpen={onOpen}>
-      <div
-        className="tw-row"
-        ref={ref}
-        data-current={selected || undefined}
-        data-unread={row.unread || undefined}
-      >
-        <ContextMenu>
-          <ContextMenuTrigger
-            render={
-              <Link
-                {...link}
-                data-thread={row.key}
-                className="tw-link"
-                activeOptions={{ exact: true }}
-                activeProps={{ 'aria-current': selected && !card ? 'page' : undefined }}
-                aria-current={selected && !card ? 'page' : undefined}
-                {...handlers}
-                title={[scope, title, held && 'Holding a slot', handlers?.title]
-                  .filter(Boolean)
-                  .join(' · ')}
-                onClick={() => {
-                  setOpenMobile(false);
-                  onOpen?.();
-                }}
-              />
-            }
-          >
-            <ThreadMeta row={row} now={now} grouped={grouped} />
-            <span className="tw-row-name">
-              {row.unread && <span className="sr-only">Unread </span>}
-              {card ? scope : title}
-            </span>
-            {card || row.detail !== 'Direct' ? (
-              <small>
-                <span>{row.detail}</span>
-              </small>
-            ) : null}
-          </ContextMenuTrigger>
-          <ContextMenuContent aria-label="Thread actions">
-            <RowMenu row={row} context />
-          </ContextMenuContent>
-        </ContextMenu>
-        <RowOptions row={row} />
-      </div>
+    <Project active={active} row={row} selected={selected} reveal={reveal} onOpen={onOpen}>
+      {(open) => (
+        <div
+          className="tw-row"
+          data-current={selected || undefined}
+          data-unread={row.unread || undefined}
+        >
+          <ContextMenu>
+            <ContextMenuTrigger
+              render={
+                <Link
+                  {...link}
+                  data-thread={row.key}
+                  className="tw-link"
+                  activeOptions={{ exact: true }}
+                  activeProps={{ 'aria-current': current(open) }}
+                  aria-current={current(open)}
+                  {...handlers}
+                  title={[...hint, handlers?.title].filter(Boolean).join(' · ')}
+                  onClick={() => {
+                    setOpenMobile(false);
+                    onOpen?.();
+                  }}
+                />
+              }
+            >
+              <ThreadMeta row={row} />
+            </ContextMenuTrigger>
+            <ContextMenuContent aria-label="Thread actions">
+              <RowMenu row={row} context onOpen={onOpen} />
+            </ContextMenuContent>
+          </ContextMenu>
+          <RowActions row={row} onOpen={onOpen} />
+        </div>
+      )}
     </Project>
   );
 };

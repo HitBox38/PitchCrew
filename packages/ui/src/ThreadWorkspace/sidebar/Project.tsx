@@ -1,91 +1,72 @@
-import { useState, type ReactNode } from 'react';
-import { useNavigate } from '@tanstack/react-router';
-import { ProjectThread } from './ProjectThread.tsx';
-import { ChevronRight, Plus } from 'lucide-react';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@pitchcrew/design-system/collapsible';
+import type { ReactNode } from 'react';
+import { ProjectThreads } from './ProjectThreads.tsx';
+import { ChevronRight, MessagesSquare } from 'lucide-react';
 import type { ThreadRow } from '../threads.ts';
-import { ThreadIcon } from '../ThreadIcon.tsx';
+import { useProjectOpen } from './state.ts';
 import './project.css';
 
-export const Project = ({
-  row,
-  selected,
-  active,
-  children,
-  onOpen,
-}: {
+interface Props {
   row: ThreadRow;
   selected: boolean;
   active?: string;
-  children: ReactNode;
+  /** In results, the search they answer: projects open so the matching threads show. */
+  reveal?: string;
+  /** The heading, told whether the project shows its threads. */
+  children: (open: boolean) => ReactNode;
   onOpen?: () => void;
-}) => {
-  const navigate = useNavigate();
-  const [fold, setFold] = useState<{ active?: string; open: boolean }>();
-  const { card, threads } = row;
-  if (!card) return children;
-  const open = fold && fold.active === active ? fold.open : selected || !!onOpen;
-  const current = threads.filter(({ conversation }) => !conversation.archived);
-  const settled = threads.filter(({ conversation }) => conversation.archived);
-  const link = (item: ThreadRow['threads'][number]) => (
-    <ProjectThread
-      key={item.conversation.id}
-      item={item}
-      active={active === item.conversation.id}
-      pending={row.asks.some((ask) => ask.threadId === item.conversation.id)}
-      onOpen={onOpen}
-    />
+}
+
+/** A standalone chat is a plain heading; only a job folds over its threads. */
+export const Project = (props: Props) =>
+  props.row.card ? (
+    <JobProject {...props} card={props.row.card} />
+  ) : (
+    <div className="tw-project-heading" data-chat="">
+      <MessagesSquare className="tw-glyph" aria-hidden="true" size={14} />
+      {props.children(false)}
+    </div>
   );
+
+const JobProject = ({
+  row,
+  card,
+  selected,
+  active,
+  reveal,
+  children,
+  onOpen,
+}: Props & { card: NonNullable<ThreadRow['card']> }) => {
+  const { threads, key } = row;
+  const { open, toggle } = useProjectOpen(
+    key,
+    selected || (reveal !== undefined && threads.length > 0),
+    selected ? (active ?? 'new') : undefined,
+    reveal,
+  );
+  const label = card.company + ' · ' + card.title;
   return (
-    <section className="tw-project" aria-label={card.company + ' · ' + card.title}>
+    <section className="tw-project" aria-label={label} data-many={threads.length > 1 || undefined}>
       <div className="tw-project-heading">
         <button
           type="button"
           className="tw-fold"
           aria-expanded={open}
-          aria-label={'Threads for ' + card.company}
-          onClick={() => setFold({ active, open: !open })}
+          aria-label={'Threads for ' + label}
+          title={threads.length === 1 ? '1 thread' : threads.length + ' threads'}
+          onClick={toggle}
         >
-          <ChevronRight size={15} />
+          <ChevronRight size={14} />
         </button>
-        {children}
-        <ThreadIcon
-          icon={Plus}
-          label={'New thread for ' + card.company}
-          onClick={() => {
-            onOpen?.();
-            void navigate({ to: '/', search: { job: card.id, draft: true } });
-          }}
-        />
+        {children(open)}
       </div>
       {open && (
-        <div className="tw-children">
-          {selected && !active && (
-            <span className="tw-child" aria-current="page">
-              New thread
-            </span>
-          )}
-          {current.map(link)}
-
-          {!!settled.length && (
-            <Collapsible
-              key={active}
-              defaultOpen={
-                !!onOpen || settled.some(({ conversation }) => conversation.id === active)
-              }
-            >
-              <CollapsibleTrigger className="tw-settled">
-                <ChevronRight size={12} />
-                Settled ({settled.length})
-              </CollapsibleTrigger>
-              <CollapsibleContent>{settled.map(link)}</CollapsibleContent>
-            </Collapsible>
-          )}
-        </div>
+        <ProjectThreads
+          row={row}
+          selected={selected}
+          active={active}
+          reveal={reveal !== undefined}
+          onOpen={onOpen}
+        />
       )}
     </section>
   );

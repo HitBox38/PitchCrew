@@ -48,6 +48,8 @@ export const useSidebarState = ({
   }, [isMobile, setOpen, setOpenMobile]);
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // An editor that already used the keys (Mod+B for bold) keeps them.
+      if (event.defaultPrevented || event.isComposing) return;
       if (event.key === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         toggleSidebar();
