@@ -52,7 +52,8 @@ export const ThreadSearch = ({
           onBlur={ahead.cancel}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
-            if (event.key !== 'Enter') ahead.cancel();
+            // A lone modifier is not a next step; any other key cancels a waiting Enter.
+            if (!/^(Enter|Shift|Control|Alt|Meta)$/.test(event.key)) ahead.cancel();
             if (event.key === 'Escape') {
               if (query || narrowing) clear();
               else focusList('current');

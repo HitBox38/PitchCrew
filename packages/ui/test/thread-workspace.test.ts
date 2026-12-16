@@ -258,6 +258,8 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   try {
     await search.fill('Portfolio notes');
     await search.press('Enter');
+    // A lone modifier press keeps the waiting Enter.
+    await search.press('Shift');
     await page.locator('.tw-results').getByText('Searching messages…').waitFor();
     expect(page.url()).toContain(sibling);
     answer();
