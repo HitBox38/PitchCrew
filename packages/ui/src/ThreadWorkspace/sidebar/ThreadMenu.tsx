@@ -65,12 +65,12 @@ export const ConversationItems = ({
   const Menu = menuComponents(context);
   const { app, actions } = useThreadFrame();
   const { place, positions } = usePlacements();
-  // Saved moves, including a settled placement from before chats settled by archiving.
+  // A saved move or an older settled placement. Dropping one writes 'unpinned': no pin returns.
   const moved = positions[rowKey] === 'active' || positions[rowKey] === 'settled';
   return (
     <>
       {!chat.archived && (moved || shelf === 'Chats') && (
-        <Menu.Item disabled={busy} onClick={() => place(rowKey, moved ? undefined : 'active')}>
+        <Menu.Item disabled={busy} onClick={() => place(rowKey, moved ? 'unpinned' : 'active')}>
           {moved ? <Undo2 /> : <ArrowUpToLine />}
           {moved ? 'Move to Chats' : 'Move to Active'}
         </Menu.Item>
@@ -79,7 +79,7 @@ export const ConversationItems = ({
         disabled={app.working}
         onClick={() => {
           // Either way a saved move is dropped, so the conversation lands on Settled or Chats.
-          if (moved) place(rowKey);
+          if (moved) place(rowKey, 'unpinned');
           void actions.archive(chat);
         }}
       >

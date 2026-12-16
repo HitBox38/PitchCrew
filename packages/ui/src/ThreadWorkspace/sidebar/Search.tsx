@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { modKey } from '@/shortcuts.ts';
 import { Search, SquarePen, X } from 'lucide-react';
 import { useThreadFrame } from '../context.ts';
@@ -6,6 +6,7 @@ import { ThreadIcon } from '../ThreadIcon.tsx';
 import type { ThreadRow } from '../threads.ts';
 import { RowFilter } from './RowFilter.tsx';
 import { focusList } from './keys.ts';
+import { useEnterAhead } from './useEnterAhead.ts';
 import type { Narrowing } from './state.ts';
 
 export const ThreadSearch = ({
@@ -28,17 +29,8 @@ export const ThreadSearch = ({
   clear: () => void;
 }) => {
   const { app, open } = useThreadFrame();
-  // Enter typed ahead of the results waits for them, so it opens the top match for that query.
-  const armed = useRef('');
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!armed.current || stale) return;
-    const wanted = armed.current;
-    armed.current = '';
-    if (wanted !== query || !results?.length) return;
-    void open(results[0]);
-    setQuery('');
-  }, [stale, query, results, open, setQuery]);
+  const ahead = useEnterAhead(query, stale, results, open, setQuery);
   return (
     <div className="tw-search">
       <label>
@@ -53,17 +45,21 @@ export const ThreadSearch = ({
           autoComplete="off"
           spellCheck={false}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            ahead.cancel();
+            setQuery(event.target.value);
+          }}
+          onBlur={ahead.cancel}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
+            if (event.key !== 'Enter') ahead.cancel();
             if (event.key === 'Escape') {
               if (query || narrowing) clear();
               else focusList('current');
-            } else if (event.key === 'Enter' && stale) armed.current = query;
+            } else if (event.key === 'Enter' && stale) ahead.arm();
             else if (event.key === 'Enter' && results?.length) {
               // Enter opens the first row shown, the same one ArrowDown would reach.
-              void open(results[0]);
-              setQuery('');
+              ahead.go(results[0]);
             } else if (event.key === 'ArrowDown' || event.key === 'Enter') focusList('first');
             else return;
             event.preventDefault();

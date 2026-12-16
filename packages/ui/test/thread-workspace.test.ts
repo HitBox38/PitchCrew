@@ -235,6 +235,14 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   }
   await search.fill('zzq unmatched again');
   await alert.waitFor({ state: 'detached' });
+  // Back at the failed query, it is searched again and the answer clears the old error for good.
+  const retried = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).searchParams.get('q') === 'zzq unmatched' && response.ok(),
+  );
+  await search.fill('zzq unmatched');
+  await retried;
+  await expect.poll(() => alert.count()).toBe(0);
   // Clearing the search keeps focus in it.
   await button('Clear search').click();
   await expect.poll(() => isFocused(search)).toBe(true);
@@ -260,6 +268,29 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   }
   expect(await search.inputValue()).toBe('');
 
+  // Moving on before the search answers cancels the waiting Enter.
+  let reply = () => {};
+  const waiting = new Promise<void>((resolve) => (reply = resolve));
+  await page.route('**/api/conversations/search?*', async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  try {
+    await search.fill('Writing samples');
+    await search.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    reply();
+    await page.locator('.tw-results .tw-searching').waitFor({ state: 'detached' });
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    expect(page.url()).toContain(chat);
+  } finally {
+    reply();
+    await page.unroute('**/api/conversations/search?*');
+  }
+  await search.fill('');
+
   // A fold made on a new draft is let go once the draft is left, so the next draft shows itself.
   const draft = () => button('New thread for Northwind · Design Engineer').click();
   await draft();
@@ -270,6 +301,19 @@ test('a job groups independent threads, supports a fresh draft and searches exac
   await expect.poll(() => new URL(page.url()).pathname).toMatch(/^\/chat\//);
   await draft();
   await page.getByRole('region', { name: 'New thread' }).waitFor();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
+
+  // A fold made at one thread yields to another after a reload, and folding there works at once.
+  await visit('/chat/' + sibling);
+  await heading.waitFor();
+  await fold.click();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
+  await visit('/chat/' + chat);
+  await heading.waitFor();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
+  await fold.click();
+  await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('false');
+  await fold.click();
   await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
   expect(posts).toEqual([]);
 });

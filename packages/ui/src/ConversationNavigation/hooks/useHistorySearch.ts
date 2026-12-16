@@ -13,6 +13,12 @@ export const useHistorySearch = (query: string, revision?: string) => {
     query: '',
     message: '',
   });
+  // Coming back to a query searches it again, so its old error goes until that search answers.
+  const [asked, setAsked] = useState(query);
+  if (asked !== query) {
+    setAsked(query);
+    if (error.query === query) setError({ query: '', message: '' });
+  }
   useEffect(() => {
     if (!query.trim() || revision === undefined) return;
     const controller = new AbortController();
@@ -23,7 +29,10 @@ export const useHistorySearch = (query: string, revision?: string) => {
         undefined,
         controller.signal,
       )
-        .then(({ threads }) => setResult({ query, threads }))
+        .then(({ threads }) => {
+          setResult({ query, threads });
+          setError((last) => (last.query === query ? { query: '', message: '' } : last));
+        })
         .catch((failure) => {
           if (!controller.signal.aborted)
             setError({

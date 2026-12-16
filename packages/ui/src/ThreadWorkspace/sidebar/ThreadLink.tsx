@@ -26,7 +26,8 @@ const Row = ({
   active?: string;
   row: ThreadRow;
   onOpen?: () => void;
-  reveal?: boolean;
+  /** Set in results: the search and narrowing they answer. */
+  reveal?: string;
   index?: number;
   drag?: ReturnType<typeof import('./pin-order.ts').usePinnedRows>['drag'];
 }) => {

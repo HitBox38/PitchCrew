@@ -111,19 +111,22 @@ export const projectOpen = (choice: Fold | undefined, fallback: boolean, place?:
   return !!place && place !== choice && fallback;
 };
 
-/** Results fold locally: a search never rewrites the browsing layout. */
-export const useProjectOpen = (key: string, fallback: boolean, place?: string, reveal = false) => {
+/**
+ * Results fold locally, for the search they answer (`reveal`): a search never rewrites the
+ * browsing layout, and each new search or narrowing opens its matches again.
+ */
+export const useProjectOpen = (key: string, fallback: boolean, place?: string, reveal?: string) => {
   const choice = useSidebarState((state) => state.projects[key]);
   const expandProject = useSidebarState((state) => state.expandProject);
-  const [local, setLocal] = useState<boolean>();
+  const [local, setLocal] = useState<{ at: string; open: boolean }>();
   // A draft has no id to remember. Once the user leaves it, its fold has served its purpose and
   // the next new thread in this job opens to show itself.
   useEffect(() => {
-    if (!reveal && choice === 'new' && place !== 'new') expandProject(key);
+    if (reveal === undefined && choice === 'new' && place !== 'new') expandProject(key);
   }, [reveal, choice, place, expandProject, key]);
-  if (reveal) {
-    const open = local ?? fallback;
-    return { open, toggle: () => setLocal(!open) };
+  if (reveal !== undefined) {
+    const open = local?.at === reveal ? local.open : fallback;
+    return { open, toggle: () => setLocal({ at: reveal, open: !open }) };
   }
   const open = projectOpen(choice, fallback, place);
   const fold = fallback ? place : undefined;

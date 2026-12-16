@@ -9,8 +9,8 @@ interface Props {
   row: ThreadRow;
   selected: boolean;
   active?: string;
-  /** Results open their projects so the matching threads show. */
-  reveal?: boolean;
+  /** In results, the search they answer: projects open so the matching threads show. */
+  reveal?: string;
   /** The heading, told whether the project shows its threads. */
   children: (open: boolean) => ReactNode;
   onOpen?: () => void;
@@ -32,14 +32,14 @@ const JobProject = ({
   card,
   selected,
   active,
-  reveal = false,
+  reveal,
   children,
   onOpen,
 }: Props & { card: NonNullable<ThreadRow['card']> }) => {
   const { threads, key } = row;
   const { open, toggle } = useProjectOpen(
     key,
-    selected || (reveal && threads.length > 0),
+    selected || (reveal !== undefined && threads.length > 0),
     selected ? (active ?? 'new') : undefined,
     reveal,
   );
@@ -64,7 +64,7 @@ const JobProject = ({
           row={row}
           selected={selected}
           active={active}
-          reveal={reveal}
+          reveal={reveal !== undefined}
           onOpen={onOpen}
         />
       )}

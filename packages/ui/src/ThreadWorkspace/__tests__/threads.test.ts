@@ -138,6 +138,9 @@ it('keeps idle chats on their own shelf until they need the user, work or are mo
   expect(shelfFor({ ...standalone, working: true }, undefined, 0)).toBe('Working');
   expect(shelfFor({ ...standalone, asks: asks.slice(0, 1) }, undefined, 0)).toBe('Active');
   expect(shelfFor(standalone, 'active', 0)).toBe('Active');
+  // Dropping a move writes 'unpinned', since no placement at all would bring back a pin.
+  expect(shelfFor({ ...standalone, pinned: true }, undefined, 0)).toBe('Pinned');
+  expect(shelfFor({ ...standalone, pinned: true }, 'unpinned', 0)).toBe('Chats');
   expect(shelfFor({ ...standalone, settled: true }, undefined, 0)).toBe('Settled');
   expect(
     shelfFor(

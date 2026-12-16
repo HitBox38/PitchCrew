@@ -32,7 +32,7 @@ export const Results = ({
           selected={row.key === current?.key}
           active={row.key === current?.key ? chat?.id : undefined}
           row={row}
-          reveal
+          reveal={answers}
           onOpen={onOpen}
         />
       ))}
