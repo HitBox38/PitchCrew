@@ -679,18 +679,24 @@ test('long threads load earlier turns inline, preserve scroll position, and reco
     .locator('.tc-timeline')
     .getByText('Fictional long message #16', { exact: true });
   await anchor.waitFor();
-  // A skipped row above the anchor is still 10rem until the browser measures it. Wait for that
-  // height, or the collapse lands during the load and looks like the prepend moved the reader.
+  // Every row from the top of the scroller through the anchor has to leave its 10rem
+  // placeholder first. One collapsing later shifts the anchor by about 92px.
   await expect
-    .poll(async () =>
-      anchor.evaluate((el) => {
-        const row = el.closest<HTMLElement>('[data-slot="message-scroller-item"]');
-        const placeholder = 10 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-        const pending = (node: Element | null) =>
-          node instanceof HTMLElement &&
-          Math.abs(node.getBoundingClientRect().height - placeholder) <= 2;
-        return pending(row) || pending(row?.previousElementSibling ?? null);
-      }),
+    .poll(
+      async () =>
+        anchor.evaluate((el) => {
+          const row = el.closest<HTMLElement>('[data-slot="message-scroller-item"]');
+          if (!row) return true;
+          const placeholder = 10 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+          const pending = (node: Element) =>
+            node instanceof HTMLElement &&
+            node.getAttribute('data-slot') === 'message-scroller-item' &&
+            Math.abs(node.getBoundingClientRect().height - placeholder) <= 2;
+          for (let node: Element | null = row; node; node = node.previousElementSibling)
+            if (pending(node)) return true;
+          return false;
+        }),
+      { timeout: 5000 },
     )
     .toBe(false);
   const topBefore = await anchor.evaluate((el) => el.getBoundingClientRect().top);
