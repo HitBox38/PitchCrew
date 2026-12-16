@@ -102,11 +102,13 @@ process.on('message', async (message: unknown) => {
       if (build.commit) await verifyServingBuild(build, `http://127.0.0.1:${settings.port}`);
       await clearUpdateRestart(settings.directory);
     }
-    process.send?.({ request: message.request, ok: true });
+    // Recovery can leave the launcher owning the daemon (a service disabled while it ran).
+    process.send?.({ request: message.request, ok: true, ownsDaemon: !!daemon });
   } catch (error) {
     process.send?.({
       request: message.request,
       ok: false,
+      ownsDaemon: !!daemon,
       error: error instanceof Error ? error.message : String(error),
     });
   }

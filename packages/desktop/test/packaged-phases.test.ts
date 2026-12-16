@@ -45,7 +45,7 @@ it('fails when the launcher exits before answering', async () => {
 });
 
 it("fails with the launcher's own reason when it reports one before exiting", async () => {
-  const { startPackagedDaemon } = await import('../src/packaged.ts');
+  const { startPackagedDaemon, ownsPackagedDaemon } = await import('../src/packaged.ts');
   const started = startPackagedDaemon('/fixture/resources');
   for (const message of [
     { type: 'failed' },
@@ -54,6 +54,23 @@ it("fails with the launcher's own reason when it reports one before exiting", as
     { type: 'failed', message: ' schtasks /Run failed: the fixture task is disabled. ' },
   ])
     launcher.child.emit('message', message);
+  // Nothing after the failure is read.
+  launcher.child.emit('message', { url: 'http://127.0.0.1:14420', ownsDaemon: true });
   launcher.child.emit('exit', 1);
   await expect(started).rejects.toThrow(/^schtasks \/Run failed: the fixture task is disabled\.$/);
+  expect(ownsPackagedDaemon()).toBe(false);
+  expect(launcher.child.listenerCount('message')).toBe(0);
+});
+
+it('takes daemon ownership from an update reply, when recovery moved it to the launcher', async () => {
+  const { startPackagedDaemon, ownsPackagedDaemon, requestDaemonUpdate } =
+    await import('../src/packaged.ts');
+  const started = startPackagedDaemon('/fixture/resources');
+  launcher.child.emit('message', { url: 'http://127.0.0.1:14420', ownsDaemon: false });
+  await started;
+  expect(ownsPackagedDaemon()).toBe(false);
+  const recovered = requestDaemonUpdate('recover-update');
+  launcher.child.emit('message', { request: 1, ok: true, ownsDaemon: true });
+  await recovered;
+  expect(ownsPackagedDaemon()).toBe(true);
 });
