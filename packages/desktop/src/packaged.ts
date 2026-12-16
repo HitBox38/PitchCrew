@@ -66,6 +66,15 @@ export const startPackagedDaemon = async (
     const receive = (message: unknown) => {
       if (!message || typeof message !== 'object') return;
       const fields = message as Record<string, unknown>;
+      // The packaged app discards the launcher's stderr, so it reports why it is about to exit.
+      if (fields.type === 'failed') {
+        const { message: reason } = fields;
+        if (typeof reason === 'string' && reason.trim() && reason.length <= 500) {
+          child.off('message', receive);
+          reject(new Error(reason.trim()));
+        }
+        return;
+      }
       if (fields.type === 'phase') {
         const phase = bootPhase(fields);
         if (phase) onPhase(phase);
@@ -110,6 +119,9 @@ export const requestDaemonUpdate = (
       )
         return;
       cleanup();
+      // Recovery can leave the launcher owning a daemon the background service ran before.
+      if ('ownsDaemon' in message && typeof message.ownsDaemon === 'boolean')
+        ownsDaemon = message.ownsDaemon;
       if ('ok' in message && message.ok === true) resolve();
       else reject(new Error('error' in message ? String(message.error) : 'Daemon handoff failed.'));
     };

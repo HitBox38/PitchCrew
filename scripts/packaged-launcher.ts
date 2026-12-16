@@ -51,6 +51,27 @@ const stop = async (graceful = false) => {
   } else owned?.kill();
   process.exit(0);
 };
+let failing = false;
+/** Exits after telling the desktop why: the packaged app discards this process's stderr. */
+const fail = async (error: unknown) => {
+  if (failing) return;
+  failing = true;
+  console.error(error);
+  daemon?.kill();
+  const message = (error instanceof Error ? error.message : String(error)).trim().slice(0, 500);
+  await Promise.race([
+    new Promise<void>((resolve) => {
+      if (!process.send) return resolve();
+      try {
+        process.send({ type: 'failed', message }, () => resolve());
+      } catch {
+        resolve();
+      }
+    }),
+    new Promise((resolve) => setTimeout(resolve, 1000)),
+  ]);
+  process.exit(1);
+};
 process.on('disconnect', () => void stop());
 process.on('message', async (message: unknown) => {
   if (message === 'stop') {
@@ -81,11 +102,13 @@ process.on('message', async (message: unknown) => {
       if (build.commit) await verifyServingBuild(build, `http://127.0.0.1:${settings.port}`);
       await clearUpdateRestart(settings.directory);
     }
-    process.send?.({ request: message.request, ok: true });
+    // Recovery can leave the launcher owning the daemon (a service disabled while it ran).
+    process.send?.({ request: message.request, ok: true, ownsDaemon: !!daemon });
   } catch (error) {
     process.send?.({
       request: message.request,
       ok: false,
+      ownsDaemon: !!daemon,
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -164,10 +187,7 @@ try {
         windowsHide: true,
       },
     );
-    daemon.on('error', (error) => {
-      console.error(error);
-      process.exit(1);
-    });
+    daemon.on('error', (error) => void fail(error));
     return daemon;
   };
   const { plan } = await prepareDaemon({
@@ -189,11 +209,18 @@ try {
     plan,
     matchesService: async () =>
       !process.env.APPIMAGE && !!service && (await service.matchesRuntime()),
+    // A disabled service cannot restart a daemon behind the update, so it does not block one.
     externalService: async () => {
       if (!service) return false;
       const status = await service.status();
-      return status.installed && status.port === settings.port;
+      return status.installed && status.enabled && status.port === settings.port;
     },
+    serviceEnabled: async () =>
+      !service ||
+      (await service.status().then(
+        (status) => status.enabled,
+        () => true,
+      )),
     stopService: async () => service?.stop(),
     startService: async () => service?.start(),
     stopOwned: async () => {
@@ -233,7 +260,5 @@ try {
   phase('ready', { detail: readyDetail });
   process.send?.({ url, ownsDaemon: !!daemon, canUpdate: await handoff.available() });
 } catch (error) {
-  console.error(error);
-  daemon?.kill();
-  process.exit(1);
+  await fail(error);
 }

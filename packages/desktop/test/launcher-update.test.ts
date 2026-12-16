@@ -97,12 +97,12 @@ it('the actual launcher keeps the migration result on its last startup step, the
     expect((await health()).ok).toBe(true);
     let response = receive();
     child.send({ action: 'prepare-update', request: 1, version: '0.2.0' });
-    expect(await response).toEqual({ request: 1, ok: true });
+    expect(await response).toEqual({ request: 1, ok: true, ownsDaemon: true });
     await expect(health()).rejects.toThrow();
     expect(await readFile(saved, 'utf8')).toContain('saved application notes');
     response = receive();
     child.send({ action: 'recover-update', request: 2 });
-    expect(await response).toEqual({ request: 2, ok: true });
+    expect(await response).toEqual({ request: 2, ok: true, ownsDaemon: true });
     expect((await health()).ok).toBe(true);
     expect(await readFile(saved, 'utf8')).toContain('saved application notes');
   } finally {
@@ -111,3 +111,28 @@ it('the actual launcher keeps the migration result on its last startup step, the
     await rm(directory, { recursive: true, force: true });
   }
 }, 60_000);
+
+it('the actual launcher tells the desktop why it failed before it exits', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pitchcrew-launcher-failure-'));
+  const home = join(directory, 'home');
+  await mkdir(home);
+  const bun = process.env.PITCHCREW_BUN_EXECUTABLE ?? findOnPath('bun');
+  const child = spawn(bun, ['--no-env-file', '--no-install', 'scripts/packaged-launcher.ts'], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    env: { ...isolatedEnvironment(home), PITCHCREW_HOME: directory, PITCHCREW_PORT: '1' },
+    windowsHide: true,
+  });
+  // The packaged desktop discards stderr, so the reason must arrive over IPC, before the exit.
+  const events: unknown[] = [];
+  child.on('message', (message) => events.push(message));
+  try {
+    // 'close' follows the IPC channel's disconnect, so every message sent has been read by then.
+    const [code] = await once(child, 'close');
+    expect(code).toBe(1);
+    expect(events).toEqual([
+      { type: 'failed', message: 'PITCHCREW_PORT must be between 1024 and 65535.' },
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
