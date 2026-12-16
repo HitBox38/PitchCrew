@@ -58,7 +58,7 @@ export const RowMenu = ({
         </Menu.Item>
       )}
       {/* A job settles on this device only. A conversation settles by archiving, everywhere. */}
-      {card || (settled && !chat?.archived) ? (
+      {card ? (
         <Menu.Item disabled={busy} onClick={() => place(key, settled ? 'active' : 'settled')}>
           {settled ? <Undo2 /> : <CircleCheck />}
           {settled ? 'Move to Active' : 'Settle job'}
@@ -81,7 +81,9 @@ export const RowMenu = ({
           </Menu.Item>
         </>
       )}
-      {chat && <ConversationItems chat={chat} rowKey={key} busy={busy} context={context} />}
+      {chat && (
+        <ConversationItems chat={chat} rowKey={key} shelf={shelf} busy={busy} context={context} />
+      )}
     </Menu.Group>
   );
 };

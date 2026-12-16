@@ -737,5 +737,24 @@ test('the sidebar keeps folds and scope across reloads, and the keyboard browses
   await status.getByText('Showing jobs').waitFor();
   await status.getByRole('button', { name: 'Show all' }).click();
   await page.locator('.tw-project-heading[data-chat]').first().waitFor();
+
+  // A chat moved to Active can always go back to Chats.
+  const key = await shelf('Chats')
+    .locator('.tw-link[data-thread^="chat:"]')
+    .first()
+    .getAttribute('data-thread');
+  const link = (name: string) => shelf(name).locator('.tw-link[data-thread="' + key + '"]');
+  const move = async (label: string) => {
+    await page
+      .locator('.tw-row')
+      .filter({ has: page.locator('.tw-link[data-thread="' + key + '"]') })
+      .locator('.tw-options')
+      .click();
+    await page.getByRole('menuitem', { name: label }).click();
+  };
+  await move('Move to Active');
+  await link('Active').waitFor();
+  await move('Move to Chats');
+  await link('Chats').waitFor();
   expect(errors).toEqual([]);
 }, 30000);

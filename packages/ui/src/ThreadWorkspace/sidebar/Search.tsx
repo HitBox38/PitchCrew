@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { modKey } from '@/shortcuts.ts';
 import { Search, SquarePen, X } from 'lucide-react';
 import { useThreadFrame } from '../context.ts';
@@ -13,6 +14,7 @@ export const ThreadSearch = ({
   narrowing,
   narrow,
   results,
+  stale,
   clear,
 }: {
   query: string;
@@ -21,9 +23,21 @@ export const ThreadSearch = ({
   narrow: (narrowing?: Narrowing) => void;
   /** The flat results in their shown order, or nothing while the shelves show. */
   results?: ThreadRow[];
+  /** The results still trail the typed query or its message search. */
+  stale: boolean;
   clear: () => void;
 }) => {
   const { app, open } = useThreadFrame();
+  // Enter typed ahead of the results waits for them, so it opens the top match for that query.
+  const armed = useRef('');
+  useEffect(() => {
+    if (!armed.current || stale) return;
+    const wanted = armed.current;
+    armed.current = '';
+    if (wanted !== query || !results?.length) return;
+    void open(results[0]);
+    setQuery('');
+  }, [stale, query, results, open, setQuery]);
   return (
     <div className="tw-search">
       <label>
@@ -43,7 +57,8 @@ export const ThreadSearch = ({
             if (event.key === 'Escape') {
               if (query || narrowing) clear();
               else focusList('current');
-            } else if (event.key === 'Enter' && results?.length) {
+            } else if (event.key === 'Enter' && results && stale) armed.current = query;
+            else if (event.key === 'Enter' && results?.length) {
               // Enter opens the first row shown, the same one ArrowDown would reach.
               void open(results[0]);
               setQuery('');

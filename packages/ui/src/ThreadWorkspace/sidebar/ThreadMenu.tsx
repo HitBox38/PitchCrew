@@ -1,9 +1,10 @@
 import type { Conversation } from '@pitchcrew/core';
 import { menuComponents } from '@pitchcrew/design-system/menu-components';
-import { Archive, CheckCheck, Trash2, Undo2 } from 'lucide-react';
+import { Archive, ArrowUpToLine, CheckCheck, Trash2, Undo2 } from 'lucide-react';
 import { useChatPreferenceStore } from '@/ChatView/preferences.ts';
 import { useThreadFrame } from '../context.ts';
 import { usePlacements } from '../placement.ts';
+import type { Shelf } from '../threads.ts';
 
 /** Actions for one job thread, matching the thread's own options in the main pane. */
 export const ThreadMenu = ({
@@ -44,28 +45,41 @@ export const ThreadMenu = ({
   );
 };
 
-/** Archive or delete a standalone conversation, everywhere rather than on this device only. */
+/**
+ * A standalone conversation lives on Chats. It can move to Active on this device and back again;
+ * archiving and deleting apply everywhere.
+ */
 export const ConversationItems = ({
   chat,
   rowKey,
+  shelf,
   busy,
   context = false,
 }: {
   chat: Conversation;
   rowKey: string;
+  shelf: Shelf;
   busy: boolean;
   context?: boolean;
 }) => {
   const Menu = menuComponents(context);
   const { app, actions } = useThreadFrame();
   const { place, positions } = usePlacements();
+  // Saved moves, including a settled placement from before chats settled by archiving.
+  const moved = positions[rowKey] === 'active' || positions[rowKey] === 'settled';
   return (
     <>
+      {!chat.archived && (moved || shelf === 'Chats') && (
+        <Menu.Item disabled={busy} onClick={() => place(rowKey, moved ? undefined : 'active')}>
+          {moved ? <Undo2 /> : <ArrowUpToLine />}
+          {moved ? 'Move to Chats' : 'Move to Active'}
+        </Menu.Item>
+      )}
       <Menu.Item
         disabled={app.working}
         onClick={() => {
-          // Restoring also drops a settled placement, so the conversation is active again.
-          if (chat.archived && positions[rowKey] === 'settled') place(rowKey);
+          // Either way a saved move is dropped, so the conversation lands on Settled or Chats.
+          if (moved) place(rowKey);
           void actions.archive(chat);
         }}
       >

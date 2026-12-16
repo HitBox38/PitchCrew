@@ -53,6 +53,7 @@ export const ThreadList = () => {
         narrowing={narrowing}
         narrow={narrow}
         results={list.flat ? list.visible : undefined}
+        stale={list.stale}
         clear={clear}
       />
       <nav ref={nav} className="tw-list" aria-label="Threads" aria-busy={list.stale || undefined}>
