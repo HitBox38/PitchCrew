@@ -14,9 +14,9 @@ export const hasAttachableFormQuestions = (context: ApplicationContext) =>
   context.requirements.some((r) => r.personal) ||
   (context.form?.status === 'inspected' &&
     context.form.fields.some((field) => formHasQuestion(context.form, field.label)));
-/** True when a personal answer to this question has no requirement or form question to attach to. */
-export const allowsPersonalAnswer = (context: ApplicationContext, question: string) =>
-  !hasAttachableFormQuestions(context) ||
+/** True when an answer to this exact label belongs to the confirmed form, even if its choices are ungrouped. */
+export const bindsFormQuestion = (context: ApplicationContext, question: string) =>
+  formHasQuestion(context.form, question) ||
   (formHasUngroupedQuestion(context.form, question) &&
     !context.requirements.some((r) => r.personal && r.question === question));
 

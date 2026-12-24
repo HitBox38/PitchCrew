@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import {
-  allowsPersonalAnswer,
+  bindsFormQuestion,
   draftingCard,
   hasAttachableFormQuestions,
 } from '../src/application-context.ts';
@@ -132,7 +132,7 @@ it('binds a repeated label only when every eligible match belongs to the same ch
   }
 });
 
-it('allows a personal answer beside other questions only for a repeated label with no shared group', () => {
+it('binds a repeated label with no shared group unless a personal requirement already asks it', () => {
   const form = inspectedApplicationForm({ formAssessments: [formAssessment(card.id)] })!;
   if (form.status !== 'inspected') throw new Error('Expected inspected form');
   const other = form.fields[1]!;
@@ -143,21 +143,18 @@ it('allows a personal answer beside other questions only for a repeated label wi
     form: { ...form, fields: [other, ...fields] },
   });
   const ungrouped = context([yes, no]);
-  expect(allowsPersonalAnswer(ungrouped, yes.label)).toBe(true);
-  for (const question of [other.label, 'An invented question', ''])
-    expect(allowsPersonalAnswer(ungrouped, question)).toBe(false);
+  expect(bindsFormQuestion(ungrouped, yes.label)).toBe(true);
+  expect(formHasQuestion(ungrouped.form, yes.label)).toBe(false);
+  expect(bindsFormQuestion(ungrouped, other.label)).toBe(true);
+  for (const question of ['An invented question', ''])
+    expect(bindsFormQuestion(ungrouped, question)).toBe(false);
   for (const fields of [
-    [yes],
-    [
-      { ...yes, choiceGroup: 0 },
-      { ...no, choiceGroup: 0 },
-    ],
     [yes, no].map((field) => ({ ...field, visible: false })),
     [yes, no].map((field) => ({ ...field, disabled: true })),
     [yes, no].map((field) => ({ ...field, assessed: false })),
     [yes, no].map((field) => ({ ...field, type: 'file' })),
   ])
-    expect(allowsPersonalAnswer(context(fields), yes.label)).toBe(false);
+    expect(bindsFormQuestion(context(fields), yes.label)).toBe(false);
   const requirement = {
     id: 'travel',
     question: yes.label,
@@ -165,9 +162,7 @@ it('allows a personal answer beside other questions only for a repeated label wi
     personal: true,
     answer: '',
   };
-  expect(allowsPersonalAnswer({ ...ungrouped, requirements: [requirement] }, yes.label)).toBe(
-    false,
-  );
+  expect(bindsFormQuestion({ ...ungrouped, requirements: [requirement] }, yes.label)).toBe(false);
 });
 
 it('detects a split or missing group after the brief adopts choice group IDs', () => {

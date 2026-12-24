@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
-  allowsPersonalAnswer,
   applicationUserQuestionInput,
-  formHasQuestion,
+  bindsFormQuestion,
+  hasAttachableFormQuestions,
   type Card,
   type Run,
   type UserInputRequest,
@@ -55,12 +55,12 @@ export const askUser = (
         );
       input.question = requirement.question;
       applicationContextRevision = job.revision;
-    } else if (!input.personalApplicationAnswer && formHasQuestion(job.form, input.question)) {
+    } else if (!input.personalApplicationAnswer && bindsFormQuestion(job, input.question)) {
       applicationContextRevision = job.revision;
     } else if (!run.deepReviewId) {
-      if (!allowsPersonalAnswer(job, input.question))
+      if (hasAttachableFormQuestions(job))
         throw new Error(
-          'Use applicationRequirementId for a confirmed personal requirement, or use the exact label of one assessed form question. For grouped options in an older brief, get a fresh inspection if needed. Ask the user to open Brief and requirements on the job’s Application tab, choose Edit brief, review the refreshed form and choose Confirm brief. If the prompt appears only on the page or in an annotation, ask the user to add it under Brief and requirements, select “Needs my personal answer” and confirm the brief. No question was saved.',
+          'Use applicationRequirementId for a confirmed personal requirement, or use the exact label of one assessed form question without personalApplicationAnswer. If the prompt appears only on the page or in an annotation, ask the user to open Brief and requirements on the job’s Application tab, choose Edit brief, add the prompt, select “Needs my personal answer” and confirm the brief. No question was saved.',
         );
       if (!input.personalApplicationAnswer)
         throw new Error(

@@ -650,12 +650,14 @@ it('lets Writer ask a required choice whose options share a label but no choice 
     const ask = (input: object) =>
       daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', { input });
     if (!context.userAnswers?.length) {
-      await expect(ask({ question })).rejects.toThrow('Use personalApplicationAnswer: true');
-      for (const other of [motivation.label, 'Can you travel?'])
-        await expect(ask({ question: other, personalApplicationAnswer: true })).rejects.toThrow(
-          'exact label of one assessed form question',
+      for (const input of [
+        { question, personalApplicationAnswer: true },
+        { question: 'Can you travel?' },
+      ])
+        await expect(ask(input)).rejects.toThrow(
+          'exact label of one assessed form question without personalApplicationAnswer',
         );
-      await ask({ question, personalApplicationAnswer: true });
+      await ask({ question });
     } else if (context.userAnswers.length === 1) {
       expect(context.userAnswers).toEqual([travelAnswer]);
       await ask({ question: availability, applicationRequirementId: 'availability' });
@@ -673,6 +675,11 @@ it('lets Writer ask a required choice whose options share a label but no choice 
       ),
     );
     const pending = waiting.userInputs!.find((entry) => entry.status === 'pending')!;
+    // An employer's label stays bound to the form, so the UI shows it as plain text.
+    expect(pending.personalApplicationAnswer).toBeUndefined();
+    expect(pending.applicationContextRevision).toBe(
+      board.get<Card>('card', card.id).applicationContext!.revision,
+    );
     expect(
       (await request(`/user-input/${pending.id}/answer`, 'POST', { text })).response.status,
     ).toBe(202);
