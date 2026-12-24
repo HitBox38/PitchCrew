@@ -57,7 +57,7 @@ export const applicationPrompt = (context: RunContext) => {
     : 'If a required personal answer is missing, ask the user with pitchcrew_ask_user and its applicationRequirementId, then end the turn. Optional unanswered personal questions can be omitted. Draft supported sections without fabricating missing answers. Reviewer must independently check the whole packet, all requirements and user evidence, and fail unresolved blockers.';
   const personalAnswerInstructions = context.deepReview
     ? 'Ask for review clarifications without personalApplicationAnswer and use those answers only within this review.'
-    : 'When the confirmed brief has no personal requirement or uniquely labeled assessed form question, use personalApplicationAnswer: true only to ask for a missing personal fact needed in the application. The server saves that answer for this confirmed brief revision, and Writer should record it in the packet application answers.';
+    : 'When the confirmed brief has no personal requirement or uniquely labeled assessed form question, or several assessed controls share the question’s exact label without one shared choiceGroup, use personalApplicationAnswer: true only to ask for a missing personal fact needed in the application. The server saves that answer for this confirmed brief revision, and Writer should record it in the packet application answers. For controls that share a label, ask that exact label.';
   const formInstructions =
     seat === 'scout' || context.deepReview?.subagent
       ? ''
