@@ -693,3 +693,45 @@ it('lets Writer ask a required choice whose options share a label but no choice 
   );
   await vi.waitFor(() => expect(daemon.service.controllers.size).toBe(0));
 });
+
+it('keeps a repeated label bound to the form when it is the only form question, and still allows other personal facts', async () => {
+  const { daemon, request } = await setup();
+  await daemon.service.saveProfile('profile.md', 'Built a React interface.');
+  const card = daemon.service.createCard({ company: 'Fictional', title: 'Engineer' });
+  const question = 'Can you travel every month?';
+  const assessment = formAssessment(card.id);
+  const [resume, motivation] = assessment.fields;
+  assessment.fields = [
+    resume!,
+    ...['Yes', 'No'].map((option) => ({
+      ...motivation!,
+      selector: `#travel-${option}`,
+      label: question,
+      type: 'toggle',
+      options: [option],
+    })),
+  ];
+  daemon.service.board.updateCard(
+    card.id,
+    { formAssessments: [assessment] },
+    'submitter',
+    'Inspected',
+  );
+  daemon.service.moveCard(card.id, 'shortlisted');
+  await confirmFixtureApplication(request, card.id);
+  let checked = false;
+  vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+    const ask = (input: object) =>
+      daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', { input });
+    await expect(ask({ question, personalApplicationAnswer: true })).rejects.toThrow(
+      'without personalApplicationAnswer',
+    );
+    await ask({ question: 'Where are you located?', personalApplicationAnswer: true });
+    checked = true;
+    throw new Error('End fixture turn');
+  });
+  const started = await request(`/cards/${card.id}/draft`, 'POST', { roleId: 'writer' });
+  expect(started.response.status, JSON.stringify(started.result)).toBe(200);
+  await vi.waitFor(() => expect(checked).toBe(true));
+  await vi.waitFor(() => expect(daemon.service.controllers.size).toBe(0));
+});

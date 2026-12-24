@@ -58,7 +58,8 @@ export const askUser = (
     } else if (!input.personalApplicationAnswer && bindsFormQuestion(job, input.question)) {
       applicationContextRevision = job.revision;
     } else if (!run.deepReviewId) {
-      if (hasAttachableFormQuestions(job))
+      // An employer's label must stay bound to the form, never saved as an agent-written question.
+      if (hasAttachableFormQuestions(job) || bindsFormQuestion(job, input.question))
         throw new Error(
           'Use applicationRequirementId for a confirmed personal requirement, or use the exact label of one assessed form question without personalApplicationAnswer. If the prompt appears only on the page or in an annotation, ask the user to open Brief and requirements on the job’s Application tab, choose Edit brief, add the prompt, select “Needs my personal answer” and confirm the brief. No question was saved.',
         );
