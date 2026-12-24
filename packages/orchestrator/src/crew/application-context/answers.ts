@@ -1,7 +1,7 @@
 import {
+  allowsPersonalAnswer,
   detectorRevisionPrefix,
   formHasQuestion,
-  hasAttachableFormQuestions,
   type ApplicationContext,
   type Card,
   type ChatMessage,
@@ -22,7 +22,7 @@ export const isCurrentApplicationQuestion = (
   (formHasQuestion(application.form, question.question) ||
     (question.personalApplicationAnswer === true &&
       !origin.deepReviewId &&
-      !hasAttachableFormQuestions(application)));
+      allowsPersonalAnswer(application, question.question)));
 
 /** Recover attributed answers directly; never copy agent continuation notes or requests. */
 export const applicationUserAnswers = (

@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import type { Card } from './cards.ts';
-import { applicationFormSchema, formHasQuestion } from './application-form.ts';
+import {
+  applicationFormSchema,
+  formHasQuestion,
+  formHasUngroupedQuestion,
+} from './application-form.ts';
 import type { PacketReviewSummary } from './packets.ts';
 export const missingPersonalAnswers = (context: ApplicationContext) => {
   return context.requirements.filter((r) => r.required && r.personal && !r.answer.trim());
@@ -10,6 +14,11 @@ export const hasAttachableFormQuestions = (context: ApplicationContext) =>
   context.requirements.some((r) => r.personal) ||
   (context.form?.status === 'inspected' &&
     context.form.fields.some((field) => formHasQuestion(context.form, field.label)));
+/** True when a personal answer to this question has no requirement or form question to attach to. */
+export const allowsPersonalAnswer = (context: ApplicationContext, question: string) =>
+  !hasAttachableFormQuestions(context) ||
+  (formHasUngroupedQuestion(context.form, question) &&
+    !context.requirements.some((r) => r.personal && r.question === question));
 
 /** Allowlisted application reference data; never include flagged excerpts or source descriptions. */
 export const draftingCard = (card: Card, purpose = 'application-review'): Card => {
