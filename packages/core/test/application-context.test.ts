@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
-import { draftingCard, hasAttachableFormQuestions } from '../src/application-context.ts';
+import {
+  bindsFormQuestion,
+  draftingCard,
+  hasAttachableFormQuestions,
+} from '../src/application-context.ts';
 import { cardInput, type Card } from '../src/cards.ts';
 import {
   applicationFormIsCurrent,
@@ -126,6 +130,39 @@ it('binds a repeated label only when every eligible match belongs to the same ch
     expect(formHasQuestion({ ...form, fields: [excluded] }, yes.label)).toBe(false);
     expect(formHasQuestion({ ...form, fields: [yes, no, excluded] }, yes.label)).toBe(true);
   }
+});
+
+it('binds a repeated label with no shared group unless a personal requirement already asks it', () => {
+  const form = inspectedApplicationForm({ formAssessments: [formAssessment(card.id)] })!;
+  if (form.status !== 'inspected') throw new Error('Expected inspected form');
+  const other = form.fields[1]!;
+  const yes = { ...other, label: 'Can you travel?', type: 'toggle', options: ['Yes'] };
+  const no = { ...yes, options: ['No'] };
+  const context = (fields: typeof form.fields) => ({
+    ...card.applicationContext!,
+    form: { ...form, fields: [other, ...fields] },
+  });
+  const ungrouped = context([yes, no]);
+  expect(bindsFormQuestion(ungrouped, yes.label)).toBe(true);
+  expect(formHasQuestion(ungrouped.form, yes.label)).toBe(false);
+  expect(bindsFormQuestion(ungrouped, other.label)).toBe(true);
+  for (const question of ['An invented question', ''])
+    expect(bindsFormQuestion(ungrouped, question)).toBe(false);
+  for (const fields of [
+    [yes, no].map((field) => ({ ...field, visible: false })),
+    [yes, no].map((field) => ({ ...field, disabled: true })),
+    [yes, no].map((field) => ({ ...field, assessed: false })),
+    [yes, no].map((field) => ({ ...field, type: 'file' })),
+  ])
+    expect(bindsFormQuestion(context(fields), yes.label)).toBe(false);
+  const requirement = {
+    id: 'travel',
+    question: yes.label,
+    required: true,
+    personal: true,
+    answer: '',
+  };
+  expect(bindsFormQuestion({ ...ungrouped, requirements: [requirement] }, yes.label)).toBe(false);
 });
 
 it('detects a split or missing group after the brief adopts choice group IDs', () => {

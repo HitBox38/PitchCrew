@@ -603,3 +603,135 @@ it('does not grant browser/form permissions or start inspection for missing link
   const snapshot = (await request<Snapshot>('/snapshot')).result;
   expect(snapshot.runs).toEqual([]);
 });
+
+it('lets Writer ask a required choice whose options share a label but no choice group, and keeps the answer', async () => {
+  const { daemon, request } = await setup();
+  const { board } = daemon.service;
+  await daemon.service.saveProfile('profile.md', 'Built a React interface.');
+  const card = daemon.service.createCard({ company: 'Fictional', title: 'Engineer' });
+  const question = 'Can you travel every month?';
+  const assessment = formAssessment(card.id);
+  const motivation = assessment.fields[1]!;
+  assessment.fields.push(
+    ...['Yes', 'No'].map((option) => ({
+      ...motivation,
+      selector: `#travel-${option}`,
+      label: question,
+      type: 'toggle',
+      options: [option],
+    })),
+  );
+  const inspected = board.updateCard(
+    card.id,
+    { formAssessments: [assessment] },
+    'submitter',
+    'Inspected',
+  );
+  daemon.service.moveCard(card.id, 'shortlisted');
+  const availability = 'When could you start?';
+  saveApplicationContext(
+    board,
+    card.id,
+    jobSourceRevision(card),
+    null,
+    {
+      brief: { companyContext: '', responsibilities: [], qualifications: [], constraints: [] },
+      requirements: [
+        { id: 'availability', question: availability, required: true, personal: true, answer: '' },
+      ],
+      flagged: [],
+      form: inspectedApplicationForm(inspected),
+    },
+    true,
+  );
+  const travelAnswer = expect.objectContaining({ question, answer: 'Yes' });
+  let finalAnswers: unknown;
+  vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+    const ask = (input: object) =>
+      daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', { input });
+    if (!context.userAnswers?.length) {
+      for (const input of [
+        { question, personalApplicationAnswer: true },
+        { question: 'Can you travel?' },
+      ])
+        await expect(ask(input)).rejects.toThrow(
+          'exact label of one assessed form question without personalApplicationAnswer',
+        );
+      await ask({ question });
+    } else if (context.userAnswers.length === 1) {
+      expect(context.userAnswers).toEqual([travelAnswer]);
+      await ask({ question: availability, applicationRequirementId: 'availability' });
+    } else finalAnswers = context.userAnswers;
+    throw new Error('End fixture turn');
+  });
+  const started = await request(`/cards/${card.id}/draft`, 'POST', { roleId: 'writer' });
+  expect(started.response.status, JSON.stringify(started.result)).toBe(200);
+  for (const text of ['Yes', 'Two weeks']) {
+    const waiting = await waitForSnapshot(request, (snapshot) =>
+      snapshot.userInputs!.some(
+        (entry) =>
+          entry.status === 'pending' &&
+          snapshot.runs.some((run) => run.id === entry.runId && run.status === 'waiting'),
+      ),
+    );
+    const pending = waiting.userInputs!.find((entry) => entry.status === 'pending')!;
+    // An employer's label stays bound to the form, so the UI shows it as plain text.
+    expect(pending.personalApplicationAnswer).toBeUndefined();
+    expect(pending.applicationContextRevision).toBe(
+      board.get<Card>('card', card.id).applicationContext!.revision,
+    );
+    expect(
+      (await request(`/user-input/${pending.id}/answer`, 'POST', { text })).response.status,
+    ).toBe(202);
+  }
+  // Answering the requirement changes the brief revision, so the earlier answer must move with it.
+  await vi.waitFor(() =>
+    expect(finalAnswers).toEqual([
+      travelAnswer,
+      expect.objectContaining({ question: availability, answer: 'Two weeks' }),
+    ]),
+  );
+  await vi.waitFor(() => expect(daemon.service.controllers.size).toBe(0));
+});
+
+it('keeps a repeated label bound to the form when it is the only form question, and still allows other personal facts', async () => {
+  const { daemon, request } = await setup();
+  await daemon.service.saveProfile('profile.md', 'Built a React interface.');
+  const card = daemon.service.createCard({ company: 'Fictional', title: 'Engineer' });
+  const question = 'Can you travel every month?';
+  const assessment = formAssessment(card.id);
+  const [resume, motivation] = assessment.fields;
+  assessment.fields = [
+    resume!,
+    ...['Yes', 'No'].map((option) => ({
+      ...motivation!,
+      selector: `#travel-${option}`,
+      label: question,
+      type: 'toggle',
+      options: [option],
+    })),
+  ];
+  daemon.service.board.updateCard(
+    card.id,
+    { formAssessments: [assessment] },
+    'submitter',
+    'Inspected',
+  );
+  daemon.service.moveCard(card.id, 'shortlisted');
+  await confirmFixtureApplication(request, card.id);
+  let checked = false;
+  vi.spyOn(adapters.demo, 'run').mockImplementation(async (context) => {
+    const ask = (input: object) =>
+      daemon.service.agentCall(context.mcp.env.PITCHCREW_RUN_TOKEN!, 'ask_user', { input });
+    await expect(ask({ question, personalApplicationAnswer: true })).rejects.toThrow(
+      'without personalApplicationAnswer',
+    );
+    await ask({ question: 'Where are you located?', personalApplicationAnswer: true });
+    checked = true;
+    throw new Error('End fixture turn');
+  });
+  const started = await request(`/cards/${card.id}/draft`, 'POST', { roleId: 'writer' });
+  expect(started.response.status, JSON.stringify(started.result)).toBe(200);
+  await vi.waitFor(() => expect(checked).toBe(true));
+  await vi.waitFor(() => expect(daemon.service.controllers.size).toBe(0));
+});

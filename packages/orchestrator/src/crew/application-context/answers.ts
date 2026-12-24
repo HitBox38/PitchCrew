@@ -1,6 +1,6 @@
 import {
+  bindsFormQuestion,
   detectorRevisionPrefix,
-  formHasQuestion,
   hasAttachableFormQuestions,
   type ApplicationContext,
   type Card,
@@ -19,7 +19,7 @@ export const isCurrentApplicationQuestion = (
   origin: Run,
 ) =>
   question.applicationContextRevision === application.revision &&
-  (formHasQuestion(application.form, question.question) ||
+  (bindsFormQuestion(application, question.question) ||
     (question.personalApplicationAnswer === true &&
       !origin.deepReviewId &&
       !hasAttachableFormQuestions(application)));

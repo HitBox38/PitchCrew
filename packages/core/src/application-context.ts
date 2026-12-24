@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import type { Card } from './cards.ts';
-import { applicationFormSchema, formHasQuestion } from './application-form.ts';
+import {
+  applicationFormSchema,
+  formHasQuestion,
+  formHasUngroupedQuestion,
+} from './application-form.ts';
 import type { PacketReviewSummary } from './packets.ts';
 export const missingPersonalAnswers = (context: ApplicationContext) => {
   return context.requirements.filter((r) => r.required && r.personal && !r.answer.trim());
@@ -10,6 +14,11 @@ export const hasAttachableFormQuestions = (context: ApplicationContext) =>
   context.requirements.some((r) => r.personal) ||
   (context.form?.status === 'inspected' &&
     context.form.fields.some((field) => formHasQuestion(context.form, field.label)));
+/** True when an answer to this exact label belongs to the confirmed form, even if its choices are ungrouped. */
+export const bindsFormQuestion = (context: ApplicationContext, question: string) =>
+  formHasQuestion(context.form, question) ||
+  (formHasUngroupedQuestion(context.form, question) &&
+    !context.requirements.some((r) => r.personal && r.question === question));
 
 /** Allowlisted application reference data; never include flagged excerpts or source descriptions. */
 export const draftingCard = (card: Card, purpose = 'application-review'): Card => {

@@ -7,7 +7,7 @@ import { isCurrentApplicationQuestion } from '../application-context/answers.ts'
 import { randomUUID } from 'node:crypto';
 import {
   userAnswerInput,
-  formHasQuestion,
+  bindsFormQuestion,
   type ChatRequest,
   type Run,
   type UserInputRequest,
@@ -137,7 +137,7 @@ export const answerUserQuestion = (
             saved.cardId === question.cardId &&
             !saved.applicationRequirementId &&
             saved.applicationContextRevision === application.revision &&
-            formHasQuestion(application.form, saved.question)
+            bindsFormQuestion(application, saved.question)
           )
             context.board.record(
               'user_input',

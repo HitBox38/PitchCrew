@@ -43,9 +43,9 @@ export const applicationFormSchema = z.discriminatedUnion('status', [
 ]);
 export type ApplicationForm = z.infer<typeof applicationFormSchema>;
 
-export const formHasQuestion = (form: ApplicationForm | undefined, question: string) => {
-  if (form?.status !== 'inspected' || !question.trim()) return false;
-  const matches = form.fields.filter(
+const answerableFields = (form: ApplicationForm | undefined, question: string) => {
+  if (form?.status !== 'inspected' || !question.trim()) return [];
+  return form.fields.filter(
     (field) =>
       field.label === question &&
       field.visible &&
@@ -53,6 +53,10 @@ export const formHasQuestion = (form: ApplicationForm | undefined, question: str
       field.assessed &&
       !['file', 'hidden', 'password', 'submit', 'reset', 'button'].includes(field.type),
   );
+};
+
+export const formHasQuestion = (form: ApplicationForm | undefined, question: string) => {
+  const matches = answerableFields(form, question);
   if (matches.length <= 1) return matches.length === 1;
   const { choiceGroup } = matches[0]!;
   return (
@@ -63,6 +67,10 @@ export const formHasQuestion = (form: ApplicationForm | undefined, question: str
     )
   );
 };
+
+/** True when several answerable fields share this label but nothing shows they are one question. */
+export const formHasUngroupedQuestion = (form: ApplicationForm | undefined, question: string) =>
+  answerableFields(form, question).length > 1 && !formHasQuestion(form, question);
 
 const validatedRequirements = (assessment: FormAssessment) =>
   inspectedFormSchema.parse(inspectedFormRequirements(assessment));
